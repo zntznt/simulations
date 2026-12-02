@@ -68,6 +68,13 @@ class AppFields {
     panel.appendChild(wrap);
   }
 
+  _heroSub(node) {
+    if (node.capacity !== undefined && isFinite(node.capacity)) return `of ${node.capacity} capacity`;
+    if (node.type === NodeType.DRAIN || node.type === NodeType.TRADER) return 'this run';
+    if (node.type === NodeType.REGISTER && node.formula) return `ƒx ${node.formula}`;
+    return '';
+  }
+
   // Hero readout card (design 4a): the node's headline number, big and mono on
   // a canvas-dark card, with a context line and the history sparkline below.
   _heroCard(panel, node) {
@@ -89,16 +96,12 @@ class AppFields {
     val.textContent = String(this._panelValueOf(node));
     card.appendChild(val);
 
-    let subText = '';
-    if (node.capacity !== undefined && isFinite(node.capacity)) subText = `of ${node.capacity} capacity`;
-    else if (node.type === NodeType.DRAIN || node.type === NodeType.TRADER) subText = 'this run';
-    else if (node.type === NodeType.REGISTER && node.formula) subText = `ƒx ${node.formula}`;
-    if (subText) {
-      const sub = document.createElement('div');
-      sub.className = 'hero-card-sub';
-      sub.textContent = subText;
-      card.appendChild(sub);
-    }
+    const sub = document.createElement('div');
+    sub.className = 'hero-card-sub';
+    sub.id = 'props-hero-sub';
+    sub.textContent = this._heroSub(node);
+    sub.hidden = !sub.textContent;
+    card.appendChild(sub);
 
     panel.appendChild(card);
 
@@ -467,6 +470,28 @@ class AppFields {
     return node.displayCount;
   }
 
+  // Show a register's new value while its formula is being edited. Only at rest:
+  // the first step re-evaluates everything anyway, so this cannot change a run,
+  // and a mid-run value is the one the last step really used. A formula that
+  // rolls randomness must not move a seeded stream.
+  _refreshRegistersAtRest() {
+    if (this.engine.step > 0) return;
+    const rng = SimRandom.getState();
+    try {
+      this.engine._updateVariables();
+      this.engine._evalRegisters();
+    } finally { SimRandom.setState(rng); }
+  }
+
+  // The header names the selected element; its label field edits that name live.
+  _refreshPropsTitle() {
+    const d = this.diagram;
+    const items = { node: d.nodes, group: d.groups, chart: d.charts }[this._selectedType];
+    const item = !this._activeFeature && items && items.get(this._selectedId);
+    const title = document.querySelector('#props-content .props-title-block .props-title');
+    if (item && title) title.textContent = item.label || (this._selectedType === 'chart' ? 'Chart' : '(unnamed)');
+  }
+
   _refreshResourceCount() {
     // A diagram-rail feature (Parameters, Custom variables, Artificial player,
     // Design tests) borrows the properties panel without clearing the node
@@ -478,6 +503,10 @@ class AppFields {
     const node = this.diagram.nodes.get(this._selectedId);
     if (!node || node.type === NodeType.SOURCE) return;
 
+    const sub = document.getElementById('props-hero-sub');
+    if (sub) { sub.textContent = this._heroSub(node); sub.hidden = !sub.textContent; }
+    const held = document.getElementById('props-held-value');
+    if (held) held.textContent = `${node.resources || 0} / ${node.inputAmount}`;
     // Big hero readout tracks the live value for every node kind.
     const hero = document.getElementById('props-hero-value');
     if (hero) hero.textContent = String(this._panelValueOf(node));

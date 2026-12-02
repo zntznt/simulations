@@ -35,8 +35,9 @@ Opening `index.html` directly via `file://` also works for the core editor and
 simulation. A few conveniences (clipboard copy of share links, embed routing)
 behave best over `http://`, so a local server is recommended.
 
-The app boots with a small example diagram. Use the **Library** to load the
-bundled samples, or start from scratch.
+The first run opens on an empty canvas with a welcome that offers a guided
+tour. Use the **Library** to load the bundled samples, or start from scratch.
+Later visits restore your last diagram.
 
 ---
 

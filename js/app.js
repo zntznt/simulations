@@ -149,8 +149,10 @@ class App {
       this._refreshScrubber();
     };
 
+    // Read before _initDiagram, which adopts a shared diagram and drops its hash.
+    const viaShareLink = /[#&]d=/.test(location.hash);
     this._initDiagram();
-    this._maybeWelcome();
+    if (!viaShareLink) this._maybeWelcome();
   }
 
   // Compact number for flow badges: integers as-is, fractions to 2 sig decimals.
@@ -166,7 +168,6 @@ class App {
   // never nags again; it stays reachable from Help → "Getting started".
   _maybeWelcome() {
     if (document.body.classList.contains('embed')) return;
-    if (/[#&]d=/.test(location.hash)) return;
     let seen = false;
     try { seen = localStorage.getItem('sim_seen_welcome') === '1'; } catch { /* ignore */ }
     if (seen) return;
@@ -1779,6 +1780,14 @@ _scrollRails() {
 
     // Commit a property edit as one undo step (fires on blur / enter / toggle).
     document.getElementById('props-content').addEventListener('change', () => this._commit());
+    // Typing edits the model live, so keep the panel's own readouts in step with
+    // it, and let the tour notice. A field emptied on the way to a new value is
+    // not an answer yet.
+    document.getElementById('props-content').addEventListener('input', (e) => {
+      this._refreshPropsTitle();
+      this._refreshResourceCount();
+      if (e.target.value !== '') this._tourCheck();
+    });
 
     // Keyboard: tool shortcuts (plain) + undo/redo/etc (mod).
     window.addEventListener('keydown', (e) => {
@@ -1853,7 +1862,7 @@ _scrollRails() {
       this._openMenu(r.right - 210, r.bottom + 6, (add, sep) => {
         add('Reset', 'arrows-rotate', () => document.getElementById('btn-reset').click());
         add('Timeline chart', 'chart-line', () => document.getElementById('btn-timeline').click());
-        add('Batch (Monte Carlo)…', 'dice', () => document.getElementById('btn-batch').click());
+        add('Batch (Monte Carlo), sweep and sensitivity…', 'dice', () => document.getElementById('btn-batch').click());
         sep();
         // This layout hides the Setup rail outright, so its panels (parameters,
         // variables, resource types, design tests, feedback loops and the rest)
