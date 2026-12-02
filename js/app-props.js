@@ -1640,6 +1640,7 @@ class AppProps {
         heldRow.className = 'sim-meta-row';
         const hl = document.createElement('span'); hl.textContent = 'Held inputs';
         const hv = document.createElement('b');
+        hv.id = 'props-held-value';
         hv.textContent = `${node.resources || 0} / ${node.inputAmount}`;
         heldRow.appendChild(hl); heldRow.appendChild(hv);
         held.appendChild(heldRow);
@@ -1862,7 +1863,7 @@ class AppProps {
 
     if (node.type === NodeType.REGISTER) {
       this._formulaField(panel, node.formula,
-        v => { node.formula = v; this.renderer.render(); },
+        v => { node.formula = v; this._refreshRegistersAtRest(); this.renderer.render(); },
         { showTip: false });
 
       this._info(panel, 'State connections feeding this register become variables. Set the connection\'s variable name (label) to use in the formula.');

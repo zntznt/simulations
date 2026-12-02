@@ -3966,6 +3966,113 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ok('variable name keeps focus; unknown formula names warn; parameter rename keeps Tab and order; no demo false alarms');
   else fail('formula fields: ' + JSON.stringify({ typed, warnBad, warnGood, tabbed, demoFalse }));
 
+  // Usability pass: the status text wrapped the toolbar mid-run, the properties
+  // panel went stale while its own fields were edited, the tour ignored a typed
+  // rate until Enter, and a shared link opened under the welcome.
+  const small = await (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1400, height: 900 } });
+    const open = async (url, seen) => {
+      const p = await ctx.newPage();
+      p.on('pageerror', e => errors.push(String(e)));
+      await p.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
+      if (seen) await p.addInitScript(() => { try { localStorage.setItem('sim_seen_welcome', '1'); } catch (e) {} });
+      await p.goto(url, { waitUntil: 'networkidle' });
+      return p;
+    };
+    const out = {};
+    const encoded = await page.evaluate(() => { window.app._loadDemo(); return window.app._encodeDiagram(); });
+    const sp = await open(URL + '#d=' + encoded, false);
+    out.share = await sp.evaluate(() => ({
+      hidden: document.getElementById('welcome-overlay').classList.contains('hidden'),
+      seen: localStorage.getItem('sim_seen_welcome'), nodes: window.app.diagram.nodes.size,
+    }));
+    await sp.evaluate(() => localStorage.clear());
+    await sp.close();
+
+    const p = await open(URL, true);
+    const top = () => p.evaluate(() => document.getElementById('canvas-wrap').getBoundingClientRect().top);
+    await p.evaluate(() => window.app._loadDemo());
+    const rest = await top();
+    await p.click('#btn-run');
+    out.canvas = [rest, await top(), await p.evaluate(() => document.getElementById('sim-status').getBoundingClientRect().width > 0)];
+    await p.click('#btn-run');
+    await p.evaluate(() => {
+      window.app._clearAll(); window.app.engine.reset();
+      const d = window.app.diagram;
+      const s = d.addNode(new MNode(NodeType.SOURCE, 200, 200)), c = d.addNode(new MNode(NodeType.CONVERTER, 400, 200));
+      c.inputAmount = 10;
+      d.addConnection(new MConnection(s.id, c.id));
+      window.app.renderer.render(); window.app._commit(); window.app._onSelect(c.id, 'node');
+    });
+    const field = async (label) => {
+      await p.evaluate(l => {
+        document.getElementById('smoke-field')?.removeAttribute('id');
+        [...document.querySelectorAll('#props-content .prop-row')]
+          .find(r => r.querySelector('label')?.textContent === l).querySelector('input').id = 'smoke-field';
+      }, label);
+      await p.click('#smoke-field');
+      await p.keyboard.press('Control+A');
+    };
+    const read = sel => p.evaluate(s => document.querySelector('#props-content ' + s)?.textContent, sel);
+    await field('Label');
+    await p.keyboard.type('Forge');
+    out.title = await read('.props-title');
+    await p.click('#btn-step'); await p.click('#btn-step');
+    const heldActual = await p.evaluate(() => window.app.diagram.nodes.get(window.app._selectedId).resources);
+    out.held = heldActual > 0 && (await read('#props-held-value')) === heldActual + ' / 10';
+    await p.click('#btn-reset');
+    await p.evaluate(() => {
+      const d = window.app.diagram;
+      d.params = { k: 3 };
+      const r = d.addNode(new MNode(NodeType.REGISTER, 500, 400));
+      window.app.renderer.render(); window.app._onSelect(r.id, 'node');
+    });
+    await field('Formula');
+    await p.keyboard.type('k*4');
+    out.register = [await read('#props-hero-value'), await read('#props-hero-sub')];
+    // Previewing a random formula must not move a seeded stream.
+    out.rng = await p.evaluate(() => {
+      SimRandom.seed('x');
+      const before = SimRandom.getState();
+      window.app.diagram.nodes.get(window.app._selectedId).formula = 'random()';
+      window.app._refreshRegistersAtRest();
+      const same = SimRandom.getState() === before;
+      SimRandom.seed(null);
+      return same;
+    });
+    await p.evaluate(() => {
+      window.app._clearAll(); window.app._startTour();
+      const d = window.app.diagram;
+      const s = d.addNode(new MNode(NodeType.SOURCE, 200, 200)); window.app._commit();
+      const o = d.addNode(new MNode(NodeType.POOL, 400, 200)); window.app._commit();
+      const c = d.addConnection(new MConnection(s.id, o.id));
+      window.app.renderer.render(); window.app._onSelect(c.id, 'conn'); window.app._commit();
+    });
+    const idx = () => p.evaluate(() => window.app._tour.idx);
+    await field('Rate');
+    await p.keyboard.press('Delete');
+    out.tour = [await idx()];
+    await p.keyboard.type('5');
+    out.tour.push(await idx(), await p.evaluate(() => document.activeElement.id));
+    await p.evaluate(() => window.app._endTour(false));
+    await p.click('#btn-analysis-menu');
+    out.menu = await p.innerText('#btn-batch');
+    await ctx.close();
+    return out;
+  })();
+  if (small.share.hidden && small.share.seen === null && small.share.nodes > 0)
+    ok('a shared link opens without the welcome and leaves it unseen');
+  else fail('shared link welcome: ' + JSON.stringify(small.share));
+  if (small.canvas[0] === small.canvas[1] && small.canvas[2]) ok('running at 1400px keeps the canvas where it was');
+  else fail('toolbar wrap: ' + JSON.stringify(small.canvas));
+  if (small.title === 'Forge' && small.held && small.register.join() === '12,ƒx k*4' && small.rng)
+    ok('properties readouts follow edits: title, held inputs, register value and formula');
+  else fail('stale readouts: ' + JSON.stringify(small));
+  if (small.tour.join() === '3,4,smoke-field') ok('tour rate step advances as the rate is typed, not while it is empty');
+  else fail('tour rate: ' + JSON.stringify(small.tour));
+  if (/sweep/i.test(small.menu) && /sensitivity/i.test(small.menu)) ok('the Analysis menu names sweep and sensitivity');
+  else fail('analysis menu: ' + small.menu);
+
   // #48: a mixin reusing a method name already on App must fail at load,
   // not silently replace the other definition.
   const mixinClash = await page.evaluate(() => {

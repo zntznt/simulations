@@ -92,6 +92,7 @@ select {
      (body is overflow:hidden), so anything pushed past the right edge would be
      unreachable, including File and Library. */
   flex-wrap: wrap; row-gap: 2px;
+  position: relative; /* anchors the #sim-status pill */
 }
 
 .logo {
@@ -147,11 +148,19 @@ select {
   white-space: nowrap; /* growing step numbers must widen the chip, not wrap inside it */
 }
 
+/* A pill over the canvas, not a toolbar item: its text comes and goes with the
+   run, and in the flow it wrapped the toolbar and moved the canvas. */
 #sim-status {
+  position: absolute; top: calc(100% + 12px); left: 94px; z-index: 15;
+  background: var(--panel); border: 1px solid var(--border);
+  border-radius: 15px; padding: 5px 12px; pointer-events: none;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.4);
   display: flex; align-items: center; gap: 7px;
   font-size: 12px; font-weight: 600; color: var(--accent);
   white-space: nowrap;
 }
+#sim-status:empty { display: none; }
+body.embed #sim-status { left: 12px; }
 #sim-status:not(:empty)::before {
   content: ''; width: 7px; height: 7px; border-radius: 50%;
   background: var(--accent); box-shadow: 0 0 8px var(--accent);
@@ -1429,14 +1438,8 @@ input[type="range"] {
   #step-counter.tb-chip { height: 44px; border-radius: 9px; }
   #btn-mobile-menu { width: 44px; min-height: 44px; margin-left: auto; flex-shrink: 0; }
 
-  /* Status becomes a floating pill over the canvas (17a). */
-  #sim-status {
-    position: fixed; top: 68px; left: 12px; z-index: 15;
-    background: var(--panel); border: 1px solid var(--border);
-    border-radius: 15px; padding: 5px 12px;
-    box-shadow: 0 4px 16px rgba(0,0,0,0.4);
-  }
-  #sim-status:empty { display: none; }
+  /* No palette on the left here, so the status pill sits at the edge (17a). */
+  #sim-status { left: 12px; }
 
   /* Canvas on top, palette as a horizontally scrolling bottom bar. */
   #main { flex-direction: column; }
