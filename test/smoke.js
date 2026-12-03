@@ -4073,6 +4073,68 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   if (/sweep/i.test(small.menu) && /sensitivity/i.test(small.menu)) ok('the Analysis menu names sweep and sensitivity');
   else fail('analysis menu: ' + small.menu);
 
+  // Run exactly N steps from the step counter: stops on the target, survives a
+  // speed change mid-run, and leaves no limit behind for the next plain Run.
+  await page.evaluate(() => {
+    const app = window.app, d = app.diagram;
+    app._clearAll(); app._resetHistory(); app._closeFeature();
+    const s = d.addNode(new MNode(NodeType.SOURCE, 100, 100));
+    const p = d.addNode(new MNode(NodeType.POOL, 300, 100));
+    d.addConnection(new MConnection(s.id, p.id));
+    document.getElementById('btn-reset').click();
+    window.smokeSpeed = v => {
+      const el = document.getElementById('sim-speed');
+      el.value = v; el.dispatchEvent(new Event('input'));
+    };
+    window.smokeSpeed(8);
+  });
+  const runN = { opened: false };
+  if (await page.$('button#step-counter')) {
+    await page.click('#step-counter');
+    runN.opened = await page.evaluate(() => document.activeElement.id === 'run-steps-count');
+    await page.keyboard.press('Control+A');
+    await page.keyboard.type('6');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => window.app.engine.step >= 2);
+    await page.evaluate(() => window.smokeSpeed(10));
+    await page.waitForTimeout(1200);
+    Object.assign(runN, await page.evaluate(() => ({
+      step: window.app.engine.step, running: window.app.engine.running,
+      label: document.getElementById('btn-run').textContent.trim(),
+      shut: !document.querySelector('#run-steps:popover-open'),
+      status: document.getElementById('sim-status').textContent,
+    })));
+    // Pause a limited run early: the next plain Run must go past its target.
+    await page.click('#step-counter');
+    await page.fill('#run-steps-count', '3');
+    await page.click('#run-steps button');
+    await page.waitForFunction(() => window.app.engine.step >= 7);
+    await page.click('#btn-run');
+    await page.click('#btn-run');
+    await page.waitForTimeout(900);
+    runN.free = await page.evaluate(() => window.app.engine.running && window.app.engine.step > 9);
+    // While running, N counts from the current step.
+    await page.click('#step-counter');
+    await page.fill('#run-steps-count', '0');
+    await page.click('#run-steps button');
+    runN.zeroRefused = await page.evaluate(() => window.app._runTarget === null);
+    await page.fill('#run-steps-count', '4');
+    runN.live = await page.evaluate(() => {
+      const from = window.app.engine.step;
+      window.smokeTarget = from + 4;
+      document.querySelector('#run-steps button').click();
+      return window.app.engine.running && window.app._runTarget === from + 4;
+    });
+    await page.waitForTimeout(900);
+    runN.liveStopped = await page.evaluate(() =>
+      !window.app.engine.running && window.app.engine.step === window.smokeTarget);
+  }
+  await page.evaluate(() => { document.getElementById('btn-reset').click(); window.smokeSpeed(2); window.app._clearAll(); window.app._resetHistory(); });
+  if (runN.opened && runN.step === 6 && !runN.running && runN.label === 'Run' && runN.shut && runN.status === ''
+      && runN.free && runN.zeroRefused && runN.live && runN.liveStopped)
+    ok('run N steps: stops exactly on target, survives a speed change, leaves plain Run unlimited');
+  else fail('run N steps: ' + JSON.stringify(runN));
+
   // #48: a mixin reusing a method name already on App must fail at load,
   // not silently replace the other definition.
   const mixinClash = await page.evaluate(() => {

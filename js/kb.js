@@ -404,7 +404,8 @@ const KB_ARTICLES = [
       + 'move, while Step takes a single tick so you can inspect the model one '
       + 'beat at a time. Reset returns everything to its starting state. The speed '
       + 'control sets how fast a run plays, and the step counter shows how far it '
-      + 'has gone. Stepping is the best way to debug a model, since you can watch '
+      + 'has gone. Click the step counter to run a set number of steps and then '
+      + 'pause. Stepping is the best way to debug a model, since you can watch '
       + 'exactly what each node does before the next tick.',
   },
   {

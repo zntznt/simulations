@@ -60,6 +60,7 @@ class App {
 
     this._activeFeature = null; // which diagram-rail feature occupies the props panel
     this._flowReadout = true;   // transient "+N" flow badges on connections during a run
+    this._runTarget = null;     // step a "run N steps" run pauses at
     this._tour = null;          // { idx, base } while the interactive tour is running
     // Stable ref for the listeners. Scroll fires far more often than the
     // spotlight needs moving and _positionTour measures the target, so coalesce
@@ -138,6 +139,12 @@ class App {
       if (this._activeFeature === 'monitor') this._renderProps();
       // Running the sim may complete the tour's final action step.
       this._tourCheck();
+      if (this.engine.running && this._runTarget !== null && step >= this._runTarget) {
+        this.engine.stop();
+        this._runTarget = null;
+        this._syncRunButton();
+        this._refreshScrubber();
+      }
     };
 
     this.engine.onEnd = (ended) => {
@@ -1529,12 +1536,29 @@ _scrollRails() {
     const runBtn = document.getElementById('btn-run');
     runBtn.addEventListener('click', () => {
       this._exitScrub();
+      this._runTarget = null;
       const starting = !this.engine.running;
       if (starting) document.getElementById('sim-status').textContent = '';
       this.engine.run();
       this._syncRunButton();
       this._refreshScrubber();
       if (starting && this.engine.running) this._maybeMonteCarloHint();
+    });
+
+    // Run N steps, from the step counter. The target is a step number rather
+    // than a countdown in the engine, so a speed change (stop + run) keeps it.
+    const runSteps = document.getElementById('run-steps');
+    runSteps.addEventListener('beforetoggle', () => {
+      const r = document.getElementById('step-counter').getBoundingClientRect();
+      runSteps.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 268))}px`;
+      runSteps.style.top = `${r.bottom + 8}px`;
+    });
+    runSteps.querySelector('form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const n = document.getElementById('run-steps-count').valueAsNumber;
+      runSteps.hidePopover();
+      if (!this.engine.running) runBtn.click();
+      this._runTarget = this.engine.step + n;
     });
 
     document.getElementById('btn-reset').addEventListener('click', () => {

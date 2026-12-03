@@ -40,7 +40,14 @@
         <input type="range" id="sim-speed" min="0.25" max="10" step="0.25" value="2" title="Simulation speed" aria-label="Simulation speed">
         <span id="speed-label">2×</span>
       </div>
-      <span id="step-counter" class="tb-chip">Step 0</span>
+      <button type="button" id="step-counter" class="tb-chip" popovertarget="run-steps" title="Run a set number of steps">Step 0</button>
+      <div id="run-steps" popover role="dialog" aria-label="Run a set number of steps">
+        <form>
+          <label for="run-steps-count">Steps to run</label>
+          <input type="number" id="run-steps-count" min="1" max="100000" value="20" required autofocus>
+          <button class="btn btn-primary">Run</button>
+        </form>
+      </div>
       <span id="sim-status" role="status"></span>
     </div>
 

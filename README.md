@@ -39,6 +39,8 @@ The first run opens on an empty canvas with a welcome that offers a guided
 tour. Use the **Library** to load the bundled samples, or start from scratch.
 Later visits restore your last diagram.
 
+To run an exact number of steps, click the step counter in the toolbar.
+
 ---
 
 ## What it does
