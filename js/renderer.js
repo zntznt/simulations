@@ -238,7 +238,7 @@ class BallSystem {
     // frame. A big model at the top of the speed slider used to hold 1,500 at
     // once and drag the page to about 17fps.
     if (this._balls.length >= BallSystem.MAX_LIVE) return;
-    const capped = Math.min(amount, 12);
+    const capped = Math.min(amount, 12, BallSystem.MAX_LIVE - this._balls.length);
     const pathLen = pathEl.getTotalLength();
     if (pathLen < 1) return;
 
