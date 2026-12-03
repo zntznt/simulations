@@ -4097,7 +4097,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => window.app.engine.step >= 2);
     await page.evaluate(() => window.smokeSpeed(10));
-    await page.waitForTimeout(1200);
+    await page.waitForFunction(() => !window.app.engine.running, null, { timeout: 10000 });
     Object.assign(runN, await page.evaluate(() => ({
       step: window.app.engine.step, running: window.app.engine.running,
       label: document.getElementById('btn-run').textContent.trim(),
@@ -4106,13 +4106,13 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     })));
     // Pause a limited run early: the next plain Run must go past its target.
     await page.click('#step-counter');
-    await page.fill('#run-steps-count', '3');
+    await page.fill('#run-steps-count', '30');
     await page.click('#run-steps button');
     await page.waitForFunction(() => window.app.engine.step >= 7);
     await page.click('#btn-run');
     await page.click('#btn-run');
-    await page.waitForTimeout(900);
-    runN.free = await page.evaluate(() => window.app.engine.running && window.app.engine.step > 9);
+    runN.free = await page.waitForFunction(() => window.app.engine.running && window.app.engine.step > 37,
+      null, { timeout: 30000 }).then(() => true, () => false);
     // While running, N counts from the current step.
     await page.click('#step-counter');
     await page.fill('#run-steps-count', '0');
@@ -4125,15 +4125,40 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
       document.querySelector('#run-steps button').click();
       return window.app.engine.running && window.app._runTarget === from + 4;
     });
-    await page.waitForTimeout(900);
-    runN.liveStopped = await page.evaluate(() =>
-      !window.app.engine.running && window.app.engine.step === window.smokeTarget);
+    await page.waitForFunction(() => !window.app.engine.running, null, { timeout: 10000 });
+    runN.liveStopped = await page.evaluate(() => window.app.engine.step === window.smokeTarget);
   }
   await page.evaluate(() => { document.getElementById('btn-reset').click(); window.smokeSpeed(2); window.app._clearAll(); window.app._resetHistory(); });
   if (runN.opened && runN.step === 6 && !runN.running && runN.label === 'Run' && runN.shut && runN.status === ''
       && runN.free && runN.zeroRefused && runN.live && runN.liveStopped)
     ok('run N steps: stops exactly on target, survives a speed change, leaves plain Run unlimited');
   else fail('run N steps: ' + JSON.stringify(runN));
+
+  // A long formula or a list of in-scope names must wrap inside the panel. The
+  // name chips had no break between them, so the panel scrolled sideways.
+  const panelFit = await page.evaluate(() => {
+    const app = window.app, d = app.diagram;
+    app._clearAll(); app._resetHistory(); app._closeFeature();
+    const names = ['base_income', 'growth_rate', 'market_saturation', 'tax', 'x'.repeat(60)];
+    names.forEach((k, i) => { d.params[k] = i; });
+    const r = d.addNode(new MNode(NodeType.REGISTER, 300, 300));
+    r.label = 'L'.repeat(60);
+    r.formula = names.join('+') + '+' + 'u'.repeat(60);
+    app._onSelect(r.id, 'node');
+    const c = document.getElementById('props-content');
+    const edge = c.getBoundingClientRect().right;
+    const out = [...c.querySelectorAll('.formula-hint code, .hero-card-sub, .formula-unknown, .props-title')]
+      .filter(e => e.getBoundingClientRect().right > edge || e.scrollWidth > e.clientWidth + 1 && e.clientWidth)
+      .map(e => e.className || e.textContent);
+    const tops = [...c.querySelectorAll('.formula-hint code')].map(e => e.offsetTop);
+    const res = { width: c.clientWidth, scroll: c.scrollWidth, out, chips: tops.length, rows: new Set(tops).size };
+    app._clearAll(); app._resetHistory();
+    return res;
+  });
+  if (panelFit.scroll === panelFit.width && !panelFit.out.length && panelFit.chips === 6
+      && panelFit.rows > 1 && panelFit.rows < 6)
+    ok('formula panel: long formulas and in-scope names wrap inside the panel');
+  else fail('formula panel fit: ' + JSON.stringify(panelFit));
 
   // #48: a mixin reusing a method name already on App must fail at load,
   // not silently replace the other definition.
