@@ -148,6 +148,22 @@ select {
   white-space: nowrap; /* growing step numbers must widen the chip, not wrap inside it */
 }
 
+#step-counter.tb-chip { cursor: pointer; }
+#step-counter.tb-chip:hover { border-color: var(--accent); }
+#run-steps {
+  position: fixed; margin: 0; inset: auto; width: 260px; padding: 12px;
+  background: var(--panel); color: var(--text);
+  border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 4px 16px rgba(0,0,0,0.4);
+}
+#run-steps form { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+#run-steps label { white-space: nowrap; }
+#run-steps input {
+  flex: 1; min-width: 0; min-height: 32px; padding: 0 8px; font-family: var(--mono);
+  background: var(--canvas); color: var(--text-bright);
+  border: 1px solid var(--border); border-radius: 7px; color-scheme: dark;
+}
+
 /* A pill over the canvas, not a toolbar item: its text comes and goes with the
    run, and in the flow it wrapped the toolbar and moved the canvas. */
 #sim-status {
@@ -1436,6 +1452,7 @@ input[type="range"] {
   #btn-run { min-height: 44px; min-width: 88px; font-size: 14px; }
   #btn-step { min-height: 44px; }
   #step-counter.tb-chip { height: 44px; border-radius: 9px; }
+  #run-steps input, #run-steps .btn { min-height: 44px; }
   #btn-mobile-menu { width: 44px; min-height: 44px; margin-left: auto; flex-shrink: 0; }
 
   /* No palette on the left here, so the status pill sits at the edge (17a). */
