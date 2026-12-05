@@ -197,8 +197,8 @@ body.embed #sim-status { left: 12px; }
 }
 
 /* Edge fades that mark the items hidden past the fold. Shared by both vertical
-   rails: the tool palette here and the Setup rail on the right, which clips
-   Loops and Watch as soon as the timeline drawer opens. Both fades are sticky
+   rails: the tool palette here and the Setup rail on the right, both of which
+   run past the fold on a short window. Both fades are sticky
    flex items pulled back by a negative margin, so they float over the strip
    without taking space, and app.js toggles each as the scroll position changes.
    The bottom one carries a caret because "there is more below" is the discovery
@@ -272,6 +272,9 @@ body.embed #sim-status { left: 12px; }
 }
 
 /* ── Canvas ── */
+/* Canvas over the timeline drawer. The drawer lives in this column, not under
+   all of #main, so opening it costs the canvas height and nothing else. */
+#stage { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
 #canvas-wrap { flex: 1; position: relative; overflow: hidden; }
 #canvas { width: 100%; height: 100%; display: block; touch-action: none; }
 #canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
@@ -1462,7 +1465,7 @@ input[type="range"] {
 
   /* Canvas on top, palette as a horizontally scrolling bottom bar. */
   #main { flex-direction: column; }
-  #canvas-wrap { order: 1; }
+  #stage { order: 1; }
   #diagram-rail { display: none; }
   #props-panel { order: 3; }
   #palette {

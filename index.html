@@ -298,15 +298,43 @@
       </div>
     </aside>
 
-    <!-- Canvas -->
-    <div id="canvas-wrap">
-      <svg id="canvas" role="application" aria-label="Diagram editing canvas" tabindex="0"></svg>
-      <!-- Keyboard selection moves inside the SVG, so DOM focus never leaves the
-           canvas and a screen reader has nothing to announce. Tab and Shift+Tab
-           write what they landed on here instead. -->
-      <div id="canvas-live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
-      <div id="minimap" class="hidden" aria-hidden="true">
-        <canvas id="minimap-canvas"></canvas>
+    <!-- Canvas, with the timeline drawer under it only, so opening the
+         drawer leaves the palette and the side panels their full height. -->
+    <div id="stage">
+      <div id="canvas-wrap">
+        <svg id="canvas" role="application" aria-label="Diagram editing canvas" tabindex="0"></svg>
+        <!-- Keyboard selection moves inside the SVG, so DOM focus never leaves the
+             canvas and a screen reader has nothing to announce. Tab and Shift+Tab
+             write what they landed on here instead. -->
+        <div id="canvas-live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+        <div id="minimap" class="hidden" aria-hidden="true">
+          <canvas id="minimap-canvas"></canvas>
+        </div>
+      </div>
+
+      <!-- Timeline chart (toggle) -->
+      <div id="timeline" class="hidden">
+        <div id="tl-resize" title="Drag to resize"></div>
+        <div class="timeline-head">
+          <span class="timeline-title">Timeline</span>
+          <div id="tl-legend" class="tl-legend"></div>
+          <select id="tl-scale" class="tl-scale" title="Y-axis scale" aria-label="Y-axis scale">
+            <option value="linear">Linear</option>
+            <option value="log">Log</option>
+            <option value="norm">Normalized</option>
+          </select>
+          <span id="tl-compare-info" class="tl-compare-info hidden"></span>
+          <button class="btn hidden" id="tl-compare-clear" title="Clear comparison (or click the chart, or press Esc)"><i class="fa-solid fa-xmark" aria-hidden="true"></i> Clear</button>
+          <button class="btn" data-kb-article="timeline" title="Learn about the timeline chart in the guide" aria-label="Learn about the timeline chart"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></button>
+          <button class="btn" id="tl-close" title="Hide timeline" aria-label="Hide timeline"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        </div>
+        <canvas id="timeline-canvas"></canvas>
+        <div id="tl-scrub">
+          <button class="btn" id="tl-play" title="Replay the run" aria-label="Replay the run" disabled><i class="fa-solid fa-play" aria-hidden="true"></i></button>
+          <input type="range" id="tl-range" min="0" max="0" value="0" step="1" aria-label="Scrub through run history" disabled>
+          <span id="tl-scrub-label" class="tb-chip">Live</span>
+          <button class="btn hidden" id="tl-live" title="Return to the live state" disabled>Back to live</button>
+        </div>
       </div>
     </div>
 
@@ -359,31 +387,6 @@
       </button>
     </nav>
 
-  </div>
-
-  <!-- Timeline chart (toggle) -->
-  <div id="timeline" class="hidden">
-    <div id="tl-resize" title="Drag to resize"></div>
-    <div class="timeline-head">
-      <span class="timeline-title">Timeline</span>
-      <div id="tl-legend" class="tl-legend"></div>
-      <select id="tl-scale" class="tl-scale" title="Y-axis scale" aria-label="Y-axis scale">
-        <option value="linear">Linear</option>
-        <option value="log">Log</option>
-        <option value="norm">Normalized</option>
-      </select>
-      <span id="tl-compare-info" class="tl-compare-info hidden"></span>
-      <button class="btn hidden" id="tl-compare-clear" title="Clear comparison (or click the chart, or press Esc)"><i class="fa-solid fa-xmark" aria-hidden="true"></i> Clear</button>
-      <button class="btn" data-kb-article="timeline" title="Learn about the timeline chart in the guide" aria-label="Learn about the timeline chart"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></button>
-      <button class="btn" id="tl-close" title="Hide timeline" aria-label="Hide timeline"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
-    </div>
-    <canvas id="timeline-canvas"></canvas>
-    <div id="tl-scrub">
-      <button class="btn" id="tl-play" title="Replay the run" aria-label="Replay the run" disabled><i class="fa-solid fa-play" aria-hidden="true"></i></button>
-      <input type="range" id="tl-range" min="0" max="0" value="0" step="1" aria-label="Scrub through run history" disabled>
-      <span id="tl-scrub-label" class="tb-chip">Live</span>
-      <button class="btn hidden" id="tl-live" title="Return to the live state" disabled>Back to live</button>
-    </div>
   </div>
 </div>
 
