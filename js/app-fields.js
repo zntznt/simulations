@@ -473,14 +473,19 @@ class AppFields {
   // Show a register's new value while its formula is being edited. Only at rest:
   // the first step re-evaluates everything anyway, so this cannot change a run,
   // and a mid-run value is the one the last step really used. A formula that
-  // rolls randomness must not move a seeded stream.
+  // rolls randomness must not move a seeded stream. Returns true when a
+  // register's value changed, so callers know the canvas needs a render.
   _refreshRegistersAtRest() {
-    if (this.engine.step > 0) return;
+    if (this.engine.step > 0) return false;
+    const regs = [...this.diagram.nodes.values()].filter(n => n.type === NodeType.REGISTER);
+    if (!regs.length) return false;
+    const before = regs.map(n => n.value);
     const rng = SimRandom.getState();
     try {
       this.engine._updateVariables();
       this.engine._evalRegisters();
     } finally { SimRandom.setState(rng); }
+    return regs.some((n, i) => n.value !== before[i]);
   }
 
   // The header names the selected element; its label field edits that name live.

@@ -749,6 +749,9 @@ class App {
     this._persistAutosave();
     // Mark any open MC results as potentially stale since the diagram changed.
     this._markMCStale();
+    // Any edit may change what a register's formula reads (a parameter, a
+    // variable, a connection into it), so show its new value at rest.
+    if (this._refreshRegistersAtRest()) this.renderer.render();
     // A structural edit may satisfy the current tour step (placed a node / drew
     // a connection).
     this._tourCheck();
@@ -1556,10 +1559,24 @@ _scrollRails() {
     // Run N steps, from the step counter. The target is a step number rather
     // than a countdown in the engine, so a speed change (stop + run) keeps it.
     const runSteps = document.getElementById('run-steps');
+    const speedEl = document.getElementById('sim-speed');
     runSteps.addEventListener('beforetoggle', () => {
       const r = document.getElementById('step-counter').getBoundingClientRect();
       runSteps.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 268))}px`;
       runSteps.style.top = `${r.bottom + 8}px`;
+    });
+    // The popover's speed row (phones only) drives the toolbar slider, so one
+    // handler owns speed changes.
+    const runSpeed = document.getElementById('run-speed');
+    runSteps.addEventListener('toggle', (e) => {
+      if (e.newState !== 'open') return;
+      runSpeed.value = speedEl.value;
+      document.getElementById('run-speed-label').textContent = `${speedEl.value}×`;
+    });
+    runSpeed.addEventListener('input', () => {
+      speedEl.value = runSpeed.value;
+      speedEl.dispatchEvent(new Event('input'));
+      document.getElementById('run-speed-label').textContent = `${speedEl.value}×`;
     });
     runSteps.querySelector('form').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -1596,7 +1613,6 @@ _scrollRails() {
     document.getElementById('tl-play').addEventListener('click', () => this._toggleScrubPlay());
     document.getElementById('tl-live').addEventListener('click', () => this._exitScrub());
 
-    const speedEl = document.getElementById('sim-speed');
     speedEl.addEventListener('input', () => {
       this.engine.speed = parseFloat(speedEl.value);
       document.getElementById('speed-label').textContent = `${speedEl.value}×`;

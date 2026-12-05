@@ -47,6 +47,11 @@
           <input type="number" id="run-steps-count" min="1" max="100000" value="20" required autofocus>
           <button class="btn btn-primary">Run</button>
         </form>
+        <div class="run-speed-row">
+          <label for="run-speed">Speed</label>
+          <input type="range" id="run-speed" min="0.25" max="10" step="0.25" value="2">
+          <span id="run-speed-label">2×</span>
+        </div>
       </div>
       <span id="sim-status" role="status"></span>
     </div>

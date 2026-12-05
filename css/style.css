@@ -144,8 +144,11 @@ select {
   display: inline-flex; align-items: center; justify-content: center; height: 32px;
   font-family: var(--mono); font-size: 12px; color: var(--text-bright);
   background: var(--panel2); border: 1px solid var(--border);
-  border-radius: 7px; padding: 0 12px; min-width: 76px; text-align: center;
+  border-radius: 7px; padding: 0 12px; text-align: center;
   white-space: nowrap; /* growing step numbers must widen the chip, not wrap inside it */
+  /* Room for "Step 99999" from the start. A chip that grew with the run pushed
+     the toolbar onto a second row mid-run near its wrap point, moving the canvas. */
+  min-width: calc(10ch + 26px);
 }
 
 #step-counter.tb-chip { cursor: pointer; }
@@ -158,6 +161,10 @@ select {
 }
 #run-steps form { display: flex; align-items: center; gap: 8px; font-size: 12px; }
 #run-steps label { white-space: nowrap; }
+/* Phones hide the toolbar's speed slider, so the popover carries one there. */
+#run-steps .run-speed-row { display: none; }
+#run-steps input[type="range"] { padding: 0; background: none; border: none; accent-color: var(--accent); }
+#run-speed-label { font-family: var(--mono); min-width: 5ch; text-align: right; }
 #run-steps input {
   flex: 1; min-width: 0; min-height: 32px; padding: 0 8px; font-family: var(--mono);
   background: var(--canvas); color: var(--text-bright);
@@ -1458,6 +1465,7 @@ input[type="range"] {
   #btn-step { min-height: 44px; }
   #step-counter.tb-chip { height: 44px; border-radius: 9px; }
   #run-steps input, #run-steps .btn { min-height: 44px; }
+  #run-steps .run-speed-row { display: flex; margin-top: 10px; }
   #btn-mobile-menu { width: 44px; min-height: 44px; margin-left: auto; flex-shrink: 0; }
 
   /* No palette on the left here, so the status pill sits at the edge (17a). */

@@ -707,6 +707,7 @@ class AppProps {
       vi.addEventListener('input', () => {
         const n = parseFloat(vi.value);
         if (isFinite(n)) params[key] = n;
+        if (this._refreshRegistersAtRest()) this.renderer.render();
       });
       const delBtn = document.createElement('button');
       delBtn.appendChild(this._faIcon('xmark'));

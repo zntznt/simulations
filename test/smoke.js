@@ -2926,6 +2926,53 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ok('embed code: an iframe that opens the diagram in embed mode and plays');
   else fail('embed code: ' + JSON.stringify(embedPlay));
 
+  // The step counter grows with the run. Near the toolbar's wrap point a wider
+  // number pushed it onto a second row mid-run, which moved the canvas, so the
+  // chip reserves room for five digits.
+  const counterWrap = await (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1355, height: 800 } });
+    const cp = await ctx.newPage();
+    await cp.addInitScript(() => { try { localStorage.setItem('sim_seen_welcome', '1'); } catch (e) {} });
+    await cp.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
+    await cp.goto(URL, { waitUntil: 'networkidle' });
+    const r = await cp.evaluate(() => {
+      const chip = document.getElementById('step-counter'), bar = document.getElementById('topbar');
+      const out = [];
+      for (const t of ['Step 0', 'Step 99999']) {
+        chip.textContent = t;
+        out.push({ w: Math.round(chip.getBoundingClientRect().width), h: bar.offsetHeight });
+      }
+      return out;
+    });
+    // Phones hide the toolbar's speed slider; the step counter's popover
+    // carries one there, driving the same control.
+    const speed = async () => {
+      await cp.click('#step-counter');
+      const shown = await cp.isVisible('#run-speed');
+      let set = null;
+      if (shown) {
+        await cp.fill('#run-speed', '5');
+        set = await cp.evaluate(() => ({ engine: window.app.engine.speed, slider: document.getElementById('sim-speed').value,
+          label: document.getElementById('run-speed-label').textContent }));
+      }
+      await cp.keyboard.press('Escape');
+      return { shown, set };
+    };
+    const desk = await speed();
+    await cp.setViewportSize({ width: 390, height: 844 });
+    const phone = await speed();
+    await ctx.close();
+    return { r, desk, phone };
+  })();
+  const cw = counterWrap.r;
+  if (cw[0].w === cw[1].w && cw[0].h === cw[1].h)
+    ok('the step counter keeps its width up to five digits, so the toolbar never re-wraps mid-run');
+  else fail('step counter width: ' + JSON.stringify(cw));
+  const ps = counterWrap.phone.set;
+  if (!counterWrap.desk.shown && counterWrap.phone.shown && ps && ps.engine === 5 && ps.slider === '5' && ps.label === '5×')
+    ok('on a phone the step counter popover sets the simulation speed');
+  else fail('phone speed: ' + JSON.stringify(counterWrap));
+
   // The timeline drawer sits under the canvas only. Spanning the whole window,
   // it took 200px off the palette and the Setup rail, which at 1366x768 hid
   // half the tools below the fold.
@@ -4073,6 +4120,19 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     await field('Formula');
     await p.keyboard.type('k*4');
     out.register = [await read('#props-hero-value'), await read('#props-hero-sub')];
+    // Editing a parameter the formula reads must move the register on the
+    // canvas too: live while typing, and on a delete that goes through _commit.
+    const regId = await p.evaluate(() => window.app._selectedId);
+    const onCanvas = () => p.evaluate(id => ({
+      value: window.app.diagram.nodes.get(id).value,
+      text: document.querySelector(`#canvas [data-id="${id}"]`).textContent,
+    }), regId);
+    await p.evaluate(() => window.app._toggleFeature('params'));
+    await p.fill('#props-content input[aria-label="Value of k"]', '5');
+    out.paramLive = await onCanvas();
+    await p.click('#props-content button[aria-label="Delete parameter"]');
+    out.paramGone = await onCanvas();
+    await p.evaluate(id => { window.app._toggleFeature('params'); window.app._onSelect(id, 'node'); }, regId);
     // Previewing a random formula must not move a seeded stream.
     out.rng = await p.evaluate(() => {
       SimRandom.seed('x');
@@ -4108,8 +4168,10 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   else fail('shared link welcome: ' + JSON.stringify(small.share));
   if (small.canvas[0] === small.canvas[1] && small.canvas[2]) ok('running at 1400px keeps the canvas where it was');
   else fail('toolbar wrap: ' + JSON.stringify(small.canvas));
-  if (small.title === 'Forge' && small.held && small.register.join() === '12,ƒx k*4' && small.rng)
-    ok('properties readouts follow edits: title, held inputs, register value and formula');
+  if (small.title === 'Forge' && small.held && small.register.join() === '12,ƒx k*4' && small.rng
+    && small.paramLive.value === 20 && small.paramLive.text.includes('ƒx 20')
+    && small.paramGone.value === 0 && small.paramGone.text.includes('ƒx 0'))
+    ok('properties readouts follow edits: title, held inputs, register value and formula, and parameter edits reach the canvas');
   else fail('stale readouts: ' + JSON.stringify(small));
   if (small.tour.join() === '3,4,smoke-field') ok('tour rate step advances as the rate is typed, not while it is empty');
   else fail('tour rate: ' + JSON.stringify(small.tour));
