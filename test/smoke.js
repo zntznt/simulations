@@ -68,8 +68,12 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     conn.rate = 5; t._commit();
     const s5 = { c: count(), run: /Run/.test(text()) };
 
-    // Running advances onto the click-through hand-off cards.
+    // Running advances onto a card that leaves the run in view: the Library
+    // waits for Next instead of opening over the canvas the visitor just started.
     t.engine.doStep();
+    const libOpen = () => !document.getElementById('lib-overlay').classList.contains('hidden');
+    const i0 = { c: count(), watch: /Next/.test(text()), next: nextShown(), libClosed: !libOpen() };
+    document.getElementById('tour-next').click();
     const i1 = { c: count(), lib: /Library/.test(text()), next: nextShown() };
     document.getElementById('tour-next').click();
     const i2 = { c: count(), rail: /Parameters/.test(text()) && /Variables/.test(text()) };
@@ -85,7 +89,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     document.getElementById('tour-next').click();
     const ended = t._tour === null && document.getElementById('tour').classList.contains('hidden');
     const flag = localStorage.getItem('sim_seen_tour');
-    return { visible, spotOn, s1, s2, s3, s4, s5, i1, i2, i3, sFinal, ended, flag };
+    return { visible, spotOn, s1, s2, s3, s4, s5, i0, i1, i2, i3, sFinal, ended, flag };
   });
   const tourOk = tour.visible && tour.spotOn
     && tour.s1.c === 'Step 1 of 5' && tour.s1.src
@@ -93,12 +97,13 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     && tour.s3.c === 'Step 3 of 5' && tour.s3.conn
     && tour.s4.c === 'Step 4 of 5' && tour.s4.rate
     && tour.s5.c === 'Step 5 of 5' && tour.s5.run
+    && tour.i0.c === 'Next steps' && tour.i0.watch && tour.i0.next && tour.i0.libClosed
     && tour.i1.c === 'Next steps' && tour.i1.lib && tour.i1.next
     && tour.i2.c === 'Next steps' && tour.i2.rail
     && tour.i3.c === 'Next steps' && tour.i3.batch
     && tour.sFinal.c === 'All set' && tour.sFinal.finish && tour.sFinal.skipHidden
     && tour.ended && tour.flag === '1';
-  if (tourOk) ok('tour: place→connect→rate→Run, then Library/rail/Batch hand-off cards, then finish');
+  if (tourOk) ok('tour: place→connect→rate→Run, a pause to watch it, then Library/rail/Batch hand-off cards, then finish');
   else fail('tour: ' + JSON.stringify(tour));
 
   // Each hand-off card opens the place it describes, and leaving the card, by
@@ -120,6 +125,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
       const c = t.diagram.addConnection(new MConnection(s.id, p.id)); t._commit();
       c.rate = 5; t._commit();
       t.engine.doStep();
+      next(); // past the card that lets the run play
     };
 
     t._libTab = 'mine';
@@ -180,6 +186,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
       const c = t.diagram.addConnection(new MConnection(s.id, p.id)); t._commit();
       c.rate = 5; t._commit();
       t.engine.doStep();
+      document.getElementById('tour-next').click(); // past the card that lets the run play
       document.getElementById('tour-next').click();
       await new Promise(res => setTimeout(res, 900));
       const panel = document.getElementById('props-panel').getBoundingClientRect();
@@ -2918,6 +2925,42 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   if (embedPlay.iframe && embedPlay.embed && embedPlay.nodes === 2 && embedPlay.running)
     ok('embed code: an iframe that opens the diagram in embed mode and plays');
   else fail('embed code: ' + JSON.stringify(embedPlay));
+
+  // The timeline drawer sits under the canvas only. Spanning the whole window,
+  // it took 200px off the palette and the Setup rail, which at 1366x768 hid
+  // half the tools below the fold.
+  const tlLayout = await (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 768 } });
+    const tp = await ctx.newPage();
+    await tp.addInitScript(() => { try { localStorage.setItem('sim_seen_welcome', '1'); } catch (e) {} });
+    await tp.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
+    await tp.goto(URL, { waitUntil: 'networkidle' });
+    const measure = () => tp.evaluate(() => {
+      const h = id => Math.round(document.getElementById(id).getBoundingClientRect().height);
+      const c = document.getElementById('canvas-wrap').getBoundingClientRect();
+      const t = document.getElementById('timeline').getBoundingClientRect();
+      return { palette: h('palette'), rail: h('diagram-rail'), props: h('props-panel'), canvas: Math.round(c.height),
+        under: Math.abs(t.top - c.bottom) <= 1 && Math.abs(t.left - c.left) <= 1 && Math.abs(t.width - c.width) <= 1 };
+    });
+    const closed = await measure();
+    await tp.evaluate(() => document.getElementById('btn-timeline').click());
+    await tp.waitForFunction(() => !document.getElementById('timeline').classList.contains('hidden'));
+    const open = await measure();
+    // On a phone the tool strip sits under the drawer; a toast must clear both.
+    await tp.setViewportSize({ width: 390, height: 844 });
+    const toast = await tp.evaluate(async () => {
+      window.app._toast('Saved');
+      await new Promise(res => setTimeout(res, 400));
+      const t = document.getElementById('app-toast').getBoundingClientRect();
+      return Math.round(t.bottom) <= Math.round(document.getElementById('timeline').getBoundingClientRect().top);
+    });
+    await ctx.close();
+    return { closed, open, toast };
+  })();
+  if (tlLayout.open.palette === tlLayout.closed.palette && tlLayout.open.rail === tlLayout.closed.rail
+    && tlLayout.open.props === tlLayout.closed.props && tlLayout.open.canvas < tlLayout.closed.canvas && tlLayout.open.under && tlLayout.toast)
+    ok('the timeline opens under the canvas, leaves the palette, rail and panel their full height, and toasts clear it');
+  else fail('timeline layout: ' + JSON.stringify(tlLayout));
 
   // Animation layer: cleanup runs from requestAnimationFrame, which a browser
   // suspends in a hidden tab while the setInterval driving the run keeps going,

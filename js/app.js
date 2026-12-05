@@ -305,10 +305,17 @@ class App {
       // ── Hand-off: show where the real power lives, so a "graduate" doesn't exit
       //    onto a blank canvas with no map. Click-through (info) cards, each of
       //    which opens its destination and returns a cleanup (see _enterStep).
+      // The run just started, so let it play: the Library card would open its
+      // modal over the canvas on the very first tick.
+      {
+        target: '#canvas-wrap',
+        info: true,
+        text: 'That\'s the loop: <b>place → connect → set a rate → Run</b>. Watch the Pool fill, then press <b>Next</b> to see where to go from here.',
+      },
       {
         target: '#lib-modal',
         info: true,
-        text: 'That\'s the loop: <b>place → connect → set a rate → Run</b>. Now the payoff. This is the <b>Library</b>, full of ready-made economies (try <b>F2P Mobile Economy</b>) you can open and pull apart.',
+        text: 'This is the <b>Library</b>, full of ready-made economies (try <b>F2P Mobile Economy</b>) you can open and pull apart.',
         enter: () => {
           const tab = this._libTab;
           this._libTab = 'templates';
@@ -1514,7 +1521,8 @@ _scrollRails() {
     // Sit above the timeline panel when it's open so the toast doesn't cover
     // the chart's x-axis; '' falls back to the stylesheet's bottom: 24px.
     const tl = document.getElementById('timeline');
-    t.style.bottom = (tl && !tl.classList.contains('hidden')) ? `${tl.offsetHeight + 12}px` : '';
+    // Measured from its top edge: on a phone the tool strip sits below it.
+    t.style.bottom = (tl && !tl.classList.contains('hidden')) ? `${innerHeight - tl.getBoundingClientRect().top + 12}px` : '';
     t.classList.add('show');
     clearTimeout(this._toastTimer);
     this._toastTimer = setTimeout(() => t.classList.remove('show'), Math.max(3000, msg.length * 60));
