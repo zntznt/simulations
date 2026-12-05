@@ -339,7 +339,7 @@ class App {
         text: 'Balancing an economy? <b>Batch (Monte Carlo)</b> runs your model hundreds of times and shows the spread of outcomes, the fastest way to tune a curve. Find it under <b>Analysis</b>.',
         enter: () => {
           this._openMonteCarlo();
-          return () => { this._mcCancel = true; this._hideModal('mc-overlay'); };
+          return () => this._hideModal('mc-overlay');
         },
       },
       {
@@ -1300,6 +1300,9 @@ _scrollRails() {
 
   _hideModal(overlayId) {
     document.getElementById(overlayId).classList.add('hidden');
+    // Closing the analysis dialog by any route (button, backdrop, Escape)
+    // cancels its batch: nothing outside the dialog shows one is running.
+    if (overlayId === 'mc-overlay') this._mcCancel = true;
     this._positionTour(); // A tour card may be spotlighting this dialog.
     const back = this._modalReturnFocus;
     this._modalReturnFocus = null;
@@ -1882,8 +1885,13 @@ _scrollRails() {
 
     // Monte Carlo batch runs
     document.getElementById('btn-batch').addEventListener('click', () => this._openMonteCarlo());
-    const closeMC = () => { this._mcCancel = true; this._hideModal('mc-overlay'); };
+    const closeMC = () => this._hideModal('mc-overlay');
     document.getElementById('mc-close').addEventListener('click', closeMC);
+    // No parameters: take the user to where they are defined.
+    document.querySelector('#mc-param-hint button').addEventListener('click', () => {
+      closeMC();
+      if (this._activeFeature !== 'params') this._toggleFeature('params');
+    });
     document.getElementById('mc-overlay').addEventListener('click', (e) => {
       if (e.target.id === 'mc-overlay') closeMC();
     });
