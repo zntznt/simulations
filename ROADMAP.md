@@ -306,6 +306,28 @@ knowledge) drove the real app and reported friction. Fixes that shipped from it:
         lists all nine node types, and connections show their configured rate
         at rest — `renderer.js` ~L1163 — not only the flow badge while running.)_
 
+## ✅ Second usability pass: building and editing
+
+A second pass drove the live app through building, editing and running a model
+on desktop and phone widths. Fifteen findings, all fixed (PRs #89 to #95):
+
+- [x] **Properties panel.** Name fields keep focus while typing; formulas
+      warn about names that are not defined; the title, held inputs and
+      register values follow edits; long formulas, names and in-scope chips
+      wrap inside the panel.
+- [x] **Registers at rest.** Editing a parameter a register reads updates its
+      canvas value at step 0, live while typing.
+- [x] **Run exactly N steps.** The step counter opens a popover that runs a
+      set number of steps; on phones it also carries the speed slider.
+- [x] **Toolbar and layout.** The run status is a pill over the canvas, the
+      step counter reserves room for five digits so the toolbar never re-wraps
+      mid-run, the timeline drawer sits under the canvas only, and on phones a
+      long step counter truncates instead of pushing the menu off screen.
+- [x] **Tour.** The rate step advances as it is typed, and after Run a card
+      lets the run play before the Library opens.
+- [x] **Shared links** no longer open under the welcome; the **Analysis menu**
+      names sweep and sensitivity.
+
 ## ✅ Sensitivity analysis
 
 - [x] **Parameter sensitivity heatmap.** From the Monte Carlo modal, "Run
