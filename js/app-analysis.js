@@ -19,6 +19,7 @@ class AppAnalysis {
     const sel = document.getElementById('mc-sweep-param');
     sel.innerHTML = '';
     const names = Object.keys(this.diagram.params || {});
+    document.getElementById('mc-param-hint').classList.toggle('hidden', names.length > 0);
     if (!names.length) {
       sel.appendChild(new Option('(no parameters)', ''));
       sel.disabled = true;
@@ -56,6 +57,17 @@ class AppAnalysis {
     const to = cur === 0 ? 1 : round(cur * 1.5);
     document.getElementById('mc-sweep-from').value = from;
     document.getElementById('mc-sweep-to').value = to;
+  }
+
+  // Read a numeric field, clamp it to the range the runner accepts, and write
+  // the value actually used back into the field. Out-of-range or empty input
+  // used to be replaced silently while the field kept showing it.
+  _mcNum(id, min, max, fallback, int = true) {
+    const el = document.getElementById(id);
+    let v = int ? parseInt(el.value, 10) : parseFloat(el.value);
+    v = isFinite(v) ? Math.max(min, Math.min(max, v)) : fallback;
+    el.value = v;
+    return v;
   }
 
   _mcSeed() {
@@ -112,8 +124,8 @@ class AppAnalysis {
   }
 
   async _runMonteCarlo() {
-    const runs = Math.max(1, Math.min(5000, parseInt(document.getElementById('mc-runs').value) || 100));
-    const steps = Math.max(1, Math.min(5000, parseInt(document.getElementById('mc-steps').value) || 200));
+    const runs = this._mcNum('mc-runs', 1, 5000, 100);
+    const steps = this._mcNum('mc-steps', 1, 5000, 200);
     const out = document.getElementById('mc-results');
     if (this._mcBusy) return;
     this._mcBusy = true;
@@ -127,6 +139,11 @@ class AppAnalysis {
         onProgress: (done, total) => this._mcSetProgress(out, `Running… ${done} / ${total}`, done, total),
       });
       if (!res) { out.innerHTML = '<p class="mc-empty">Cancelled.</p>'; return; }
+      if (!res.nodes.length) {
+        out.innerHTML = '<p class="mc-empty">This diagram has no nodes that hold a value, so there is '
+          + 'nothing to measure. Add a pool, then run the batch again.</p>';
+        return;
+      }
       const ms = Math.round(performance.now() - t0);
       this._mcLast = res;
 
@@ -150,7 +167,7 @@ class AppAnalysis {
           + 'a probabilistic gate, or a random variable to see a distribution.</p>';
       }
 
-      html += '<table><thead><tr><th>Node</th><th>distribution</th><th>mean</th><th>min</th>'
+      html += '<div class="mc-table-wrap"><table><thead><tr><th>Node</th><th>distribution</th><th>mean</th><th>min</th>'
         + '<th>p10</th><th>p50</th><th>p90</th><th>max</th></tr></thead><tbody>';
       for (const n of res.nodes) {
         // Mini histogram of final values across all runs: where did this node
@@ -167,7 +184,7 @@ class AppAnalysis {
           + `<td>${n.mean}</td><td>${n.min}</td><td>${n.p10}</td>`
           + `<td>${n.p50}</td><td>${n.p90}</td><td>${n.max}</td></tr>`;
       }
-      html += '</tbody></table>';
+      html += '</tbody></table></div>';
       html += '<p class="mc-actions"><button class="btn" id="mc-export-raw">'
         + '<i class="fa-solid fa-download" aria-hidden="true"></i> Export raw results (CSV)</button></p>';
       out.innerHTML = html;
@@ -223,12 +240,17 @@ class AppAnalysis {
   async _runSweep() {
     const name = document.getElementById('mc-sweep-param').value;
     if (!name) return;
-    const runs = Math.max(1, Math.min(1000, parseInt(document.getElementById('mc-runs').value) || 100));
-    const steps = Math.max(1, Math.min(5000, parseInt(document.getElementById('mc-steps').value) || 200));
-    const from = parseFloat(document.getElementById('mc-sweep-from').value) || 0;
-    const to = parseFloat(document.getElementById('mc-sweep-to').value) || 0;
-    const count = Math.max(2, Math.min(11, parseInt(document.getElementById('mc-sweep-count').value) || 5));
+    const runs = this._mcNum('mc-runs', 1, 1000, 100);
+    const steps = this._mcNum('mc-steps', 1, 5000, 200);
+    const from = this._mcNum('mc-sweep-from', -Infinity, Infinity, 0, false);
+    const to = this._mcNum('mc-sweep-to', -Infinity, Infinity, 0, false);
+    const count = this._mcNum('mc-sweep-count', 2, 11, 5);
     const out = document.getElementById('mc-results');
+    if (from === to) {
+      out.innerHTML = '<p class="mc-empty">Set different "from" and "to" values: a sweep compares '
+        + 'the parameter across a range.</p>';
+      return;
+    }
     if (this._mcBusy) return;
     this._mcBusy = true;
     this._mcBeginProgress(out, 'Sweeping…');
@@ -267,7 +289,7 @@ class AppAnalysis {
       // escapes; this one did not, so a parameter named with an <img onerror>
       // ran the diagram author's script in the app's own origin the moment the
       // reader pressed Run sweep.
-      html += '<table><thead><tr><th>Node</th>'
+      html += '<div class="mc-table-wrap"><table><thead><tr><th>Node</th>'
         + values.map(v => `<th>${this._esc(name)}=${v}</th>`).join('') + '</tr></thead><tbody>';
       for (let n = 0; n < results[0].nodes.length; n++) {
         html += `<tr><td>${this._esc(results[0].nodes[n].label || results[0].nodes[n].type)}</td>`
@@ -277,7 +299,7 @@ class AppAnalysis {
         html += '<tr><td>Goal reached</td>'
           + results.map(r => `<td>${Math.round(r.endedRate * 100)}%</td>`).join('') + '</tr>';
       }
-      html += '</tbody></table>';
+      html += '</tbody></table></div>';
       html += '<p class="mc-actions"><button class="btn" id="mc-export-sweep">'
         + '<i class="fa-solid fa-download" aria-hidden="true"></i> Export sweep (CSV)</button></p>';
       // Stash for export: param name, the swept values, and per-node means.
@@ -319,9 +341,9 @@ class AppAnalysis {
     if (this._mcBusy) return;
     this._mcBusy = true;
 
-    const runs = Math.max(1, Math.min(1000, parseInt(document.getElementById('mc-runs').value) || 100));
-    const steps = Math.max(1, Math.min(5000, parseInt(document.getElementById('mc-steps').value) || 200));
-    const pct = Math.max(1, Math.min(50, parseFloat(document.getElementById('mc-sens-pct').value) || 10));
+    const runs = this._mcNum('mc-runs', 1, 1000, 100);
+    const steps = this._mcNum('mc-steps', 1, 5000, 200);
+    const pct = this._mcNum('mc-sens-pct', 1, 50, 10, false);
     const delta = pct / 100;
     // Common random numbers: a shared seed across baseline/low/high isolates the
     // parameter's effect from sampling noise. Default to a fixed internal seed.
@@ -432,10 +454,19 @@ class AppAnalysis {
       + '<span>same direction</span>'
       + '<span style="margin-left:auto">“n/a” = baseline ≈ 0 (undefined)</span></div>';
 
-    html += '<table class="sens-table"><thead><tr><th>Node</th>'
+    // Rows by their strongest response, so the nodes a knob moves come first.
+    // A node no parameter moves (every cell rounds to 0) is folded into one
+    // line under the table; on F2P that was 11 rows of zeros out of 27. A node
+    // with a zero baseline is all n/a and goes last.
+    const peak = i => Math.max(...matrix.map(col => (col[i] == null || !isFinite(col[i]) ? -1 : Math.abs(col[i]))));
+    const order = nodes.map((_, i) => i).sort((a, b) => peak(b) - peak(a));
+    const moved = order.filter(i => peak(i) < 0 || Math.round(peak(i) * 100) !== 0);
+    const unmoved = order.filter(i => !moved.includes(i));
+
+    html += '<div class="mc-table-wrap"><table class="sens-table"><thead><tr><th>Node</th>'
       + params.map((name, p) => `<th title="mean |elasticity| ${paramScore[p].toFixed(2)}">${esc(name)}</th>`).join('')
       + '</tr></thead><tbody>';
-    for (let i = 0; i < nodes.length; i++) {
+    for (const i of moved) {
       const label = esc(nodes[i].label || nodes[i].type);
       html += `<tr><td title="baseline mean ${baseline[i]}">${label}</td>`;
       for (let p = 0; p < params.length; p++) {
@@ -449,7 +480,11 @@ class AppAnalysis {
       }
       html += '</tr>';
     }
-    html += '</tbody></table>';
+    html += '</tbody></table></div>';
+    if (unmoved.length) {
+      html += `<p class="sens-unaffected">Not moved by any parameter (${unmoved.length}): `
+        + `${unmoved.map(i => esc(nodes[i].label || nodes[i].type)).join(', ')}.</p>`;
+    }
 
     if (skipped && skipped.length) {
       html += `<p class="mc-stale-badge">Skipped (value 0, can’t scale by a percent): `

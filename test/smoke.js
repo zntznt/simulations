@@ -3001,6 +3001,92 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   if (!phoneBar.length) ok('on a phone a long step counter never pushes the menu button off screen');
   else fail('phone topbar: ' + JSON.stringify(phoneBar));
 
+  // Analysis usability pass: Escape cancels a batch like the close button,
+  // result tables scroll inside the dialog, out-of-range inputs show the value
+  // used, sensitivity puts the moved nodes first, a diagram without parameters
+  // says how to add one, and an empty diagram says why there is nothing to show.
+  const analysisUx = await (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const ap = await ctx.newPage();
+    ap.on('pageerror', e => errors.push(String(e)));
+    await ap.addInitScript(() => { try { localStorage.setItem('sim_seen_welcome', '1'); } catch (e) {} });
+    await ap.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
+    await ap.goto(URL, { waitUntil: 'networkidle' });
+    const load = name => ap.evaluate(n => window.app._installTemplate(window.app._templates.find(t => t.name === n)), name);
+    const open = () => ap.evaluate(() => window.app._openMonteCarlo());
+    const idle = () => ap.waitForFunction(() => !window.app._mcBusy, null, { timeout: 60000 });
+    const fits = () => ap.evaluate(() => { const m = document.getElementById('mc-modal'); return m.scrollWidth <= m.clientWidth; });
+    const out = {};
+
+    await load('F2P Mobile Economy'); await open();
+    await ap.fill('#mc-runs', '2000'); await ap.fill('#mc-steps', '500');
+    await ap.click('#mc-run');
+    await ap.waitForFunction(() => window.app._mcBusy);
+    await ap.keyboard.press('Escape');
+    out.escCancels = await ap.waitForFunction(() => !window.app._mcBusy, null, { timeout: 15000 }).then(() => true, () => false);
+    if (!out.escCancels) { await ap.evaluate(() => { window.app._mcCancel = true; }); await idle(); }
+
+    await open();
+    await ap.fill('#mc-runs', '0'); await ap.fill('#mc-steps', '');
+    await ap.click('#mc-run'); await idle();
+    out.inputs = [await ap.inputValue('#mc-runs'), await ap.inputValue('#mc-steps'),
+      /^1 runs × 200 steps/.test(await ap.innerText('#mc-results .mc-summary'))];
+    await ap.fill('#mc-runs', '2'); await ap.fill('#mc-steps', '20'); await ap.fill('#mc-sweep-count', '50');
+    await ap.click('#mc-sweep-run'); await idle();
+    out.count = await ap.inputValue('#mc-sweep-count');
+    await ap.fill('#mc-sweep-from', '3'); await ap.fill('#mc-sweep-to', '3'); await ap.click('#mc-sweep-run');
+    out.sameRange = /different/i.test(await ap.innerText('#mc-results'));
+    await ap.fill('#mc-sweep-to', '30'); await ap.click('#mc-sweep-run'); await idle();
+    out.sweepFits = await fits();
+
+    await ap.click('#mc-sens-run'); await idle();
+    out.sens = await ap.evaluate(() => {
+      const rows = [...document.querySelectorAll('#mc-results .sens-table tbody tr')].map(tr =>
+        [...tr.querySelectorAll('td')].slice(1).map(td => td.textContent));
+      const peak = r => Math.max(...r.map(v => (v === 'n/a' ? -1 : Math.abs(parseFloat(v)))));
+      const peaks = rows.map(peak);
+      return {
+        noZeroRows: rows.every(r => r.some(v => v === 'n/a' || parseFloat(v) !== 0)),
+        sorted: peaks.every((v, i) => i === 0 || v <= peaks[i - 1]),
+        folded: /not moved/i.test(document.querySelector('#mc-results .sens-unaffected')?.textContent || ''),
+      };
+    });
+    await ap.setViewportSize({ width: 390, height: 844 });
+    out.phoneFits = await fits();
+    await ap.setViewportSize({ width: 1440, height: 900 });
+    await ap.evaluate(() => window.app._hideModal('mc-overlay'));
+
+    await load('Service Desk'); await ap.evaluate(() => { window.app.diagram.params = {}; });
+    await open();
+    out.hint = await ap.isVisible('#mc-param-hint');
+    if (out.hint) await ap.click('#mc-param-hint button');
+    out.toParams = await ap.evaluate(() => document.getElementById('mc-overlay').classList.contains('hidden')
+      && window.app._activeFeature === 'params');
+
+    await ap.evaluate(() => window.app._clearAll());
+    await open(); await ap.click('#mc-run'); await idle();
+    out.empty = await ap.evaluate(() => ({ table: !!document.querySelector('#mc-results table'),
+      text: document.getElementById('mc-results').textContent }));
+    await ctx.close();
+    return out;
+  })();
+  {
+    const a = analysisUx;
+    const checks = {
+      escCancels: a.escCancels,
+      inputs: a.inputs[0] === '1' && a.inputs[1] === '200' && a.inputs[2],
+      count: a.count === '11',
+      sameRange: a.sameRange,
+      tablesFit: a.sweepFits && a.phoneFits,
+      sens: a.sens.noZeroRows && a.sens.sorted && a.sens.folded,
+      noParams: a.hint && a.toParams,
+      empty: !a.empty.table && /no nodes/i.test(a.empty.text),
+    };
+    const bad = Object.keys(checks).filter(k => !checks[k]);
+    if (!bad.length) ok('analysis: Escape cancels, tables fit, inputs show what ran, sensitivity sorted, no-parameter and empty hints');
+    else fail('analysis ' + bad.join(', ') + ': ' + JSON.stringify(a));
+  }
+
   // The timeline drawer sits under the canvas only. Spanning the whole window,
   // it took 200px off the palette and the Setup rail, which at 1366x768 hid
   // half the tools below the fold.
