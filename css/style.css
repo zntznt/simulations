@@ -1464,6 +1464,10 @@ input[type="range"] {
   #btn-run { min-height: 44px; min-width: 88px; font-size: 14px; }
   #btn-step { min-height: 44px; }
   #step-counter.tb-chip { height: 44px; border-radius: 9px; }
+  /* The bar does not wrap here, so a long counter ("Step 120 (replay)") gives
+     way with an ellipsis instead of pushing the menu button off the edge. */
+  .sim-controls { min-width: 0; }
+  #step-counter.tb-chip { display: block; overflow: hidden; text-overflow: ellipsis; line-height: 42px; }
   #run-steps input, #run-steps .btn { min-height: 44px; }
   #run-steps .run-speed-row { display: flex; margin-top: 10px; }
   #btn-mobile-menu { width: 44px; min-height: 44px; margin-left: auto; flex-shrink: 0; }
@@ -1578,6 +1582,8 @@ input[type="range"] {
   #topbar { gap: 6px; padding: 4px 8px; }
   #btn-run { min-width: 64px; }
   #step-counter.tb-chip { min-width: 0; padding: 0 8px; }
+  /* The mark is decoration; its 32px is what a five-digit step count needs. */
+  .logo { display: none; }
 }
 
 /* Coarse pointers get 44px-class touch targets even above the breakpoint. */

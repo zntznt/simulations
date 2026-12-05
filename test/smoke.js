@@ -2973,6 +2973,34 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ok('on a phone the step counter popover sets the simulation speed');
   else fail('phone speed: ' + JSON.stringify(counterWrap));
 
+  // On a phone the topbar does not wrap, so a long step counter pushed the menu
+  // button off the right edge: five digits at 320px, and "(replay)" at every
+  // phone width. The menu must stay on screen, and a plain count must not be cut.
+  const phoneBar = await (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 320, height: 700 } });
+    const pp = await ctx.newPage();
+    await pp.addInitScript(() => { try { localStorage.setItem('sim_seen_welcome', '1'); } catch (e) {} });
+    await pp.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
+    await pp.goto(URL, { waitUntil: 'networkidle' });
+    const bad = [];
+    for (const w of [320, 360, 390]) {
+      await pp.setViewportSize({ width: w, height: 700 });
+      for (const t of ['Step 99999', 'Step 99999 (replay)']) {
+        const r = await pp.evaluate(t => {
+          const chip = document.getElementById('step-counter');
+          chip.textContent = t;
+          const menu = document.getElementById('btn-mobile-menu').getBoundingClientRect();
+          return { menuIn: menu.right <= innerWidth, whole: chip.scrollWidth <= chip.clientWidth };
+        }, t);
+        if (!r.menuIn || (!/replay/.test(t) && !r.whole)) bad.push({ w, t, ...r });
+      }
+    }
+    await ctx.close();
+    return bad;
+  })();
+  if (!phoneBar.length) ok('on a phone a long step counter never pushes the menu button off screen');
+  else fail('phone topbar: ' + JSON.stringify(phoneBar));
+
   // The timeline drawer sits under the canvas only. Spanning the whole window,
   // it took 200px off the palette and the Setup rail, which at 1366x768 hid
   // half the tools below the fold.
