@@ -304,17 +304,36 @@ class AppExport {
 
   // ── Shareable URL ───────────────────────────────────────────────────────────
 
-  _encodeDiagram() {
+  // Share links carry the diagram in the hash. #z= is deflate-raw compressed
+  // base64url (about 6x shorter: F2P went from 32 KB to 5 KB, short enough to
+  // survive chat apps and email). #d= is the older plain base64 JSON; it is
+  // still read, and still written where CompressionStream is missing.
+  async _encodeDiagram() {
     const json = JSON.stringify(this.diagram.toJSON());
-    return btoa(unescape(encodeURIComponent(json)));
+    if (typeof CompressionStream === 'undefined') return 'd=' + btoa(unescape(encodeURIComponent(json)));
+    const buf = await new Response(new Blob([json]).stream()
+      .pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer();
+    let bin = '';
+    const bytes = new Uint8Array(buf);
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    return 'z=' + btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   }
 
-  // Parse a diagram out of the current URL hash (#d=…), or null if absent/bad.
-  _decodeDiagram() {
-    const m = location.hash.match(/[#&]d=([^&]+)/);
+  // Is there a share payload in the hash at all (whether or not it decodes)?
+  _hashHasDiagram() { return /[#&][dz]=/.test(location.hash); }
+
+  // Parse a diagram out of the current URL hash (#z=… or #d=…), or null if
+  // absent or damaged (truncated by a chat app, mistyped, ...).
+  async _decodeDiagram() {
+    const m = location.hash.match(/[#&]([dz])=([^&]+)/);
     if (!m) return null;
     try {
-      const json = decodeURIComponent(escape(atob(decodeURIComponent(m[1]))));
+      const raw = decodeURIComponent(m[2]);
+      if (m[1] === 'd') return JSON.parse(decodeURIComponent(escape(atob(raw))));
+      const bin = atob(raw.replace(/-/g, '+').replace(/_/g, '/'));
+      const bytes = Uint8Array.from(bin, ch => ch.charCodeAt(0));
+      const json = await new Response(new Blob([bytes]).stream()
+        .pipeThrough(new DecompressionStream('deflate-raw'))).text();
       return JSON.parse(json);
     } catch { return null; }
   }
@@ -330,19 +349,20 @@ class AppExport {
 
   // An <iframe> for pasting into a web page: the diagram in embed mode
   // (editing chrome hidden), playing on load (?play; delete it to start paused).
-  _embedCode() {
-    const src = location.origin + location.pathname + '?embed&play#d=' + this._encodeDiagram();
+  async _embedCode() {
+    const src = location.origin + location.pathname + '?embed&play#' + await this._encodeDiagram();
     const title = this._esc(this.diagram.meta.name || 'Simulation');
     return `<iframe src="${src.replace(/&/g, '&amp;')}" title="${title}" width="100%" height="480" style="border:0" loading="lazy"></iframe>`;
   }
 
-  _copyEmbedCode() {
-    this._copyText(this._embedCode(), 'Embed code copied to clipboard', 'Copy this embed code:');
+  async _copyEmbedCode() {
+    if (!this.diagram.nodes.size) { this._toast('Nothing to embed yet. Add a node first.'); return; }
+    this._copyText(await this._embedCode(), 'Embed code copied to clipboard', 'Copy this embed code:');
   }
 
-  _shareURL() {
-    const enc = this._encodeDiagram();
-    const url = location.origin + location.pathname + '#d=' + enc;
+  async _shareURL() {
+    if (!this.diagram.nodes.size) { this._toast('Nothing to share yet. Add a node first.'); return; }
+    const url = location.origin + location.pathname + '#' + await this._encodeDiagram();
     this._copyText(url, 'Share link copied to clipboard', 'Copy this share link:');
     // Deliberately NOT written into the address bar. The link goes to the
     // clipboard (or the prompt fallback above), which is how it reaches anyone.

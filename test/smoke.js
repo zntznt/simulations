@@ -1978,18 +1978,20 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   else fail('P3 CSV: ' + JSON.stringify(p3csv));
 
   // P3: shareable URL encode/decode round-trips the diagram.
-  const p3share = await page.evaluate(() => {
+  const p3share = await page.evaluate(async () => {
     window.app._clearAll();
     const d = window.app.diagram;
     d.addNode(new MNode(NodeType.POOL, 100, 100));
     d.addNode(new MNode(NodeType.DRAIN, 300, 100));
-    const enc = window.app._encodeDiagram();
-    location.hash = '#d=' + enc;
-    const decoded = window.app._decodeDiagram();
-    location.hash = '';
-    return { encLen: enc.length, nodes: decoded ? decoded.nodes.length : -1 };
+    const enc = await window.app._encodeDiagram();
+    // replaceState, not location.hash: no hashchange, so the app does not
+    // open the link over the test's diagram.
+    history.replaceState(null, '', '#' + enc);
+    const decoded = await window.app._decodeDiagram();
+    history.replaceState(null, '', location.pathname);
+    return { enc: enc.slice(0, 2), nodes: decoded ? decoded.nodes.length : -1 };
   });
-  if (p3share.encLen > 0 && p3share.nodes === 2)
+  if (p3share.enc === 'z=' && p3share.nodes === 2)
     ok('P3 share: diagram encodes to a URL hash and decodes back');
   else fail('P3 share: ' + JSON.stringify(p3share));
 
@@ -3449,14 +3451,87 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     const asked2 = await sp.evaluate(() => !document.getElementById('guard-overlay').classList.contains('hidden'));
     if (asked2) await sp.click('#guard-confirm');
     await sp.waitForTimeout(150);
-    const accepted = { saved: await savedName(), hash: await sp.evaluate(() => location.hash) };
+    const accepted = { saved: await savedName(), hash: await sp.evaluate(() => location.hash),
+      copy: await sp.evaluate(() => JSON.parse(localStorage.getItem('sim_library') || '[]').map(e => e.name)) };
     await ctx.close();
     return { asked, declined, accepted };
   })();
   if (shareGuard.asked && shareGuard.declined.saved === 'MyWork' && shareGuard.declined.canvas === 'MyWork'
-    && shareGuard.accepted.saved === 'Colleague' && shareGuard.accepted.hash === '')
+    && shareGuard.accepted.saved === 'Colleague' && shareGuard.accepted.hash === ''
+    && shareGuard.accepted.copy.includes('MyWork (before shared link)'))
     ok('security: a share link asks before it replaces the reader\'s saved diagram');
   else fail('share guard: ' + JSON.stringify(shareGuard));
+
+  // Sharing and saving usability: compressed links, a damaged link explains
+  // itself, a link pasted into an open tab loads, Library and component saves
+  // behave, an empty diagram is not shared, and a phone-width embed fits.
+  const shareUx = await (async () => {
+    const ctx = await browser.newContext();
+    const sp = await ctx.newPage();
+    await sp.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
+    await sp.addInitScript(() => { try { localStorage.setItem('sim_seen_welcome', '1'); } catch (e) {} });
+    const toast = () => sp.evaluate(() => document.getElementById('app-toast').textContent);
+    const out = {};
+    await sp.goto(URL + '#z=AAAAnotreallydeflate', { waitUntil: 'networkidle' });
+    await sp.waitForTimeout(200);
+    out.damaged = { toast: /damaged or incomplete/.test(await toast()), hash: await sp.evaluate(() => location.hash) };
+    await sp.evaluate(() => { window.app._clearAll(); window.app._shareURL(); });
+    out.empty = /Nothing to share yet/.test(await toast());
+    const enc = await sp.evaluate(async () => {
+      window.app._installTemplate(window.app._templates.find(t => t.name === 'F2P Mobile Economy'));
+      const e = await window.app._encodeDiagram();
+      window.app._clearAll(); window.app._commit();
+      return e;
+    });
+    out.len = enc.length;
+    await sp.evaluate(e => { location.hash = '#' + e; }, enc);
+    await sp.waitForTimeout(300);
+    out.pasted = await sp.evaluate(() => ({ name: window.app.diagram.meta.name, hash: location.hash }));
+    // Library save with no name takes the diagram's name.
+    out.libName = await sp.evaluate(() => new Promise(res => {
+      window.app._openLibrary();
+      document.getElementById('lib-name').value = '';
+      document.getElementById('lib-save').click();
+      const t0 = Date.now();
+      (function poll() {
+        const lib = JSON.parse(localStorage.getItem('sim_library') || '[]');
+        if (lib.length || Date.now() - t0 > 3000) { window.app._hideModal('lib-overlay'); res(lib.map(e => e.name)); }
+        else setTimeout(poll, 50);
+      })();
+    }));
+    // An inserted component lands clear of the nodes already on the canvas.
+    out.comp = await sp.evaluate(() => {
+      const app = window.app;
+      const ids = [...app.diagram.nodes.keys()].slice(0, 3);
+      app.editor._setSelection(ids, null, 'node');
+      document.getElementById('comp-name').value = 'Trio';
+      app._saveComponent();
+      const before = [...app.diagram.nodes.values()].map(n => [n.x, n.y]);
+      app._insertComponent(app._getComponents()[0]);
+      const added = [...app.diagram.nodes.values()].slice(-3);
+      return added.every(n => before.every(([x, y]) => Math.abs(n.x - x) >= 90 || Math.abs(n.y - y) >= 90));
+    });
+    await ctx.close();
+    // Phone-width embed: the open link is reachable and the diagram fits.
+    const ectx = await browser.newContext({ viewport: { width: 360, height: 480 } });
+    const ep = await ectx.newPage();
+    await ep.goto(URL + '?embed#' + enc, { waitUntil: 'networkidle' });
+    await ep.waitForTimeout(200);
+    out.embed = await ep.evaluate(() => {
+      const a = document.querySelector('.embed-open a').getBoundingClientRect();
+      const hit = document.elementFromPoint(a.left + a.width / 2, a.top + a.height / 2);
+      const r = window.app.renderer, b = r._contentBounds(), sv = r.svg.getBoundingClientRect();
+      return { link: !!(hit && hit.closest('.embed-open a')), fits: (b.maxX - b.minX) * r._scale <= sv.width };
+    });
+    await ectx.close();
+    return out;
+  })();
+  if (shareUx.damaged.toast && shareUx.damaged.hash === '' && shareUx.empty && shareUx.len < 8000
+    && shareUx.pasted.name === 'F2P Mobile Economy' && shareUx.pasted.hash === ''
+    && shareUx.libName.join() === 'F2P Mobile Economy' && shareUx.comp
+    && shareUx.embed.link && shareUx.embed.fits)
+    ok('sharing: short links, damaged-link message, paste into an open tab, Library name, component placement, phone embed');
+  else fail('sharing ux: ' + JSON.stringify(shareUx));
 
   // Security: a diagram is untrusted input. Its parameter names reach the sweep
   // results table, which built its header row with innerHTML and no escaping.
@@ -4107,7 +4182,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   else fail('mc pool: ' + JSON.stringify(pool));
 
   // #49: edges of paste, undo and share links that the earlier checks skip.
-  const uiEdges = await page.evaluate(() => {
+  const uiEdges = await page.evaluate(async () => {
     const app = window.app, d = app.diagram;
     app._clearAll(); app._resetHistory();
     // Paste: only connections inside the selection come along, rewired to the
@@ -4138,9 +4213,9 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     app._clearAll();
     const u = d.addNode(new MNode(NodeType.POOL, 100, 100));
     u.label = 'Gold 💰 “ünïcode” & <b>#d=x</b>';
-    location.hash = '#d=' + app._encodeDiagram();
-    const back = app._decodeDiagram();
-    location.hash = '';
+    history.replaceState(null, '', '#' + await app._encodeDiagram());
+    const back = await app._decodeDiagram();
+    history.replaceState(null, '', location.pathname);
     const label = back && back.nodes[0].label;
     app._clearAll(); app._resetHistory();
     return { rewired, offsets, depth, redoAfterUndo, redoAfterEdit, labelOk: label === u.label };
@@ -4243,7 +4318,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     };
     const out = {};
     const encoded = await page.evaluate(() => { window.app._loadDemo(); return window.app._encodeDiagram(); });
-    const sp = await open(URL + '#d=' + encoded, false);
+    const sp = await open(URL + '#' + encoded, false);
     out.share = await sp.evaluate(() => ({
       hidden: document.getElementById('welcome-overlay').classList.contains('hidden'),
       seen: localStorage.getItem('sim_seen_welcome'), nodes: window.app.diagram.nodes.size,

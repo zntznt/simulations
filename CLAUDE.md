@@ -151,7 +151,7 @@ callback seams over reaching across objects.
 ### Serialization is the single source of truth
 
 `Diagram.toJSON()` / `loadJSON()` back **everything** persistent: save/load, the
-library, autosave, undo/redo snapshots, shareable URLs (base64 in `#d=`), and the
+library, autosave, undo/redo snapshots, shareable URLs (deflate-compressed base64url in `#z=`, older links in `#d=`), and the
 test round-trips. New fields are written **only when they differ from defaults**, so
 files stay small and forward-compatible — preserve that pattern when adding fields,
 and add a round-trip assertion in `test/run.js`.

@@ -1288,7 +1288,13 @@ input[type="range"] {
 .lib-date { color: var(--text-dim); font-size: 11px; }
 .lib-desc { display: block; color: var(--text-dim); font-size: 11px; margin-top: 1px; }
 .lib-params { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 4px; color: var(--text-dim); font-size: 11px; }
-.lib-params input { width: 64px; font-family: var(--mono); }
+.lib-params label { display: inline-flex; align-items: center; gap: 6px; }
+.lib-params input {
+  width: 72px; background: var(--canvas); border: 1px solid var(--border); border-radius: 6px;
+  color: var(--text-bright); padding: 4px 8px; font-family: var(--mono); font-size: 12px; outline: none;
+}
+.lib-params input:focus { border-color: var(--accent); }
+.lib-params input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* ── Artificial-player rule box ── */
 .ai-rule {
@@ -1622,6 +1628,13 @@ body.embed #btn-mobile-menu { display: none; }
 body.embed #topbar { min-height: 44px; }
 .embed-open {
   margin-left: auto; font-size: 11px; color: var(--text-faint); white-space: nowrap;
+  min-width: 0; overflow: hidden; text-overflow: ellipsis;
+}
+/* Run, Step and Reset keep their size; the name and link give way. At phone
+   widths they overflowed the shrunk controls and covered the open link. */
+body.embed .sim-controls { flex-shrink: 0; }
+@media (max-width: 480px) {
+  body.embed #embed-title, body.embed #step-counter, .embed-open-long { display: none; }
 }
 .embed-open a { color: var(--text-dim); text-decoration: none; }
 .embed-open a:hover { color: var(--accent); }

@@ -631,7 +631,9 @@ class Renderer {
     if (this.onViewChange) this.onViewChange(this._scale);
   }
 
-  _clampScale(s) { return Math.max(0.25, Math.min(3, s)); }
+  // 0.1 floor: at 0.25 a large diagram (F2P, 1800 units wide) could not fit a
+  // phone-width frame or embed and was cropped on both sides.
+  _clampScale(s) { return Math.max(0.1, Math.min(3, s)); }
 
   // Zoom by `factor` keeping the point under (clientX, clientY) fixed.
   zoomBy(factor, clientX, clientY) {
@@ -682,6 +684,8 @@ class Renderer {
     const box = this._contentBounds();
     const r = this.svg.getBoundingClientRect();
     if (!box || r.width < 10 || r.height < 10) { this.resetView(); return; }
+    // An 80px margin eats half of a 360px frame; scale it down on small ones.
+    pad = Math.min(pad, Math.min(r.width, r.height) * 0.06);
     const cw = Math.max(1, box.maxX - box.minX);
     const ch = Math.max(1, box.maxY - box.minY);
     const fit = Math.min((r.width - pad * 2) / cw, (r.height - pad * 2) / ch);

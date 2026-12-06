@@ -981,7 +981,10 @@ class Diagram {
   // or name_2, name_3... when the diagram already has it, with the copy's
   // formulas renamed to match, so every copy can be tuned on its own.
   // Returns the new node ids.
+  // offset: a number (same shift on both axes) or { x, y }.
   insertComponent(comp, values = {}, offset = 40) {
+    const ox = typeof offset === 'object' ? offset.x : offset;
+    const oy = typeof offset === 'object' ? offset.y : offset;
     const rename = {};
     for (const [name, def] of Object.entries(comp.params || {})) {
       let k = 1, to = name;
@@ -992,8 +995,8 @@ class Diagram {
     }
     const idMap = new Map();
     for (const nd of comp.nodes) {
-      const node = new MNode(nd.type, nd.x + offset, nd.y + offset);
-      node.loadJSON(_renameComponentRefs({ ...nd, id: node.id, x: nd.x + offset, y: nd.y + offset }, rename));
+      const node = new MNode(nd.type, nd.x + ox, nd.y + oy);
+      node.loadJSON(_renameComponentRefs({ ...nd, id: node.id, x: nd.x + ox, y: nd.y + oy }, rename));
       this.addNode(node);
       idMap.set(nd.id, node.id);
     }
