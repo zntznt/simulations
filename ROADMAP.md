@@ -362,6 +362,23 @@ reported (PR #98):
 - [x] **Panels:** Checks, Params and Resource types rows stay on one line;
       Check shows the Steps and Runs it used.
 
+## ✅ Fifth usability pass: sharing and saving
+
+A pass drove share links, embeds, the Library, components, branches and every
+export across all 11 templates. Eight findings, all fixed (PR #100):
+
+- [x] **Short links:** share and embed links are compressed into `#z=` (F2P
+      went from 32 KB to about 5 KB); older `#d=` links still open.
+- [x] **Damaged links** say so instead of silently showing the old diagram.
+- [x] **A link pasted into an open tab** loads without a reload.
+- [x] **The shared-diagram dialog** reads Keep mine / Open shared diagram, and
+      opening it keeps a Library copy of the reader's diagram.
+- [x] **Library save** without a name uses the diagram's name, not Untitled.
+- [x] **Phone-width embeds** fit the diagram and keep the open link reachable.
+- [x] **Components:** styled param fields; an inserted copy lands clear of
+      existing nodes.
+- [x] **Share and embed** refuse an empty diagram.
+
 ## ✅ Sensitivity analysis
 
 - [x] **Parameter sensitivity heatmap.** From the Monte Carlo modal, "Run
