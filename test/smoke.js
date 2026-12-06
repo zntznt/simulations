@@ -2064,6 +2064,64 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ok('design tests: Checks rail panel renders, single + Monte Carlo checking works, asserts serialize');
   else fail('design tests: ' + JSON.stringify(checks));
 
+  // Checks panel usability: each check is one row (input + delete side by
+  // side), Steps/Runs show the value used, an unknown quantifier is flagged as
+  // typed and a mistyped name fails with its name instead of passing.
+  const checksUx = await page.evaluate(async () => {
+    const app = window.app;
+    app._clearAll();
+    const d = app.diagram;
+    const s = d.addNode(new MNode(NodeType.SOURCE, 100, 100)); s.label = 'Mine';
+    const p = d.addNode(new MNode(NodeType.POOL, 300, 100)); p.label = 'Gold';
+    d.addConnection(new MConnection(s.id, p.id)).rate = 2;
+    d.assertions = ['always Gold >= 0', 'sometimes Gold > 3', 'never Gld > 5'];
+    if (app._activeFeature) app._toggleFeature(app._activeFeature);
+    app._toggleFeature('checks');
+    const rows = [...document.querySelectorAll('#props-content .prop-row')].filter(r => r.querySelector('input[type="text"]') && r.querySelector('button'));
+    const oneLine = rows.length === 3 && rows.every(r => {
+      const a = r.querySelector('input').getBoundingClientRect(), b = r.querySelector('button').getBoundingClientRect();
+      return Math.abs(a.top - b.top) < 4 && b.left > a.right - 1;
+    });
+    const inputs = rows.map(r => r.querySelector('input'));
+    const quantFlag = !!inputs[1] && !!inputs[1].style.borderColor && /quantifier/.test(inputs[1].title);
+    const steps = document.getElementById('check-steps'), runs = document.getElementById('check-runs');
+    if (steps) steps.value = '0';
+    if (runs) runs.value = '-3';
+    document.getElementById('check-run-once').click();
+    for (let i = 0; i < 50 && !document.getElementById('design-check-results').textContent.includes('PASS'); i++) await new Promise(r => setTimeout(r, 50));
+    const txt = document.getElementById('design-check-results').textContent;
+    const clamped = !!steps && steps.value === '1';
+    document.getElementById('check-run-mc').click();
+    for (let i = 0; i < 100 && !/runs passed/.test(document.getElementById('design-check-results').textContent); i++) await new Promise(r => setTimeout(r, 50));
+    const runsClamped = !!runs && runs.value === '1';
+    const typo = /unknown name Gld/.test(txt);
+    const quantResult = /unknown quantifier/.test(txt) || /does not parse/.test(txt);
+    app._toggleFeature('checks');
+    return { oneLine, quantFlag, clamped, runsClamped, typo, quantResult };
+  });
+  // Params and Resource types rows (name, value or colour, delete) stacked
+  // into three full-width lines each since fields became label-over-input.
+  checksUx.inlineRows = await page.evaluate(() => {
+    const app = window.app;
+    app.diagram.params = { rate: 2, cost: 3 };
+    app.diagram.resourceTypes = [{ name: 'Wood', color: '#8d6e63' }];
+    const stacked = [];
+    for (const f of ['params', 'resources']) {
+      if (app._activeFeature) app._toggleFeature(app._activeFeature);
+      app._toggleFeature(f);
+      for (const row of document.querySelectorAll('#props-content .prop-row')) {
+        if (!row.querySelector(':scope > button') || row.querySelector(':scope > label:not(:empty)')) continue;
+        const rs = [...row.children].map(k => k.getBoundingClientRect()).filter(r => r.height);
+        if (rs.length > 1 && rs.some(a => rs.some(b => b.top >= a.bottom - 1))) stacked.push(f);
+      }
+      app._toggleFeature(f);
+    }
+    return stacked.length === 0;
+  });
+  if (Object.values(checksUx).every(Boolean))
+    ok('design tests: one row per check (and per param and resource type), Steps/Runs show the value used, typos and unknown quantifiers are reported');
+  else fail('design tests UX: ' + JSON.stringify(checksUx));
+
   // The why layer: Loops rail panel detects feedback cycles and spotlights
   // them on the canvas via renderer.emphasis.
   const loops = await page.evaluate(() => {

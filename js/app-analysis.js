@@ -527,7 +527,7 @@ class AppAnalysis {
     const list = this.diagram.assertions;
     list.forEach((src, i) => {
       const row = document.createElement('div');
-      row.className = 'prop-row';
+      row.className = 'prop-row inline-row';
       const inp = document.createElement('input');
       inp.type = 'text';
       inp.value = src;
@@ -580,12 +580,13 @@ class AppAnalysis {
     panel.appendChild(addBtn);
 
     this._section(panel, 'Check against a run');
-    this._field(panel, 'Steps', 'number', this._checkSteps ?? 200, v => {
-      this._checkSteps = Math.max(1, parseInt(v) || 200);
-    });
-    this._field(panel, 'Monte Carlo runs', 'number', this._checkRuns ?? 100, v => {
-      this._checkRuns = Math.max(1, parseInt(v) || 100);
-    });
+    // Free typing; Check clamps the value and writes it back (_mcNum).
+    const numField = (label, id, value) => {
+      const inp = this._field(panel, label, 'number', value, () => {});
+      inp.id = id; inp.previousElementSibling.htmlFor = id;   // keep the label tied
+    };
+    numField('Steps', 'check-steps', this._checkSteps ?? 200);
+    numField('Monte Carlo runs', 'check-runs', this._checkRuns ?? 100);
 
     const btnRow = document.createElement('div');
     btnRow.style.cssText = 'display:flex;gap:6px;margin-top:6px;';
@@ -614,16 +615,18 @@ class AppAnalysis {
     };
     onceBtn.addEventListener('click', async () => {
       this.engine.stop(); this._syncRunButton();
+      this._checkSteps = this._mcNum('check-steps', 1, 5000, 200);
       busy(true, 'Checking, one run…');
-      this._checkResults = await this._runDesignChecks(this._checkSteps ?? 200);
+      this._checkResults = await this._runDesignChecks(this._checkSteps);
       busy(false);
       this._renderCheckResults(results, this._checkResults);
     });
     mcBtn.addEventListener('click', async () => {
       this.engine.stop(); this._syncRunButton();
-      const runs = this._checkRuns ?? 100;
+      this._checkSteps = this._mcNum('check-steps', 1, 5000, 200);
+      const runs = this._checkRuns = this._mcNum('check-runs', 1, 5000, 100);
       busy(true, `Checking, ${runs} runs…`);
-      this._checkResults = await this._runDesignChecksMC(runs, this._checkSteps ?? 200,
+      this._checkResults = await this._runDesignChecksMC(runs, this._checkSteps,
         (done, total) => { results.textContent = `Checking run ${done} / ${total}…`; });
       busy(false);
       this._renderCheckResults(results, this._checkResults);

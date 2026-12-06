@@ -653,10 +653,18 @@ function dslParse(text) {
   return JSON.parse(JSON.stringify(json));
 }
 
+// True if `key` is a field the model keeps: an own field of a default
+// instance, or a serialized name for a private one (initialResources is
+// written from _initialResources).
+function _econKnownField(inst, key) {
+  return Object.hasOwn(inst, key) || Object.hasOwn(inst, '_' + key);
+}
+
 function _econParseNodeLine(kind, tokens, lineNo, colorOf) {
   const nd = new MNode(kind, 0, 0).toJSON();
   let startColor = null;   // a source's `of color`, applied after the whole line is read
   nd.id = ''; // assigned after all nodes parse
+  let known = null;        // a default instance, built on the first generic attr
   let i = 1;
   if (i >= tokens.length) throw _econErr(`${kind} needs a name`, lineNo);
   const ref = _econReadRef(tokens[i++], lineNo);
@@ -717,6 +725,11 @@ function _econParseNodeLine(kind, tokens, lineNo, colorOf) {
     if (!a) throw _econErr(`unexpected token ${t}`, lineNo);
     if (a.key === 'pull') { nd.flowMode = 'pull'; nd.pullPolicy = String(_econParseValue(a.raw, lineNo)); i++; continue; }
     const key = ECON_NODE_ALIAS[a.key] || a.key;
+    // A field the model does not have would be dropped on load, so a typo
+    // like capp=3 silently lost the capacity.
+    if (!(key in nd) && !_econKnownField(known || (known = new MNode(kind, 0, 0)), key)) {
+      throw _econErr(`unknown ${kind} attribute ${a.key}`, lineNo);
+    }
     let val = _econParseValue(a.raw, lineNo);
     if (key === 'resourceColor' || key === 'outputColor') val = colorOf(a.raw, lineNo);
     nd[key] = val;
@@ -823,6 +836,9 @@ function _econParseConnLine(tokens, arrowIdx, lineNo, resolve, colorOf) {
     }
     if (a.key === 'color') { cd.colorFilter = colorOf(raw, lineNo); continue; }
     const key = ECON_CONN_ALIAS[a.key] || a.key;
+    if (!(key in cd) && !_econKnownField(new MConnection('', '', type), key)) {
+      throw _econErr(`unknown connection attribute ${a.key}`, lineNo);
+    }
     cd[key] = _econParseValue(raw, lineNo);
   }
   return cd;

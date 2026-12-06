@@ -23,7 +23,7 @@
 //   3. step, the current step number
 //
 // DOM-free (loaded by the browser, cli.js and test/run.js; must come after
-// model.js, which provides evalFormula/validateFormula).
+// model.js, which provides evalFormula/validateFormula/unknownFormulaNames).
 
 /* exported parseAssertion, AssertionChecker, assertionScope */
 
@@ -64,6 +64,12 @@ function parseAssertion(src) {
   if (/^(always|never|eventually|at\s+end|at\s+step\s+\d+)\s*:?$/i.test(s)) {
     throw new Error(`assertion "${s}" has no expression`);
   }
+  // A leading word followed by more formula is an unknown quantifier, which
+  // math.js would otherwise read as an implicit product (sometimes * x > 3).
+  const lead = s.match(/^([A-Za-z]+)\s*:?\s+[A-Za-z_(]/);
+  if (lead && !/^(always|never|eventually|at|not)$/i.test(lead[1])) {
+    throw new Error(`unknown quantifier "${lead[1]}". Use always, never, eventually, at end or at step N`);
+  }
   let quant = 'end', atStep = null, expr = s;
 
   let m;
@@ -94,10 +100,12 @@ class AssertionChecker {
   constructor(parsed) {
     this.assertions = parsed;
     this._state = parsed.map(() => ({ failStep: null, met: false, metStep: null, sawStep: false, last: false }));
+    this._names = new Set();   // every name the scope offered during the run
   }
 
   check(engine) {
     const scope = assertionScope(engine);
+    for (const k of Object.keys(scope)) this._names.add(k);
     const step = engine.step;
     for (let i = 0; i < this.assertions.length; i++) {
       const a = this.assertions[i], st = this._state[i];
@@ -115,6 +123,13 @@ class AssertionChecker {
   finish(engine) {
     return this.assertions.map((a, i) => {
       const st = this._state[i];
+      // A name nothing defines makes the formula evaluate to 0 every step, so
+      // `never typo > 5` would pass. Report it as a failure instead.
+      const unknown = typeof unknownFormulaNames === 'function' ? unknownFormulaNames(a.expr, this._names) : [];
+      if (unknown.length) {
+        return { src: a.src, quant: a.quant, pass: false, failStep: null,
+          detail: `unknown name ${unknown.join(', ')} (not a node, variable or step)` };
+      }
       let pass, detail = '';
       if (a.quant === 'always' || a.quant === 'never') {
         pass = st.failStep === null;

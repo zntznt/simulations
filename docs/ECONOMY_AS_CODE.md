@@ -54,6 +54,8 @@ Warehouse ~> Score name=warehouse
   attributes whose names are the diagram-JSON field names. Only fields that
   differ from that node/connection type's defaults are written, so files stay
   minimal — and new model fields serialize automatically without DSL changes.
+- An attribute no node or connection has (a typo like `capp=3`) is a parse
+  error that names the line, not a field silently dropped on load.
 - Attribute values: numbers and bare words as-is, strings quoted when needed,
   booleans `true`/`false`, JSON for arrays/objects
   (`waypoints=[{"x":1,"y":2}]`).
@@ -173,6 +175,10 @@ drain total, register value, limited-source stock, trader trades); all diagram
 variables (params, custom variables, state-connection names, register labels)
 are visible; `step` is the current step.
 
+A name the scope does not define fails the assertion with `unknown name …`
+instead of evaluating to 0 (which let `never typo > 5` pass), and a leading
+word that is not a quantifier (`sometimes x > 3`) is a parse error.
+
 **Exit codes**: `0` all assertions pass, `2` any fail (`1` stays reserved for
 usage/file errors), so a CI job is just the command itself.
 
@@ -205,9 +211,9 @@ eco.step(5);         // advance five
 eco.run(200);        // advance until a goal ends the run, or 200 steps
 eco.t;               // current step
 eco.ended;           // did a goal condition end the run?
-eco.get('Gold');     // node value by label (falls back to variables)
+eco.get('Gold');     // node value by label (falls back to variables; throws on an unknown name)
 eco.set('Gold', 10); // set a pool / limited source / register
-eco.fire('Buy');     // fire an interactive node (a player action)
+eco.fire('Buy');     // fire an interactive node (a player action; throws if not interactive)
 eco.values();        // { label: value } for every tracked node
 eco.vars();          // the shared variable store
 eco.onStep((values, step) => { ... });
@@ -217,7 +223,10 @@ eco.reset();         // back to step 0 (re-applies the seed)
 Notes:
 
 - Formulas need math.js through a global `math` (`global.math =
-  require('mathjs')` in Node). Without it every formula evaluates to 0.
+  require('mathjs')` in Node). Without it the first formula throws an error
+  that names the missing dependency.
+- Names are checked: an unknown param in `createEconomy({ params })`, or an
+  unknown name in `get()`, `set()` or `fire()`, throws instead of being ignored.
   Economies with no formulas need nothing.
 - The RNG (`SimRandom`) is module-level state, exactly like the app: run one
   seeded economy at a time per process for bit-exact reproducibility.

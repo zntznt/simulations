@@ -3873,6 +3873,16 @@ test('.econ parse errors carry the line number', () => {
   assert(threw && /unknown node reference/.test(threw.message), 'unknown ref reported');
 });
 
+test('.econ rejects an attribute no node or connection has', () => {
+  // `cap=3` mistyped as `capp=3` vanished on load, so the pool had no capacity
+  // and nothing said why.
+  const msg = (src) => { try { dslParse(src); return ''; } catch (err) { return err.message; } };
+  assert(/line 1: unknown pool attribute capp/.test(msg('pool A @ 0,0 = 5 capp=3')), msg('pool A @ 0,0 = 5 capp=3'));
+  assert(/line 3: unknown connection attribute evry/.test(msg('pool A @ 0,0\npool B @ 1,1\nA -> B : 1 evry=2')), 'connection attrs too');
+  eq(dslParse('pool A @ 0,0 = 5 cap=3').nodes[0].capacity, 3, 'aliases still work');
+  eq(dslParse('pool A @ 0,0 capacity=3').nodes[0].capacity, 3, 'full field names still work');
+});
+
 // ── Economy as code: assertions ─────────────────────────────────────────────
 console.log('\nEconomy as code: assertions');
 
@@ -3975,6 +3985,28 @@ test('Monte Carlo perStep/onTrialEnd hooks check every trial', () => {
   });
   eq(results.length, 4, 'one result set per trial');
   assert(results.every(rs => rs[0].pass), 'assertion holds in every trial');
+});
+
+test('an assertion that names an unknown node fails and says so, whatever its quantifier', () => {
+  // Evaluation errors counted as false, so `never Gld > 5` (typo for Gold)
+  // passed every run: a design test that could never catch anything.
+  const { e } = assertRig();
+  const r = runChecked(e, ['never Gold_Pol > 5', 'always Gold_Pol >= 0', 'eventually Gold_Pool > 4 and Mne >= 0', 'always Gold_Pool >= 0 and step >= 0'], 5);
+  for (const i of [0, 1, 2]) {
+    eq(r[i].pass, false, `${r[i].src} fails`);
+    assert(/unknown name/.test(r[i].detail), `${r[i].src} names the problem: ${r[i].detail}`);
+  }
+  assert(/Gold_Pol/.test(r[0].detail) && /Mne/.test(r[2].detail), 'the detail quotes the unknown name');
+  eq(r[3].pass, true, 'known names (nodes, step) still pass');
+});
+
+test('an unknown quantifier is a parse error, not an end-of-run check', () => {
+  // `sometimes x > 3` parsed as the implicit product sometimes*x > 3.
+  let msg = '';
+  try { parseAssertion('sometimes Gold > 3'); } catch (err) { msg = err.message; }
+  assert(/unknown quantifier "sometimes"/.test(msg), `rejected with a clear message: ${msg}`);
+  eq(parseAssertion('not (x > 3)').quant, 'end', 'math keywords are not quantifiers');
+  eq(parseAssertion('Gold > 3').quant, 'end', 'a bare comparison still works');
 });
 
 // ── Economy as code: generated module ───────────────────────────────────────
@@ -4375,7 +4407,52 @@ test('cli --why prints an attribution table', () => {
 });
 
 // ── Economy as code: CLI end-to-end ─────────────────────────────────────────
+test('generated module reports typos instead of ignoring them', () => {
+  const { d } = setup();
+  d.params = { rate: 2 };
+  const s = node(d, NodeType.SOURCE); s.label = 'Mine';
+  const p = node(d, NodeType.POOL); p.label = 'Gold';
+  conn(d, s, p).rate = 2;
+  const Economy = buildTestModule(d.toJSON());
+  const throwsLike = (fn, re, msg) => { let m = ''; try { fn(); } catch (err) { m = err.message; } assert(re.test(m), `${msg}: ${m}`); };
+  throwsLike(() => Economy.createEconomy({ params: { rat: 3 } }), /unknown param "rat"/, 'a mistyped param');
+  eq(Economy.createEconomy({ params: { rate: 3 } }).diagram.params.rate, 3, 'a real param still applies');
+  const eco = Economy.createEconomy();
+  throwsLike(() => eco.get('Gld'), /get\(\): no node or variable named "Gld"/, 'get() of an unknown name');
+  eq(eco.get('rate'), 2, 'get() still falls back to variables');
+  throwsLike(() => eco.fire('Gold'), /fire\(\): "Gold" is not interactive/, 'fire() of a non-interactive node');
+});
+
+test('generated module refuses to run formulas without math.js', () => {
+  // Without a global math every formula evaluated to 0, so the economy froze
+  // with no error.
+  const { d } = setup();
+  d.params = { rate: 2 };
+  const s = node(d, NodeType.SOURCE); s.label = 'Mine';
+  const p = node(d, NodeType.POOL); p.label = 'Gold';
+  const c = conn(d, s, p); c.rateMode = RateMode.FORMULA; c.formula = 'rate';
+  const Economy = buildTestModule(d.toJSON());
+  const saved = global.math;
+  let m = '';
+  try { delete global.math; Economy.createEconomy().step(2); } catch (err) { m = err.message; } finally { global.math = saved; }
+  assert(/needs math\.js/.test(m), `explains the missing dependency: ${m}`);
+  eq(Economy.createEconomy().step(2).get('Gold'), 4, 'runs once math is present');
+});
+
 console.log('\nEconomy as code: CLI');
+
+test('cli prints assertion results without colour codes when not on a terminal', () => {
+  const { spawnSync } = require('child_process');
+  const os = require('os');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'econ-cli-tty-'));
+  const econPath = path.join(dir, 'g.econ');
+  fs.writeFileSync(econPath, 'source Mine @ 0,0\npool Gold @ 100,0\nMine -> Gold : 1\n');
+  const cli = path.join(__dirname, '..', 'cli.js');
+  const r = spawnSync(process.execPath, [cli, econPath, '--steps', '3', '--assert', 'always Gold >= 0'], { encoding: 'utf8' });
+  assert(/PASS/.test(r.stderr), 'result printed');
+  assert(!/\x1b\[/.test(r.stderr), 'no ANSI escapes in piped output');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
 
 test('cli rejects a malformed numeric option instead of running a different economy', () => {
   // parseFloat/parseInt stop at the first character they cannot use, so
@@ -4404,6 +4481,10 @@ test('cli rejects a malformed numeric option instead of running a different econ
   for (const good of ['rate=3', 'rate=2.5', 'rate=1e2', 'rate=-4', 'rate=.5']) {
     eq(run([econPath, '--steps', '5', '--param', good]).code, 0, `--param ${good} still runs`);
   }
+  // A mistyped name ran the diagram's own value and exited 0.
+  const typo = run([econPath, '--steps', '5', '--param', 'rat=3']);
+  eq(typo.code, 1, '--param with an unknown name is a usage error');
+  assert(/unknown param "rat".*rate/.test(typo.err), `--param typo names the params: ${typo.err}`);
   eq(run([econPath, '--steps', '30x']).code, 1, '--steps 30x is a usage error');
   eq(run([econPath, '--steps', '5', '--runs', '2y']).code, 1, '--runs 2y is a usage error');
   eq(run([econPath, '--steps', '5', '--pass-rate', 'high']).code, 1, '--pass-rate high is a usage error');
