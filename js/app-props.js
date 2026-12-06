@@ -666,7 +666,7 @@ class AppProps {
     const params = this.diagram.params;
     for (const [key] of Object.entries(params)) {
       const row = document.createElement('div');
-      row.className = 'prop-row';
+      row.className = 'prop-row inline-row';
       const ki = document.createElement('input');
       ki.type = 'text'; ki.value = key; ki.placeholder = 'name';
       ki.style.flex = '1';
@@ -1108,7 +1108,7 @@ class AppProps {
     const types = this.diagram.resourceTypes;
     types.forEach((t, i) => {
       const row = document.createElement('div');
-      row.className = 'prop-row';
+      row.className = 'prop-row inline-row';
       const ni = document.createElement('input');
       ni.type = 'text'; ni.value = t.name; ni.placeholder = 'name'; ni.style.flex = '1';
       ni.setAttribute('aria-label', 'Resource type name');

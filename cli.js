@@ -168,6 +168,11 @@ if (json === null) {
   try { json = dslParse(raw); }
   catch (e) { fail(`Cannot parse ${opts.file}: ${e.message}`); }
 }
+for (const k of Object.keys(opts.params)) {
+  if (!Object.hasOwn(json.params || {}, k)) {
+    fail(`--param: unknown param "${k}". Params: ${Object.keys(json.params || {}).join(', ') || 'none'}`);
+  }
+}
 json.params = { ...(json.params || {}), ...opts.params };
 if (opts.seed != null) json.seed = String(opts.seed);
 
@@ -222,10 +227,15 @@ if (opts.check && !(diagram.assertions || []).length) {
   process.stderr.write('Note: --check given but the diagram has no saved assertions.\n');
 }
 
+// Colour only on a terminal: CI logs and files would show the raw escapes.
+const passMark = (pass) => process.stderr.isTTY
+  ? (pass ? '\x1b[32mPASS\x1b[0m' : '\x1b[31mFAIL\x1b[0m')
+  : (pass ? 'PASS' : 'FAIL');
+
 function reportAssertions(results) {
   let failed = 0;
   for (const r of results) {
-    const mark = r.pass ? '\x1b[32mPASS\x1b[0m' : '\x1b[31mFAIL\x1b[0m';
+    const mark = passMark(r.pass);
     process.stderr.write(`assert  ${mark}  ${r.src}${r.detail && !r.pass ? ` (${r.detail})` : ''}\n`);
     if (!r.pass) failed++;
   }
@@ -358,7 +368,7 @@ if (opts.runs === 1) {
     }
     for (let i = 0; i < parsedAsserts.length; i++) {
       const fails = failCounts[i];
-      const mark = fails === 0 ? '\x1b[32mPASS\x1b[0m' : '\x1b[31mFAIL\x1b[0m';
+      const mark = passMark(fails === 0);
       const where = fails > 0 ? ` (${fails}/${opts.runs} runs, first: run ${firstFail[i].run}, ${firstFail[i].detail})` : '';
       process.stderr.write(`assert  ${mark}  ${parsedAsserts[i].src}${where}\n`);
     }

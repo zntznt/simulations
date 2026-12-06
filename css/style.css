@@ -404,6 +404,8 @@ body.embed #sim-status { left: 12px; }
   flex-direction: row; align-items: center; gap: 8px;
 }
 .prop-row:has(> input[type="checkbox"]) > label { flex: 1; }
+/* A text field with a trailing button (a design check and its delete). */
+.prop-row.inline-row { flex-direction: row; align-items: center; gap: 6px; }
 .cond-details .prop-row > label { flex: 0 0 auto; }
 
 .prop-row input, .prop-row select {

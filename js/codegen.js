@@ -38,7 +38,7 @@ function buildEconomyModule(json, modelSrc, engineSrc, opts = {}) {
  *
  * Formulas evaluate with math.js, so a global \`math\` is required:
  * require('mathjs') and set global.math before loading this file. Without it
- * every formula evaluates to 0.
+ * the first formula throws an error naming the missing dependency.
  *
  * Each economy keeps its own position in the seeded random stream, so several
  * can run side by side and each stays bit-exact for its seed.
@@ -55,6 +55,18 @@ ${engineSrc}
 
 const DIAGRAM_SRC = ${diagramLiteral};
 
+// Without math.js every formula evaluated to 0 and the economy froze with no
+// error. Fail on the first formula instead, naming the missing dependency.
+{
+  const evalWithMath = evalFormula;
+  evalFormula = function (expr, vars) {
+    if (typeof math === 'undefined' && typeof expr === 'string' && expr.trim()) {
+      throw new Error('This economy uses formulas, which needs math.js: set global.math = require("mathjs") before calling createEconomy().');
+    }
+    return evalWithMath(expr, vars);
+  };
+}
+
 // Runtime handle over one simulation instance.
 //   opts.seed    — override the diagram's run seed (same seed, same run)
 //   opts.params  — override diagram parameters by name
@@ -62,7 +74,14 @@ function createEconomy(opts = {}) {
   const d = new Diagram();
   d.loadJSON(JSON.parse(DIAGRAM_SRC));
   if (opts.seed != null) d.seed = String(opts.seed);
-  if (opts.params) d.params = Object.assign({}, d.params, opts.params);
+  if (opts.params) {
+    for (const k of Object.keys(opts.params)) {
+      if (!Object.hasOwn(d.params, k)) {
+        throw new Error('createEconomy(): unknown param ' + JSON.stringify(k) + '. Params: ' + (Object.keys(d.params).join(', ') || 'none'));
+      }
+    }
+    d.params = Object.assign({}, d.params, opts.params);
+  }
   const e = new SimEngine(d);
   let stepCb = null;
   e.onStep = (s) => { if (stepCb && s > 0) stepCb(api.values(), s); };
@@ -86,7 +105,8 @@ function createEconomy(opts = {}) {
     get(name) {
       const n = findNode(name);
       if (n) return n.chartValue;
-      return d.variables[name];
+      if (Object.hasOwn(d.variables, name)) return d.variables[name];
+      throw new Error('get(): no node or variable named ' + JSON.stringify(name));
     },
     // Set a pool's or limited source's live amount, or a register's value.
     set(name, v) {
@@ -114,6 +134,9 @@ function createEconomy(opts = {}) {
     fire(name) {
       const n = findNode(name);
       if (!n) throw new Error('fire(): no node labeled ' + JSON.stringify(name));
+      if (n.activation !== ActivationMode.INTERACTIVE) {
+        throw new Error('fire(): ' + JSON.stringify(name) + ' is not interactive');
+      }
       return e.fireInteractive(n.id);
     },
     // {label: value} for every tracked node (infinite sources excluded).
