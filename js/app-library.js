@@ -34,7 +34,8 @@ class AppLibrary {
     });
     this._modalize('lib-overlay');
     document.getElementById('lib-save').addEventListener('click', () => {
-      const name = document.getElementById('lib-name').value.trim() || 'Untitled';
+      const name = document.getElementById('lib-name').value.trim()
+        || (this.diagram.meta.name || '').trim() || 'Untitled';
       // Capture a small canvas snapshot so the row is recognisable at a glance
       // (15b). Falls back to a blank thumb when rasterizing is unavailable.
       this._captureThumbnail((thumb) => {
@@ -165,12 +166,29 @@ class AppLibrary {
   }
 
   _insertComponent(comp, values = {}) {
-    const newIds = this.diagram.insertComponent(comp, values);
+    const newIds = this.diagram.insertComponent(comp, values, this._componentOffset(comp));
     this.renderer.render();
     this.editor._setSelection(newIds, newIds.length === 1 ? newIds[0] : null, 'node');
     this._commit();
     this._hideModal('lib-overlay');
     this._toast(`Inserted "${comp.name}"`);
+  }
+
+  // Where an inserted copy goes: centred in the visible canvas, then nudged
+  // right until it clears the nodes already there. A fixed 40px offset from
+  // where the component was saved dropped it on top of the originals.
+  _componentOffset(comp) {
+    const xs = comp.nodes.map(n => n.x), ys = comp.nodes.map(n => n.y);
+    if (!xs.length) return { x: 40, y: 40 };
+    const r = this.renderer.svg.getBoundingClientRect();
+    const c = this.renderer.svgPoint(r.left + r.width / 2, r.top + r.height / 2);
+    let dx = Math.round(c.x - (Math.min(...xs) + Math.max(...xs)) / 2);
+    const dy = Math.round(c.y - (Math.min(...ys) + Math.max(...ys)) / 2);
+    const existing = [...this.diagram.nodes.values()];
+    const hits = () => comp.nodes.some(n => existing.some(e => Math.abs(e.x - n.x - dx) < 90 && Math.abs(e.y - n.y - dy) < 90));
+    // ponytail: linear nudge, capped; a crowded canvas can still overlap after 40 tries.
+    for (let i = 0; i < 40 && hits(); i++) dx += 60;
+    return { x: dx, y: dy };
   }
 
   _renderComponentsList() {

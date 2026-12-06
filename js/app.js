@@ -157,9 +157,16 @@ class App {
     };
 
     // Read before _initDiagram, which adopts a shared diagram and drops its hash.
-    const viaShareLink = /[#&]d=/.test(location.hash);
+    const viaShareLink = this._hashHasDiagram();
     this._initDiagram();
     if (!viaShareLink) this._maybeWelcome();
+    // A link pasted into the address bar of a tab that already has the app
+    // open only changes the hash, which does not reload the page.
+    window.addEventListener('hashchange', () => {
+      if (!this._hashHasDiagram() || document.body.classList.contains('embed')) return;
+      const cur = this.diagram.toJSON();
+      this._openSharedFromHash(new URLSearchParams(location.search), cur.nodes.length ? cur : undefined);
+    });
   }
 
   // Compact number for flow badges: integers as-is, fractions to 2 sig decimals.
@@ -1004,49 +1011,76 @@ class App {
         }
       })();
       link.target = '_blank'; link.rel = 'noopener';
-      link.textContent = 'open in Simulations ↗';
+      const long = document.createElement('span');
+      long.className = 'embed-open-long';
+      long.textContent = ' in Simulations';
+      link.append('open', long, ' ↗');
       tail.appendChild(link);
       document.getElementById('topbar').appendChild(tail);
     }
 
-    // A diagram encoded in the URL hash (#d=…) takes precedence over autosave.
-    // Validated on a throwaway Diagram first so a corrupt payload can't leave
-    // a half-loaded diagram behind before the fallback runs.
-    const shared = this._decodeDiagram();
-    if (shared && this._canLoadDiagram(shared)) {
-      this.diagram.loadJSON(shared);
-      this._applyMeta();
-      this.engine.reset();
-      this.renderer.render();
-      this.renderer.fitView();
-      this._resetHistory();
-      this._renderProps();
-      // A live widget: an embed with ?play (as Copy embed code writes) starts
-      // running, through the Run button so its state stays in sync.
-      if (document.body.classList.contains('embed') && params.has('play'))
-        document.getElementById('btn-run').click();
-      // A share link is a one-time import, not a permanent binding for the tab.
-      // Adopt it into autosave (_resetHistory only sets the in-memory baseline,
-      // it does not persist) and then drop the hash, so the next reload restores
-      // what is actually on screen instead of replaying the sender's snapshot
-      // over the top of the reader's own work. Embed mode keeps its hash: there
-      // the URL is the document, and an embed must not write over the host
-      // page's autosave.
-      if (!document.body.classList.contains('embed')) {
-        let prior = null;
-        try { prior = JSON.parse(localStorage.getItem('sim_autosave') || 'null'); } catch { /* blocked or corrupt */ }
-        const priorNodes = prior && Array.isArray(prior.nodes) ? prior.nodes.length : 0;
-        if (priorNodes && this._canLoadDiagram(prior)) {
-          // There is real work in the saved slot. Ask before the link takes it.
-          this._adoptSharedDiagram(prior);
-        } else {
-          this._persistAutosave();
-          try { history.replaceState(null, '', location.pathname + location.search); } catch { /* ignore */ }
-        }
-      }
+    // A diagram encoded in the URL hash (#z=… or #d=…) takes precedence over
+    // autosave. Decoding is async (decompression), so the autosave fallback
+    // runs from there when the link turns out to be damaged.
+    if (this._hashHasDiagram()) {
+      this._openSharedFromHash(params, null);
       return;
     }
+    this._restoreAutosave();
+  }
 
+  // Load the share link in the hash. prior is the reader's current diagram
+  // JSON when the link arrives in an open tab (hashchange); on page load it is
+  // read from autosave. Validated on a throwaway Diagram first so a corrupt
+  // payload can't leave a half-loaded diagram behind.
+  async _openSharedFromHash(params, prior) {
+    const onLoad = prior === null;
+    const shared = await this._decodeDiagram();
+    if (!shared || !this._canLoadDiagram(shared)) {
+      if (onLoad) this._restoreAutosave();
+      this._toast('This share link is damaged or incomplete, so it could not be opened. Ask for the link again.');
+      try { history.replaceState(null, '', location.pathname + location.search); } catch { /* ignore */ }
+      return;
+    }
+    const embed = document.body.classList.contains('embed');
+    if (onLoad && !embed) {
+      try { prior = JSON.parse(localStorage.getItem('sim_autosave') || 'null'); } catch { /* blocked or corrupt */ }
+    }
+    if (!onLoad) this._clearAll();
+    this.diagram.loadJSON(shared);
+    this._applyMeta();
+    this.engine.reset();
+    this.renderer.balls.clear();
+    this.renderer.flowFx.clear();
+    this._clearSparklines();
+    this.editor._select(null, null);
+    this.renderer.render();
+    this.renderer.fitView();
+    this._resetHistory();
+    this._renderProps();
+    // A live widget: an embed with ?play (as Copy embed code writes) starts
+    // running, through the Run button so its state stays in sync.
+    if (embed && params.has('play'))
+      document.getElementById('btn-run').click();
+    // A share link is a one-time import, not a permanent binding for the tab.
+    // Adopt it into autosave (_resetHistory only sets the in-memory baseline,
+    // it does not persist) and then drop the hash, so the next reload restores
+    // what is actually on screen instead of replaying the sender's snapshot
+    // over the top of the reader's own work. Embed mode keeps its hash: there
+    // the URL is the document, and an embed must not write over the host
+    // page's autosave.
+    if (embed) return;
+    const priorNodes = prior && Array.isArray(prior.nodes) ? prior.nodes.length : 0;
+    if (priorNodes && this._canLoadDiagram(prior)) {
+      // There is real work in the saved slot. Ask before the link takes it.
+      this._adoptSharedDiagram(prior);
+    } else {
+      this._persistAutosave();
+      try { history.replaceState(null, '', location.pathname + location.search); } catch { /* ignore */ }
+    }
+  }
+
+  _restoreAutosave() {
     // Autosave found → restore silently so the diagram persists across reloads.
     // getItem can throw under blocked storage (Safari private mode / embedded
     // iframe); a corrupt save falls through to the empty canvas untouched.
@@ -1235,12 +1269,21 @@ class App {
   // no undo stack for state from before it).
   async _adoptSharedDiagram(prior) {
     const name = (this.diagram.meta && this.diagram.meta.name || '').trim();
+    const mine = (prior.meta && String(prior.meta.name || '').trim()) || 'your diagram';
     const keep = await this._confirmGuard(
-      `Keep the shared diagram${name ? ` "${name}"` : ''}? It replaces the diagram saved in this browser.`,
-      'Shared diagram');
+      `Open the shared diagram${name ? ` "${name}"` : ''}? It replaces "${mine}" on this canvas. A copy of "${mine}" is kept in your Library.`,
+      'Shared diagram', { confirm: 'Open shared diagram', cancel: 'Keep mine' });
     if (keep) {
+      // Copy the reader's own work into the Library first, so taking the link
+      // never costs them anything.
+      const copyName = `${(prior.meta && String(prior.meta.name || '').trim()) || 'Untitled'} (before shared link)`;
+      const lib = this._getLibrary();
+      lib.push({ id: this._entryKey(), name: copyName, date: new Date().toLocaleString(), json: JSON.stringify(prior), nodes: prior.nodes.length });
+      const saved = this._saveLibrary(lib);
       this._persistAutosave();
       try { history.replaceState(null, '', location.pathname + location.search); } catch { /* ignore */ }
+      this._toast(saved ? `Opened the shared diagram. Your previous one is in the Library as "${copyName}".`
+        : 'Opened the shared diagram. Your previous one could not be copied to the Library (storage full or blocked).');
       return;
     }
     // Declined: restore what they had. The hash stays, so the link still works
@@ -1367,8 +1410,9 @@ _scrollRails() {
   }
 
   // Promise-based styled confirmation for destructive actions. Resolves true if
-  // the user clicks "Discard & continue", false on Cancel or Escape.
-  _confirmGuard(message, title = 'Are you sure?') {
+  // the user clicks the confirm button ("Discard & continue" by default), false on Cancel or Escape.
+  // labels overrides the button text for one call ({ confirm, cancel }).
+  _confirmGuard(message, title = 'Are you sure?', labels = {}) {
     return new Promise((resolve) => {
       document.getElementById('guard-title-text').textContent = title;
       document.getElementById('guard-message').textContent = message;
@@ -1376,6 +1420,8 @@ _scrollRails() {
       const overlay = document.getElementById('guard-overlay');
       const confirmBtn = document.getElementById('guard-confirm');
       const cancelBtn = document.getElementById('guard-cancel');
+      confirmBtn.textContent = labels.confirm || 'Discard & continue';
+      cancelBtn.textContent = labels.cancel || 'Cancel';
 
       const cleanup = (result) => {
         overlay.classList.add('hidden');

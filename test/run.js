@@ -4656,6 +4656,15 @@ test('components saved without params insert as before', () => {
   eq([...d.connections.values()][0].sourceId, ids[0], 'connection rewired to the new ids');
 });
 
+test('insertComponent takes a separate x and y offset', () => {
+  const { nodes, conns } = rateComponent();
+  const { d } = setup();
+  const ids = d.insertComponent({ name: 'Old', nodes, conns }, {}, { x: 300, y: -20 });
+  const n = d.nodes.get(ids[0]);
+  eq(n.x, nodes[0].x + 300, 'x shifted by offset.x');
+  eq(n.y, nodes[0].y - 20, 'y shifted by offset.y');
+});
+
 // ── GIF encoder ─────────────────────────────────────────────────────────────
 // A reference decoder, written from the GIF89a spec, so the encoder is checked
 // by decoding what it wrote rather than by comparing bytes with itself.
