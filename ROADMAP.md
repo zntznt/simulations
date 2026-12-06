@@ -328,6 +328,40 @@ on desktop and phone widths. Fifteen findings, all fixed (PRs #89 to #95):
 - [x] **Shared links** no longer open under the welcome; the **Analysis menu**
       names sweep and sensitivity.
 
+## ✅ Third usability pass: analysis tools
+
+A pass drove Batch, sweep and sensitivity on several templates and at phone
+width. Six findings, all fixed (PR #97):
+
+- [x] **Escape cancels a batch**, like the close button and the backdrop.
+- [x] **Wide result tables scroll** inside the dialog, so its title and close
+      button stay in view.
+- [x] **Inputs show the value used.** Runs, Steps, sweep count and sensitivity
+      percent are clamped and written back; a sweep with equal ends asks for a
+      range.
+- [x] **Sensitivity is sorted** by peak elasticity, and nodes no parameter
+      moves fold into one line.
+- [x] **No parameters:** a hint explains why sweep and sensitivity are off,
+      with an Add a parameter button. An empty diagram says there is nothing
+      to measure.
+
+## ✅ Fourth usability pass: economy as code
+
+A pass drove the CLI, `.econ` save and open, the Checks panel and the exported
+JS module across all 11 templates. Typos used to be ignored; now they are
+reported (PR #98):
+
+- [x] **Checks:** an unknown name fails with `unknown name X` (`never typo > 5`
+      used to pass), and an unknown quantifier is a parse error.
+- [x] **.econ:** an unknown attribute is a parse error with its line number.
+- [x] **CLI:** plain PASS/FAIL when not on a terminal; an unknown `--param`
+      name is a usage error.
+- [x] **JS module:** unknown params, `get()` names and `fire()` on a
+      non-interactive node throw; formulas without math.js throw instead of
+      evaluating to 0.
+- [x] **Panels:** Checks, Params and Resource types rows stay on one line;
+      Check shows the Steps and Runs it used.
+
 ## ✅ Sensitivity analysis
 
 - [x] **Parameter sensitivity heatmap.** From the Monte Carlo modal, "Run
