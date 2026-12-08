@@ -379,6 +379,20 @@ export across all 11 templates. Eight findings, all fixed (PR #100):
       existing nodes.
 - [x] **Share and embed** refuse an empty diagram.
 
+## ✅ Sixth usability pass: running and reading results
+
+A pass drove Run N steps, the timeline, replay, the why popover,
+checkpoints and branches, the artificial player and Watch, at desktop and
+phone width. Seven findings, all fixed (PR #102):
+
+- [x] **Artificial player:** rule labels no longer sit on 70px blocks; the
+      first rule turns the player on; F2P's Watch Ad is interactive and
+      driven by a rule, so one template shows the feature.
+- [x] **Checkpoint now** no longer shows a step that goes stale mid-run.
+- [x] **Drag-to-compare works with touch** (pointer events).
+- [x] **Jump** runs N steps with no animation (100 steps took 50 s at 2x).
+- [x] **Step or Run from replay** says it went back to the live run.
+
 ## ✅ Sensitivity analysis
 
 - [x] **Parameter sensitivity heatmap.** From the Monte Carlo modal, "Run

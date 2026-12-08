@@ -172,12 +172,15 @@ class TimelineChart {
   _bindHover() {
     const px = (e) => e.clientX - this.canvas.getBoundingClientRect().left;
     const py = (e) => e.clientY - this.canvas.getBoundingClientRect().top;
-    this.canvas.addEventListener('mousedown', (e) => {
+    // Pointer events, not mouse events: a finger drag never produces mousemove,
+    // so drag-to-compare did nothing on phones while the tip still offered it.
+    // touch-action: pan-y (css) keeps vertical scrolling of the drawer.
+    this.canvas.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       e.preventDefault();
       this._drag = { x0: px(e), x1: px(e), y0: py(e), moved: false, cx: e.clientX, cy: e.clientY };
     });
-    this.canvas.addEventListener('mousemove', (e) => {
+    this.canvas.addEventListener('pointermove', (e) => {
       const x = px(e);
       if (this._drag) {
         this._drag.x1 = x;
@@ -191,7 +194,8 @@ class TimelineChart {
     // Release anywhere: a dragged window commits a comparison; a plain click
     // clears an existing one, and otherwise inspects the nearest series point
     // (spike attribution) when the app wired an onInspect handler.
-    window.addEventListener('mouseup', () => {
+    window.addEventListener('pointercancel', () => { this._drag = null; this.update(); });
+    window.addEventListener('pointerup', () => {
       if (!this._drag) return;
       const d = this._drag; this._drag = null;
       if (d.moved) this._commitSelection(d.x0, d.x1);
@@ -199,7 +203,9 @@ class TimelineChart {
       else this._inspectAt(d.x0, d.y0, d.cx, d.cy);
       this.update();
     });
-    this.canvas.addEventListener('mouseleave', () => {
+    this.canvas.addEventListener('pointerleave', (e) => {
+      // A touch lifts with pointerleave too; keep the drag for pointerup.
+      if (e.pointerType !== 'mouse') return;
       this._hoverX = null;
       this.update();
     });

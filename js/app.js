@@ -878,6 +878,47 @@ class App {
     this._refreshScrubber();
   }
 
+  // Step and Run always continue the live run; replay is read-only. Say so,
+  // or pressing Step at a replayed step 10 silently jumped to step 91.
+  _leaveReplayForRun() {
+    if (this._scrubIndex != null)
+      this._toast(`Back to the live run at step ${this.engine.step}. To change the past, fork from a checkpoint.`);
+    this._exitScrub();
+  }
+
+  // Run N steps with no animation, then repaint once. Run N steps animates at
+  // the sim speed (100 steps took 50 s at 2x). Capped at a few seconds so a
+  // huge N on a big diagram cannot freeze the tab.
+  _jumpSteps(n) {
+    this._leaveReplayForRun();
+    if (this.engine.running) { this.engine.stop(); this._runTarget = null; }
+    const onStep = this.engine.onStep;
+    this.engine.onStep = null;
+    const t0 = performance.now(), target = this.engine.step + n;
+    let timedOut = false;
+    try {
+      while (this.engine.step < target && !this.engine.ended) {
+        this.engine.doStep();
+        if (performance.now() - t0 > 3000) { timedOut = this.engine.step < target; break; }
+      }
+    } finally {
+      this.engine.onStep = onStep;
+    }
+    document.getElementById('step-counter').textContent = `Step ${this.engine.step}`;
+    this.renderer.balls.clear();
+    this.renderer.flowFx.clear();
+    this.renderer.render();
+    this._updateSparklines();
+    if (this._timelineVisible) this.timeline.update();
+    this._refreshResourceCount();
+    this._refreshTypeReadouts();
+    if (this._activeFeature === 'monitor' || this._activeFeature === 'branches') this._renderProps();
+    this._syncRunButton();
+    this._refreshScrubber();
+    this._tourCheck();
+    if (timedOut) this._toast(`Stopped at step ${this.engine.step} after 3 seconds. Jump again to go further.`);
+  }
+
   // Leave scrub mode and restore the live (latest) state.
   _exitScrub() {
     if (this._scrubPlayTimer) { clearInterval(this._scrubPlayTimer); this._scrubPlayTimer = null; }
@@ -1584,7 +1625,7 @@ _scrollRails() {
 
   _bindControls() {
     document.getElementById('btn-step').addEventListener('click', () => {
-      this._exitScrub();
+      this._leaveReplayForRun();
       this.engine.doStep();
       // Run/Pause and Reset both refresh the scrubber; Step did not, so its
       // range stayed one entry behind the history. While Live the thumb already
@@ -1595,7 +1636,7 @@ _scrollRails() {
 
     const runBtn = document.getElementById('btn-run');
     runBtn.addEventListener('click', () => {
-      this._exitScrub();
+      this._leaveReplayForRun();
       this._runTarget = null;
       const starting = !this.engine.running;
       if (starting) document.getElementById('sim-status').textContent = '';
@@ -1611,7 +1652,7 @@ _scrollRails() {
     const speedEl = document.getElementById('sim-speed');
     runSteps.addEventListener('beforetoggle', () => {
       const r = document.getElementById('step-counter').getBoundingClientRect();
-      runSteps.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 268))}px`;
+      runSteps.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 328))}px`;
       runSteps.style.top = `${r.bottom + 8}px`;
     });
     // The popover's speed row (phones only) drives the toolbar slider, so one
@@ -1626,6 +1667,12 @@ _scrollRails() {
       speedEl.value = runSpeed.value;
       speedEl.dispatchEvent(new Event('input'));
       document.getElementById('run-speed-label').textContent = `${speedEl.value}×`;
+    });
+    document.getElementById('run-steps-jump').addEventListener('click', () => {
+      const n = document.getElementById('run-steps-count').valueAsNumber;
+      if (!(n >= 1)) return;
+      runSteps.hidePopover();
+      this._jumpSteps(Math.min(100000, Math.floor(n)));
     });
     runSteps.querySelector('form').addEventListener('submit', (e) => {
       e.preventDefault();
