@@ -154,7 +154,7 @@ select {
 #step-counter.tb-chip { cursor: pointer; }
 #step-counter.tb-chip:hover { border-color: var(--accent); }
 #run-steps {
-  position: fixed; margin: 0; inset: auto; width: 260px; padding: 12px;
+  position: fixed; margin: 0; inset: auto; width: min(320px, calc(100vw - 16px)); padding: 12px;
   background: var(--panel); color: var(--text);
   border: 1px solid var(--border); border-radius: 10px;
   box-shadow: 0 4px 16px rgba(0,0,0,0.4);
@@ -166,7 +166,7 @@ select {
 #run-steps input[type="range"] { padding: 0; background: none; border: none; accent-color: var(--accent); }
 #run-speed-label { font-family: var(--mono); min-width: 5ch; text-align: right; }
 #run-steps input {
-  flex: 1; min-width: 0; min-height: 32px; padding: 0 8px; font-family: var(--mono);
+  flex: 1; min-width: 8ch; min-height: 32px; padding: 0 8px; font-family: var(--mono);
   background: var(--canvas); color: var(--text-bright);
   border: 1px solid var(--border); border-radius: 7px; color-scheme: dark;
 }
@@ -853,7 +853,7 @@ input[type="range"] {
 .tl-chip-all { --chip-color: var(--accent); font-weight: 600; flex-shrink: 0; margin-right: 2px; }
 /* min-height keeps the plot readable when the head or the scrubber grow; the
    drawer is resizable, so it can always be dragged taller. */
-#timeline-canvas { flex: 1; width: 100%; min-height: 90px; cursor: crosshair; }
+#timeline-canvas { flex: 1; width: 100%; min-height: 90px; cursor: crosshair; touch-action: pan-y; }
 
 /* History scrubber (timeline footer) */
 #tl-scrub {
@@ -1301,7 +1301,6 @@ input[type="range"] {
   border: 1px solid var(--border); border-radius: 8px;
   padding: 8px 8px 2px; margin-bottom: 8px; background: var(--canvas);
 }
-.ai-rule .prop-row label { flex: 0 0 70px; }
 
 /* ── Recovery banner (16h): amber notice after an autosave restore ── */
 .recovery-banner {

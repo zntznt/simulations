@@ -229,13 +229,16 @@ class AppDemos {
     // Energy regenerates over time and is spent to clear levels. Watch-an-ad gives a
     // stochastic energy refill (dice + chance) on top of passive regen.
     const regen  = b.node(NodeType.SOURCE,    110, 170, 'Stamina Regen', n=>{ n.resourceColor=C_ENERGY; });
-    const adWatch= b.node(NodeType.SOURCE,    110, 320, 'Watch Ad',      n=>{ n.resourceColor=C_ENERGY; });
+    // Watching an ad is a player choice: an interactive node, fired by the
+    // artificial player every 2 steps, so one template shows the Player panel.
+    const adWatch= b.node(NodeType.SOURCE,    110, 320, 'Watch Ad',      n=>{ n.resourceColor=C_ENERGY; n.activation=ActivationMode.INTERACTIVE; });
     const energy = b.node(NodeType.POOL,      330, 170, 'Energy', n=>{ n.setCount(40, C_ENERGY); n.capacity=40; });
     const play   = b.node(NodeType.CONVERTER, 540, 170, 'Play Level', n=>{ n.inputAmount=6; n.outputColor=C_WIN; });
     const wins   = b.node(NodeType.POOL,      760, 170, 'Levels Cleared', n=>{ n.capacity=999999; });
 
     b.res(regen,  energy, c=>{ c.rateMode=RateMode.FORMULA; c.formula='regenRate'; c.label='+regen'; });
     b.res(adWatch,energy, c=>{ c.rateMode=RateMode.DICE; c.dice='1d6'; c.chance=40; c.label='ad 1d6 @40%'; });
+    b.d.aiPlayer = { enabled: true, rules: [{ nodeId: adWatch.id, mode: 'interval', every: 2, condVar: '', condOp: '>=', condValue: 0 }] };
     b.res(energy, play,   c=>{ c.rate=6; c.label='6 energy'; });
     b.res(play,   wins,   c=>{ c.rate=1; c.label='clear'; });
 

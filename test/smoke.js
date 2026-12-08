@@ -1277,9 +1277,9 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     document.querySelector('#diagram-rail .rail-btn[data-feature="branches"]').click();
     const cpBtn = [...document.querySelectorAll('#props-content .branch-action-btn')]
       .find(b => b.textContent.includes('Checkpoint'));
-    r.cpBtnLabelsStep = cpBtn.textContent.includes('step 5');
     cpBtn.click();
     r.checkpoints = window.app._checkpoints.length;
+    r.cpTakesStep = r.checkpoints === 1 && window.app._checkpoints[0].step === 5;
 
     // Run past the checkpoint, then fork back.
     for (let i = 0; i < 5; i++) window.app.engine.doStep();
@@ -1301,7 +1301,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     document.getElementById('btn-timeline').click(); // close the timeline again
     return r;
   });
-  if (branching.cpBtnLabelsStep && branching.checkpoints === 1 && branching.stepRestored
+  if (branching.cpTakesStep && branching.checkpoints === 1 && branching.stepRestored
       && branching.poolRestored && branching.branchKept && branching.timelineOpened
       && branching.branchChip && branching.forkAdvances && branching.chipToggles)
     ok('scenario branching: checkpoint + fork + ghost branch + timeline chip');
@@ -3532,6 +3532,79 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     && shareUx.embed.link && shareUx.embed.fits)
     ok('sharing: short links, damaged-link message, paste into an open tab, Library name, component placement, phone embed');
   else fail('sharing ux: ' + JSON.stringify(shareUx));
+
+  // Running and reading results: AI player rule layout and auto-enable, a
+  // template that uses the player, a checkpoint label that cannot go stale,
+  // Jump to step N, a toast when Step leaves replay, touch drag-to-compare.
+  const runUx = await (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const rp = await ctx.newPage();
+    await rp.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
+    await rp.addInitScript(() => { try { localStorage.setItem('sim_seen_welcome', '1'); } catch (e) {} });
+    await rp.goto(URL, { waitUntil: 'networkidle' });
+    const out = {};
+    out.f2p = await rp.evaluate(() => {
+      const app = window.app;
+      app._installTemplate(app._templates.find(t => t.name === 'F2P Mobile Economy'));
+      const ad = [...app.diagram.nodes.values()].find(n => n.label === 'Watch Ad');
+      const ai = app.diagram.aiPlayer;
+      return ad.activation === 'interactive' && ai.enabled && ai.rules[0].nodeId === ad.id;
+    });
+    await rp.evaluate(() => {
+      const app = window.app;
+      app._installTemplate(app._templates.find(t => t.name === 'Predator & Prey'));
+      const n = [...app.diagram.nodes.values()].find(n => n.type === 'pool');
+      n.activation = 'interactive'; app._commit();
+    });
+    await rp.click('[data-feature="player"]');
+    await rp.click('#props-content button:has-text("+ Add rule")');
+    out.ai = await rp.evaluate(() => ({
+      enabled: window.app.diagram.aiPlayer.enabled,
+      tallest: Math.max(...[...document.querySelectorAll('.ai-rule label')].map(l => l.getBoundingClientRect().height)),
+    }));
+    // Jump 200 steps: no animation, lands exactly, well under the 100 s Run takes at 2x.
+    await rp.click('#step-counter');
+    await rp.fill('#run-steps-count', '200');
+    const t0 = Date.now();
+    await rp.click('#run-steps-jump');
+    out.jump = { step: await rp.evaluate(() => window.app.engine.step), ms: Date.now() - t0,
+      counter: await rp.evaluate(() => document.getElementById('step-counter').textContent) };
+    await rp.click('[data-feature="branches"]');
+    out.cpLabel = await rp.evaluate(() => [...document.querySelectorAll('#props-content button')]
+      .map(b => b.textContent.trim()).find(t => t.startsWith('Checkpoint')));
+    // Step from a replayed step says it went back to live.
+    await rp.evaluate(() => { if (!window.app._timelineVisible) document.getElementById('btn-timeline').click(); });
+    await rp.evaluate(() => { const r = document.getElementById('tl-range'); r.value = 10; r.dispatchEvent(new Event('input')); });
+    await rp.click('#btn-step');
+    out.replayToast = await rp.evaluate(() => document.getElementById('app-toast').textContent);
+    await ctx.close();
+    // Touch drag across the timeline compares two steps on a phone.
+    const tctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const tp = await tctx.newPage();
+    await tp.addInitScript(() => { try { localStorage.setItem('sim_seen_welcome', '1'); } catch (e) {} });
+    await tp.goto(URL, { waitUntil: 'networkidle' });
+    await tp.evaluate(() => {
+      window.app._installTemplate(window.app._templates.find(t => t.name === 'Predator & Prey'));
+      window.app._jumpSteps(30);
+      if (!window.app._timelineVisible) document.getElementById('btn-timeline').click();
+    });
+    await tp.waitForTimeout(300);
+    const c = await tp.locator('#timeline-canvas').boundingBox();
+    const cdp = await tctx.newCDPSession(tp);
+    const y = c.y + c.height / 2, x0 = c.x + c.width * 0.3, x1 = c.x + c.width * 0.8;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y }] });
+    for (let i = 1; i <= 10; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + (x1 - x0) * i / 10, y }] });
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await tp.waitForTimeout(200);
+    out.touch = await tp.evaluate(() => !!window.app.timeline._sel);
+    await tctx.close();
+    return out;
+  })();
+  if (runUx.f2p && runUx.ai.enabled && runUx.ai.tallest < 30 && runUx.jump.step === 200
+    && runUx.jump.counter === 'Step 200' && runUx.jump.ms < 5000 && runUx.cpLabel === 'Checkpoint now'
+    && /Back to the live run at step 200/.test(runUx.replayToast) && runUx.touch)
+    ok('run ux: AI player rule layout and auto-enable, F2P uses the player, Jump, checkpoint label, replay toast, touch compare');
+  else fail('run ux: ' + JSON.stringify(runUx));
 
   // Security: a diagram is untrusted input. Its parameter names reach the sweep
   // results table, which built its header row with innerHTML and no escaping.

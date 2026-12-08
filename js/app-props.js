@@ -463,7 +463,9 @@ class AppProps {
 
     const cpBtn = document.createElement('button');
     cpBtn.className = 'btn branch-action-btn';
-    cpBtn.append(this._faIcon('flag'), ` Checkpoint now (step ${this.engine.step})`);
+    // No step in the label: the panel is not redrawn per tick, so it went stale
+    // mid-run. The toast names the step that was taken.
+    cpBtn.append(this._faIcon('flag'), ' Checkpoint now');
     cpBtn.addEventListener('click', () => this._addCheckpoint());
     panel.appendChild(cpBtn);
 
@@ -863,7 +865,7 @@ class AppProps {
 
       if ((rule.mode || 'interval') === 'condition') {
         this._field(box, 'Variable', 'text', rule.condVar || '', v => { rule.condVar = v; }, 'variable name');
-        const opRow = document.createElement('div'); opRow.className = 'prop-row';
+        const opRow = document.createElement('div'); opRow.className = 'prop-row inline-row';
         const ol = document.createElement('label'); ol.textContent = 'Op';
         const op = document.createElement('select');
         for (const o of ['>', '>=', '<', '<=', '==', '!=']) {
@@ -883,7 +885,6 @@ class AppProps {
       }
 
       const delRow = document.createElement('div'); delRow.className = 'prop-row';
-      delRow.appendChild(document.createElement('label'));
       const del = document.createElement('button');
       del.textContent = 'Delete rule'; del.className = 'btn'; del.style.flex = '1';
       del.addEventListener('click', () => { ai.rules.splice(i, 1); this._renderProps(); this._commit(); });
@@ -896,6 +897,9 @@ class AppProps {
     add.textContent = '+ Add rule'; add.className = 'btn var-add-btn';
     add.disabled = !interactives.length;
     add.addEventListener('click', () => {
+      // A rule only fires while the player is enabled; the first rule turns it
+      // on, or it silently did nothing until "Enabled" was found and ticked.
+      if (!ai.rules.length) ai.enabled = true;
       ai.rules.push({
         nodeId: interactives[0] ? interactives[0].id : '',
         mode: 'interval', every: 5, condVar: '', condOp: '>=', condValue: 0,
