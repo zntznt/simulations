@@ -397,7 +397,7 @@ phone width. Seven findings, all fixed (PR #102):
 
 A keyboard-only pass drove the canvas, the properties panel, the timeline,
 the analysis dialog, the Library and the tour, at desktop and phone width.
-Ten findings, all fixed (PR #PRNUM):
+Ten findings, all fixed (PR #103):
 
 - [x] **Tab walks every canvas item** (connections, notes, groups and charts
       as well as nodes) and announces each. Enter or F6 moves into the
