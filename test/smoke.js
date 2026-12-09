@@ -3827,6 +3827,30 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     else fail('keyboard/screen reader (' + bad.join(', ') + '): ' + JSON.stringify(kbUx));
   }
 
+  // Example layout: every Library template, fitted at 1440x900, must read
+  // cleanly. test/layout-lint.js measures the rendered canvas: no overlapping
+  // nodes, nothing across a group border or on its title, notes and charts
+  // clear of the diagram, label pills clear of nodes and each other, note text
+  // that fits its box. Fit must also stay large enough to read (scale >= 0.45).
+  const layout = await (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const lp = await ctx.newPage();
+    await lp.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
+    await lp.addInitScript(() => { try { localStorage.setItem('sim_seen_welcome', '1'); } catch (e) {} });
+    await lp.goto(URL, { waitUntil: 'networkidle' });
+    await lp.addScriptTag({ content: require('fs').readFileSync(require('path').join(__dirname, 'layout-lint.js'), 'utf8') });
+    const res = await lp.evaluate(() => app._templates.map(t => {
+      app._installTemplate(t); app.renderer.render();
+      const r = window.__layoutLint();
+      return { name: t.name, scale: r.scale, problems: r.problems };
+    }));
+    await ctx.close();
+    return res;
+  })();
+  const messy = layout.filter(t => t.problems.length || t.scale < 0.45);
+  if (!messy.length) ok(`example layout: ${layout.length} templates fit at a readable zoom with no collisions`);
+  else fail('example layout: ' + messy.map(t => `${t.name} (scale ${t.scale}): ${t.problems.join('; ')}`).join(' | '));
+
   // Security: a diagram is untrusted input. Its parameter names reach the sweep
   // results table, which built its header row with innerHTML and no escaping.
   const sweepXss = await page.evaluate(async () => {

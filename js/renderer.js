@@ -664,10 +664,14 @@ class Renderer {
     // makes the hot region and the visible region the same thing again.
     this.handleLayer = svgEl('g');
     this.ballLayer = svgEl('g');
+    // Connection label pills sit above the moving balls. Inside each
+    // connection's own group they were painted over by every ball that
+    // travelled the line, so a running diagram hid its own rates and names.
+    this.labelLayer = svgEl('g');
     this.flowLayer = svgEl('g');
     this.tempLayer = svgEl('g');
     this.root.append(this.groupLayer, this.connLayer, this.nodeLayer,
-                     this.chartLayer, this.noteLayer, this.handleLayer, this.ballLayer, this.flowLayer, this.tempLayer);
+                     this.chartLayer, this.noteLayer, this.ballLayer, this.labelLayer, this.handleLayer, this.flowLayer, this.tempLayer);
     this.svg.appendChild(this.root);
 
     this._updateTransform();
@@ -917,8 +921,11 @@ class Renderer {
     const em = this.emphasis;
     for (const [id, el] of this._nodeEls)
       el.setAttribute('opacity', !em ? '1' : (em.nodes.has(id) ? '1' : '0.18'));
-    for (const [id, el] of this._connEls)
-      el.setAttribute('opacity', !em ? '1' : (em.conns.has(id) ? '1' : '0.12'));
+    for (const [id, el] of this._connEls) {
+      const o = !em ? '1' : (em.conns.has(id) ? '1' : '0.12');
+      el.setAttribute('opacity', o);
+      el._labelG?.setAttribute('opacity', o);
+    }
     const dim = !em ? '1' : '0.15';
     for (const layer of [this.groupLayer, this.noteLayer, this.chartLayer])
       layer.setAttribute('opacity', dim);
@@ -1469,7 +1476,7 @@ class Renderer {
   _renderConns() {
     const d = this.diagram;
     for (const [id, el] of this._connEls)
-      if (!d.connections.has(id)) { el.remove(); this._connEls.delete(id); }
+      if (!d.connections.has(id)) { el.remove(); el._labelG?.remove(); this._connEls.delete(id); }
 
     for (const conn of d.connections.values()) {
       const src = d.nodes.get(conn.sourceId), tgt = d.nodes.get(conn.targetId);
@@ -1489,7 +1496,8 @@ class Renderer {
     const lg = svgEl('g', { class: 'conn-label-g', 'data-conn-id': conn.id, cursor: 'grab' });
     lg.appendChild(svgEl('rect', { class: 'conn-label-bg', rx: '11', ry: '11', 'pointer-events': 'all' }));
     lg.appendChild(svgEl('text', { class: 'conn-label', 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': '11', 'pointer-events': 'none' }));
-    g.appendChild(lg);
+    this.labelLayer.appendChild(lg);
+    g._labelG = lg;
     // State-role badge (✷ trigger / ⊢ activator / Δ modifier), sitting on the
     // line just before the arrowhead.
     g.appendChild(svgEl('g', { class: 'conn-role', 'pointer-events': 'none' }));
@@ -1570,7 +1578,7 @@ class Renderer {
       }
     }
 
-    const labelG = el.querySelector('.conn-label-g');
+    const labelG = el._labelG;
     const label = labelG.querySelector('.conn-label');
     const labelBg = labelG.querySelector('.conn-label-bg');
     let txt = conn.label || '';

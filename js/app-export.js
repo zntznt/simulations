@@ -50,7 +50,7 @@ class AppExport {
     r.selectedId = null; r.selectedIds = new Set();
     r.render();
     const content = svgEl('g');
-    for (const layer of [r.groupLayer, r.connLayer, r.nodeLayer, r.chartLayer, r.noteLayer])
+    for (const layer of [r.groupLayer, r.connLayer, r.nodeLayer, r.chartLayer, r.noteLayer, r.labelLayer])
       content.appendChild(layer.cloneNode(true));
     r.selectedId = sel; r.selectedIds = multi;
     r.render();
