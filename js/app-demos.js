@@ -946,80 +946,85 @@ class AppDemos {
     };
 
     // ───── groups ─────
-    b.group(60, 60, 540, 990, 'Abiotic: Nutrient Cycle & Light', '#26a69a');
-    b.group(660, 60, 720, 400, 'Producers & Herbivores', '#7cb342');
-    b.group(660, 480, 720, 400, 'Carnivores & Apex', '#ef5350');
-    b.group(1440, 600, 360, 320, 'Ecosystem Diagnostics', '#78909c');
+    // Energy reads left to right (light and nutrients, producers, grazers,
+    // predators); every death drops down a lane onto the bus into Detritus, and
+    // Decomposers carry it back up to Nutrients.
+    b.group(40, 180, 280, 620, 'Light and nutrients', '#26a69a');
+    b.group(360, 180, 220, 740, 'Producers', '#7cb342');
+    b.group(600, 40, 240, 880, 'Herbivores', '#9ccc65');
+    b.group(860, 40, 440, 880, 'Predators and apex', '#ef5350');
+    b.group(360, 960, 940, 200, 'Detritus and worms', '#8d6e63');
+    b.group(1340, 960, 320, 200, 'Diagnostics', '#78909c');
 
     // ───── abiotic layer ─────
-    const sun = b.node(NodeType.SOURCE, 130, 150, 'Sunlight', n => { n.resourceColor = '#ffd54f'; });
+    const sun = b.node(NodeType.SOURCE, 100, 420, 'Sunlight', n => { n.resourceColor = '#ffd54f'; });
     // step clock: a pool that gains exactly +1 per step (a 'step'-mode self-modifier),
     // published as `step`, so seasonal forcing reads a clean integer tick count.
-    const clock = b.node(NodeType.POOL, 130, 470, 'Clock', n => { n.setCount(0, '#ffd54f'); });
-    const season = b.node(NodeType.REGISTER, 350, 150, 'sunFactor',
+    const clock = b.node(NodeType.POOL, 100, 290, 'Clock', n => { n.setCount(0, '#ffd54f'); });
+    const season = b.node(NodeType.REGISTER, 260, 290, 'sunFactor',
       n => { n.formula = '1 + season * sin(2 * pi * step / period)'; });
     // a second, faster periodic forcing (rainfall) that modulates algae growth
-    const rain = b.node(NodeType.REGISTER, 130, 620, 'rainFactor',
+    const rain = b.node(NodeType.REGISTER, 260, 420, 'rainFactor',
       n => { n.formula = '1 + rainAmp * sin(2 * pi * step / rainPeriod)'; });
 
-    const nutrients = b.node(NodeType.POOL, 350, 320, 'Nutrients',
+    const nutrients = b.node(NodeType.POOL, 260, 550, 'Nutrients',
       n => { n.setCount(400, '#8d6e63'); n.capacity = 1500; });
-    const detritus = b.node(NodeType.POOL, 350, 500, 'Detritus',
+    const detritus = b.node(NodeType.POOL, 540, 1080, 'Detritus',
       n => { n.setCount(60, '#795548'); n.capacity = 1500; });
-    const decomposer = b.node(NodeType.CONVERTER, 350, 700, 'Decomposers',
+    const decomposer = b.node(NodeType.CONVERTER, 260, 720, 'Decomposers',
       n => { n.inputAmount = 2; n.outputColor = '#8d6e63'; });
 
     // detritivores: worms graze detritus and are preyed on by birds (links the
     // recycling loop to the living web — a "brown food chain").
-    const worms = b.node(NodeType.POOL, 350, 900, 'Worms', n => { n.setCount(40, '#a1887f'); n.capacity = 400; });
-    const wormReg = b.node(NodeType.REGISTER, 130, 900, 'wormBirths',
+    const worms = b.node(NodeType.POOL, 700, 1080, 'Worms', n => { n.setCount(40, '#a1887f'); n.capacity = 400; });
+    const wormReg = b.node(NodeType.REGISTER, 860, 1080, 'wormBirths',
       n => { n.formula = 'round(effW * grazeW * detritus * worms)'; });
 
     // ───── producers ─────
-    const grass = b.node(NodeType.POOL, 750, 160, 'Grass',
+    const grass = b.node(NodeType.POOL, 440, 290, 'Grass',
       n => { n.setCount(220, '#66bb6a'); n.capacity = 700; });
-    const algae = b.node(NodeType.POOL, 750, 340, 'Algae',
+    const algae = b.node(NodeType.POOL, 440, 560, 'Algae',
       n => { n.setCount(180, '#26c6da'); n.capacity = 600; });
     // growth gated by both logistic self-limit AND nutrient availability (min term)
-    const grassReg = b.node(NodeType.REGISTER, 950, 110, 'grassBirths',
+    const grassReg = b.node(NodeType.REGISTER, 440, 430, 'grassBirths',
       n => { n.formula = 'round(grassGrow * sunFactor * grass * (1 - grass/grassCap) * min(1, nutrients/200))'; });
-    const algaeReg = b.node(NodeType.REGISTER, 950, 400, 'algaeBirths',
+    const algaeReg = b.node(NodeType.REGISTER, 440, 700, 'algaeBirths',
       n => { n.formula = 'round(algaeGrow * sunFactor * rainFactor * algae * (1 - algae/algaeCap) * min(1, nutrients/200))'; });
 
     // ───── herbivores ─────
-    const rabbits = b.node(NodeType.POOL, 1140, 110, 'Rabbits', n => { n.setCount(50, '#ffb74d'); n.capacity = 400; });
-    const insects = b.node(NodeType.POOL, 1140, 250, 'Insects', n => { n.setCount(60, '#9ccc65'); n.capacity = 500; });
-    const zoopl = b.node(NodeType.POOL, 1140, 390, 'Zooplankton', n => { n.setCount(60, '#4dd0e1'); n.capacity = 500; });
-    const rabReg = b.node(NodeType.REGISTER, 1320, 110, 'rabBirths',
+    const rabbits = b.node(NodeType.POOL, 680, 160, 'Rabbits', n => { n.setCount(50, '#ffb74d'); n.capacity = 400; });
+    const insects = b.node(NodeType.POOL, 680, 440, 'Insects', n => { n.setCount(60, '#9ccc65'); n.capacity = 500; });
+    const zoopl = b.node(NodeType.POOL, 680, 720, 'Zooplankton', n => { n.setCount(60, '#4dd0e1'); n.capacity = 500; });
+    const rabReg = b.node(NodeType.REGISTER, 680, 300, 'rabBirths',
       n => { n.formula = 'round(effR * grazeR * grass * rabbits)'; });
-    const insReg = b.node(NodeType.REGISTER, 1320, 250, 'insBirths',
+    const insReg = b.node(NodeType.REGISTER, 680, 580, 'insBirths',
       n => { n.formula = 'round(effI * grazeI * grass * insects)'; });
-    const zooReg = b.node(NodeType.REGISTER, 1320, 390, 'zooBirths',
+    const zooReg = b.node(NodeType.REGISTER, 680, 860, 'zooBirths',
       n => { n.formula = 'round(effZ * grazeZ * algae * zoopl)'; });
 
     // ───── carnivores ─────
-    const foxes = b.node(NodeType.POOL, 750, 580, 'Foxes', n => { n.setCount(12, '#ef5350'); n.capacity = 200; });
-    const birds = b.node(NodeType.POOL, 750, 740, 'Birds', n => { n.setCount(14, '#5c6bc0'); n.capacity = 250; });
-    const foxReg = b.node(NodeType.REGISTER, 960, 580, 'foxBirths',
+    const foxes = b.node(NodeType.POOL, 920, 300, 'Foxes', n => { n.setCount(12, '#ef5350'); n.capacity = 200; });
+    const birds = b.node(NodeType.POOL, 920, 600, 'Birds', n => { n.setCount(14, '#5c6bc0'); n.capacity = 250; });
+    const foxReg = b.node(NodeType.REGISTER, 920, 440, 'foxBirths',
       n => { n.formula = 'round(effF * huntF * rabbits * foxes)'; });
-    const birdReg = b.node(NodeType.REGISTER, 960, 740, 'birdBirths',
+    const birdReg = b.node(NodeType.REGISTER, 920, 740, 'birdBirths',
       n => { n.formula = 'round(effB * (huntB * (insects + zoopl) + huntW * worms) * birds)'; });
 
     // ───── apex ─────
-    const hawk = b.node(NodeType.POOL, 1200, 700, 'Hawks', n => { n.setCount(3, '#ab47bc'); n.capacity = 80; });
-    const hawkReg = b.node(NodeType.REGISTER, 1200, 560, 'hawkBirths',
+    const hawk = b.node(NodeType.POOL, 1160, 440, 'Hawks', n => { n.setCount(3, '#ab47bc'); n.capacity = 80; });
+    const hawkReg = b.node(NodeType.REGISTER, 1160, 580, 'hawkBirths',
       n => { n.formula = 'round(effH * apex * (foxes + birds) * hawks)'; });
 
     // weathering input passes through a Delay (slow mineral release from bedrock),
     // a maturation/lag pipeline before reaching the nutrient pool.
-    const bedrock = b.node(NodeType.DELAY, 130, 320, 'Bedrock lag', n => { n.delay = 4; });
+    const bedrock = b.node(NodeType.DELAY, 100, 550, 'Bedrock lag', n => { n.delay = 4; });
 
     // ───── ecosystem diagnostics (read-only registers) ─────
-    const totReg = b.node(NodeType.REGISTER, 1520, 660, 'totalBiomass',
+    const totReg = b.node(NodeType.REGISTER, 1400, 1080, 'totalBiomass',
       n => { n.formula = 'grass + algae + rabbits + insects + zoopl + worms + foxes + birds + hawks'; });
-    const prodReg = b.node(NodeType.REGISTER, 1520, 740, 'producerLoad',
+    const prodReg = b.node(NodeType.REGISTER, 1500, 1080, 'producerLoad',
       n => { n.formula = 'round(100 * (grass + algae) / (grassCap + algaeCap))'; });
-    const predReg = b.node(NodeType.REGISTER, 1520, 820, 'predatorShare',
+    const predReg = b.node(NodeType.REGISTER, 1600, 1080, 'predatorShare',
       n => { n.formula = 'round(100 * (foxes + birds + hawks) / max(1, grass + algae + rabbits + insects + zoopl + worms + foxes + birds + hawks))'; });
 
     // ───── step clock ─────
@@ -1104,24 +1109,49 @@ class AppDemos {
     b.res(sun, bedrock, c => { c.rateMode = RateMode.FORMULA; c.formula = 'round(4 * sunFactor)'; c.label = 'weather'; });
     b.res(bedrock, nutrients, c => { c.rate = 999; c.label = 'release'; });
 
+    // ───── layout of the wiring ─────
+    const conn = (s, t, key) => [...b.d.connections.values()].find(c => c.sourceId === s.id && c.targetId === t.id
+      && (key == null || c.label === key || c.variableName === key || (key === 'mod' && c.modifier) || (key === 'res' && c.type === ConnectionType.RESOURCE)));
+    const set = (c, o) => Object.assign(c, o);
+    // A births register sits under its pool: the published count runs down the
+    // left curve, the births modifier back up the right one.
+    for (const [pool, reg] of [[grass, grassReg], [algae, algaeReg], [rabbits, rabReg], [insects, insReg], [zoopl, zooReg], [foxes, foxReg], [birds, birdReg], [hawk, hawkReg]]) {
+      set(conn(pool, reg), { cpDx: -64 });
+      set(conn(reg, pool), { cpDx: 64 });
+    }
+    // Deaths: a short stub right of the pool (where the pill sits), down a lane,
+    // along the bus at y 940 and into the top of Detritus.
+    const BUS = 940;
+    for (const [n, lane] of [[grass, 540], [algae, 540], [rabbits, 780], [insects, 780], [zoopl, 780], [foxes, 1020], [birds, 1020], [hawk, 1260]]) {
+      const c = conn(n, detritus);
+      const wps = lane === detritus.x ? [{ x: lane, y: n.y }] : [{ x: lane, y: n.y }, { x: lane, y: BUS }, { x: detritus.x, y: BUS }];
+      const stub = lane - n.x - 32;
+      const len = stub + Math.abs(BUS - n.y) + Math.abs(lane - detritus.x) + (detritus.y - 32 - BUS);
+      set(c, { pathStyle: 'ortho', waypoints: wps, labelT: +(stub / 2 / len).toFixed(3) });
+    }
+    set(conn(worms, detritus), { cpDy: -36 });
+    set(conn(detritus, worms), { cpDy: 36 });
+    set(conn(worms, wormReg), { cpDy: 36 });
+    set(conn(wormReg, worms), { cpDy: -36 });
+    set(conn(detritus, decomposer, 'detritus'), { cpDx: -40, cpDy: -40 });
+    set(conn(detritus, decomposer, 'res'), { cpDx: 40, cpDy: 40 });
+    set(conn(nutrients, grassReg), { cpDx: 20, cpDy: 30 });
+    set(conn(grassReg, nutrients), { cpDx: -20, cpDy: -30 });
+    set(conn(algaeReg, nutrients), { labelT: 0.7 });
+
     // ───── charts ─────
-    b.chart(1440, 80, 360, 230, 'Producers / Herbivores', [grass.id, algae.id, rabbits.id, insects.id, zoopl.id]);
-    b.chart(1440, 340, 360, 230, 'Carnivores / Apex', [foxes.id, birds.id, hawk.id]);
-    b.chart(660, 900, 720, 130, 'Nutrient Cycle', [nutrients.id, detritus.id, worms.id]);
+    b.chart(1340, 40, 320, 400, 'Grazers chase the producers', [grass.id, algae.id, rabbits.id, insects.id, zoopl.id]);
+    b.chart(1340, 460, 320, 460, 'Predator peaks lag their prey', [foxes.id, birds.id, hawk.id]);
+    b.chart(980, 990, 300, 150, 'Nutrients and detritus', [nutrients.id, detritus.id, worms.id]);
 
     // ───── notes ─────
-    b.note(660, 1060, 720, 130,
-      'A four-trophic food web. Seasonal Sunlight + recycled Nutrients feed Grass & Algae ' +
-      '(logistic, nutrient-limited). Three grazers eat the producers and Worms eat detritus; ' +
-      'Foxes & Birds hunt them; Hawks are the apex. Dead biomass → Detritus → Decomposers ' +
-      '→ Nutrients closes the loop (a respiration loss topped up by a Bedrock-lag weathering input).');
-    b.note(60, 1060, 540, 130,
-      'Predation uses Lotka-Volterra formula rates (coef·prey·pred); growth & death use ' +
-      'register+modifier pairs. Two periodic drivers (sunFactor, rainFactor) force the ' +
-      'producers. No goal is set, yet the populations cycle against each other with ' +
-      'predator peaks lagging prey. Watch the Foxes: they boom on plentiful Rabbits, ' +
-      'eat the prey base out from under themselves, and crash to a level their birth ' +
-      'rate cannot climb back from. Press Run.');
+    b.note(40, 40, 540, 84,
+      'What to watch: no goal is set, yet the populations cycle, each predator peaking just ' +
+      'after its prey. Foxes boom on plentiful Rabbits, eat their prey base out and crash ' +
+      'to a level their births cannot climb back from. Press Run.');
+    b.note(40, 820, 280, 100,
+      'Every death drops into Detritus, and Decomposers turn it back into Nutrients. ' +
+      'Try apex at 0.002 in Params: with Hawks hunting less, the Foxes keep coming back.');
     this.renderer.render();
   }
 
@@ -1145,31 +1175,35 @@ class AppDemos {
     b.d.params = { baseBar: 5, basePlank: 4, basePotion: 8, baseTool: 10, gquest: 18 };
 
     // ── GROUPS ──────────────────────────────────────────────────────────────────
-    b.group(70, 110, 760, 700, 'Gathering & Refining', '#8d6e63');
-    b.group(870, 110, 560, 700, 'Auction House  (supply - price - gold)', '#f06292');
-    b.group(1470, 110, 470, 700, 'Players & Treasury', '#fdd835');
+    // One row per good, read left to right: gather, refine, stock, then the
+    // auction house (price, sale, vault) and the players who buy it back.
+    // Sellers' gold drops down a lane into the Guild Bank at the bottom left.
+    b.group(40, 140, 760, 780, 'Gathering and refining', '#8d6e63');
+    b.group(820, 40, 500, 880, 'Auction house', '#f06292');
+    b.group(1340, 40, 280, 1220, 'Players', '#fdd835');
+    b.group(400, 960, 400, 160, 'Guild treasury', '#90a4ae');
 
     // ── GATHERING: SOURCE -> (yield GATE) -> RAW POOL -> REFINING CONVERTER ──────
-    const oreMine = b.node(NodeType.SOURCE, 130, 200, 'Ore Mine', n => { n.resourceColor = ORE; });
+    const oreMine = b.node(NodeType.SOURCE, 100, 200, 'Ore Mine', n => { n.resourceColor = ORE; });
     // Mining yield: a probabilistic gate routes most ore to the pool, the rest is
     // worthless slag (waste) — weighted routing that also adds noise to supply.
-    const oreGate = b.node(NodeType.GATE, 220, 130, 'Ore Vein', n => { n.gateMode = 'probabilistic'; });
-    const slag = b.node(NodeType.DRAIN, 130, 80, 'Slag');
+    const oreGate = b.node(NodeType.GATE, 220, 200, 'Ore Vein', n => { n.gateMode = 'probabilistic'; });
+    const slag = b.node(NodeType.DRAIN, 220, 400, 'Slag');
     const orePool = b.node(NodeType.POOL, 360, 200, 'Ore', n => { n.capacity = 30; n.setCount(10, ORE); });
-    const smelter = b.node(NodeType.CONVERTER, 520, 200, 'Smelter', n => { n.inputAmount = 2; n.outputColor = BAR; n.capacity = 8; });
+    const smelter = b.node(NodeType.CONVERTER, 600, 200, 'Smelter', n => { n.inputAmount = 2; n.outputColor = BAR; n.capacity = 8; });
 
-    const forest = b.node(NodeType.SOURCE, 130, 360, 'Forest', n => { n.resourceColor = WOOD; });
-    const woodPool = b.node(NodeType.POOL, 300, 360, 'Wood', n => { n.capacity = 30; n.setCount(10, WOOD); });
-    const sawmill = b.node(NodeType.CONVERTER, 470, 360, 'Sawmill', n => { n.inputAmount = 2; n.outputColor = PLANK; n.capacity = 8; });
+    const forest = b.node(NodeType.SOURCE, 100, 600, 'Forest', n => { n.resourceColor = WOOD; });
+    const woodPool = b.node(NodeType.POOL, 360, 600, 'Wood', n => { n.capacity = 30; n.setCount(10, WOOD); });
+    const sawmill = b.node(NodeType.CONVERTER, 600, 600, 'Sawmill', n => { n.inputAmount = 2; n.outputColor = PLANK; n.capacity = 8; });
 
-    const garden = b.node(NodeType.SOURCE, 130, 520, 'Herb Garden', n => { n.resourceColor = HERB; });
-    const herbPool = b.node(NodeType.POOL, 300, 520, 'Herbs', n => { n.capacity = 30; n.setCount(12, HERB); });
-    const alchemy = b.node(NodeType.CONVERTER, 470, 520, 'Alchemy Lab', n => { n.inputAmount = 3; n.outputColor = POTION; n.capacity = 6; });
+    const garden = b.node(NodeType.SOURCE, 100, 800, 'Herb Garden', n => { n.resourceColor = HERB; });
+    const herbPool = b.node(NodeType.POOL, 360, 800, 'Herbs', n => { n.capacity = 30; n.setCount(12, HERB); });
+    const alchemy = b.node(NodeType.CONVERTER, 600, 800, 'Alchemy Lab', n => { n.inputAmount = 3; n.outputColor = POTION; n.capacity = 6; });
 
     // gather rates: dice + Poisson for lively, slightly noisy raw supply
     b.res(oreMine, oreGate, c => { c.rateMode = RateMode.DICE; c.dice = '1d4'; c.label = '1d4'; });
-    b.res(oreGate, orePool, c => { c.weight = 4; c.label = 'ore'; });   // ~80% usable ore
-    b.res(oreGate, slag, c => { c.weight = 1; c.label = 'slag'; });     // ~20% waste
+    b.res(oreGate, orePool, c => { c.weight = 4; });   // ~80% usable ore
+    b.res(oreGate, slag, c => { c.weight = 1; });     // ~20% waste
     b.res(forest, woodPool, c => { c.rateMode = RateMode.DICE; c.dice = '1d4'; c.label = '1d4'; });
     b.res(garden, herbPool, c => { c.rateMode = RateMode.DISTRIBUTION; c.distType = 'poisson'; c.distParam1 = 5; c.label = 'Poisson'; });
 
@@ -1178,20 +1212,20 @@ class AppDemos {
     // input — just-in-time production that bounds every stock pool. (Conditions are
     // honoured on resource connections, but NOT on a delay/queue's own outputs, so
     // we throttle here, upstream of the Forge delay and Brew queue.)
-    b.res(orePool, smelter, c => { c.rate = 2; c.label = 'feed'; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'bar_stock'; c.condOperator = '<'; c.condValue = 22; });
-    b.res(woodPool, sawmill, c => { c.rate = 2; c.label = 'feed'; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'plank_stock'; c.condOperator = '<'; c.condValue = 22; });
-    b.res(herbPool, alchemy, c => { c.rate = 3; c.label = 'feed'; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'potion_stock'; c.condOperator = '<'; c.condValue = 18; });
+    b.res(orePool, smelter, c => { c.rate = 2; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'bar_stock'; c.condOperator = '<'; c.condValue = 22; });
+    b.res(woodPool, sawmill, c => { c.rate = 2; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'plank_stock'; c.condOperator = '<'; c.condValue = 22; });
+    b.res(herbPool, alchemy, c => { c.rate = 3; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'potion_stock'; c.condOperator = '<'; c.condValue = 18; });
 
     // ── CRAFTING LATENCY: a Forge delay and a Brew queue before stock ───────────
-    const forge = b.node(NodeType.DELAY, 470, 680, 'Forge', n => { n.delay = 3; });
+    const forge = b.node(NodeType.DELAY, 740, 200, 'Forge', n => { n.delay = 3; });
     // Brew queue is a single-server FIFO (1 potion / 2 steps). Cap it so excess
     // potions back up into the Alchemy Lab -> Herbs instead of growing forever.
-    const brewQ = b.node(NodeType.QUEUE, 620, 520, 'Brew Queue', n => { n.processTime = 2; n.capacity = 6; });
+    const brewQ = b.node(NodeType.QUEUE, 740, 800, 'Brew Queue', n => { n.processTime = 2; n.capacity = 6; });
 
     // ── CRAFTED-GOOD STOCK POOLS — auction supply; also hold sellers' gold ───────
-    const barStock = b.node(NodeType.POOL, 900, 200, 'Bar Stock', n => { n.capacity = 400; n.setCount(14, BAR); });
-    const plankStock = b.node(NodeType.POOL, 900, 360, 'Plank Stock', n => { n.capacity = 400; n.setCount(14, PLANK); });
-    const potionStock = b.node(NodeType.POOL, 900, 520, 'Potion Stock', n => { n.capacity = 400; n.setCount(10, POTION); });
+    const barStock = b.node(NodeType.POOL, 880, 200, 'Bar Stock', n => { n.capacity = 400; n.setCount(14, BAR); });
+    const plankStock = b.node(NodeType.POOL, 880, 600, 'Plank Stock', n => { n.capacity = 400; n.setCount(14, PLANK); });
+    const potionStock = b.node(NodeType.POOL, 880, 800, 'Potion Stock', n => { n.capacity = 400; n.setCount(10, POTION); });
 
     // Smelter -> Forge(delay) -> Bar Stock. Rates match release so the delay only
     // adds latency (~3 units in flight) and never builds a runaway backlog.
@@ -1207,20 +1241,20 @@ class AppDemos {
     // ── TIER-2 CRAFT: Bars + Planks -> Tools (a Toolsmith converter) ────────────
     // The Toolsmith only buys raw goods when there's a SURPLUS (stock above a
     // floor), so it can't starve the auction supply — it competes for goods.
-    const toolsmith = b.node(NodeType.CONVERTER, 470, 110, 'Toolsmith', n => { n.inputAmount = 2; n.outputColor = TOOL; n.capacity = 6; });
-    const toolStock = b.node(NodeType.POOL, 900, 110, 'Tool Stock', n => { n.capacity = 200; n.setCount(8, TOOL); });
-    b.res(barStock, toolsmith, c => { c.rate = 1; c.colorFilter = BAR; c.label = 'bar'; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'bar_stock'; c.condOperator = '>'; c.condValue = 12; });
-    b.res(plankStock, toolsmith, c => { c.rate = 1; c.colorFilter = PLANK; c.label = 'plank'; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'plank_stock'; c.condOperator = '>'; c.condValue = 12; });
+    const toolsmith = b.node(NodeType.CONVERTER, 600, 400, 'Toolsmith', n => { n.inputAmount = 2; n.outputColor = TOOL; n.capacity = 6; });
+    const toolStock = b.node(NodeType.POOL, 880, 400, 'Tool Stock', n => { n.capacity = 200; n.setCount(8, TOOL); });
+    b.res(barStock, toolsmith, c => { c.rate = 1; c.colorFilter = BAR; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'bar_stock'; c.condOperator = '>'; c.condValue = 12; });
+    b.res(plankStock, toolsmith, c => { c.rate = 1; c.colorFilter = PLANK; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'plank_stock'; c.condOperator = '>'; c.condValue = 12; });
     b.res(toolsmith, toolStock, c => { c.rate = 1; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'tool_stock'; c.condOperator = '<'; c.condValue = 22; });
 
     // ── PRICE REGISTERS: scarcity raises price (supply -> price feedback) ────────
-    const barPrice = b.node(NodeType.REGISTER, 1110, 200, 'bar_price',
+    const barPrice = b.node(NodeType.REGISTER, 1120, 130, 'bar_price',
       n => { n.formula = 'round(baseBar * (1 + max(0, 30 - bar_stock)/12))'; });
-    const plankPrice = b.node(NodeType.REGISTER, 1110, 360, 'plank_price',
+    const plankPrice = b.node(NodeType.REGISTER, 1120, 530, 'plank_price',
       n => { n.formula = 'round(basePlank * (1 + max(0, 30 - plank_stock)/12))'; });
-    const potionPrice = b.node(NodeType.REGISTER, 1110, 520, 'potion_price',
+    const potionPrice = b.node(NodeType.REGISTER, 1120, 730, 'potion_price',
       n => { n.formula = 'round(basePotion * (1 + max(0, 24 - potion_stock)/10))'; });
-    const toolPrice = b.node(NodeType.REGISTER, 1110, 110, 'tool_price',
+    const toolPrice = b.node(NodeType.REGISTER, 1120, 330, 'tool_price',
       n => { n.formula = 'round(baseTool * (1 + max(0, 20 - tool_stock)/8))'; });
 
     // publish stock counts as variables (one-step lag) for the price registers
@@ -1231,25 +1265,25 @@ class AppDemos {
 
     // ── AUCTION HOUSE (SELL SIDE): stock pays goods, AH Vault pays gold back ──────
     // stock -> T -> ahGold : A=stock pays goods, B=ahGold pays gold back to stock.
-    const ahGold = b.node(NodeType.POOL, 1300, 360, 'AH Vault', n => { n.capacity = 100000; n.setCount(1200, GOLD); });
-    const barAuction = b.node(NodeType.TRADER, 1110, 290, 'Bar Sale');
-    const plankAuction = b.node(NodeType.TRADER, 1110, 430, 'Plank Sale');
-    const potionAuction = b.node(NodeType.TRADER, 1110, 600, 'Potion Sale');
-    const toolAuction = b.node(NodeType.TRADER, 1110, 60, 'Tool Sale');
+    const ahGold = b.node(NodeType.POOL, 1280, 500, 'AH Vault', n => { n.capacity = 100000; n.setCount(1200, GOLD); });
+    const barAuction = b.node(NodeType.TRADER, 1120, 230, 'Bar Sale');
+    const plankAuction = b.node(NodeType.TRADER, 1120, 630, 'Plank Sale');
+    const potionAuction = b.node(NodeType.TRADER, 1120, 830, 'Potion Sale');
+    const toolAuction = b.node(NodeType.TRADER, 1120, 430, 'Tool Sale');
 
     // Sellers only LIST goods while stock is above a floor (they hold a reserve),
     // so a sell-off can't crash stock to zero — it relaxes, supply rebuilds.
-    b.res(barStock, barAuction, c => { c.rate = 2; c.colorFilter = BAR; c.label = '2 bars'; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'bar_stock'; c.condOperator = '>'; c.condValue = 6; });
+    b.res(barStock, barAuction, c => { c.rate = 2; c.colorFilter = BAR; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'bar_stock'; c.condOperator = '>'; c.condValue = 6; });
     b.res(barAuction, ahGold, c => { c.rateMode = RateMode.FORMULA; c.formula = '2 * bar_price'; c.colorFilter = GOLD; c.label = 'gold'; });
-    b.res(plankStock, plankAuction, c => { c.rate = 2; c.colorFilter = PLANK; c.label = '2 planks'; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'plank_stock'; c.condOperator = '>'; c.condValue = 6; });
+    b.res(plankStock, plankAuction, c => { c.rate = 2; c.colorFilter = PLANK; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'plank_stock'; c.condOperator = '>'; c.condValue = 6; });
     b.res(plankAuction, ahGold, c => { c.rateMode = RateMode.FORMULA; c.formula = '2 * plank_price'; c.colorFilter = GOLD; c.label = 'gold'; });
-    b.res(potionStock, potionAuction, c => { c.rate = 1; c.colorFilter = POTION; c.label = '1 potion'; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'potion_stock'; c.condOperator = '>'; c.condValue = 4; });
+    b.res(potionStock, potionAuction, c => { c.rate = 1; c.colorFilter = POTION; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'potion_stock'; c.condOperator = '>'; c.condValue = 4; });
     b.res(potionAuction, ahGold, c => { c.rateMode = RateMode.FORMULA; c.formula = 'potion_price'; c.colorFilter = GOLD; c.label = 'gold'; });
-    b.res(toolStock, toolAuction, c => { c.rate = 1; c.colorFilter = TOOL; c.label = '1 tool'; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'tool_stock'; c.condOperator = '>'; c.condValue = 4; });
+    b.res(toolStock, toolAuction, c => { c.rate = 1; c.colorFilter = TOOL; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'tool_stock'; c.condOperator = '>'; c.condValue = 4; });
     b.res(toolAuction, ahGold, c => { c.rateMode = RateMode.FORMULA; c.formula = 'tool_price'; c.colorFilter = GOLD; c.label = 'gold'; });
 
     // ── GUILD BANK: pulls sellers' earned gold OUT of stock pools (keeps room) ───
-    const guildVault = b.node(NodeType.POOL, 680, 360, 'Guild Bank', n => { n.capacity = 100000; n.setCount(0, GOLD); n.flowMode = 'pull'; n.pullPolicy = 'any'; });
+    const guildVault = b.node(NodeType.POOL, 520, 1040, 'Guild Bank', n => { n.capacity = 100000; n.setCount(0, GOLD); n.flowMode = 'pull'; n.pullPolicy = 'any'; });
     b.res(barStock, guildVault, c => { c.rate = 999; c.colorFilter = GOLD; c.label = 'profit'; });
     b.res(plankStock, guildVault, c => { c.rate = 999; c.colorFilter = GOLD; c.label = 'profit'; });
     b.res(potionStock, guildVault, c => { c.rate = 999; c.colorFilter = GOLD; c.label = 'profit'; });
@@ -1258,59 +1292,80 @@ class AppDemos {
     // ── PLAYERS (BUY SIDE): players pay gold to AH Vault, take goods home ─────────
     // ahGold -> T -> playerGold : AH pays goods, players pay gold back to AH Vault.
     // This RECYCLES gold into the AH Vault so the sell side never runs dry.
-    const playerGold = b.node(NodeType.POOL, 1620, 200, 'Player Purse', n => { n.capacity = 100000; n.setCount(600, GOLD); });
-    const buyBars = b.node(NodeType.TRADER, 1480, 290, 'Buy Bars');
-    const buyTools = b.node(NodeType.TRADER, 1480, 110, 'Buy Tools');
-    const buyPlanks = b.node(NodeType.TRADER, 1480, 430, 'Buy Planks');
-    const buyPotions = b.node(NodeType.TRADER, 1480, 600, 'Buy Potions');
+    const playerGold = b.node(NodeType.POOL, 1520, 1040, 'Player Purse', n => { n.capacity = 100000; n.setCount(600, GOLD); });
+    const buyBars = b.node(NodeType.TRADER, 1520, 200, 'Buy Bars');
+    const buyTools = b.node(NodeType.TRADER, 1520, 400, 'Buy Tools');
+    const buyPlanks = b.node(NodeType.TRADER, 1520, 600, 'Buy Planks');
+    const buyPotions = b.node(NodeType.TRADER, 1520, 800, 'Buy Potions');
     // AH pays goods (filtered), players pay gold (price + AH markup) back to AH.
     // Buy-back gold per unit > sell payout per unit, so the AH Vault is never
     // drained (the house takes a small cut on every round trip). DEMAND IS PRICE-
     // ELASTIC: players only buy while the price sits below a threshold, so a
     // scarcity spike (high price) cools demand and lets stock recover — the swing
     // that makes prices and stocks oscillate instead of flat-lining.
-    b.res(ahGold, buyBars, c => { c.rate = 2; c.colorFilter = BAR; c.label = '2 bars'; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'bar_price'; c.condOperator = '<'; c.condValue = 13; });
+    b.res(ahGold, buyBars, c => { c.rate = 2; c.colorFilter = BAR; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'bar_price'; c.condOperator = '<'; c.condValue = 13; });
     b.res(buyBars, playerGold, c => { c.rateMode = RateMode.FORMULA; c.formula = '2 * (bar_price + 3)'; c.colorFilter = GOLD; c.label = 'gold'; });
-    b.res(ahGold, buyTools, c => { c.rate = 1; c.colorFilter = TOOL; c.label = '1 tool'; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'tool_price'; c.condOperator = '<'; c.condValue = 16; });
+    b.res(ahGold, buyTools, c => { c.rate = 1; c.colorFilter = TOOL; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'tool_price'; c.condOperator = '<'; c.condValue = 16; });
     b.res(buyTools, playerGold, c => { c.rateMode = RateMode.FORMULA; c.formula = 'tool_price + 4'; c.colorFilter = GOLD; c.label = 'gold'; });
-    b.res(ahGold, buyPlanks, c => { c.rate = 2; c.colorFilter = PLANK; c.label = '2 planks'; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'plank_price'; c.condOperator = '<'; c.condValue = 11; });
+    b.res(ahGold, buyPlanks, c => { c.rate = 2; c.colorFilter = PLANK; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'plank_price'; c.condOperator = '<'; c.condValue = 11; });
     b.res(buyPlanks, playerGold, c => { c.rateMode = RateMode.FORMULA; c.formula = '2 * (plank_price + 2)'; c.colorFilter = GOLD; c.label = 'gold'; });
-    b.res(ahGold, buyPotions, c => { c.rate = 1; c.colorFilter = POTION; c.label = '1 potion'; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'potion_price'; c.condOperator = '<'; c.condValue = 20; });
+    b.res(ahGold, buyPotions, c => { c.rate = 1; c.colorFilter = POTION; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'potion_price'; c.condOperator = '<'; c.condValue = 20; });
     b.res(buyPotions, playerGold, c => { c.rateMode = RateMode.FORMULA; c.formula = 'potion_price + 3'; c.colorFilter = GOLD; c.label = 'gold'; });
 
     // Goods bought are consumed by the player base (a drain on the Player Purse's
     // goods so demand persists and the AH supply keeps cycling).
-    const playerUse = b.node(NodeType.DRAIN, 1790, 290, 'Goods Used');
+    const playerUse = b.node(NodeType.DRAIN, 1380, 1040, 'Goods Used');
     b.res(playerGold, playerUse, c => { c.rate = 99; c.colorFilter = BAR; c.label = 'use'; });
     b.res(playerGold, playerUse, c => { c.rate = 99; c.colorFilter = PLANK; c.label = 'use'; });
     b.res(playerGold, playerUse, c => { c.rate = 99; c.colorFilter = TOOL; c.label = 'use'; });
     b.res(playerGold, playerUse, c => { c.rate = 99; c.colorFilter = POTION; c.label = 'use'; });
 
     // ── GOLD FAUCET (quests) -> Player Purse, and SINK (tax) on Guild Bank ───────
-    const questBoard = b.node(NodeType.SOURCE, 1790, 200, 'Quest Board', n => { n.resourceColor = GOLD; });
+    const questBoard = b.node(NodeType.SOURCE, 1520, 1200, 'Quest Board', n => { n.resourceColor = GOLD; });
     b.res(questBoard, playerGold, c => { c.rateMode = RateMode.FORMULA; c.formula = 'gquest'; c.colorFilter = GOLD; c.label = 'rewards'; });
 
-    const taxSink = b.node(NodeType.DRAIN, 680, 540, 'Tax & Repairs');
+    const taxSink = b.node(NodeType.DRAIN, 700, 1040, 'Tax & Repairs');
     b.res(guildVault, taxSink, c => { c.rateMode = RateMode.FORMULA; c.formula = 'round(guild_gold * 0.04)'; c.colorFilter = GOLD; c.label = '4% tax'; });
     b.st(guildVault, taxSink, c => { c.variableName = 'guild_gold'; c.label = 'gold'; });
 
     // ── GOLD-DRIVEN PROSPECTING: a flush guild funds bonus ore (register+modifier)
-    const prospect = b.node(NodeType.REGISTER, 300, 110, 'prospect',
+    const prospect = b.node(NodeType.REGISTER, 360, 400, 'prospect',
       n => { n.formula = 'guild_gold > 300 ? 2 : 0'; });
     b.st(prospect, orePool, c => { c.modifier = true; c.modMode = 'rate'; c.modFactor = 1; c.label = 'bonus ore'; });
 
-    // ── CHARTS + NOTES ──────────────────────────────────────────────────────────
-    b.chart(870, 830, 560, 170, 'Stock Levels', [barStock.id, plankStock.id, potionStock.id, toolStock.id]);
-    b.chart(1470, 830, 460, 170, 'Prices & Vault', [barPrice.id, potionPrice.id, toolPrice.id, ahGold.id]);
+    // ── WIRING LAYOUT ───────────────────────────────────────────────────────────
+    const conn = (s, t, key) => [...b.d.connections.values()].find(c => c.sourceId === s.id && c.targetId === t.id
+      && (key == null || c.colorFilter === key || c.variableName === key || (key === 'res' && c.type === ConnectionType.RESOURCE)));
+    // Ortho route whose pill sits `at` px along the path.
+    const route = (c, s, t, wps, at) => {
+      const pts = [s, ...wps, t]; let len = -64;
+      for (let i = 1; i < pts.length; i++) len += Math.abs(pts[i].x - pts[i - 1].x) + Math.abs(pts[i].y - pts[i - 1].y);
+      Object.assign(c, { pathStyle: 'ortho', waypoints: wps, labelT: +(at / len).toFixed(3) });
+    };
+    // Sellers' gold: down a lane right of the stocks, along y 940, into the Guild Bank.
+    for (const st of [barStock, toolStock, plankStock, potionStock])
+      route(conn(st, guildVault), st, guildVault, [{ x: 920, y: st.y }, { x: 920, y: 940 }, { x: guildVault.x, y: 940 }], 8 + 100);
+    // Players' gold: down a lane right of the buyers into the Player Purse.
+    for (const t of [buyBars, buyTools, buyPlanks, buyPotions])
+      route(conn(t, playerGold), t, playerGold, [{ x: 1580, y: t.y }, { x: 1580, y: playerGold.y }], 28 + 100);
+    // The four kinds of goods used up: one curve each, pills stacked.
+    [BAR, PLANK, TOOL, POTION].forEach((col, i) => { conn(playerGold, playerUse, col).cpDy = -75 + 50 * i; });
+    conn(ahGold, buyBars).labelT = 0.4;
+    conn(guildVault, taxSink, 'res').cpDy = 36;
+    conn(guildVault, taxSink, 'guild_gold').cpDy = -36;
 
-    b.note(70, 830, 760, 170,
-      'A player-driven economy. Three gathering chains (ore->bars, wood->planks, ' +
-      'herb->potions) refine through converters, with a Forge delay and a Brew queue ' +
-      'for crafting latency; a Toolsmith combines bars+planks into Tools. Sellers list ' +
-      'goods at the Auction House; players buy them back. Scarcity drives the price ' +
-      'registers, which set how much gold each trade pays - a live supply/demand loop.');
-    b.note(1470, 70, 470, 30,
-      'Gold loops: quests -> players -> AH -> sellers -> guild -> tax sink.');
+    // ── CHARTS + NOTES ──────────────────────────────────────────────────────────
+    b.chart(820, 960, 240, 300, 'Stocks rise and fall', [barStock.id, plankStock.id, potionStock.id, toolStock.id]);
+    b.chart(1080, 960, 240, 300, 'Prices jump when stock runs low', [barPrice.id, plankPrice.id, potionPrice.id, toolPrice.id]);
+
+    b.note(40, 40, 760, 70,
+      'What to watch: stocks and prices swing against each other. When a stock runs low its price ' +
+      'jumps, buyers hold off until it refills, then the price drops and they buy again. Press Run ' +
+      'and watch the two charts.');
+    b.note(40, 960, 340, 100,
+      'Gold loops: quests → players → auction house → sellers → Guild Bank → tax. ' +
+      'Try gquest at 40 in Params: gold piles up in the Player Purse, because price, not cash, ' +
+      'limits what players buy.');
     this.renderer.render();
   }
 }
