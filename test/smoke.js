@@ -4503,6 +4503,16 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     const redoAfterUndo = app._redoStack.length;
     d.addNode(new MNode(NodeType.POOL, 0, 300)); app._commit();
     const redoAfterEdit = app._redoStack.length;
+    // Undo also stays within a size budget, oldest first, keeping a few.
+    const budget = App.UNDO_BUDGET;
+    App.UNDO_BUDGET = 4 * app._snapshot().length;
+    for (let i = 0; i < 12; i++) { d.addNode(new MNode(NodeType.POOL, 10 * i, 500)); app._commit(); }
+    const budgetDepth = app._undoStack.length;
+    const newestKept = app._undoStack[app._undoStack.length - 1].includes('"y":500');
+    App.UNDO_BUDGET = 1;
+    d.addNode(new MNode(NodeType.POOL, 0, 600)); app._commit();
+    const minDepth = app._undoStack.length;
+    App.UNDO_BUDGET = budget;
     // Share link: non-ASCII and URL-ish characters survive the round trip.
     app._clearAll();
     const u = d.addNode(new MNode(NodeType.POOL, 100, 100));
@@ -4512,11 +4522,12 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     history.replaceState(null, '', location.pathname);
     const label = back && back.nodes[0].label;
     app._clearAll(); app._resetHistory();
-    return { rewired, offsets, depth, redoAfterUndo, redoAfterEdit, labelOk: label === u.label };
+    return { rewired, offsets, depth, redoAfterUndo, redoAfterEdit, budgetDepth, newestKept, minDepth, labelOk: label === u.label };
   });
   if (uiEdges.rewired && uiEdges.offsets.join() === '24,48' && uiEdges.depth === 100
-      && uiEdges.redoAfterUndo === 2 && uiEdges.redoAfterEdit === 0 && uiEdges.labelOk)
-    ok('paste rewires internal links and steps out; undo caps at 100; share keeps Unicode');
+      && uiEdges.redoAfterUndo === 2 && uiEdges.redoAfterEdit === 0 && uiEdges.labelOk
+      && uiEdges.budgetDepth < 12 && uiEdges.budgetDepth >= 3 && uiEdges.newestKept && uiEdges.minDepth === 5)
+    ok('paste rewires internal links and steps out; undo caps at 100 and a size budget; share keeps Unicode');
   else fail('ui edges: ' + JSON.stringify(uiEdges));
 
   // Usability pass: the State connection "Variable name" field rebuilt the

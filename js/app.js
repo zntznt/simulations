@@ -616,6 +616,22 @@ class App {
 
   _snapshot() { return JSON.stringify(this.diagram.toJSON()); }
 
+  // Undo keeps at most UNDO_MAX snapshots and about UNDO_BUDGET characters of
+  // them, dropping the oldest first. A 1000-node snapshot is about 0.8 MB, so
+  // 100 of them held some 150 MB. The newest UNDO_MIN always stay, however big.
+  static UNDO_MAX = 100;
+  static UNDO_BUDGET = 30e6;
+  static UNDO_MIN = 5;
+
+  _pushUndo(snap) {
+    const s = this._undoStack;
+    s.push(snap);
+    let total = 0;
+    for (const x of s) total += x.length;
+    while (s.length > App.UNDO_MAX || (total > App.UNDO_BUDGET && s.length > App.UNDO_MIN))
+      total -= s.shift().length;
+  }
+
   // True when a parsed payload loads cleanly into a throwaway Diagram. Used to
   // validate untrusted input (files, library entries, autosave, share URLs)
   // BEFORE it touches the real diagram: loadJSON clears everything first, so
@@ -667,8 +683,7 @@ class App {
     const snap = this._snapshot();
     if (this._sameSnapshot(snap, prevSnap)) { this._lastState = snap; this._updateUndoButtons(); return; }
     if (prevSnap != null) {
-      this._undoStack.push(prevSnap);
-      if (this._undoStack.length > 100) this._undoStack.shift();
+      this._pushUndo(prevSnap);
     }
     this._redoStack = [];
     this._lastState = snap;
@@ -756,8 +771,7 @@ class App {
     this.diagram.meta.modified = Date.now();
     snap = this._snapshot();
     if (this._lastState != null) {
-      this._undoStack.push(this._lastState);
-      if (this._undoStack.length > 100) this._undoStack.shift();
+      this._pushUndo(this._lastState);
     }
     this._redoStack = [];
     this._lastState = snap;
@@ -796,7 +810,7 @@ class App {
   redo() {
     this.editor.flushPending();
     if (!this._redoStack.length) return;
-    this._undoStack.push(this._lastState);
+    this._pushUndo(this._lastState);
     this._lastState = this._redoStack.pop();
     this._restoreState(this._lastState);
     this._persistAutosave();

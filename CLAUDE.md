@@ -178,7 +178,7 @@ none are registered. Workers and the CLI do not load plugins, so
 ### Undo/redo
 
 Every structural mutation funnels through `App._commit()`, which pushes a JSON
-snapshot onto `_undoStack` (100 deep). `undo`/`redo` restore via `_restoreState`.
+snapshot onto `_undoStack` (100 deep, and about 30 MB of snapshot text, see `_pushUndo`). `undo`/`redo` restore via `_restoreState`.
 If you add a mutation path, make sure it ends in `_commit()` (or `_commitReplace`
 for whole-diagram swaps).
 
