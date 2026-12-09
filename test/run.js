@@ -4791,6 +4791,20 @@ test('seeded template traces are bit-identical to the recorded baseline', () => 
   SimRandom.seed(null);
 });
 
+test('detectLoops keeps the short loops when a dense graph hits the cap', () => {
+  // A complete 12-node graph has 66 two-node loops and millions of longer
+  // ones. A plain DFS filled the 100-loop cap with 30-node cycles.
+  const d = new Diagram();
+  const ns = [];
+  for (let i = 0; i < 12; i++) ns.push(d.addNode(new MNode(NodeType.POOL, 0, 0)));
+  for (const a of ns) for (const b of ns) if (a !== b) d.addConnection(new MConnection(a.id, b.id));
+  const { loops, truncated } = detectLoops(d, { maxLoops: 100 });
+  assert(truncated, 'the cap bit');
+  eq(loops.length, 100, 'capped at 100');
+  eq(loops.filter(l => l.nodes.length === 2).length, 66, 'every two-node loop is included');
+  assert(loops.every(l => l.nodes.length <= 3), 'the rest are the next shortest');
+});
+
 test('outgoing/incoming stay correct as connections change', () => {
   const d = new Diagram();
   const a = d.addNode(new MNode(NodeType.POOL, 0, 0));
