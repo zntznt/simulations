@@ -1,4 +1,10 @@
 const SVG_NS = 'http://www.w3.org/2000/svg';
+// Write only on change. A full render rewrites every attribute and text of
+// every element, and even an identical write invalidates style and layout,
+// which on a 1000-node canvas cost more than the render's own script.
+function setAttr(el, k, v) { v = String(v); if (el.getAttribute(k) !== v) el.setAttribute(k, v); }
+function setText(el, t) { t = String(t); if (el.textContent !== t) el.textContent = t; }
+
 function svgEl(tag, attrs = {}) {
   const el = document.createElementNS(SVG_NS, tag);
   for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
@@ -209,6 +215,63 @@ function connLabelPos(conn, src, tgt) {
   return { x: mt*mt*p1.x + 2*mt*t*cp.x + t*t*p2.x, y: mt*mt*p1.y + 2*mt*t*cp.y + t*t*p2.y };
 }
 
+// The drawn path of a connection as a polyline: exact for straight and ortho
+// routes, 24 segments for curves. Measuring this in JS replaces
+// getTotalLength/getPointAtLength/getBBox on the SVG path, each of which forces
+// a synchronous layout of the whole canvas when the DOM has pending writes
+// (about half of a 1000-node render went there).
+function connPolyline(conn, src, tgt) {
+  const N = 24;
+  if (src.id === tgt.id) {
+    const r = NODE_R[src.type] || 32, x = src.x, y = src.y;
+    const P = [[x - r * 0.55, y - r * 0.8], [x - r * 1.6, y - r * 2.6], [x + r * 1.6, y - r * 2.6], [x + r * 0.55, y - r * 0.8]];
+    const pts = [];
+    for (let i = 0; i <= N; i++) {
+      const t = i / N, mt = 1 - t;
+      const a = mt * mt * mt, b = 3 * mt * mt * t, c = 3 * mt * t * t, e = t * t * t;
+      pts.push({ x: a * P[0][0] + b * P[1][0] + c * P[2][0] + e * P[3][0], y: a * P[0][1] + b * P[1][1] + c * P[2][1] + e * P[3][1] });
+    }
+    return pts;
+  }
+  const style = conn.pathStyle || 'curve';
+  if (style === 'ortho') {
+    const O = orthoClippedPoints(conn, src, tgt);
+    return O.length < 2 ? [{ x: src.x, y: src.y }, { x: tgt.x, y: tgt.y }] : O;
+  }
+  const p1 = nodeBoundaryPoint(src, tgt.x, tgt.y);
+  const p2 = nodeBoundaryPoint(tgt, src.x, src.y);
+  if (style === 'straight') return [p1, p2];
+  const cp = connCP(conn, p1, p2);
+  const pts = [];
+  for (let i = 0; i <= N; i++) {
+    const t = i / N, mt = 1 - t;
+    pts.push({ x: mt * mt * p1.x + 2 * mt * t * cp.x + t * t * p2.x, y: mt * mt * p1.y + 2 * mt * t * cp.y + t * t * p2.y });
+  }
+  return pts;
+}
+
+function polyLength(pts) {
+  let len = 0;
+  for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+  return len;
+}
+
+// Point `dist` along a polyline (clamped), with the unit direction of travel there.
+function polyPointAt(pts, dist) {
+  let walked = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i];
+    const seg = Math.hypot(b.x - a.x, b.y - a.y);
+    if (seg > 0 && (walked + seg >= dist || i === pts.length - 1)) {
+      const u = Math.max(0, Math.min(1, (dist - walked) / seg));
+      return { x: a.x + u * (b.x - a.x), y: a.y + u * (b.y - a.y), dx: (b.x - a.x) / seg, dy: (b.y - a.y) / seg };
+    }
+    walked += seg;
+  }
+  const p = pts[pts.length - 1] || { x: 0, y: 0 };
+  return { x: p.x, y: p.y, dx: 1, dy: 0 };
+}
+
 // ── Ball animation system ─────────────────────────────────────────────────
 
 class BallSystem {
@@ -221,8 +284,9 @@ class BallSystem {
   // Ceiling on simultaneously animating dots (see spawn).
   static get MAX_LIVE() { return 240; }
 
-  spawn(pathEl, amount, color, durationMs) {
-    if (!pathEl) return;
+  // `pts` is the connection's polyline (Renderer.connPolyline).
+  spawn(pts, amount, color, durationMs) {
+    if (!pts || pts.length < 2) return;
     // Respect the user's motion preference: transfers still happen, the
     // travelling-ball animation is simply skipped.
     if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -239,7 +303,7 @@ class BallSystem {
     // once and drag the page to about 17fps.
     if (this._balls.length >= BallSystem.MAX_LIVE) return;
     const capped = Math.min(amount, 12, BallSystem.MAX_LIVE - this._balls.length);
-    const pathLen = pathEl.getTotalLength();
+    const pathLen = polyLength(pts);
     if (pathLen < 1) return;
 
     const now = performance.now();
@@ -255,7 +319,7 @@ class BallSystem {
       el.setAttribute('stroke', this._darken(color));
       el.setAttribute('stroke-width', '1');
       this.layer.appendChild(el);
-      this._balls.push({ el, pathEl, pathLen, start: now + i * stagger, dur: durationMs });
+      this._balls.push({ el, pts, pathLen, start: now + i * stagger, dur: durationMs });
     }
 
     if (!this._running) this._loop();
@@ -273,12 +337,10 @@ class BallSystem {
         const t = (now - b.start) / b.dur;
         if (t < 0) { return true; }  // not started yet
         if (t >= 1) { b.el.remove(); return false; }
-        try {
-          const pt = b.pathEl.getPointAtLength(t * b.pathLen);
-          b.el.setAttribute('cx', pt.x);
-          b.el.setAttribute('cy', pt.y);
-          b.el.setAttribute('opacity', String(0.9 - Math.pow(t - 0.5, 2) * 0.4));
-        } catch { b.el.remove(); return false; }
+        const pt = polyPointAt(b.pts, t * b.pathLen);
+        b.el.setAttribute('cx', pt.x);
+        b.el.setAttribute('cy', pt.y);
+        b.el.setAttribute('opacity', String(0.9 - Math.pow(t - 0.5, 2) * 0.4));
         return true;
       });
       if (this._balls.length > 0) requestAnimationFrame(tick);
@@ -311,23 +373,17 @@ class FlowFx {
       && matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
 
-  flash(pathEl, text, color, durationMs) {
-    if (!pathEl) return;
-    let pathLen;
-    try { pathLen = pathEl.getTotalLength(); } catch { return; }
+  // `pts` is the connection's polyline (Renderer.connPolyline).
+  flash(pts, text, color, durationMs) {
+    if (!pts || pts.length < 2) return;
+    const pathLen = polyLength(pts);
     if (pathLen < 1) return;
 
     // Midpoint and an upward-ish normal, so the badge sits clear of the line
     // and the static rate label that lives at the midpoint.
-    let p, nx = 0, ny = -1;
-    try {
-      p = pathEl.getPointAtLength(pathLen * 0.5);
-      const a = pathEl.getPointAtLength(Math.max(0, pathLen * 0.5 - 2));
-      const b = pathEl.getPointAtLength(Math.min(pathLen, pathLen * 0.5 + 2));
-      const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
-      nx = -dy / len; ny = dx / len;
-      if (ny > 0) { nx = -nx; ny = -ny; }  // prefer the upward normal
-    } catch { return; }
+    const p = polyPointAt(pts, pathLen * 0.5);
+    let nx = -p.dy, ny = p.dx;
+    if (ny > 0) { nx = -nx; ny = -ny; }  // prefer the upward normal
 
     const g = svgEl('g', { 'pointer-events': 'none', opacity: '0' });
     // Live readout pill: opaque lime-tint fill so it stays readable over lines.
@@ -339,11 +395,11 @@ class FlowFx {
     t.textContent = text;
     g.appendChild(rect); g.appendChild(t);
     this.layer.appendChild(g);
-    try {
-      const bb = t.getBBox(), px = 6, py = 3;
-      rect.setAttribute('x', bb.x - px); rect.setAttribute('y', bb.y - py);
-      rect.setAttribute('width', bb.width + px * 2); rect.setAttribute('height', bb.height + py * 2);
-    } catch { /* ignore */ }
+    // Sized from the text, not getBBox (a forced layout per badge): an 11px
+    // monospace glyph is 0.6em wide, centred on the origin.
+    const w = String(text).length * 6.6, h = 14, px = 6, py = 3;
+    rect.setAttribute('x', -w / 2 - px); rect.setAttribute('y', -h / 2 - py);
+    rect.setAttribute('width', w + px * 2); rect.setAttribute('height', h + py * 2);
 
     const off = 13;
     this._items.push({
@@ -497,6 +553,17 @@ class Renderer {
     this._panY = 0;
     this._scale = 1;
 
+    // The canvas's client rect, cached: zoom and every pointer move need it, and
+    // reading it after a DOM write lays out the whole canvas. Dropped whenever
+    // the canvas may have moved or resized (panels opening, window resize).
+    this._rect = null;
+    const dropRect = () => { this._rect = null; };
+    if (typeof ResizeObserver === 'function') new ResizeObserver(dropRect).observe(svg);
+    if (typeof window !== 'undefined') {
+      window.addEventListener('resize', dropRect);
+      window.addEventListener('scroll', dropRect, true);
+    }
+
     this._setup();
     this.balls = new BallSystem(this.ballLayer);
     this.flowFx = new FlowFx(this.flowLayer);
@@ -631,13 +698,17 @@ class Renderer {
     if (this.onViewChange) this.onViewChange(this._scale);
   }
 
+  canvasRect() { return this._rect || (this._rect = this.svg.getBoundingClientRect()); }
+
   // 0.1 floor: at 0.25 a large diagram (F2P, 1800 units wide) could not fit a
-  // phone-width frame or embed and was cropped on both sides.
-  _clampScale(s) { return Math.max(0.1, Math.min(3, s)); }
+  // phone-width frame or embed and was cropped on both sides. fitView lowers
+  // the floor to whatever shows a bigger diagram whole (a 1000-node diagram is
+  // about 15k units wide), so zooming after a fit does not jump back to 0.1.
+  _clampScale(s) { return Math.max(this._minScale || 0.1, Math.min(3, s)); }
 
   // Zoom by `factor` keeping the point under (clientX, clientY) fixed.
   zoomBy(factor, clientX, clientY) {
-    const r = this.svg.getBoundingClientRect();
+    const r = this.canvasRect();
     const sx = clientX - r.left, sy = clientY - r.top;
     const wx = (sx - this._panX) / this._scale;
     const wy = (sy - this._panY) / this._scale;
@@ -649,7 +720,7 @@ class Renderer {
 
   // Zoom about the viewport centre (for the +/− buttons).
   zoomStep(factor) {
-    const r = this.svg.getBoundingClientRect();
+    const r = this.canvasRect();
     this.zoomBy(factor, r.left + r.width / 2, r.top + r.height / 2);
   }
 
@@ -682,13 +753,14 @@ class Renderer {
   // up). Falls back to a plain reset when the canvas is empty or unsized.
   fitView(pad = 80) {
     const box = this._contentBounds();
-    const r = this.svg.getBoundingClientRect();
+    const r = this.canvasRect();
     if (!box || r.width < 10 || r.height < 10) { this.resetView(); return; }
     // An 80px margin eats half of a 360px frame; scale it down on small ones.
     pad = Math.min(pad, Math.min(r.width, r.height) * 0.06);
     const cw = Math.max(1, box.maxX - box.minX);
     const ch = Math.max(1, box.maxY - box.minY);
     const fit = Math.min((r.width - pad * 2) / cw, (r.height - pad * 2) / ch);
+    this._minScale = Math.max(0.01, Math.min(0.1, fit));
     this._scale = this._clampScale(Math.min(1, fit));
     const cx = (box.minX + box.maxX) / 2, cy = (box.minY + box.maxY) / 2;
     this._panX = r.width / 2 - cx * this._scale;
@@ -697,7 +769,7 @@ class Renderer {
   }
 
   svgPoint(cx, cy) {
-    const r = this.svg.getBoundingClientRect();
+    const r = this.canvasRect();
     return {
       x: (cx - r.left - this._panX) / this._scale,
       y: (cy - r.top - this._panY) / this._scale,
@@ -708,14 +780,28 @@ class Renderer {
     return this._connEls.get(connId)?.querySelector('.conn-path') || null;
   }
 
+  // The drawn path of a connection as a polyline (world coords), or null.
+  connPolyline(connId) {
+    const d = this.diagram, c = d.connections.get(connId);
+    const src = c && d.nodes.get(c.sourceId), tgt = c && d.nodes.get(c.targetId);
+    return src && tgt ? connPolyline(c, src, tgt) : null;
+  }
+
   // Mark connections that carried resources this step: they get the dash-march
   // animation until the next step replaces the set (empty array clears it).
   setFlowing(ids) {
     this._flowing = new Set(ids);
     clearTimeout(this._flowingTimer);
-    // Fade the march out if the run stops feeding new steps.
-    this._flowingTimer = setTimeout(() => { this._flowing.clear(); this.render(); }, 900);
+    // Fade the march out if the run stops feeding new steps. Only those
+    // connections change, so only they are redrawn.
+    this._flowingTimer = setTimeout(() => {
+      const ids = [...this._flowing];
+      this._flowing.clear();
+      this.renderItems([], ids);
+    }, 900);
   }
+
+  static get MAX_FIRE_RINGS() { return 60; }
 
   setFiring(ids) {
     this._firing = new Set(ids);
@@ -725,7 +811,11 @@ class Renderer {
     const reduce = typeof matchMedia === 'function'
       && matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (!reduce) {
+      // Decoration, so capped like the flow dots: hundreds of animated rings a
+      // step on a big diagram cost more to paint than the step itself.
+      const rings = [];
       for (const id of this._firing) {
+        if (rings.length >= Renderer.MAX_FIRE_RINGS) break;
         const node = this.diagram.nodes.get(id);
         if (!node) continue;
         const r = (NODE_R[node.type] || 32) + 2;
@@ -735,23 +825,75 @@ class Renderer {
           style: `transform-origin:${node.x}px ${node.y}px`,
         });
         this.ballLayer.appendChild(ring);
-        setTimeout(() => ring.remove(), 300);
+        rings.push(ring);
       }
+      if (rings.length) setTimeout(() => { for (const ring of rings) ring.remove(); }, 300);
     }
     // Cancel the previous flash's timer so a stale one can't clear this set early.
     clearTimeout(this._firingTimer);
-    this._firingTimer = setTimeout(() => { this._firing.clear(); this.render(); }, 250);
+    this._firingTimer = setTimeout(() => {
+      const ids = [...this._firing];
+      this._firing.clear();
+      this.renderItems(ids, []);
+    }, 250);
   }
 
   // Preview a recorded history snapshot ({ nodeId: value }) on the nodes, or
   // pass null to return to live values. Used by the timeline scrubber.
   setScrub(snap) {
+    // Leaving a replay that was never entered (every Step and Run press) used
+    // to cost a full redraw.
+    if (!snap && !this._scrubSnap) return;
     this._scrubSnap = snap || null;
     this.svg.classList.toggle('scrubbing', !!this._scrubSnap);
     this.render();
   }
 
+  // Run fn with render() deferred, then render once if anything asked to.
+  // Undo, load and friends each reached render() three or four times.
+  batch(fn) {
+    this._held = (this._held || 0) + 1;
+    try { return fn(); } finally {
+      if (--this._held === 0 && this._heldRender) { this._heldRender = false; this.render(); }
+    }
+  }
+
+  // Coalesce to at most one render per animation frame (selection, marquee and
+  // other drags fire faster than a large canvas can redraw). A synchronous
+  // render() in the meantime satisfies it.
+  requestRender() {
+    if (this._raf) return;
+    this._raf = requestAnimationFrame(() => { this._raf = 0; this.render(); });
+  }
+
+  // Redraw only these nodes, the connections touching them, and these extra
+  // connections. Used while dragging nodes and to clear the step highlights,
+  // where a full render of a 1000-node canvas cost hundreds of milliseconds.
+  renderItems(nodeIds, connIds = []) {
+    if (this._held) { this._heldRender = true; return; }
+    const d = this.diagram;
+    const conns = new Set(connIds);
+    for (const id of nodeIds) {
+      const node = d.nodes.get(id), el = this._nodeEls.get(id);
+      if (!node || !el) continue;
+      this._updateNodeEl(el, node);
+      for (const c of d.outgoing(id)) conns.add(c.id);
+      for (const c of d.incoming(id)) conns.add(c.id);
+    }
+    for (const id of conns) {
+      const conn = d.connections.get(id), el = this._connEls.get(id);
+      const src = conn && d.nodes.get(conn.sourceId), tgt = conn && d.nodes.get(conn.targetId);
+      if (!el || !src || !tgt) continue;
+      // A selected connection re-emits its reshape handles; drop the old ones.
+      if (this.selectedId === id) for (const h of this.handleLayer.querySelectorAll('.conn-handles')) h.remove();
+      this._updateConnEl(el, conn, src, tgt);
+    }
+    if (this.onRender) this.onRender();
+  }
+
   render() {
+    if (this._held) { this._heldRender = true; return; }
+    if (this._raf) { cancelAnimationFrame(this._raf); this._raf = 0; }
     // Handles are re-emitted every frame by the item renderers below.
     while (this.handleLayer.firstChild) this.handleLayer.removeChild(this.handleLayer.firstChild);
     this._renderGroups();
@@ -784,7 +926,7 @@ class Renderer {
 
   // World-coordinate rectangle currently visible in the viewport.
   _viewportWorld() {
-    const r = this.svg.getBoundingClientRect();
+    const r = this.canvasRect();
     return {
       x0: -this._panX / this._scale,
       y0: -this._panY / this._scale,
@@ -795,7 +937,7 @@ class Renderer {
 
   // Pan so that the world point (wx, wy) sits at the viewport centre (zoom kept).
   centerOn(wx, wy) {
-    const r = this.svg.getBoundingClientRect();
+    const r = this.canvasRect();
     this._panX = r.width / 2 - wx * this._scale;
     this._panY = r.height / 2 - wy * this._scale;
     this._updateTransform();
@@ -1380,47 +1522,52 @@ class Renderer {
       try { isBlocked = !this.engine._nodeEnabled(src, true); } catch (_) {}
     }
 
-    el.querySelector('.conn-hitbox').setAttribute('d', d);
+    setAttr(el.querySelector('.conn-hitbox'), 'd', d);
 
     const path = el.querySelector('.conn-path');
-    path.setAttribute('d', d);
-    path.setAttribute('stroke', color);
-    path.setAttribute('stroke-width', isRes ? '2.5' : '2');
-    if (this._flowing && this._flowing.has(conn.id)) path.setAttribute('stroke-dasharray', '6,5');
-    else if (!isRes) path.setAttribute('stroke-dasharray', '5,4');
+    setAttr(path, 'd', d);
+    setAttr(path, 'stroke', color);
+    setAttr(path, 'stroke-width', isRes ? '2.5' : '2');
+    if (this._flowing && this._flowing.has(conn.id)) setAttr(path, 'stroke-dasharray', '6,5');
+    else if (!isRes) setAttr(path, 'stroke-dasharray', '5,4');
     else path.removeAttribute('stroke-dasharray');
     const marker = isSel ? 'arrow-sel' : (isRes ? 'arrow-resource' : 'arrow-state');
-    path.setAttribute('marker-end', `url(#${marker})`);
+    setAttr(path, 'marker-end', `url(#${marker})`);
     // Runtime states (11a): pull = fine dots driven by the target; blocked =
     // the line falls back to 30% while an activator holds the source shut.
-    if (isPull && !isSel) { path.setAttribute('stroke-dasharray', '2.5,4'); path.setAttribute('opacity', '0.55'); }
-    else if (isBlocked && !isSel) path.setAttribute('opacity', '0.3');
+    if (isPull && !isSel) { setAttr(path, 'stroke-dasharray', '2.5,4'); setAttr(path, 'opacity', '0.55'); }
+    else if (isBlocked && !isSel) setAttr(path, 'opacity', '0.3');
     else path.removeAttribute('opacity');
 
     // Role badge: a small stamped circle 16px before the arrowhead.
     const roleG = el.querySelector('.conn-role');
-    while (roleG.firstChild) roleG.removeChild(roleG.firstChild);
     const role = isTrigger ? { glyph: '✷', color: '#ffd27a' }
       : isActivator ? { glyph: '⊢', color: '#8fe08f' }
       : isModifier ? { glyph: 'Δ', color: '#7cc7ff' }
       : null;
+    let p = null;
     if (role) {
-      try {
-        const len = path.getTotalLength();
-        if (len > 40) {
-          const p = path.getPointAtLength(len - 16);
-          roleG.appendChild(svgEl('circle', {
-            cx: p.x, cy: p.y, r: '9',
-            fill: '#0d0e11', stroke: isSel ? '#b6e94d' : role.color, 'stroke-width': '1.5',
-          }));
-          const t = svgEl('text', {
-            x: p.x, y: p.y, 'text-anchor': 'middle', 'dominant-baseline': 'central',
-            'font-size': '10', 'font-family': "'JetBrains Mono', monospace", fill: role.color,
-          });
-          t.textContent = role.glyph;
-          roleG.appendChild(t);
-        }
-      } catch (_) {}
+      const pts = connPolyline(conn, src, tgt);
+      const len = polyLength(pts);
+      if (len > 40) p = polyPointAt(pts, len - 16);
+    }
+    // Rebuilt only when it would look different.
+    const roleKey = role && p ? `${role.glyph}${isSel}${p.x},${p.y}` : '';
+    if (roleG._key !== roleKey) {
+      roleG._key = roleKey;
+      while (roleG.firstChild) roleG.removeChild(roleG.firstChild);
+      if (roleKey) {
+        roleG.appendChild(svgEl('circle', {
+          cx: p.x, cy: p.y, r: '9',
+          fill: '#0d0e11', stroke: isSel ? '#b6e94d' : role.color, 'stroke-width': '1.5',
+        }));
+        const t = svgEl('text', {
+          x: p.x, y: p.y, 'text-anchor': 'middle', 'dominant-baseline': 'central',
+          'font-size': '10', 'font-family': "'JetBrains Mono', monospace", fill: role.color,
+        });
+        t.textContent = role.glyph;
+        roleG.appendChild(t);
+      }
     }
 
     const labelG = el.querySelector('.conn-label-g');
@@ -1532,16 +1679,21 @@ class Renderer {
       labelG.style.display = '';
       // Multi-color pills: one tspan per segment. Selection and blocked states
       // override every segment with a single voice (lime / muted).
-      while (label.firstChild) label.removeChild(label.firstChild);
       const renderSegs = (segs && segs.length) ? segs : [{ t: txt, color: SEG.base }];
-      renderSegs.forEach((s, i) => {
-        const ts = document.createElementNS(SVG_NS, 'tspan');
-        ts.textContent = (i ? ' ' : '') + s.t;
-        ts.setAttribute('fill', isSel ? '#b6e94d' : (isBlocked ? '#565c68' : s.color));
-        label.appendChild(ts);
-      });
-      label.setAttribute('x', lp.x);
-      label.setAttribute('y', lp.y);
+      const fills = renderSegs.map(s => isSel ? '#b6e94d' : (isBlocked ? '#565c68' : s.color));
+      const segKey = renderSegs.map((s, i) => s.t + '\u0000' + fills[i]).join('\u0001');
+      if (label._segKey !== segKey) {
+        label._segKey = segKey;
+        while (label.firstChild) label.removeChild(label.firstChild);
+        renderSegs.forEach((s, i) => {
+          const ts = document.createElementNS(SVG_NS, 'tspan');
+          setText(ts, (i ? ' ' : '') + s.t);
+          setAttr(ts, 'fill', fills[i]);
+          label.appendChild(ts);
+        });
+      }
+      setAttr(label, 'x', lp.x);
+      setAttr(label, 'y', lp.y);
       try {
         // ponytail: getBBox() forces a synchronous layout flush; the label's size
         // depends only on its text (anchor=middle/central, so it's centred on lp).
@@ -1553,21 +1705,22 @@ class Renderer {
         }
         // 22px-tall pill, radius 11, always opaque and painted above the line.
         const px = 8, h = 22;
-        labelBg.setAttribute('x', lp.x - sz.w / 2 - px);
-        labelBg.setAttribute('y', lp.y - h / 2);
-        labelBg.setAttribute('width', sz.w + px * 2);
-        labelBg.setAttribute('height', h);
-        labelBg.setAttribute('fill', isSel ? '#242d18' : (isBlocked ? '#16181d' : '#1d2027'));
-        labelBg.setAttribute('stroke', isSel ? '#b6e94d' : (isBlocked ? '#22252e' : '#2a2e38'));
-        labelBg.setAttribute('stroke-width', '1');
+        setAttr(labelBg, 'x', lp.x - sz.w / 2 - px);
+        setAttr(labelBg, 'y', lp.y - h / 2);
+        setAttr(labelBg, 'width', sz.w + px * 2);
+        setAttr(labelBg, 'height', h);
+        setAttr(labelBg, 'fill', isSel ? '#242d18' : (isBlocked ? '#16181d' : '#1d2027'));
+        setAttr(labelBg, 'stroke', isSel ? '#b6e94d' : (isBlocked ? '#22252e' : '#2a2e38'));
+        setAttr(labelBg, 'stroke-width', '1');
       } catch (_) {}
     } else {
-      label.textContent = '';
+      label._segKey = '';
+      setText(label, '');
       labelG.style.display = 'none';
     }
 
     const isFlowing = this._flowing && this._flowing.has(conn.id);
-    el.setAttribute('class', `conn${isSel ? ' selected' : ''}${isFlowing ? ' flowing' : ''}`);
+    setAttr(el, 'class', `conn${isSel ? ' selected' : ''}${isFlowing ? ' flowing' : ''}`);
 
     // Reshape handles — shown only while selected (and never on a self-loop).
     // Drawn into handleLayer for the same reason as the resize handles above.
@@ -1746,23 +1899,23 @@ class Renderer {
   }
 
   _updateNodeEl(el, node) {
-    el.setAttribute('transform', `translate(${node.x},${node.y})`);
+    setAttr(el, 'transform', `translate(${node.x},${node.y})`);
 
     const isSel = this.selectedId === node.id || this.selectedIds.has(node.id);
     const isFiring = this._firing.has(node.id);
-    el.setAttribute('class', ['node', `n-${node.type}`, isSel && 'selected', isFiring && 'firing']
+    setAttr(el, 'class', ['node', `n-${node.type}`, isSel && 'selected', isFiring && 'firing']
       .filter(Boolean).join(' '));
 
     const fill = NODE_FILL[node.type] || '#10233f';
     const stroke = NODE_STROKE[node.type] || '#4a9eff';
     for (const s of el.querySelectorAll('.ns')) {
-      s.setAttribute('fill', fill);
-      s.setAttribute('stroke', stroke);
-      s.setAttribute('stroke-width', '2.5');
+      setAttr(s, 'fill', fill);
+      setAttr(s, 'stroke', stroke);
+      setAttr(s, 'stroke-width', '2.5');
     }
     // Selection = dashed lime orbit (no glow filter, no halo).
     const orbit = el.querySelector('.sel-orbit');
-    if (orbit) orbit.setAttribute('visibility', isSel ? 'visible' : 'hidden');
+    if (orbit) setAttr(orbit, 'visibility', isSel ? 'visible' : 'hidden');
 
     // Pool fill level: a chord segment whose height tracks resources/capacity.
     if (node.type === NodeType.POOL) {
@@ -1776,10 +1929,10 @@ class Renderer {
           const dy = r - 2 * r * p;                       // chord height (down = +)
           const w = Math.sqrt(Math.max(0, r * r - dy * dy));
           const largeArc = p > 0.5 ? 1 : 0;
-          fillPath.setAttribute('d', `M ${-w},${dy} A ${r},${r} 0 ${largeArc} 0 ${w},${dy} Z`);
-          fillPath.setAttribute('fill', this._hexToRgba(node.displayColor || stroke, 0.22));
+          setAttr(fillPath, 'd', `M ${-w},${dy} A ${r},${r} 0 ${largeArc} 0 ${w},${dy} Z`);
+          setAttr(fillPath, 'fill', this._hexToRgba(node.displayColor || stroke, 0.22));
         } else {
-          fillPath.setAttribute('d', '');
+          setAttr(fillPath, 'd', '');
         }
       }
     }
@@ -1788,19 +1941,19 @@ class Renderer {
     const ring = el.querySelector('.ns-color-ring');
     if (ring) {
       const dc = node.displayColor;
-      ring.setAttribute('stroke', dc || 'transparent');
-      ring.setAttribute('opacity', dc ? '0.6' : '0');
+      setAttr(ring, 'stroke', dc || 'transparent');
+      setAttr(ring, 'opacity', dc ? '0.6' : '0');
     }
 
     const delayRing = el.querySelector('.delay-ring');
-    if (delayRing) delayRing.setAttribute('stroke', stroke);
+    if (delayRing) setAttr(delayRing, 'stroke', stroke);
 
     // Source: tint triangle with resource color
     if (node.type === NodeType.SOURCE) {
       const shape = el.querySelector('.ns');
       if (shape && node.resourceColor) {
-        shape.setAttribute('fill', this._tintFill(NODE_FILL.source, node.resourceColor, 0.35));
-        shape.setAttribute('stroke', node.resourceColor);
+        setAttr(shape, 'fill', this._tintFill(NODE_FILL.source, node.resourceColor, 0.35));
+        setAttr(shape, 'stroke', node.resourceColor);
       }
     }
 
@@ -1809,10 +1962,10 @@ class Renderer {
       const back = el.querySelector('.ns-back');
       const front = [...el.querySelectorAll('.ns')].find(s => !s.classList.contains('ns-back'));
       const inColor = dominantColor(node.colorMap);
-      if (back && inColor) back.setAttribute('fill', this._tintFill(NODE_FILL.converter, inColor, 0.25));
+      if (back && inColor) setAttr(back, 'fill', this._tintFill(NODE_FILL.converter, inColor, 0.25));
       if (front && node.outputColor) {
-        front.setAttribute('fill', this._tintFill(NODE_FILL.converter, node.outputColor, 0.25));
-        front.setAttribute('stroke', node.outputColor);
+        setAttr(front, 'fill', this._tintFill(NODE_FILL.converter, node.outputColor, 0.25));
+        setAttr(front, 'stroke', node.outputColor);
       }
     }
 
@@ -1837,11 +1990,11 @@ class Renderer {
     } else if (node.type === NodeType.REGISTER && countTxt) {
       countTxt = `ƒx ${countTxt}`;
     }
-    if (glyphEl) glyphEl.setAttribute('opacity', countTxt ? '0' : '1');
-    countEl.textContent = countTxt;
+    if (glyphEl) setAttr(glyphEl, 'opacity', countTxt ? '0' : '1');
+    setText(countEl, countTxt);
 
     const lbl = el.querySelector('.n-label');
-    lbl.textContent = node.label;
+    setText(lbl, node.label);
 
     // Converter recipe caption (e.g. 2:1) in mono under the label.
     if (node.type === NodeType.CONVERTER) {
@@ -1850,7 +2003,7 @@ class Renderer {
         const inN = (node.inputRecipe && node.inputRecipe.length)
           ? node.inputRecipe.reduce((s, r) => s + (Number(r.amount) || 0), 0)
           : (Number(node.inputAmount) || 1);
-        cap.textContent = `${inN}:1`;
+        setText(cap, `${inN}:1`);
       }
     }
 
@@ -1860,7 +2013,7 @@ class Renderer {
     if (node.flowMode === 'pull') b = '↤' + (b ? ' ' + b : '');
     if (node.type === NodeType.QUEUE && (node.servers || 1) > 1) b = (b ? b + ' ' : '') + `×${node.servers}`;
     if (node.endEnabled) b = (b ? b + ' ' : '') + '🏁';
-    badge.textContent = b;
+    setText(badge, b);
   }
 
   // Blend fill color with tint
@@ -1992,18 +2145,16 @@ class Renderer {
     // close lines split the gap between them instead of the topmost taking it.
     const tol = 12 / this._scale;
     let bestConn = null, bestD = tol;
-    for (const [id, g] of [...this._connEls].reverse()) {
-      if (!this.diagram.connections.has(id)) continue;
-      const pathEl = g.querySelector('.conn-path');
-      if (!pathEl) continue;
-      let len, bb;
-      try { len = pathEl.getTotalLength(); bb = pathEl.getBBox(); } catch { continue; }
-      if (!len) continue;
-      if (x < bb.x - bestD || x > bb.x + bb.width + bestD || y < bb.y - bestD || y > bb.y + bb.height + bestD) continue;
-      const steps = Math.max(16, Math.floor(len / Math.min(6, tol / 2)));
-      for (let i = 0; i <= steps; i++) {
-        const pt = pathEl.getPointAtLength((i / steps) * len);
-        const dist = Math.hypot(x - pt.x, y - pt.y);
+    // Measured on the polyline in JS: reading the SVG path's geometry forced a
+    // layout of the whole canvas on every hover.
+    for (const id of [...this._connEls.keys()].reverse()) {
+      const pts = this.connPolyline(id);
+      if (!pts) continue;
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1], b = pts[i];
+        const sx = b.x - a.x, sy = b.y - a.y, l2 = sx * sx + sy * sy;
+        const u = l2 > 0 ? Math.max(0, Math.min(1, ((x - a.x) * sx + (y - a.y) * sy) / l2)) : 0;
+        const dist = Math.hypot(x - (a.x + u * sx), y - (a.y + u * sy));
         if (dist <= bestD) { bestD = dist; bestConn = id; }
       }
     }

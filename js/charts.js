@@ -144,6 +144,8 @@ class TimelineChart {
     this.diagram = diagram;
     this.engine = engine;
     this._hidden = new Set();
+    this._defaulted = new Set();  // series ids that have had their default visibility
+    this._legendOpen = false;     // legend expanded past the first MAX_DEFAULT chips
     this._hoverX = null;
     this._scrubStep = null;  // solid playhead drawn while scrubbing history
     this._cachedNodeIds = '';
@@ -167,6 +169,27 @@ class TimelineChart {
 
   _colorOf(node) {
     return chartSeriesColor(this.diagram, node.id);
+  }
+
+  // Past this many series only this many start visible: a 1000-node diagram
+  // drew 900 lines and a legend nobody could read. The rest are one click away.
+  static get MAX_DEFAULT() { return 12; }
+
+  // Give series seen for the first time their default visibility, leaving any
+  // the user already toggled alone. Nodes plotted on an on-canvas chart come
+  // first, then pools, then the rest in diagram order.
+  _applyDefaultVisibility(nodes) {
+    const fresh = nodes.filter(n => !this._defaulted.has(n.id));
+    if (!fresh.length) return;
+    for (const n of fresh) this._defaulted.add(n.id);
+    const max = TimelineChart.MAX_DEFAULT;
+    if (nodes.length <= max) return;
+    const charted = new Set();
+    for (const c of this.diagram.charts.values()) for (const id of (c.nodeIds || [])) charted.add(id);
+    const rank = n => (charted.has(n.id) ? 0 : n.type === NodeType.POOL ? 1 : 2);
+    const keep = new Set(nodes.map((n, i) => [n, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1])
+      .slice(0, max).map(([n]) => n.id));
+    for (const n of fresh) if (!keep.has(n.id)) this._hidden.add(n.id);
   }
 
   _bindHover() {
@@ -268,6 +291,8 @@ class TimelineChart {
 
   // Position of the scrub playhead (real step number), or null to hide it.
   setScrub(step) {
+    // Leaving a replay that was never entered (every Step press) redrew the chart.
+    if ((step ?? null) === (this._scrubStep ?? null)) return;
     this._scrubStep = step;
     this.update();
   }
@@ -316,7 +341,11 @@ class TimelineChart {
       allBtn.addEventListener('click', () => this.toggleAllNodes());
       el.appendChild(allBtn);
     }
-    this._cachedNodes.forEach((node) => {
+    // Only the first chips until asked: hundreds of them buried the chart.
+    const max = TimelineChart.MAX_DEFAULT;
+    const extra = this._cachedNodes.length - max;
+    const shown = extra > 0 && !this._legendOpen ? this._cachedNodes.slice(0, max) : this._cachedNodes;
+    shown.forEach((node) => {
       const chip = document.createElement('button');
       const off = this._hidden.has(node.id);
       chip.className = 'tl-chip' + (off ? ' tl-chip-off' : '');
@@ -327,6 +356,15 @@ class TimelineChart {
       chip.addEventListener('click', () => this.toggleNode(node.id));
       el.appendChild(chip);
     });
+    if (extra > 0) {
+      const more = document.createElement('button');
+      more.className = 'tl-chip tl-chip-all tl-more';
+      more.textContent = this._legendOpen ? 'Show fewer' : `+${extra} more`;
+      more.title = this._legendOpen ? 'Collapse the legend' : `List all ${this._cachedNodes.length} series`;
+      more.setAttribute('aria-expanded', String(this._legendOpen));
+      more.addEventListener('click', () => { this._legendOpen = !this._legendOpen; this._refreshLegend(); });
+      el.appendChild(more);
+    }
     // Ghost-branch chips: dashed outline, click toggles the overlay.
     for (const b of (this.getBranches ? this.getBranches() : [])) {
       const chip = document.createElement('button');
@@ -386,6 +424,7 @@ class TimelineChart {
       }
       this._cachedNodeIds = newKey;
       this._cachedNodes = allNodes;
+      this._applyDefaultVisibility(allNodes);
       this._refreshLegend();
     }
 

@@ -100,8 +100,8 @@ class App {
       // Animate balls for each transfer
       const ballDur = Math.max(150, Math.min(1200, 700 / this.engine.speed));
       for (const { connId, color, amount } of transfers) {
-        const pathEl = this.renderer.getConnPathEl(connId);
-        if (pathEl) this.renderer.balls.spawn(pathEl, amount, color, ballDur);
+        const pts = this.renderer.connPolyline(connId);
+        if (pts) this.renderer.balls.spawn(pts, amount, color, ballDur);
       }
 
       // Live flow readout: a transient "+N" badge per connection showing the
@@ -119,8 +119,8 @@ class App {
         }
         const flowDur = Math.max(450, Math.min(1400, 900 / this.engine.speed));
         for (const [connId, e] of agg) {
-          const pathEl = this.renderer.getConnPathEl(connId);
-          if (pathEl) this.renderer.flowFx.flash(pathEl, this._fmtFlow(e.amount), e.color, flowDur);
+          const pts = this.renderer.connPolyline(connId);
+          if (pts) this.renderer.flowFx.flash(pts, this._fmtFlow(e.amount), e.color, flowDur);
         }
       }
 
@@ -616,6 +616,22 @@ class App {
 
   _snapshot() { return JSON.stringify(this.diagram.toJSON()); }
 
+  // Undo keeps at most UNDO_MAX snapshots and about UNDO_BUDGET characters of
+  // them, dropping the oldest first. A 1000-node snapshot is about 0.8 MB, so
+  // 100 of them held some 150 MB. The newest UNDO_MIN always stay, however big.
+  static UNDO_MAX = 100;
+  static UNDO_BUDGET = 30e6;
+  static UNDO_MIN = 5;
+
+  _pushUndo(snap) {
+    const s = this._undoStack;
+    s.push(snap);
+    let total = 0;
+    for (const x of s) total += x.length;
+    while (s.length > App.UNDO_MAX || (total > App.UNDO_BUDGET && s.length > App.UNDO_MIN))
+      total -= s.shift().length;
+  }
+
   // True when a parsed payload loads cleanly into a throwaway Diagram. Used to
   // validate untrusted input (files, library entries, autosave, share URLs)
   // BEFORE it touches the real diagram: loadJSON clears everything first, so
@@ -667,8 +683,7 @@ class App {
     const snap = this._snapshot();
     if (this._sameSnapshot(snap, prevSnap)) { this._lastState = snap; this._updateUndoButtons(); return; }
     if (prevSnap != null) {
-      this._undoStack.push(prevSnap);
-      if (this._undoStack.length > 100) this._undoStack.shift();
+      this._pushUndo(prevSnap);
     }
     this._redoStack = [];
     this._lastState = snap;
@@ -756,8 +771,7 @@ class App {
     this.diagram.meta.modified = Date.now();
     snap = this._snapshot();
     if (this._lastState != null) {
-      this._undoStack.push(this._lastState);
-      if (this._undoStack.length > 100) this._undoStack.shift();
+      this._pushUndo(this._lastState);
     }
     this._redoStack = [];
     this._lastState = snap;
@@ -796,7 +810,7 @@ class App {
   redo() {
     this.editor.flushPending();
     if (!this._redoStack.length) return;
-    this._undoStack.push(this._lastState);
+    this._pushUndo(this._lastState);
     this._lastState = this._redoStack.pop();
     this._restoreState(this._lastState);
     this._persistAutosave();
@@ -805,6 +819,11 @@ class App {
   }
 
   _restoreState(json) {
+    // Several of the calls below render; one redraw at the end is enough.
+    this.renderer.batch(() => this._restoreStateNow(json));
+  }
+
+  _restoreStateNow(json) {
     this.diagram.loadJSON(JSON.parse(json));
     this._applyMeta();
     this.engine.reset();
@@ -941,7 +960,9 @@ class App {
   }
 
   // Leave scrub mode and restore the live (latest) state.
-  _exitScrub() {
+  _exitScrub() { this.renderer.batch(() => this._exitScrubNow()); }
+
+  _exitScrubNow() {
     if (this._scrubPlayTimer) { clearInterval(this._scrubPlayTimer); this._scrubPlayTimer = null; }
     const wasScrubbing = this._scrubIndex != null;
     this._scrubIndex = null;
@@ -1907,15 +1928,17 @@ _scrollRails() {
               'Open file')) return;
           }
           const prev = this._snapshot();
-          this.diagram.loadJSON(data);
-          this._applyMeta();
-          this.engine.reset();
-          this.renderer.balls.clear();
-          this.renderer.flowFx.clear();
-          this._clearSparklines();
-          this.editor._select(null, null);
-          this.renderer.render();
-          this.renderer.fitView();
+          this.renderer.batch(() => {
+            this.diagram.loadJSON(data);
+            this._applyMeta();
+            this.engine.reset();
+            this.renderer.balls.clear();
+            this.renderer.flowFx.clear();
+            this._clearSparklines();
+            this.editor._select(null, null);
+            this.renderer.render();
+            this.renderer.fitView();
+          });
           this._commitReplace(prev);
         };
         reader.readAsText(file);

@@ -19,9 +19,10 @@
 //     (seeded, so stochastic formulas probe deterministically)
 //
 // Parallel edges between the same pair collapse into one link (mixed signs
-// become unknown). Enumeration is a bounded Johnson-style DFS: cycles only
-// start at their smallest node index, and maxLoops/maxLen caps guard against
-// dense graphs — `truncated` reports when a cap bit.
+// become unknown). Enumeration is a bounded Johnson-style DFS, deepened by
+// cycle length so short loops come first: cycles only start at their smallest
+// node index, and maxLoops/maxLen caps guard against dense graphs —
+// `truncated` reports when a cap bit.
 //
 // DOM-free (browser, cli.js, test/run.js); loads after model.js, which
 // provides evalFormula, SimRandom and VALID_IDENT.
@@ -49,14 +50,19 @@ function _loopIdents(expr) {
 // null (no measurable influence — the edge is dropped). Stochastic formulas
 // probe deterministically: the RNG is re-seeded identically before each
 // evaluation, so the sampled difference isolates the probed variable.
-function _loopProbeSign(expr, name, baseVars) {
+// `vars` is the caller's per-formula copy: the probed name is set in place and
+// restored, since copying hundreds of variables per evaluation dominated a
+// large diagram's loop scan.
+function _loopProbeSign(expr, name, vars) {
   const rng = SimRandom.getState();
   const signs = new Set();
+  const had = Object.prototype.hasOwnProperty.call(vars, name), was = vars[name];
   try {
     for (const base of [0.7, 3, 11]) {
       const at = (v) => {
         SimRandom.seed('loop-probe');
-        return evalFormula(expr, { ...baseVars, [name]: v });
+        vars[name] = v;
+        return evalFormula(expr, vars);
       };
       const d = at(base * 1.07 + 0.4) - at(base);
       if (d > 1e-9) signs.add(1);
@@ -64,6 +70,7 @@ function _loopProbeSign(expr, name, baseVars) {
     }
   } finally {
     SimRandom.setState(rng);
+    if (had) vars[name] = was; else delete vars[name];
   }
   if (signs.size === 1) return [...signs][0];
   return signs.size === 0 ? null : 0;
@@ -193,12 +200,19 @@ function detectLoops(diagram, opts = {}) {
   const adj = new Map(ids.map(id => [id, []]));
   for (const l of links) if (adj.has(l.from) && adj.has(l.to)) adj.get(l.from).push(l);
 
+  // Iterative deepening by cycle length: pass k finds the cycles of length
+  // (prevLen, lenCap], with lenCap growing by one up to maxLen. A plain DFS that hit
+  // maxLoops on a dense graph reported a pile of 30-node cycles and almost no
+  // short ones; this way the cap and the budget always cut the LONGEST loops,
+  // which is what the "longer loops omitted" message says. The edge budget is
+  // shared across passes, so the worst-case cost is unchanged.
   const loops = [];
   let truncated = false;
   const path = [], pathLinks = [], onPath = new Set();
   // Hard ceiling on explored edges so a dense graph can't hang the panel;
   // typical diagrams explore a tiny fraction of this.
   let budget = 200000;
+  let prevLen = 0, lenCap = 0, depthCut = false;
 
   const dfs = (startIdx, nodeId) => {
     if (loops.length >= maxLoops || budget <= 0) { truncated = true; return; }
@@ -207,20 +221,29 @@ function detectLoops(diagram, opts = {}) {
       const ti = index.get(l.to);
       if (ti < startIdx) continue;
       if (l.to === ids[startIdx]) {
-        loops.push({ nodes: [...path], links: [...pathLinks, l] });
+        // Shorter cycles were emitted by an earlier pass.
+        if (path.length > prevLen) loops.push({ nodes: [...path], links: [...pathLinks, l] });
         continue;
       }
-      if (onPath.has(l.to) || path.length >= maxLen) { if (path.length >= maxLen) truncated = true; continue; }
+      if (onPath.has(l.to)) continue;
+      if (path.length >= lenCap) { depthCut = true; continue; }
       onPath.add(l.to); path.push(l.to); pathLinks.push(l);
       dfs(startIdx, l.to);
       onPath.delete(l.to); path.pop(); pathLinks.pop();
     }
   };
-  for (let s = 0; s < ids.length && loops.length < maxLoops && budget > 0; s++) {
-    onPath.add(ids[s]); path.push(ids[s]);
-    dfs(s, ids[s]);
-    onPath.delete(ids[s]); path.pop();
-  }
+  do {
+    prevLen = lenCap;
+    lenCap = Math.min(maxLen, Math.max(2, lenCap + 1));
+    depthCut = false;
+    for (let s = 0; s < ids.length && loops.length < maxLoops && budget > 0; s++) {
+      onPath.add(ids[s]); path.push(ids[s]);
+      dfs(s, ids[s]);
+      onPath.delete(ids[s]); path.pop();
+    }
+  } while (depthCut && lenCap < maxLen && !truncated);
+  // Cycles longer than maxLen exist but were never chased.
+  if (depthCut) truncated = true;
 
   // Classify and shape the result. A cycle made purely of resource flows is a
   // circulation (resources going around), not a feedback polarity — type 'F'.

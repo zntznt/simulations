@@ -200,6 +200,46 @@ function _parseFormula(expr) {
   } catch { return null; }
 }
 
+// The math.js scope a formula evaluates in. math.js accepts any Map-like object,
+// so names are looked up lazily in `vars` instead of copying and validating every
+// variable on every call (that copy was most of a step on a 1000-node diagram).
+// Same rules as the copy it replaced: the seeded random functions and the legacy
+// Math object win over a variable of the same name, and a variable is visible only
+// if its key is an identifier and its value a finite number. Writes go to a local
+// overlay, never to `vars`.
+const _hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+class _FormulaScope {
+  constructor(vars) { this.vars = vars || {}; this.local = null; }
+  _var(k) {
+    if (!_hasOwn(this.vars, k) || !VALID_IDENT.test(k)) return undefined;
+    const v = this.vars[k];
+    return typeof v === 'number' && isFinite(v) ? v : undefined;
+  }
+  get(k) {
+    if (this.local && this.local.has(k)) return this.local.get(k);
+    if (k === 'Math') return _MATH_SCOPE;
+    if (_hasOwn(_FORMULA_RANDOM_SCOPE, k)) return _FORMULA_RANDOM_SCOPE[k];
+    return this._var(k);
+  }
+  has(k) {
+    return (this.local !== null && this.local.has(k)) || k === 'Math' ||
+      _hasOwn(_FORMULA_RANDOM_SCOPE, k) || this._var(k) !== undefined;
+  }
+  set(k, v) { (this.local || (this.local = new Map())).set(k, v); return this; }
+  delete(k) { return this.local ? this.local.delete(k) : false; }
+  clear() { if (this.local) this.local.clear(); }
+  keys() {
+    const out = new Set(Object.keys(this.vars).filter(k => this._var(k) !== undefined));
+    for (const k of Object.keys(_FORMULA_RANDOM_SCOPE)) out.add(k);
+    out.add('Math');
+    if (this.local) for (const k of this.local.keys()) out.add(k);
+    return out.values();
+  }
+  forEach(cb) { for (const k of this.keys()) cb(this.get(k), k, this); }
+}
+
+const _NO_CONNS = Object.freeze([]);
+
 function _evalMathJS(expr, vars) {
   if (typeof math === 'undefined' || !math.compile) return undefined;
   let code = _mathCompileCache.get(expr);
@@ -209,16 +249,8 @@ function _evalMathJS(expr, vars) {
     _mathCompileCache.set(expr, code);
   }
   if (!code) return undefined;
-  const scope = {};
-  for (const [k, v] of Object.entries(vars || {})) {
-    if (VALID_IDENT.test(k) && typeof v === 'number' && isFinite(v)) scope[k] = v;
-  }
-  // Seeded randomness (scope functions take precedence over math.js built-ins),
-  // plus the Math object older formulas were written against.
-  Object.assign(scope, _FORMULA_RANDOM_SCOPE);
-  scope.Math = _MATH_SCOPE;
   try {
-    let r = code.evaluate(scope);
+    let r = code.evaluate(new _FormulaScope(vars));
     if (r && typeof r === 'object' && typeof r.toNumber === 'function') r = r.toNumber();
     if (typeof r === 'boolean') r = r ? 1 : 0;
     r = Number(r);
@@ -919,6 +951,7 @@ class Diagram {
   constructor() {
     this.nodes = new Map();
     this.connections = new Map();
+    this._adj = null;     // outgoing/incoming index, see _adjacency()
     this.groups = new Map();
     this.notes = new Map();
     this.charts = new Map();
@@ -967,13 +1000,14 @@ class Diagram {
   addNode(n) { this.nodes.set(n.id, n); return n; }
 
   removeNode(id) {
+    this._adj = null;
     this.nodes.delete(id);
     for (const [cid, c] of this.connections)
       if (c.sourceId === id || c.targetId === id) this.connections.delete(cid);
   }
 
-  addConnection(c) { this.connections.set(c.id, c); return c; }
-  removeConnection(id) { this.connections.delete(id); }
+  addConnection(c) { this._adj = null; this.connections.set(c.id, c); return c; }
+  removeConnection(id) { this._adj = null; this.connections.delete(id); }
 
   // Insert a saved component ({nodes, conns, params?} as JSON) with fresh ids,
   // offset so it does not cover the original. Each param the component uses
@@ -1027,8 +1061,30 @@ class Diagram {
     return t ? t.name : null;
   }
 
-  outgoing(nodeId) { return [...this.connections.values()].filter(c => c.sourceId === nodeId); }
-  incoming(nodeId) { return [...this.connections.values()].filter(c => c.targetId === nodeId); }
+  // Connections leaving / entering a node, in connection order. Served from an
+  // adjacency index: scanning every connection per call made a 1000-node step
+  // quadratic. The arrays are shared and frozen, so callers must copy to edit.
+  outgoing(nodeId) { return this._adjacency().out.get(nodeId) || _NO_CONNS; }
+  incoming(nodeId) { return this._adjacency().in.get(nodeId) || _NO_CONNS; }
+
+  // Built lazily, dropped by every Diagram method that changes the connection
+  // set, and rebuilt if the map changed size behind our back (e.g. a direct
+  // connections.clear()). The engine also drops it at the start of every step
+  // and reset, which covers an endpoint edited in place on a live connection.
+  _adjacency() {
+    let a = this._adj;
+    if (a && a.size === this.connections.size) return a;
+    a = { size: this.connections.size, out: new Map(), in: new Map() };
+    for (const c of this.connections.values()) {
+      let o = a.out.get(c.sourceId); if (!o) a.out.set(c.sourceId, o = []); o.push(c);
+      let i = a.in.get(c.targetId); if (!i) a.in.set(c.targetId, i = []); i.push(c);
+    }
+    for (const l of a.out.values()) Object.freeze(l);
+    for (const l of a.in.values()) Object.freeze(l);
+    this._adj = a;
+    return a;
+  }
+  invalidateAdjacency() { this._adj = null; }
 
   toJSON() {
     return {
@@ -1063,6 +1119,7 @@ class Diagram {
     // as v1. When v2 lands, transform `data` here before loading.
     const v = data.version || 1;
     if (v > 1) console.warn(`Diagram file is schema v${v}; this build reads v1 — loading best-effort.`);
+    this._adj = null;
     this.nodes.clear();
     this.connections.clear();
     this.groups.clear();

@@ -30,7 +30,10 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'loops.js'), 'utf8') + '\n' +
     fs.readFileSync(path.join(base, 'attribution.js'), 'utf8') + '\n' +
     fs.readFileSync(path.join(base, 'gif.js'), 'utf8') + '\n' +
-    'return { NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
+    // The built-in demos only touch the model, so a stub App collects them.
+    'let demos; const App = { _mixin(c) { demos = c.prototype; } };\n' +
+    fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
+    'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
     ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, SimRandom, componentParams,' +
     ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, buildEconomyModule, detectLoops, attributeChange, encodeGIF };';
   // eslint-disable-next-line no-new-func
@@ -43,6 +46,14 @@ const {
   MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, SimRandom, componentParams,
   dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, buildEconomyModule, detectLoops, attributeChange, encodeGIF,
 } = API;
+
+// A fresh Diagram built by one of the app's demo builders (e.g. '_demoCiv').
+function buildDemo(name) {
+  const d = new Diagram();
+  const ctx = Object.assign(Object.create(API.demos), { diagram: d, renderer: { render() {} } });
+  ctx[name]();
+  return d;
+}
 
 // ── Tiny test harness ───────────────────────────────────────────────────────
 let passed = 0, failed = 0;
@@ -4750,6 +4761,76 @@ test("unknownFormulaNames flags only names the formula cannot resolve", () => {
   assert(unknownFormulaNames("max(income, rate) * pi + Math.round(e)", known).length === 0, "functions and constants are fine");
   assert(unknownFormulaNames("random() < 0.5 and income > 0", known).length === 0, "operators and calls");
   assert(unknownFormulaNames("income +", known).length === 0, "unparseable formulas are left to validateFormula");
+});
+
+// ── Large-diagram performance guards ───────────────────────────────────────
+console.log('\nLarge-diagram performance');
+
+// Digests of an 80-step seeded run of each large template, captured before the
+// formula-scope and adjacency-index speedups. Any change to evaluation order,
+// formula scope or RNG draws changes a digest.
+test('seeded template traces are bit-identical to the recorded baseline', () => {
+  const crypto = require('crypto');
+  const want = {
+    _demoF2P: '4e73acac659e4276', _demoCiv: 'efeb52d83321a590', _demoFactory: 'da61bd6ae6922877',
+    _demoBusinessCycle: 'a3e13dbaf512823b', _demoFoodWeb: '2ea2f9208f0a8988',
+    _demoAuction: '9ddfe3c9f5081672', _demoQueue: '9011255c686cdd53',
+  };
+  for (const [name, digest] of Object.entries(want)) {
+    const d = buildDemo(name);
+    d.seed = 'perf';
+    const e = new SimEngine(d);
+    e.reset();
+    for (let i = 0; i < 80; i++) e.doStep();
+    // Ids carry a random suffix, so name each element by its position instead.
+    let trace = JSON.stringify(e.history) + JSON.stringify(d.variables);
+    [...d.nodes.keys(), ...d.connections.keys()].forEach((id, i) => { trace = trace.split(id).join('#' + i); });
+    const got = crypto.createHash('sha1').update(trace).digest('hex').slice(0, 16);
+    eq(got, digest, name);
+  }
+  SimRandom.seed(null);
+});
+
+test('detectLoops keeps the short loops when a dense graph hits the cap', () => {
+  // A complete 12-node graph has 66 two-node loops and millions of longer
+  // ones. A plain DFS filled the 100-loop cap with 30-node cycles.
+  const d = new Diagram();
+  const ns = [];
+  for (let i = 0; i < 12; i++) ns.push(d.addNode(new MNode(NodeType.POOL, 0, 0)));
+  for (const a of ns) for (const b of ns) if (a !== b) d.addConnection(new MConnection(a.id, b.id));
+  const { loops, truncated } = detectLoops(d, { maxLoops: 100 });
+  assert(truncated, 'the cap bit');
+  eq(loops.length, 100, 'capped at 100');
+  eq(loops.filter(l => l.nodes.length === 2).length, 66, 'every two-node loop is included');
+  assert(loops.every(l => l.nodes.length <= 3), 'the rest are the next shortest');
+});
+
+test('outgoing/incoming stay correct as connections change', () => {
+  const d = new Diagram();
+  const a = d.addNode(new MNode(NodeType.POOL, 0, 0));
+  const b = d.addNode(new MNode(NodeType.POOL, 0, 0));
+  const c = d.addNode(new MNode(NodeType.POOL, 0, 0));
+  const ab = d.addConnection(new MConnection(a.id, b.id));
+  eq(d.outgoing(a.id).length, 1, 'a → b');
+  eq(d.incoming(b.id)[0], ab, 'b ← a');
+  const ac = d.addConnection(new MConnection(a.id, c.id));
+  eq(d.outgoing(a.id).map(x => x.id).join(), [ab.id, ac.id].join(), 'add is seen, in connection order');
+  d.removeConnection(ab.id);
+  eq(d.incoming(b.id).length, 0, 'remove is seen');
+  d.removeNode(c.id);
+  eq(d.outgoing(a.id).length, 0, 'removing a node drops its connections');
+  d.addConnection(new MConnection(b.id, a.id));
+  d.connections.clear();
+  eq(d.outgoing(b.id).length, 0, 'a direct clear of the map is seen');
+  d.loadJSON({ nodes: [a.toJSON(), b.toJSON()], connections: [new MConnection(b.id, a.id).toJSON()] });
+  eq(d.incoming(a.id).length, 1, 'loadJSON is seen');
+  const e = new SimEngine(d);
+  e.reset();
+  const ba = d.incoming(a.id)[0];
+  ba.targetId = b.id; // an endpoint edited in place
+  e.doStep();
+  eq(d.incoming(a.id).length, 0, 'a step rebuilds the index');
+  eq(d.incoming(b.id).length, 1, 'a step rebuilds the index (new endpoint)');
 });
 
 // ── Results ─────────────────────────────────────────────────────────────────

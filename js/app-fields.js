@@ -488,6 +488,7 @@ class AppFields {
     const before = regs.map(n => n.value);
     const rng = SimRandom.getState();
     try {
+      this.diagram.invalidateAdjacency();
       this.engine._updateVariables();
       this.engine._evalRegisters();
     } finally { SimRandom.setState(rng); }

@@ -170,6 +170,7 @@ class SimEngine {
   }
 
   _resetRun() {
+    this.diagram.invalidateAdjacency();
     this.step = 0;
     this._baselineSaved = false;
     this.history = [];
@@ -269,6 +270,9 @@ class SimEngine {
   doStep() { this._withRng(() => this._step()); }
 
   _step() {
+    // Rebuilt once per step (cheap), so an edit made between steps is never
+    // served stale by Diagram.outgoing/incoming.
+    this.diagram.invalidateAdjacency();
     if (this.step === 0) {
       if (!this._baselineSaved) this.saveInitial();
       this._seedPipelines();
@@ -452,8 +456,10 @@ class SimEngine {
     const d = this.diagram;
     const queue = [...initial];
     let guard = 0;
-    while (queue.length && guard++ < 5000) {
-      const { node, forced, live } = queue.shift();
+    // A read index, not queue.shift(): shift is O(n) and a 1000-node step
+    // seeds about that many entries.
+    for (let qi = 0; qi < queue.length && guard++ < 5000; qi++) {
+      const { node, forced, live } = queue[qi];
       if (!node || activated.has(node.id)) continue;
       if (!this._nodeEnabled(node, live)) continue;
       if (!this._fireNode(node, ctx, forced)) continue;

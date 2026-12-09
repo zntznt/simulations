@@ -393,6 +393,36 @@ phone width. Seven findings, all fixed (PR #102):
 - [x] **Jump** runs N steps with no animation (100 steps took 50 s at 2x).
 - [x] **Step or Run from replay** says it went back to the live run.
 
+## ✅ Seventh usability pass: large diagrams
+
+A pass loaded 100, 300 and 1000-node diagrams (the large templates tiled)
+and timed the engine, the canvas, undo, zoom, fit, the timeline and loop
+detection. Nine findings, all fixed:
+
+- [x] **Engine step at 1000 nodes: 308 ms to 11 ms.** Formulas read a lazy
+      scope instead of copying every variable per call, outgoing/incoming
+      come from an adjacency index, and the fire queue no longer shifts.
+      A seeded trace test keeps the results bit-identical.
+- [x] **Render at 1000 nodes: 490 ms to about 70 ms.** Path lengths and
+      badge positions are measured in JS (no forced layouts), identical
+      attribute and text writes are skipped, and Step, undo and load each
+      redraw once.
+- [x] **Dragging redraws only the moved nodes** and their connections;
+      selection and rubber-band select coalesce to one redraw per frame.
+- [x] **Undo history** stays within about 30 MB of snapshots (it held
+      about 150 MB at 1000 nodes) and always keeps the last five.
+- [x] **Wheel zoom** reads a cached canvas rect (1.3 s to 18 ms for 20 wheel
+      steps at 1000 nodes).
+- [x] **Long share and embed links** still copy, with a warning to share the
+      file instead.
+- [x] **Library entries** store the diagram as an object, not a JSON string
+      inside JSON (15% smaller); old entries still open.
+- [x] **Fit** zooms out as far as it takes to show a 15k-unit diagram whole.
+- [x] **Timeline** starts with 12 series past that many (charted nodes, then
+      pools), with a "+N more" chip to list the rest.
+- [x] **Feedback loops** are found shortest first, so a capped search on a
+      dense graph keeps the short loops and omits the longer ones.
+
 ## ✅ Eighth usability pass: keyboard and screen readers
 
 A keyboard-only pass drove the canvas, the properties panel, the timeline,
