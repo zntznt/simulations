@@ -422,16 +422,18 @@ class AppLibrary {
       return;
     }
     const prev = this._snapshot();
-    this._clearAll();
-    this.diagram.loadJSON(data);
-    this._applyMeta();
-    this.engine.reset();
-    this.renderer.balls.clear();
-    this.renderer.flowFx.clear();
-    this._clearSparklines();
-    this.editor._select(null, null);
-    this.renderer.render();
-    this.renderer.fitView();
+    this.renderer.batch(() => {
+      this._clearAll();
+      this.diagram.loadJSON(data);
+      this._applyMeta();
+      this.engine.reset();
+      this.renderer.balls.clear();
+      this.renderer.flowFx.clear();
+      this._clearSparklines();
+      this.editor._select(null, null);
+      this.renderer.render();
+      this.renderer.fitView();
+    });
     this._commitReplace(prev);
     this._hideModal('lib-overlay');
   }

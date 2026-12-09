@@ -268,6 +268,8 @@ class TimelineChart {
 
   // Position of the scrub playhead (real step number), or null to hide it.
   setScrub(step) {
+    // Leaving a replay that was never entered (every Step press) redrew the chart.
+    if ((step ?? null) === (this._scrubStep ?? null)) return;
     this._scrubStep = step;
     this.update();
   }

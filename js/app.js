@@ -100,8 +100,8 @@ class App {
       // Animate balls for each transfer
       const ballDur = Math.max(150, Math.min(1200, 700 / this.engine.speed));
       for (const { connId, color, amount } of transfers) {
-        const pathEl = this.renderer.getConnPathEl(connId);
-        if (pathEl) this.renderer.balls.spawn(pathEl, amount, color, ballDur);
+        const pts = this.renderer.connPolyline(connId);
+        if (pts) this.renderer.balls.spawn(pts, amount, color, ballDur);
       }
 
       // Live flow readout: a transient "+N" badge per connection showing the
@@ -119,8 +119,8 @@ class App {
         }
         const flowDur = Math.max(450, Math.min(1400, 900 / this.engine.speed));
         for (const [connId, e] of agg) {
-          const pathEl = this.renderer.getConnPathEl(connId);
-          if (pathEl) this.renderer.flowFx.flash(pathEl, this._fmtFlow(e.amount), e.color, flowDur);
+          const pts = this.renderer.connPolyline(connId);
+          if (pts) this.renderer.flowFx.flash(pts, this._fmtFlow(e.amount), e.color, flowDur);
         }
       }
 
@@ -805,6 +805,11 @@ class App {
   }
 
   _restoreState(json) {
+    // Several of the calls below render; one redraw at the end is enough.
+    this.renderer.batch(() => this._restoreStateNow(json));
+  }
+
+  _restoreStateNow(json) {
     this.diagram.loadJSON(JSON.parse(json));
     this._applyMeta();
     this.engine.reset();
@@ -941,7 +946,9 @@ class App {
   }
 
   // Leave scrub mode and restore the live (latest) state.
-  _exitScrub() {
+  _exitScrub() { this.renderer.batch(() => this._exitScrubNow()); }
+
+  _exitScrubNow() {
     if (this._scrubPlayTimer) { clearInterval(this._scrubPlayTimer); this._scrubPlayTimer = null; }
     const wasScrubbing = this._scrubIndex != null;
     this._scrubIndex = null;
@@ -1907,15 +1914,17 @@ _scrollRails() {
               'Open file')) return;
           }
           const prev = this._snapshot();
-          this.diagram.loadJSON(data);
-          this._applyMeta();
-          this.engine.reset();
-          this.renderer.balls.clear();
-          this.renderer.flowFx.clear();
-          this._clearSparklines();
-          this.editor._select(null, null);
-          this.renderer.render();
-          this.renderer.fitView();
+          this.renderer.batch(() => {
+            this.diagram.loadJSON(data);
+            this._applyMeta();
+            this.engine.reset();
+            this.renderer.balls.clear();
+            this.renderer.flowFx.clear();
+            this._clearSparklines();
+            this.editor._select(null, null);
+            this.renderer.render();
+            this.renderer.fitView();
+          });
           this._commitReplace(prev);
         };
         reader.readAsText(file);

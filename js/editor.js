@@ -136,7 +136,9 @@ class Editor {
     const nonNodeType = primaryType === 'conn' || primaryType === 'group'
       || primaryType === 'note' || primaryType === 'chart';
     this.renderer.selectedId = nonNodeType ? primaryId : single;
-    this.renderer.render();
+    // Coalesced: a click often selects and then renders again for another
+    // reason, and a full redraw of a large canvas is the expensive part.
+    this.renderer.requestRender();
     if (this.onSelect) {
       const pType = nonNodeType ? primaryType : (this.selection.size ? 'node' : null);
       const pId = nonNodeType ? primaryId : single;
@@ -247,7 +249,7 @@ class Editor {
       if (selId && this.diagram.connections.has(selId)) {
         const handles = this.renderer.getConnHandles(selId);
         if (handles.length) {
-          const r = this.svg.getBoundingClientRect();
+          const r = this.renderer.canvasRect();
           const sx = e.clientX - r.left, sy = e.clientY - r.top;
           const sc = this.renderer._scale, px = this.renderer._panX, py = this.renderer._panY;
           let best = null, bestD = 14;
@@ -281,7 +283,7 @@ class Editor {
       if (type) {
         const item = this.diagram.groups.get(selId) || this.diagram.charts.get(selId) || this.diagram.notes.get(selId);
         const handles = this.renderer.getResizeHandles(selId);
-        const r = this.svg.getBoundingClientRect();
+        const r = this.renderer.canvasRect();
         const sx = e.clientX - r.left, sy = e.clientY - r.top;
         const sc = this.renderer._scale, px = this.renderer._panX, py = this.renderer._panY;
         let best = null, bestD = 14;
@@ -442,7 +444,7 @@ class Editor {
         if (src && tgt && src.id !== tgt.id) {
           const pt = this.renderer.svgPoint(e.clientX, e.clientY);
           conn.labelT = this._projLabelT(conn, src, tgt, pt.x, pt.y);
-          this.renderer.render();
+          this.renderer.renderItems([], [conn.id]);
         }
       }
       return;
@@ -460,7 +462,7 @@ class Editor {
         } else if (this._connHandleDrag.kind === 'ortho') {
           orthoDragSegment(conn, this._connHandleDrag.base, this._connHandleDrag.segIndex, dx, dy);
         }
-        this.renderer.render();
+        this.renderer.renderItems([], [conn.id]);
       }
       return;
     }
@@ -471,7 +473,7 @@ class Editor {
       const dy = (e.clientY - this._resizeDrag.startY) / s;
       this._applyResize(this._resizeDrag, dx, dy);
       this._resizeDrag.moved = true;
-      this.renderer.render();
+      this.renderer.requestRender();
       return;
     }
 
@@ -506,7 +508,7 @@ class Editor {
         }
       }
       this._specialDrag.moved = true;
-      this.renderer.render();
+      this.renderer.requestRender();
       return;
     }
 
@@ -528,7 +530,8 @@ class Editor {
         }
       }
       this._dragMoved = true;
-      this.renderer.render();
+      // Only the dragged nodes and their connections move.
+      this.renderer.renderItems(this._drag.items.map(it => it.nodeId));
       return;
     }
 
@@ -539,7 +542,7 @@ class Editor {
       const ids = this.renderer.nodesInRect(this._marquee.x0, this._marquee.y0, pt.x, pt.y);
       const set = this._marquee.add ? new Set([...this._marquee.base, ...ids]) : new Set(ids);
       this.renderer.selectedIds = set; // live preview
-      this.renderer.render();
+      this.renderer.requestRender();
       return;
     }
 
@@ -700,7 +703,7 @@ class Editor {
     if (this._labelEditEl) this._labelEditEl.remove();
 
     const r = this.renderer;
-    const rect = this.svg.getBoundingClientRect();
+    const rect = this.renderer.canvasRect();
     const scale = r._scale;
     // The node's label text sits at local (0, 50) within the node group.
     const cx = rect.left + r._panX + node.x * scale;
@@ -911,7 +914,7 @@ class Editor {
     if (!entry) return;
     this._announceSelection(entry, order.findIndex(e => e.item.id === entry.item.id), order.length);
     this._select(entry.item.id, entry.kind);
-    const r = this.svg.getBoundingClientRect();
+    const r = this.renderer.canvasRect();
     const sx = entry.x * this.renderer._scale + this.renderer._panX;
     const sy = entry.y * this.renderer._scale + this.renderer._panY;
     const m = 60;
@@ -930,7 +933,7 @@ class Editor {
     if (tool.startsWith('place-')) {
       // No pointer to place under, so drop it in the middle of what is on
       // screen, which is where the eye already is.
-      const r = this.svg.getBoundingClientRect();
+      const r = this.renderer.canvasRect();
       const pt = this.renderer.svgPoint(r.left + r.width / 2, r.top + r.height / 2);
       const sn = this._snapPt(pt.x, pt.y);
       let placed = null, kind = 'node';
