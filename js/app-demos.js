@@ -35,7 +35,13 @@ class AppDemos {
       // (15 px a line plus padding), so no note is clipped or half empty.
       note: (x, y, w, h, text) => {
         const n = d.addNote(new MNote(x, y)); n.w = w; n.text = text;
-        n.h = h || this.renderer._wrapNoteText(text, Math.max(8, Math.floor((w - 16) / 6.5))).length * 15 + 24;
+        const cols = Math.max(8, Math.floor((w - 16) / 6.5));
+        // Headless callers (the trace test) have no renderer; height never
+        // affects a run, so a rough line count is fine there.
+        const lines = this.renderer?._wrapNoteText
+          ? this.renderer._wrapNoteText(text, cols).length
+          : text.split('\n').reduce((k, l) => k + Math.max(1, Math.ceil(l.length / cols)), 0);
+        n.h = h || lines * 15 + 24;
         return n;
       },
       chart: (x, y, w, h, label, ids) => { const c = d.addChart(new MChart(x, y)); c.w = w; c.h = h; c.label = label; c.nodeIds = ids; return c; },
