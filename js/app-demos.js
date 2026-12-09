@@ -220,144 +220,152 @@ class AppDemos {
     ];
 
     // ── GROUPS ────────────────────────────────────────────────────────────────
-    b.group(60,   60, 900, 480, 'Core Gameplay Loop',        '#42a5f5');
-    b.group(60,  580, 900, 420, 'Gacha / Loot Boxes',        '#ab47bc');
-    b.group(1000, 60, 860, 480, 'Progression & Content',     '#26c6da');
-    b.group(1000,580, 860, 420, 'Economy · Retention · IAP', '#fdd835');
+    // Two bands read left to right. Top: the core loop mints Wins, which fan out
+    // into Gold, XP and Pass XP; each feeds its own progression row. Bottom:
+    // players pay for Gems, Gems buy loot boxes, and the rarity drops climb back
+    // up into account power. Columns sit 170 apart, rows 120 to 160.
+    b.group(40,   40, 860, 600, 'Core loop',       '#42a5f5');
+    b.group(940,  40, 580, 600, 'Progression',     '#26c6da');
+    b.group(40,  680, 520, 480, 'Players and IAP', '#fdd835');
+    b.group(600, 680, 920, 480, 'Gacha',           '#ab47bc');
 
     // ── CORE GAMEPLAY LOOP ──────────────────────────────────────────────────────
     // Energy regenerates over time and is spent to clear levels. Watch-an-ad gives a
     // stochastic energy refill (dice + chance) on top of passive regen.
-    const regen  = b.node(NodeType.SOURCE,    110, 170, 'Stamina Regen', n=>{ n.resourceColor=C_ENERGY; });
+    const regen  = b.node(NodeType.SOURCE,    120, 260, 'Stamina Regen', n=>{ n.resourceColor=C_ENERGY; });
     // Watching an ad is a player choice: an interactive node, fired by the
     // artificial player every 2 steps, so one template shows the Player panel.
-    const adWatch= b.node(NodeType.SOURCE,    110, 320, 'Watch Ad',      n=>{ n.resourceColor=C_ENERGY; n.activation=ActivationMode.INTERACTIVE; });
-    const energy = b.node(NodeType.POOL,      330, 170, 'Energy', n=>{ n.setCount(40, C_ENERGY); n.capacity=40; });
-    const play   = b.node(NodeType.CONVERTER, 540, 170, 'Play Level', n=>{ n.inputAmount=6; n.outputColor=C_WIN; });
-    const wins   = b.node(NodeType.POOL,      760, 170, 'Levels Cleared', n=>{ n.capacity=999999; });
+    const adWatch= b.node(NodeType.SOURCE,    120, 420, 'Watch Ad',      n=>{ n.resourceColor=C_ENERGY; n.activation=ActivationMode.INTERACTIVE; });
+    const energy = b.node(NodeType.POOL,      290, 260, 'Energy', n=>{ n.setCount(40, C_ENERGY); n.capacity=40; });
+    const play   = b.node(NodeType.CONVERTER, 460, 260, 'Play Level', n=>{ n.inputAmount=6; n.outputColor=C_WIN; });
+    const wins   = b.node(NodeType.POOL,      630, 260, 'Levels Cleared', n=>{ n.capacity=999999; });
 
     b.res(regen,  energy, c=>{ c.rateMode=RateMode.FORMULA; c.formula='regenRate'; c.label='+regen'; });
-    b.res(adWatch,energy, c=>{ c.rateMode=RateMode.DICE; c.dice='1d6'; c.chance=40; c.label='ad 1d6 @40%'; });
+    b.res(adWatch,energy, c=>{ c.rateMode=RateMode.DICE; c.dice='1d6'; c.chance=40; });
     b.d.aiPlayer = { enabled: true, rules: [{ nodeId: adWatch.id, mode: 'interval', every: 2, condVar: '', condOp: '>=', condValue: 0 }] };
     b.res(energy, play,   c=>{ c.rate=6; c.label='6 energy'; });
     b.res(play,   wins,   c=>{ c.rate=1; c.label='clear'; });
 
     // Faucets: each cleared level mints Gold + XP (delta modifiers off the win count).
-    const gold = b.node(NodeType.POOL, 330, 360, 'Gold', n=>{ n.setCount(80, C_GOLD); n.capacity=999999; });
-    const xp   = b.node(NodeType.POOL, 760, 360, 'XP',   n=>{ n.setCount(0,  C_XP);   n.capacity=999999; });
-    b.st(wins, gold, c=>{ c.modifier=true; c.modMode='delta'; c.modFormula='goldPerWin'; c.label='+gold/win'; });
+    // Modifier pills show the formula, not the label; the labels stay only because
+    // a state label also publishes a variable, and the seeded trace test pins them.
+    const gold = b.node(NodeType.POOL, 800, 400, 'Gold', n=>{ n.setCount(80, C_GOLD); n.capacity=999999; });
+    const xp   = b.node(NodeType.POOL, 800, 260, 'XP',   n=>{ n.setCount(0,  C_XP);   n.capacity=999999; });
+    b.st(wins, gold, c=>{ c.modifier=true; c.modMode='delta'; c.modFormula='goldPerWin'; c.label='+gold/win'; c.labelT=0.6; });
     b.st(wins, xp,   c=>{ c.modifier=true; c.modMode='delta'; c.modFormula='xpPerWin';   c.label='+xp/win'; });
 
     // Win-streak register (informational): each win adds, drives nothing harmful.
-    const streak = b.node(NodeType.REGISTER, 560, 360, 'streak', n=>{ n.formula='min(20, floor(winCount/3))'; });
-    b.st(wins, streak, c=>{ c.variableName='winCount'; c.label='winCount'; });
+    const streak = b.node(NodeType.REGISTER, 630, 420, 'streak', n=>{ n.formula='min(20, floor(winCount/3))'; });
+    b.st(wins, streak, c=>{ c.variableName='winCount'; c.labelT=0.45; });
 
     // ── PROGRESSION & CONTENT ───────────────────────────────────────────────────
     // XP → Level on a rising sqrt curve. Level gates Elite content via an activator.
-    const level = b.node(NodeType.REGISTER, 1080, 160, 'level', n=>{ n.formula='floor( sqrt(xpTotal / 60) ) + 1'; });
-    b.st(xp, level, c=>{ c.variableName='xpTotal'; c.label='xpTotal'; });
+    const level = b.node(NodeType.REGISTER, 1020, 260, 'level', n=>{ n.formula='floor( sqrt(xpTotal / 60) ) + 1'; });
+    b.st(xp, level, c=>{ c.variableName='xpTotal'; });
 
     // Account power: derived from rarity holdings + gear (the strength meta-metric).
-    const power = b.node(NodeType.REGISTER, 1320, 160, 'power',
+    const power = b.node(NodeType.REGISTER, 1360, 400, 'power',
       n=>{ n.formula='cCommon + cRare*4 + cEpic*16 + cLeg*64 + gearTiers*40 + eliteHeld*8'; });
 
     // Elite content unlocks at level >= 4: energy spills into an Elite reserve, a
     // gated Elite converter mints high-tier loot.
-    const eliteEnergy = b.node(NodeType.POOL,      1080, 320, 'Elite Energy', n=>{ n.setCount(0,C_ENERGY); n.capacity=60; });
-    const eliteRun    = b.node(NodeType.CONVERTER, 1320, 320, 'Elite Stage',  n=>{ n.inputAmount=8; n.outputColor=C_LEG; });
-    const eliteLoot   = b.node(NodeType.POOL,      1560, 320, 'Elite Loot',   n=>{ n.capacity=999999; });
-    b.res(energy, eliteEnergy, c=>{ c.rate=3; c.condEnabled=true; c.condRefMode='variable'; c.condVariable='level'; c.condOperator='>='; c.condValue=4; c.label='if Lv>=4'; });
+    const eliteEnergy = b.node(NodeType.POOL,      1020, 140, 'Elite Energy', n=>{ n.setCount(0,C_ENERGY); n.capacity=60; });
+    const eliteRun    = b.node(NodeType.CONVERTER, 1190, 140, 'Elite Stage',  n=>{ n.inputAmount=8; n.outputColor=C_LEG; });
+    const eliteLoot   = b.node(NodeType.POOL,      1360, 140, 'Elite Loot',   n=>{ n.capacity=999999; });
+    // The spill arcs over the core row into the Elite row.
+    b.res(energy, eliteEnergy, c=>{ c.rate=3; c.condEnabled=true; c.condRefMode='variable'; c.condVariable='level'; c.condOperator='>='; c.condValue=4; c.label='spill'; c.cpDy=-70; c.labelT=0.55; });
     b.res(eliteEnergy, eliteRun, c=>{ c.rate=8; c.label='8 energy'; });
-    b.res(eliteRun,    eliteLoot,c=>{ c.rate=2; c.label='elite loot'; });
+    b.res(eliteRun,    eliteLoot,c=>{ c.rate=2; c.label='loot'; });
     b.st(level, eliteRun, c=>{ c.activator=true; c.actOperator='>='; c.actValue=4; c.label='Lv>=4'; });
-    b.st(eliteLoot, power, c=>{ c.variableName='eliteHeld'; c.label='eliteHeld'; });
+    b.st(eliteLoot, power, c=>{ c.variableName='eliteHeld'; });
 
     // Battle Pass: every win contributes XP to a pass tier (capped register).
-    const passXP  = b.node(NodeType.POOL,      1080, 460, 'Pass XP', n=>{ n.setCount(0,C_PASS); n.capacity=999999; });
-    const passTier= b.node(NodeType.REGISTER,  1320, 460, 'passTier', n=>{ n.formula='min(30, floor(passPts/40))'; });
+    const passXP  = b.node(NodeType.POOL,      800, 540, 'Pass XP', n=>{ n.setCount(0,C_PASS); n.capacity=999999; });
+    const passTier= b.node(NodeType.REGISTER,  1020, 540, 'passTier', n=>{ n.formula='min(30, floor(passPts/40))'; });
     b.st(wins, passXP, c=>{ c.modifier=true; c.modMode='delta'; c.modFactor=10; c.label='+10/win'; });
-    b.st(passXP, passTier, c=>{ c.variableName='passPts'; c.label='passPts'; });
+    b.st(passXP, passTier, c=>{ c.variableName='passPts'; });
 
     // ── GACHA / LOOT BOXES ──────────────────────────────────────────────────────
     // Gems buy pull tickets; a box-open DELAY then a probabilistic GATE split each
     // box into rarity tiers (70/22/7/1%).
-    const gems     = b.node(NodeType.POOL,  110, 690, 'Gems', n=>{ n.setCount(50, C_GEM); n.capacity=9999; });
-    const pullBuf  = b.node(NodeType.POOL,  300, 690, 'Pull Tickets', n=>{ n.setCount(0, C_COMMON); n.capacity=400; });
-    const openBox  = b.node(NodeType.DELAY, 480, 690, 'Open Box', n=>{ n.delay=2; });
-    const pullGate = b.node(NodeType.GATE,  650, 690, 'Rarity Roll', n=>{ n.gateMode='probabilistic'; });
-    b.res(gems,    pullBuf, c=>{ c.rate=2; c.label='spend gems'; });
+    const gems     = b.node(NodeType.POOL,  680, 925, 'Gems', n=>{ n.setCount(50, C_GEM); n.capacity=9999; });
+    const pullBuf  = b.node(NodeType.POOL,  840, 925, 'Pull Tickets', n=>{ n.setCount(0, C_COMMON); n.capacity=400; });
+    const openBox  = b.node(NodeType.DELAY, 1000, 925, 'Open Box', n=>{ n.delay=2; });
+    const pullGate = b.node(NodeType.GATE,  1160, 925, 'Rarity Roll', n=>{ n.gateMode='probabilistic'; });
+    b.res(gems,    pullBuf, c=>{ c.rate=2; c.label='spend'; });
     b.res(pullBuf, openBox, c=>{ c.rate=2; c.label='open'; });
     b.res(openBox, pullGate,c=>{ c.rate=4; c.label='roll'; });
 
-    const common = b.node(NodeType.POOL, 820, 610, 'Common',    n=>{ n.capacity=999999; });
-    const rare   = b.node(NodeType.POOL, 820, 690, 'Rare',      n=>{ n.capacity=999999; });
-    const epic   = b.node(NodeType.POOL, 820, 770, 'Epic',      n=>{ n.capacity=999999; });
-    const legend = b.node(NodeType.POOL, 820, 900, 'Legendary', n=>{ n.setCount(0,C_LEG); n.capacity=999999; });
-    b.res(pullGate, common, c=>{ c.weight=70; c.label='70%'; });
-    b.res(pullGate, rare,   c=>{ c.weight=22; c.label='22%'; });
-    b.res(pullGate, epic,   c=>{ c.weight=7;  c.label='7%'; });
-    b.res(pullGate, legend, c=>{ c.weight=1;  c.label='1%'; });
+    const common = b.node(NodeType.POOL, 1360,  760, 'Common',    n=>{ n.capacity=999999; });
+    const rare   = b.node(NodeType.POOL, 1360,  870, 'Rare',      n=>{ n.capacity=999999; });
+    const epic   = b.node(NodeType.POOL, 1360,  980, 'Epic',      n=>{ n.capacity=999999; });
+    const legend = b.node(NodeType.POOL, 1360, 1090, 'Legendary', n=>{ n.setCount(0,C_LEG); n.capacity=999999; });
+    // The gate pills show the computed share, so the connections carry no label.
+    b.res(pullGate, common, c=>{ c.weight=70; });
+    b.res(pullGate, rare,   c=>{ c.weight=22; });
+    b.res(pullGate, epic,   c=>{ c.weight=7; });
+    b.res(pullGate, legend, c=>{ c.weight=1; });
 
-    // Publish rarity holdings to the power register.
-    b.st(common, power, c=>{ c.variableName='cCommon'; c.label='cCommon'; });
-    b.st(rare,   power, c=>{ c.variableName='cRare';   c.label='cRare'; });
-    b.st(epic,   power, c=>{ c.variableName='cEpic';   c.label='cEpic'; });
-    b.st(legend, power, c=>{ c.variableName='cLeg';    c.label='cLeg'; });
+    // Publish rarity holdings to the power register. Common runs straight up;
+    // the rest bow out to the right so they do not stack on it.
+    b.st(common, power, c=>{ c.variableName='cCommon'; c.labelT=0.6; });
+    b.st(rare,   power, c=>{ c.variableName='cRare'; c.cpDx=110; c.labelT=0.3; });
+    b.st(epic,   power, c=>{ c.variableName='cEpic'; c.cpDx=130; c.labelT=0.25; });
+    b.st(legend, power, c=>{ c.variableName='cLeg'; c.cpDx=150; c.labelT=0.2; });
 
     // Dust sink: duplicate Commons get salvaged (a drain) once a stockpile builds.
-    const dust = b.node(NodeType.DRAIN, 560, 900, 'Salvage Dust');
-    b.res(common, dust, c=>{ c.rate=2; c.condEnabled=true; c.condOperator='>'; c.condValue=40; c.label='if Common>40'; });
+    const dust = b.node(NodeType.DRAIN, 1160, 760, 'Salvage Dust');
+    b.res(common, dust, c=>{ c.rate=2; c.condEnabled=true; c.condOperator='>'; c.condValue=40; c.label='salvage'; });
 
     // ── ECONOMY · RETENTION · IAP ────────────────────────────────────────────────
     // Gold sink: a crafting converter spends gold into Gear Tiers (account power).
-    const craft = b.node(NodeType.CONVERTER, 1060, 690, 'Crafting', n=>{ n.inputAmount=24; n.outputColor=C_GEAR; });
-    const gear  = b.node(NodeType.POOL,      1260, 690, 'Gear Tiers', n=>{ n.setCount(0,C_GEAR); n.capacity=999; });
-    b.res(gold,  craft, c=>{ c.rate=24; c.condEnabled=true; c.condOperator='>='; c.condValue=120; c.label='if gold>=120'; });
+    const craft = b.node(NodeType.CONVERTER, 1020, 400, 'Crafting', n=>{ n.inputAmount=24; n.outputColor=C_GEAR; });
+    const gear  = b.node(NodeType.POOL,      1190, 400, 'Gear Tiers', n=>{ n.setCount(0,C_GEAR); n.capacity=999; });
+    b.res(gold,  craft, c=>{ c.rate=24; c.condEnabled=true; c.condOperator='>='; c.condValue=120; c.label='24'; });
     b.res(craft, gear,  c=>{ c.rate=1; c.label='+gear'; });
-    b.st(gear, power, c=>{ c.variableName='gearTiers'; c.label='gearTiers'; });
+    b.st(gear, power, c=>{ c.variableName='gearTiers'; });
 
     // Active players (DAU) as a birth–death process: new installs pulse in (scaled
     // by content depth = level), churn drains a fraction each step → it stabilises.
-    const installs = b.node(NodeType.SOURCE, 1060, 840, 'New Installs', n=>{ n.resourceColor=C_PLAYER; });
-    const dau      = b.node(NodeType.POOL,   1280, 840, 'Active Players', n=>{ n.setCount(700,C_PLAYER); n.capacity=8000; });
-    const churn    = b.node(NodeType.DRAIN,  1500, 840, 'Churned');
+    const installs = b.node(NodeType.SOURCE, 120, 800, 'New Installs', n=>{ n.resourceColor=C_PLAYER; });
+    const dau      = b.node(NodeType.POOL,   300, 800, 'Active Players', n=>{ n.setCount(700,C_PLAYER); n.capacity=8000; });
+    const churn    = b.node(NodeType.DRAIN,  480, 800, 'Churned');
     b.res(installs, dau, c=>{ c.rateMode=RateMode.FORMULA; c.formula='round(installRate * (1 + level/6))'; c.interval=3; c.label='installs'; });
     b.res(dau, churn, c=>{ c.rateMode=RateMode.FORMULA; c.formula='round(dauVal * churnRate)'; c.label='churn'; });
-    b.st(dau, dau, c=>{ c.variableName='dauVal'; c.label='dauVal'; });
+    b.st(dau, dau, c=>{ c.variableName='dauVal'; });
 
     // IAP: a small % of DAU convert and pay → buy Gems (faucet scaled by DAU).
-    const iap = b.node(NodeType.SOURCE, 1560, 690, 'IAP Shop', n=>{ n.resourceColor=C_GEM; });
-    b.res(iap, gems, c=>{ c.rateMode=RateMode.FORMULA; c.formula='round(dauVal * payerRate / 1000)'; c.label='IAP gems'; });
+    const iap = b.node(NodeType.SOURCE, 480, 925, 'IAP Shop', n=>{ n.resourceColor=C_GEM; });
+    b.res(iap, gems, c=>{ c.rateMode=RateMode.FORMULA; c.formula='round(dauVal * payerRate / 1000)'; c.label='IAP'; });
 
     // Whale sink: high spenders burn surplus gems on cosmetics (a self-regulating
     // formula drain), keeping gems cycling around a setpoint instead of exploding.
-    const skins = b.node(NodeType.DRAIN, 110, 840, 'Cosmetic Skins');
-    b.res(gems, skins, c=>{ c.rateMode=RateMode.FORMULA; c.formula='round((gemBal-30) * 0.5)'; c.condEnabled=true; c.condRefMode='variable'; c.condVariable='gemBal'; c.condOperator='>'; c.condValue=30; c.label='whale spend'; });
-    b.st(gems, skins, c=>{ c.variableName='gemBal'; c.label='gemBal'; });
+    const skins = b.node(NodeType.DRAIN, 680, 1090, 'Cosmetic Skins');
+    b.res(gems, skins, c=>{ c.rateMode=RateMode.FORMULA; c.formula='round((gemBal-30) * 0.5)'; c.condEnabled=true; c.condRefMode='variable'; c.condVariable='gemBal'; c.condOperator='>'; c.condValue=30; c.label='whale'; c.cpDx=-40; c.labelT=0.4; });
+    b.st(gems, skins, c=>{ c.variableName='gemBal'; c.cpDx=40; c.labelT=0.8; });
 
     // Daily login retention pulse: returning players top up gems.
-    const login = b.node(NodeType.SOURCE, 300, 840, 'Daily Login', n=>{ n.resourceColor=C_GEM; });
-    b.res(login, gems,  c=>{ c.rate=10; c.interval=7; c.label='login +10 gems'; });
+    const login = b.node(NodeType.SOURCE, 480, 1060, 'Daily Login', n=>{ n.resourceColor=C_GEM; });
+    b.res(login, gems,  c=>{ c.rate=10; c.interval=7; c.label='+10'; c.labelT=0.25; });
 
     // ── CHARTS & NOTES ──────────────────────────────────────────────────────────
-    b.chart(110, 420, 420, 110, 'Energy · Gold · XP', [energy.id, gold.id, xp.id]);
-    // Clear of the Rarity Roll gate at (650, 690), which this used to cover.
-    b.chart(560, 1040, 240, 100, 'Rarity drops', [common.id, rare.id, epic.id, legend.id]);
-    b.chart(1620, 60, 220, 200, 'Power · DAU · Level', [power.id, dau.id, level.id]);
-    b.chart(1480, 460, 360, 70, 'Gems · Gear', [gems.id, gear.id]);
-
-    b.note(560, 80, 380, 75,
-      'A full free-to-play live-ops economy. Energy regenerates (plus stochastic ' +
-      'Watch-Ad refills) and is spent to clear levels, minting Gold and XP.');
-    b.note(1080, 80, 470, 60,
-      'XP raises Level on a rising sqrt curve; Level >= 4 unlocks the Elite Stage ' +
-      '(activator). Power aggregates rarity + gear + elite holdings.');
-    b.note(110, 920, 420, 60,
-      'Gems buy pulls; the box-open Delay + probabilistic Rarity Gate split each box ' +
-      '70/22/7/1%. Surplus Commons salvage to Dust; gems also fund cosmetics.');
-    b.note(1080, 920, 470, 60,
-      'DAU is a birth-death process: installs pulse in (scaled by Level), churn ' +
-      'drains a fraction each step. A % of DAU pays IAP, faucetting Gems.');
+    b.note(80, 80, 400, 99,
+      'Watch Energy start full at 40 and drain as levels are played. Each win mints ' +
+      'Gold, XP and Pass XP. Crafting spends Gold in bites of 24, so Gold saws up ' +
+      'and down. At Level 4 energy spills into the Elite Stage. Try regenRate or goldPerWin.');
+    b.chart(80, 490, 230, 120, 'Energy drains to its floor', [energy.id]);
+    b.chart(330, 490, 230, 120, 'Gold saws as Crafting spends', [gold.id]);
+    b.chart(1090, 480, 230, 130, 'Level climbs; Elite opens at 4', [level.id]);
+    b.note(640, 720, 420, 84,
+      'Gems buy pulls. Each box opens after 2 steps and rolls 70/22/7/1%. Above 30 ' +
+      'Gems, whales spend half the surplus on skins, so Gems hover near a setpoint. ' +
+      'Surplus Commons salvage to Dust.');
+    b.chart(780, 1000, 320, 130, 'Rare drops pile up, Legendaries trickle', [rare.id, epic.id, legend.id]);
+    b.chart(80, 870, 330, 120, 'Active players level off', [dau.id]);
+    b.note(80, 1010, 330, 114,
+      'Installs pulse in every 3 steps and grow with Level. Churn removes 2.8% a ' +
+      'step, so players settle where the two meet. A share of players pay, which ' +
+      'mints Gems. Try churnRate or payerRate.');
     this.renderer.render();
   }
 
@@ -388,25 +396,29 @@ class AppDemos {
     };
 
     // ───────────────────────── GROUPS ─────────────────────────
-    b.group(120,  60, 760, 250, 'Population & Food',  '#7cb342');
-    b.group(120, 340, 760, 360, 'Yields & Buildings', '#ff8a3d');
-    b.group(920,  60, 540, 320, 'Tech Tree',          '#42a5f5');
-    b.group(920, 410, 540, 300, 'Treasury & Culture', '#fdd835');
+    // Left column: the people and the hammers they produce. Right column: what
+    // the buildings pay into. Each building row lines up with the yield register
+    // it feeds, so every building line runs straight across. Columns on a
+    // 160/200 grid, rows 110 to 140 apart.
+    b.group(40,  140, 680, 460, 'Population and food',     '#7cb342');
+    b.group(760, 140, 640, 460, 'Science and tech',        '#42a5f5');
+    b.group(40,  640, 680, 520, 'Production and buildings', '#ff8a3d');
+    b.group(760, 640, 640, 520, 'Gold and culture',        '#fdd835');
 
     // ───────────────────────── POPULATION (logistic) ─────────────────────────
     // Food surplus sets the carrying capacity the land can feed.
-    const carry = b.node(NodeType.REGISTER, 470, 120, 'capacity',
+    const carry = b.node(NodeType.REGISTER, 280, 380, 'capacity',
       n => { n.formula = 'max(4, round(foodStock / foodPerPop) + 4)'; });
     // Logistic births — grow toward capacity, gated off when happiness <= 0.
-    const births = b.node(NodeType.REGISTER, 660, 120, 'births',
+    const births = b.node(NodeType.REGISTER, 120, 520, 'births',
       n => { n.formula = 'happy > 0 ? round(growthK * pop * (1 - pop/capacity)) : 0'; });
     // Famine deaths when the granary store is empty.
-    const deaths = b.node(NodeType.REGISTER, 660, 215, 'deaths',
+    const deaths = b.node(NodeType.REGISTER, 480, 520, 'deaths',
       n => { n.formula = 'foodStock <= 0 ? max(1, round(famine * pop)) : 0'; });
 
-    const population = b.node(NodeType.POOL, 300, 170, 'Population',
+    const population = b.node(NodeType.POOL, 280, 520, 'Population',
       n => { n.setCount(6, C.pop); n.capacity = 400; });
-    const foodStore = b.node(NodeType.POOL, 300, 250, 'Granary Store',
+    const foodStore = b.node(NodeType.POOL, 280, 240, 'Granary Store',
       n => { n.setCount(10, C.food); n.capacity = 300; });
 
     b.st(population, carry,  c => { c.variableName = 'pop'; });
@@ -415,102 +427,116 @@ class AppDemos {
     b.st(deaths, population, c => { c.modifier = true; c.modMode = 'rate'; c.modFactor = -1; c.label = 'Δ famine'; });
 
     // ───────────────────────── FOOD ECONOMY ─────────────────────────
-    const farmland = b.node(NodeType.SOURCE, 150, 200, 'Farmland', n => { n.resourceColor = C.food; });
-    // Harvest scales with workers; Irrigation tech adds a big multiplier.
-    const foodYield = b.node(NodeType.REGISTER, 150, 285, 'foodYield',
-      n => { n.formula = 'round(pop * 1.4) + irrigation * round(pop * 0.8) + 4'; });
+    const farmland = b.node(NodeType.SOURCE, 120, 240, 'Farmland', n => { n.resourceColor = C.food; });
+    // Harvest scales with workers; Irrigation tech adds a big multiplier and
+    // each Granary adds 3 (it used to be wired in but never read).
+    const foodYield = b.node(NodeType.REGISTER, 640, 380, 'foodYield',
+      n => { n.formula = 'round(pop * 1.4) + irrigation * round(pop * 0.8) + granaries * 3 + 4'; });
     b.res(farmland, foodStore, c => { c.rateMode = RateMode.FORMULA; c.formula = 'foodYield'; c.label = 'harvest'; });
-    const eat = b.node(NodeType.DRAIN, 470, 250, 'Consumption');
+    const eat = b.node(NodeType.DRAIN, 480, 240, 'Consumption');
     b.res(foodStore, eat, c => { c.rateMode = RateMode.FORMULA; c.formula = 'round(pop * foodPerPop)'; c.label = 'eat'; });
 
     // ───────────────────────── PRODUCTION (hammers) ─────────────────────────
-    const workshop = b.node(NodeType.SOURCE, 150, 400, 'Workshops', n => { n.resourceColor = C.prod; });
-    const prodYield = b.node(NodeType.REGISTER, 150, 485, 'prodYield', n => { n.formula = 'round(pop * 1.0) + 2'; });
-    const hammers = b.node(NodeType.POOL, 320, 430, 'Production', n => { n.setCount(0, C.prod); n.capacity = 60; });
+    const workshop = b.node(NodeType.SOURCE, 120, 905, 'Workshops', n => { n.resourceColor = C.prod; });
+    const prodYield = b.node(NodeType.REGISTER, 120, 740, 'prodYield', n => { n.formula = 'round(pop * 1.0) + 2'; });
+    const hammers = b.node(NodeType.POOL, 260, 905, 'Production', n => { n.setCount(0, C.prod); n.capacity = 60; });
     b.res(workshop, hammers, c => { c.rateMode = RateMode.FORMULA; c.formula = 'prodYield'; c.label = 'hammers'; });
 
     // BUILDINGS — converters that turn Production into building levels. Each hammer
     // feed is GATED by a condition on its level variable so it stops pushing once
-    // the line is maxed (no useless pile-up in the converter).
-    const buildGranary = b.node(NodeType.CONVERTER, 500, 400, 'Build Granary', n => { n.inputAmount = 14; n.outputColor = C.food; });
-    const granaryLvl   = b.node(NodeType.POOL,      660, 400, 'Granaries',     n => { n.setCount(0, C.food); n.capacity = 5; });
-    b.res(hammers, buildGranary, c => { c.rate = 4; c.label = '4 hammers'; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'granaries'; c.condOperator = '<'; c.condValue = 5; });
+    // the line is maxed (no useless pile-up in the converter). The pill shows the
+    // rate and the condition, so the feeds carry no label of their own.
+    const buildGranary = b.node(NodeType.CONVERTER, 480, 740, 'Build Granary', n => { n.inputAmount = 14; n.outputColor = C.food; });
+    const granaryLvl   = b.node(NodeType.POOL,      640, 740, 'Granaries',     n => { n.setCount(0, C.food); n.capacity = 5; });
+    b.res(hammers, buildGranary, c => { c.rate = 4; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'granaries'; c.condOperator = '<'; c.condValue = 5; c.labelT = 0.45; });
     b.res(buildGranary, granaryLvl, c => { c.rate = 1; });
 
-    const buildLibrary = b.node(NodeType.CONVERTER, 500, 470, 'Build Library', n => { n.inputAmount = 18; n.outputColor = C.sci; });
-    const libraryLvl   = b.node(NodeType.POOL,      660, 470, 'Libraries',     n => { n.setCount(0, C.sci); n.capacity = 5; });
-    b.res(hammers, buildLibrary, c => { c.rate = 3; c.label = '3 hammers'; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'libraries'; c.condOperator = '<'; c.condValue = 5; });
+    const buildLibrary = b.node(NodeType.CONVERTER, 480, 850, 'Build Library', n => { n.inputAmount = 18; n.outputColor = C.sci; });
+    const libraryLvl   = b.node(NodeType.POOL,      640, 850, 'Libraries',     n => { n.setCount(0, C.sci); n.capacity = 5; });
+    b.res(hammers, buildLibrary, c => { c.rate = 3; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'libraries'; c.condOperator = '<'; c.condValue = 5; c.labelT = 0.45; });
     b.res(buildLibrary, libraryLvl, c => { c.rate = 1; });
 
-    const buildMarket = b.node(NodeType.CONVERTER, 500, 540, 'Build Market', n => { n.inputAmount = 16; n.outputColor = C.gold; });
-    const marketLvl   = b.node(NodeType.POOL,      660, 540, 'Markets',      n => { n.setCount(0, C.gold); n.capacity = 5; });
-    b.res(hammers, buildMarket, c => { c.rate = 3; c.label = '3 hammers'; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'markets'; c.condOperator = '<'; c.condValue = 5; });
+    const buildMarket = b.node(NodeType.CONVERTER, 480, 960, 'Build Market', n => { n.inputAmount = 16; n.outputColor = C.gold; });
+    const marketLvl   = b.node(NodeType.POOL,      640, 960, 'Markets',      n => { n.setCount(0, C.gold); n.capacity = 5; });
+    b.res(hammers, buildMarket, c => { c.rate = 3; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'markets'; c.condOperator = '<'; c.condValue = 5; c.labelT = 0.45; });
     b.res(buildMarket, marketLvl, c => { c.rate = 1; });
 
     // Theaters: gated TWICE — a level cap condition AND a Drama-tech activator.
-    const buildTheater = b.node(NodeType.CONVERTER, 500, 610, 'Build Theater', n => { n.inputAmount = 20; n.outputColor = C.cult; });
-    const theaterLvl   = b.node(NodeType.POOL,      660, 610, 'Theaters',      n => { n.setCount(0, C.cult); n.capacity = 5; });
-    b.res(hammers, buildTheater, c => { c.rate = 2; c.label = '2 hammers'; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'theaters'; c.condOperator = '<'; c.condValue = 5; });
+    const buildTheater = b.node(NodeType.CONVERTER, 480, 1070, 'Build Theater', n => { n.inputAmount = 20; n.outputColor = C.cult; });
+    const theaterLvl   = b.node(NodeType.POOL,      640, 1070, 'Theaters',      n => { n.setCount(0, C.cult); n.capacity = 5; });
+    b.res(hammers, buildTheater, c => { c.rate = 2; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'theaters'; c.condOperator = '<'; c.condValue = 5; c.labelT = 0.45; });
     b.res(buildTheater, theaterLvl, c => { c.rate = 1; });
 
-    // Publish building levels for the yield formulas.
-    b.st(granaryLvl, foodYield, c => { c.variableName = 'granaries'; });
-    b.st(libraryLvl, foodYield, c => { c.variableName = 'libraries'; });
-    b.st(marketLvl,  foodYield, c => { c.variableName = 'markets'; });
-    b.st(theaterLvl, foodYield, c => { c.variableName = 'theaters'; });
+    // Publish building levels. Variables are global, so the target is only for
+    // the reader: each line is re-aimed below at the register that reads it,
+    // once that register exists (creation order is kept for seeded traces).
+    const pubGranary = b.st(granaryLvl, foodYield, c => { c.variableName = 'granaries'; });
+    const pubLibrary = b.st(libraryLvl, foodYield, c => { c.variableName = 'libraries'; });
+    const pubMarket  = b.st(marketLvl,  foodYield, c => { c.variableName = 'markets'; });
+    const pubTheater = b.st(theaterLvl, foodYield, c => { c.variableName = 'theaters'; });
 
     // ───────────────────────── SCIENCE & TECH TREE ─────────────────────────
-    const sciSource = b.node(NodeType.SOURCE, 980, 110, 'Scholars', n => { n.resourceColor = C.sci; });
+    // One row reads rate register, source, stock; the techs stack to its right.
+    const sciSource = b.node(NodeType.SOURCE, 1000, 360, 'Scholars', n => { n.resourceColor = C.sci; });
     // Science output rises with population & libraries; University tech adds a big bonus.
-    const sciRate = b.node(NodeType.REGISTER, 980, 195, 'science_rate',
+    const sciRate = b.node(NodeType.REGISTER, 840, 360, 'science_rate',
       n => { n.formula = 'round(pop * 0.6) + libraries * 3 + university * round(pop*0.5) + 1'; });
-    const research = b.node(NodeType.POOL, 1150, 150, 'Research', n => { n.setCount(0, C.sci); n.capacity = 100000; });
+    const research = b.node(NodeType.POOL, 1160, 360, 'Research', n => { n.setCount(0, C.sci); n.capacity = 100000; });
     b.res(sciSource, research, c => { c.rateMode = RateMode.FORMULA; c.formula = 'science_rate'; c.label = 'science'; });
-    b.st(research, sciRate, c => { c.variableName = 'sciTotal'; });
+    b.st(research, sciRate, c => { c.variableName = 'sciTotal'; c.cpDy = -90; });
 
     // Four techs flip from 0->1 as accumulated Research crosses each threshold.
-    const techIrrigation = b.node(NodeType.REGISTER, 1320, 100, 'irrigation', n => { n.formula = 'sciTotal >= techFarm ? 1 : 0'; });
-    const techDrama      = b.node(NodeType.REGISTER, 1320, 175, 'drama',      n => { n.formula = 'sciTotal >= techDramaT ? 1 : 0'; });
-    const techBanking    = b.node(NodeType.REGISTER, 1320, 250, 'banking',    n => { n.formula = 'sciTotal >= techBank ? 1 : 0'; });
-    const techUniversity = b.node(NodeType.REGISTER, 1320, 325, 'university', n => { n.formula = 'sciTotal >= techUni ? 1 : 0'; });
+    const techIrrigation = b.node(NodeType.REGISTER, 1320, 210, 'irrigation', n => { n.formula = 'sciTotal >= techFarm ? 1 : 0'; });
+    const techDrama      = b.node(NodeType.REGISTER, 1320, 315, 'drama',      n => { n.formula = 'sciTotal >= techDramaT ? 1 : 0'; });
+    const techBanking    = b.node(NodeType.REGISTER, 1320, 420, 'banking',    n => { n.formula = 'sciTotal >= techBank ? 1 : 0'; });
+    const techUniversity = b.node(NodeType.REGISTER, 1320, 525, 'university', n => { n.formula = 'sciTotal >= techUni ? 1 : 0'; });
 
     // ───────────────────────── GOLD & TREASURY ─────────────────────────
-    const mint = b.node(NodeType.SOURCE, 980, 460, 'Trade', n => { n.resourceColor = C.gold; });
+    const mint = b.node(NodeType.SOURCE, 1000, 960, 'Trade', n => { n.resourceColor = C.gold; });
     // Income from population & markets; Banking tech compounds market income.
-    const goldRate = b.node(NodeType.REGISTER, 980, 545, 'goldRate',
+    const goldRate = b.node(NodeType.REGISTER, 840, 960, 'goldRate',
       n => { n.formula = 'round(pop * 0.5) + markets * 4 + banking * markets * 3 + 2'; });
-    const treasury = b.node(NodeType.POOL, 1150, 490, 'Treasury', n => { n.setCount(20, C.gold); n.capacity = 600; });
+    const treasury = b.node(NodeType.POOL, 1160, 960, 'Treasury', n => { n.setCount(20, C.gold); n.capacity = 600; });
     b.res(mint, treasury, c => { c.rateMode = RateMode.FORMULA; c.formula = 'goldRate'; c.label = 'income'; });
-    const upkeep = b.node(NodeType.DRAIN, 1320, 490, 'Upkeep');
+    const upkeep = b.node(NodeType.DRAIN, 1320, 960, 'Upkeep');
     b.res(treasury, upkeep, c => { c.rateMode = RateMode.FORMULA; c.formula = 'round(pop * 0.3) + granaries + libraries + markets + theaters'; c.label = 'upkeep'; });
-    b.st(treasury, goldRate, c => { c.variableName = 'gold'; });
+    b.st(treasury, goldRate, c => { c.variableName = 'gold'; c.cpDy = -90; });
 
     // ───────────────────────── CULTURE & HAPPINESS ─────────────────────────
-    const cultSource = b.node(NodeType.SOURCE, 980, 620, 'Artisans', n => { n.resourceColor = C.cult; });
-    const cultRate = b.node(NodeType.REGISTER, 980, 685, 'cultRate', n => { n.formula = 'theaters * 3 + round(pop*0.2) + 1'; });
-    const culture = b.node(NodeType.POOL, 1150, 640, 'Culture', n => { n.setCount(0, C.cult); n.capacity = 100000; });
+    const cultSource = b.node(NodeType.SOURCE, 1000, 1070, 'Artisans', n => { n.resourceColor = C.cult; });
+    const cultRate = b.node(NodeType.REGISTER, 840, 1070, 'cultRate', n => { n.formula = 'theaters * 3 + round(pop*0.2) + 1'; });
+    const culture = b.node(NodeType.POOL, 1160, 1070, 'Culture', n => { n.setCount(0, C.cult); n.capacity = 100000; });
     b.res(cultSource, culture, c => { c.rateMode = RateMode.FORMULA; c.formula = 'cultRate'; c.label = 'culture'; });
 
     // Happiness: base + theaters + food surplus − crowding. Throttles births.
-    const happiness = b.node(NodeType.REGISTER, 470, 215, 'happy',
+    const happiness = b.node(NodeType.REGISTER, 640, 240, 'happy',
       n => { n.formula = 'happyBase + theaters*3 + (foodStock > pop ? 4 : 0) - round(pop * 0.18)'; });
 
     // TECH ACTIVATOR: amphitheaters cannot be built until Drama is researched.
-    b.st(techDrama, buildTheater, c => { c.activator = true; c.actOperator = '>='; c.actValue = 1; c.label = '⊢ drama'; });
+    // It runs right, down the outside edge and along the bottom, so it never
+    // crosses a node.
+    b.st(techDrama, buildTheater, c => {
+      c.activator = true; c.actOperator = '>='; c.actValue = 1; c.label = '⊢ drama';
+      c.pathStyle = 'ortho'; c.waypoints = [{ x: 1440, y: 315 }, { x: 1440, y: 1140 }, { x: 400, y: 1140 }, { x: 400, y: 1070 }];
+      c.labelT = 0.2;
+    });
+
+    // Point each building line at the register that reads it.
+    pubLibrary.targetId = sciRate.id;
+    pubMarket.targetId  = goldRate.id;
+    pubTheater.targetId = cultRate.id;
 
     // ───────────────────────── CHARTS & NOTES ─────────────────────────
-    // Clear of the prodYield register at (150, 485), which sat under this.
-    b.chart(150, 750, 320, 200, 'Empire: Population · Food · Culture', [population.id, foodStore.id, culture.id]);
-    b.chart(920, 730, 540, 175, 'Tech unlocks (0->1): Irrigation · Drama · Banking · University',
-      [techIrrigation.id, techDrama.id, techBanking.id, techUniversity.id]);
-    b.note(120, 720, 480, 120,
-      'A turn-based empire as one living economy. Food sets the carrying capacity; ' +
-      'Population grows LOGISTICALLY toward it and stalls when Happiness runs out. ' +
-      'Production builds Granaries, Libraries, Markets and Theaters, each boosting a yield.');
-    b.note(620, 720, 280, 120,
-      'Research accumulates and trips four TECH ACTIVATORS in sequence. Irrigation ' +
-      'lifts farms; Drama unlocks Theaters; Banking compounds gold; University ' +
-      'multiplies science. Watch the S-curve and the tech steps in the charts.');
+    b.note(40, 56, 680, 54,
+      'A turn-based empire as one economy. Watch Population follow an S-curve as food ' +
+      'sets its capacity, and Research trip four techs in turn. Try growthK or the tech thresholds.');
+    b.chart(350, 310, 230, 150, 'Population: an S-curve', [population.id]);
+    b.note(790, 180, 440, 69,
+      'Research piles up and each tech flips from 0 to 1 at its threshold. Irrigation ' +
+      'lifts food, Drama opens Theaters, Banking boosts market gold and University ' +
+      'boosts science.');
+    b.chart(830, 440, 400, 130, 'Techs unlock one by one', [techIrrigation.id, techDrama.id, techBanking.id, techUniversity.id]);
+    b.chart(790, 690, 440, 140, 'Gold and culture income per step', [goldRate.id, cultRate.id]);
     this.renderer.render();
   }
 
