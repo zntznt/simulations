@@ -45,7 +45,7 @@
   --text: #d5d8e0;
   --text-bright: #e8ebf2;   /* titles */
   --text-dim: #8a90a0;
-  --text-faint: #6b7180;    /* section labels, hints */
+  --text-faint: #818797;    /* section labels, hints: 4.9:1 on --panel, 5.4:1 on --canvas (AA), still under --text-dim */
   --accent: #b6e94d;        /* lime: selection, running, active tool, focus */
   --accent-ink: #14151a;    /* text on lime */
   --accent-tint: rgba(182, 233, 77, 0.12);
@@ -57,6 +57,9 @@
 }
 
 html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 13px; overflow: hidden; }
+/* Browser default placeholders were about 4.2:1 on --canvas. --text-faint
+   reaches AA there; opacity: 1 stops Firefox dimming it further. */
+::placeholder { color: var(--text-faint); opacity: 1; }
 
 /* Custom chevron on every select: no native-styled controls anywhere. */
 select {
@@ -1093,6 +1096,8 @@ input[type="range"] {
   background: var(--panel); border: 1px solid var(--accent); border-radius: 10px;
   padding: 14px 16px; box-shadow: 0 10px 36px rgba(0,0,0,0.55);
 }
+/* Focused only to bring Skip and Next close; its lime border already marks it. */
+#tour-coach:focus { outline: none; }
 #tour-coach .tour-count {
   font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
   color: var(--accent); margin-bottom: 6px;

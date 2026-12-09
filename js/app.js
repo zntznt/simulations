@@ -40,6 +40,8 @@ class App {
     // The editor's key handler is on window, so Delete would reach the canvas
     // behind an open dialog. App owns which overlays count as modal.
     this.editor.isKeyboardBlocked = () => this._modalOpen();
+    this.editor.onAnnounce = (msg) => this._announce(msg);
+    this.editor.onFocusProps = () => this._focusProps();
 
     this._selectedId = null;
     this._selectedType = null;
@@ -270,7 +272,7 @@ class App {
     return [
       {
         target: '[data-tool="place-source"]',
-        text: 'Click <b>Source</b>, then click anywhere on the canvas to drop it. A Source <b>produces</b> resources.',
+        text: 'Click <b>Source</b>, then click anywhere on the canvas to drop it. On a keyboard, press Enter on Source, Tab to the canvas and press Enter. A Source <b>produces</b> resources.',
         done: () => this._countNodeType(NodeType.SOURCE) > this._tour.base.source,
       },
       {
@@ -491,6 +493,10 @@ class App {
     // A preview's dialog takes focus when it opens, and its Tab cycle can't reach
     // this button. Next only becomes visible above, so this can't happen on enter.
     if (this._tour.focusNext) { this._tour.focusNext = false; next.focus(); }
+    // The coach is last in the page, so Skip tour sat 28 Tabs away. Focus it on
+    // the opening card and on the cards that wait for Next. Action steps leave
+    // focus where the user is working (the live region reads them the text).
+    else if (this._tour.idx === 0 || step.info || step.final) document.getElementById('tour-coach').focus();
   }
 
   // Place the spotlight cut-out over the current target and the coach card
@@ -593,7 +599,10 @@ class App {
     if (!this._tour) return;
     this._leaveStep();
     this._tour = null;
+    // Hiding the coach with focus inside it would drop the keyboard to <body>.
+    const owned = document.getElementById('tour').contains(document.activeElement);
     document.getElementById('tour').classList.add('hidden');
+    if (owned) document.getElementById('canvas').focus();
     window.removeEventListener('resize', this._tourReposition);
     window.removeEventListener('scroll', this._tourReposition, { capture: true });
     window.removeEventListener('transitionend', this._tourReposition, true);
@@ -781,6 +790,7 @@ class App {
     this._restoreState(this._lastState);
     this._persistAutosave();
     this._updateUndoButtons();
+    this._announce('Undone');
   }
 
   redo() {
@@ -791,6 +801,7 @@ class App {
     this._restoreState(this._lastState);
     this._persistAutosave();
     this._updateUndoButtons();
+    this._announce('Redone');
   }
 
   _restoreState(json) {
@@ -813,8 +824,15 @@ class App {
   _updateUndoButtons() {
     const u = document.getElementById('btn-undo');
     const r = document.getElementById('btn-redo');
+    const a = document.activeElement;
     if (u) u.disabled = !this._undoStack.length;
     if (r) r.disabled = !this._redoStack.length;
+    // The last undo disables the Undo button under the keyboard, which leaves
+    // focus nowhere. Its partner just became useful, so go there.
+    if (a && a.disabled && (a === u || a === r)) {
+      const other = a === u ? r : u;
+      (other && !other.disabled ? other : document.getElementById('canvas')).focus();
+    }
   }
 
   // ── History scrubbing ───────────────────────────────────────────────────────
@@ -861,6 +879,9 @@ class App {
       range.value = range.max;
       label.textContent = 'Live';
     }
+    // The slider's value is a history index, which a screen reader read out as
+    // a bare number. Say the step it stands for.
+    range.setAttribute('aria-valuetext', scrubbing ? label.textContent : `Step ${this.engine.step}, live`);
   }
 
   // Preview history entry i on the canvas, chart, and properties panel.
@@ -1244,6 +1265,16 @@ class App {
           if (owned) btn.focus();
         }
       });
+      // Tabbing out left the menu open with aria-expanded="true". Close it when
+      // focus lands outside. Only on a real destination: a click on a part of
+      // the page that takes no focus has no relatedTarget, and the document
+      // click handler below already covers that.
+      m.addEventListener('focusout', (e) => {
+        if (e.relatedTarget && !m.contains(e.relatedTarget) && !pop.classList.contains('hidden')) {
+          pop.classList.add('hidden');
+          btn.setAttribute('aria-expanded', 'false');
+        }
+      });
       // Arrow keys move through the menu; Home/End jump to the extremes.
       pop.addEventListener('keydown', (e) => {
         if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
@@ -1390,7 +1421,12 @@ _scrollRails() {
     this._positionTour(); // A tour card may be spotlighting this dialog.
     const back = this._modalReturnFocus;
     this._modalReturnFocus = null;
-    if (!back || !back.focus) return;
+    // Nothing to return to (the welcome dialog opens at load, with focus on
+    // <body>): the canvas is where work starts, not the top of the page.
+    if (!back || !back.focus || back === document.body) {
+      if (!this._modalOpen()) document.getElementById('canvas').focus();
+      return;
+    }
     // A dialog opened from a dropdown stored the menu item as its return
     // target, and that item is hidden the moment the menu closes. Focusing it
     // silently does nothing and the keyboard restarts from <body>, so fall back
@@ -1399,6 +1435,7 @@ _scrollRails() {
       const trigger = back.closest && back.closest('.menu')
         && back.closest('.menu').querySelector('[aria-haspopup]');
       if (trigger) trigger.focus();
+      else if (!this._modalOpen()) document.getElementById('canvas').focus();
       return;
     }
     back.focus();
@@ -1621,6 +1658,29 @@ _scrollRails() {
     this._toastTimer = setTimeout(() => t.classList.remove('show'), Math.max(3000, msg.length * 60));
   }
 
+  // Say something to screen readers through the canvas live region, then clear
+  // it so a stale "Deleted pool Gold" is not what a reader finds there later
+  // (and so saying the same thing twice is announced twice).
+  _announce(msg) {
+    const live = document.getElementById('canvas-live');
+    if (!live) return;
+    live.textContent = msg;
+    clearTimeout(this._announceTimer);
+    this._announceTimer = setTimeout(() => { live.textContent = ''; }, 5000);
+  }
+
+  // The first usable control in the properties panel, focused. The keyboard's
+  // way from a canvas selection to its fields (Enter, F6, Tab past the last item).
+  _focusProps() {
+    // A field first; the title's help button only when there is no field.
+    const usable = sel => [...document.querySelectorAll(sel)].find(e => !e.disabled && e.getClientRects().length);
+    const el = usable('#props-content input, #props-content select, #props-content textarea')
+      || usable('#props-content button, #props-content [tabindex="0"]');
+    if (!el) return false;
+    el.focus();
+    return true;
+  }
+
   // ── Controls ──────────────────────────────────────────────────────────────
 
   _bindControls() {
@@ -1632,6 +1692,8 @@ _scrollRails() {
       // sits at max, so pressing End or dragging it right emitted no input
       // event and the newest step could not be reached at all.
       this._refreshScrubber();
+      // The step chip is not a live region, so Step was silent.
+      this._announce(`Step ${this.engine.step}`);
     });
 
     const runBtn = document.getElementById('btn-run');
@@ -1673,6 +1735,13 @@ _scrollRails() {
       if (!(n >= 1)) return;
       runSteps.hidePopover();
       this._jumpSteps(Math.min(100000, Math.floor(n)));
+      this._announce(`Jumped to step ${this.engine.step}`);
+    });
+    // A popover only light-dismisses on a click outside, so tabbing out left it
+    // open over the toolbar. Close it once focus has moved elsewhere.
+    runSteps.addEventListener('focusout', (e) => {
+      const to = e.relatedTarget;
+      if (to && !runSteps.contains(to) && to.id !== 'step-counter' && runSteps.matches(':popover-open')) runSteps.hidePopover();
     });
     runSteps.querySelector('form').addEventListener('submit', (e) => {
       e.preventDefault();
@@ -1707,7 +1776,13 @@ _scrollRails() {
       this._scrubTo(parseInt(e.target.value, 10) || 0);
     });
     document.getElementById('tl-play').addEventListener('click', () => this._toggleScrubPlay());
-    document.getElementById('tl-live').addEventListener('click', () => this._exitScrub());
+    // "Back to live" hides itself, so hand focus to the slider it just moved.
+    document.getElementById('tl-live').addEventListener('click', () => {
+      this._exitScrub();
+      const range = document.getElementById('tl-range');
+      if (document.activeElement === document.body || document.activeElement.id === 'tl-live')
+        (range.disabled ? document.getElementById('canvas') : range).focus();
+    });
 
     speedEl.addEventListener('input', () => {
       this.engine.speed = parseFloat(speedEl.value);
@@ -1858,7 +1933,9 @@ _scrollRails() {
 
     // Timeline chart toggle
     const tlBtn = document.getElementById('btn-timeline');
-    const toggleTimeline = (show) => {
+    // pointer: opened with a mouse or touch. The drag-to-compare tip means
+    // nothing to someone on the keyboard, so only a pointer open shows it.
+    const toggleTimeline = (show, pointer = false) => {
       this._timelineVisible = show;
       document.getElementById('timeline').classList.toggle('hidden', !show);
       tlBtn.classList.toggle('active', show);
@@ -1870,14 +1947,21 @@ _scrollRails() {
         // One-time nudge toward the compare gesture once there's data to brush.
         let seenTl = false;
         try { seenTl = localStorage.getItem('sim_seen_tl_compare') === '1'; } catch { /* ignore */ }
-        if (this.engine.history.length >= 2 && !seenTl) {
+        if (pointer && this.engine.history.length >= 2 && !seenTl) {
           this._toast('Tip: drag across the chart to compare two points in time.');
           try { localStorage.setItem('sim_seen_tl_compare', '1'); } catch { /* ignore */ }
         }
       } else { this._exitScrub(); this.timeline.clearSelection(); }
     };
-    tlBtn.addEventListener('click', () => toggleTimeline(!this._timelineVisible));
-    document.getElementById('tl-close').addEventListener('click', () => toggleTimeline(false));
+    // A keyboard click has detail 0.
+    tlBtn.addEventListener('click', (e) => toggleTimeline(!this._timelineVisible, e.detail > 0));
+    // Close hides the drawer it sits in. Hand focus to the control that opens
+    // it again (the Analysis menu, since the toggle lives inside it).
+    document.getElementById('tl-close').addEventListener('click', () => {
+      const owned = document.getElementById('timeline').contains(document.activeElement);
+      toggleTimeline(false);
+      if (owned) document.getElementById('btn-analysis-menu').focus();
+    });
     window.addEventListener('resize', () => {
       if (this._timelineVisible) this.timeline.update();
       this._minimap.update();
@@ -2000,10 +2084,23 @@ _scrollRails() {
     // (analysis, zoom, file, help), routed to the same handlers.
     // Touch layout only: the properties sheet covers the tool strip, so it
     // needs a way out that is not "tap bare canvas and hope".
+    // The sheet goes inert once closed, so the button that closed it cannot keep
+    // focus. The canvas is what the sheet was covering.
     document.getElementById('props-close').addEventListener('click', () => {
       if (this._activeFeature) this._closeFeature();
       this.editor._select(null, null);
+      document.getElementById('canvas').focus();
     });
+    // Escape or F6 inside the panel returns to the canvas, keeping the
+    // selection, so Enter or F6 there and back is a round trip.
+    document.getElementById('props-panel').addEventListener('keydown', (e) => {
+      if ((e.key !== 'Escape' && e.key !== 'F6') || e.defaultPrevented || this._modalOpen()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      document.getElementById('canvas').focus();
+    });
+    // Phone widths: the closed sheet sits off-screen but stayed in the Tab order.
+    matchMedia('(max-width: 768px)').addEventListener('change', () => this._syncPropsInert());
 
     document.getElementById('btn-mobile-menu').addEventListener('click', (e) => {
       const r = e.currentTarget.getBoundingClientRect();

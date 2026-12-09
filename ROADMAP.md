@@ -393,6 +393,37 @@ phone width. Seven findings, all fixed (PR #102):
 - [x] **Jump** runs N steps with no animation (100 steps took 50 s at 2x).
 - [x] **Step or Run from replay** says it went back to the live run.
 
+## ✅ Eighth usability pass: keyboard and screen readers
+
+A keyboard-only pass drove the canvas, the properties panel, the timeline,
+the analysis dialog, the Library and the tour, at desktop and phone width.
+Ten findings, all fixed (PR #103):
+
+- [x] **Tab walks every canvas item** (connections, notes, groups and charts
+      as well as nodes) and announces each. Enter or F6 moves into the
+      selected item's properties and Escape comes back; Tab past the last item
+      lands in its properties instead of the Simulation fields.
+- [x] **Focus no longer drops to the page** when a control disables, hides or
+      rebuilds itself: batch runs, Back to live, closing the timeline, the
+      branch panel, the last undo and the welcome dialog.
+- [x] **The closed phone sheet** leaves the Tab order, and Close panel returns
+      to the canvas.
+- [x] **Announcements** for Step, Jump, finished batches (which also take
+      focus), deletes, undo and redo, and placed nodes. They clear after a few
+      seconds.
+- [x] **Every Simulation field has a name**: Name, Description, Color scheme,
+      Display font and Run seed.
+- [x] **Formula errors** set `aria-invalid` and point at their message.
+- [x] **Faint text and placeholders meet AA** (4.9:1 on panels, 5.4:1 on the
+      canvas), still dimmer than secondary text.
+- [x] **Library Load and Insert buttons** name their entry; the tabs follow
+      the ARIA tab pattern.
+- [x] **The File menu and the run popover** close when focus leaves them.
+- [x] **Help documents the canvas keys**, the tour's first step says how to
+      place with the keyboard and its card takes focus, the timeline chart and
+      slider have spoken names, and the drag-to-compare tip skips keyboard
+      users.
+
 ## ✅ Sensitivity analysis
 
 - [x] **Parameter sensitivity heatmap.** From the Monte Carlo modal, "Run

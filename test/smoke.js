@@ -3606,6 +3606,227 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ok('run ux: AI player rule layout and auto-enable, F2P uses the player, Jump, checkpoint label, replay toast, touch compare');
   else fail('run ux: ' + JSON.stringify(runUx));
 
+  // Keyboard and screen readers: Tab walks every item kind and hands off to the
+  // properties panel, focus never drops to <body> when a control hides or
+  // disables itself, the phone sheet leaves the Tab order when closed, results
+  // and edits are announced, every field has a name, and text meets AA.
+  const kbUx = await (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    const kp = await ctx.newPage();
+    kp.on('pageerror', e => errors.push(String(e)));
+    await kp.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
+    await kp.addInitScript(() => { try { localStorage.setItem('sim_seen_welcome', '1'); } catch (e) {} });
+    await kp.goto(URL, { waitUntil: 'networkidle' });
+    const live = () => kp.evaluate(() => document.getElementById('canvas-live').textContent);
+    const active = () => kp.evaluate(() => {
+      const a = document.activeElement;
+      // A disabled or hidden control that keeps focus is as lost as <body>.
+      if (a === document.body || a.disabled || !a.getClientRects().length) return 'BODY';
+      return (a.id || a.getAttribute('aria-label') || a.textContent.trim() || a.tagName).slice(0, 60);
+    });
+    const inside = (sel) => kp.evaluate(s => !!document.activeElement.closest(s), sel);
+    const out = {};
+    // 1. Tab walks nodes, connections, notes, groups and charts.
+    await kp.evaluate(() => {
+      const app = window.app, d = app.diagram;
+      app._clearAll(); app._closeFeature();
+      const a = new MNode(NodeType.POOL, 200, 200); a.label = 'Gold'; d.addNode(a);
+      const b = new MNode(NodeType.POOL, 500, 200); b.label = 'Wood'; d.addNode(b);
+      d.addConnection(new MConnection(a.id, b.id));
+      const n = d.addNote(new MNote(200, 400)); n.text = 'Read me';
+      d.addChart(new MChart(500, 400));
+      d.addGroup(new MGroup(150, 600, 220, 160));
+      app.renderer.render(); app._commit();
+      app.editor._select(null, null);
+      document.getElementById('canvas').focus();
+    });
+    const said = [];
+    for (let i = 0; i < 6; i++) { await kp.keyboard.press('Tab'); said.push(await live()); }
+    out.said = said;
+    await kp.keyboard.press('Tab');
+    out.pastLast = { props: await inside('#props-content'), sel: await kp.evaluate(() => window.app._selectedId !== null) };
+    await kp.keyboard.press('Escape');
+    out.escBack = await active();
+    await kp.keyboard.press('Shift+Tab');
+    await kp.keyboard.press('Enter');
+    out.enterProps = await inside('#props-content');
+    await kp.keyboard.press('Escape');
+    await kp.keyboard.press('F6');
+    out.f6Props = await inside('#props-content');
+    // 4. Announcements: delete, undo, placement, step.
+    await kp.evaluate(() => {
+      const app = window.app;
+      const g = [...app.diagram.nodes.values()].find(n => n.label === 'Gold');
+      app.editor._select(g.id, 'node');
+      document.getElementById('canvas').focus();
+    });
+    await kp.keyboard.press('Delete');
+    out.deleted = await live();
+    await kp.keyboard.press('Control+z');
+    out.undone = await live();
+    await kp.evaluate(() => window.app._activateTool('place-source'));
+    await kp.keyboard.press('Enter');
+    out.added = await live();
+    await kp.click('#btn-step');
+    out.stepSaid = await live();
+    // 2. Focus does not fall to <body>.
+    await kp.evaluate(() => { const app = window.app; while (app._undoStack.length > 1) app.undo(); });
+    await kp.focus('#btn-undo');
+    await kp.keyboard.press('Enter');
+    out.undoFocus = await active();
+    await kp.evaluate(() => {
+      const app = window.app;
+      app._installTemplate(app._templates.find(t => t.name === 'Predator & Prey'));
+      app._jumpSteps(20);
+    });
+    await kp.click('#btn-analysis-menu');
+    await kp.focus('#btn-timeline');
+    await kp.keyboard.press('Enter');
+    out.tipToast = await kp.evaluate(() => document.getElementById('app-toast')?.textContent || '');
+    out.tlCanvas = await kp.evaluate(() => {
+      const c = document.getElementById('timeline-canvas');
+      return { role: c.getAttribute('role'), label: c.getAttribute('aria-label') };
+    });
+    await kp.focus('#tl-range');
+    await kp.keyboard.press('Home');
+    out.valuetext = await kp.evaluate(() => document.getElementById('tl-range').getAttribute('aria-valuetext'));
+    await kp.focus('#tl-live');
+    await kp.keyboard.press('Enter');
+    out.liveFocus = await active();
+    await kp.focus('#tl-close');
+    await kp.keyboard.press('Enter');
+    out.closeFocus = await active();
+    await kp.click('[data-feature="branches"]');
+    await kp.focus('#props-content .branch-action-btn');
+    await kp.keyboard.press('Enter');
+    out.cpFocus = await active();
+    await kp.focus('#props-content button[aria-label^="Fork from"]');
+    await kp.keyboard.press('Enter');
+    out.forkFocus = await active();
+    // Batch: buttons disable while busy; results take focus and are announced.
+    await kp.evaluate(() => window.app._openMonteCarlo());
+    await kp.fill('#mc-runs', '5');
+    await kp.fill('#mc-steps', '20');
+    await kp.focus('#mc-run');
+    await kp.keyboard.press('Enter');
+    out.mcBusyFocus = await active();
+    await kp.waitForFunction(() => !window.app._mcBusy, null, { timeout: 10000 });
+    out.mc = await kp.evaluate(() => ({
+      focus: !!document.activeElement.closest('#mc-results'),
+      status: (document.getElementById('mc-status') || {}).textContent || '',
+    }));
+    await kp.keyboard.press('Escape');
+    // 5. Diagram properties fields all have a name; 6. formula errors are tied.
+    out.unlabeled = await kp.evaluate(() => {
+      const app = window.app;
+      app._closeFeature(); app.editor._select(null, null);
+      return [...document.querySelectorAll('#props-content input, #props-content select, #props-content textarea')]
+        .filter(el => !el.labels?.length && !el.getAttribute('aria-label') && !el.getAttribute('aria-labelledby'))
+        .map(el => el.placeholder || el.type);
+    });
+    out.formula = await kp.evaluate(() => {
+      const app = window.app;
+      const r = app.diagram.addNode(new MNode(NodeType.REGISTER, 300, 300));
+      r.formula = 'nothing_here + 1';
+      app._onSelect(r.id, 'node');
+      const msg = document.querySelector('#props-content .formula-unknown');
+      const inp = [...document.querySelectorAll('#props-content input')].find(i => i.value === 'nothing_here + 1');
+      return { invalid: inp.getAttribute('aria-invalid'), tied: !!msg.id && (inp.getAttribute('aria-describedby') || '').includes(msg.id) };
+    });
+    // 7. Contrast of the faint text token and placeholders.
+    out.contrast = await kp.evaluate(() => {
+      const rgb = s => s.match(/\d+(\.\d+)?/g).map(Number).slice(0, 3);
+      const hex = h => { h = h.trim(); return [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); };
+      const lum = c => { const v = c.map(x => x / 255).map(x => x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4); return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2]; };
+      const ratio = (a, b) => { const x = lum(a), y = lum(b); return +((Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05)).toFixed(2); };
+      const tok = n => hex(getComputedStyle(document.documentElement).getPropertyValue(n));
+      const inp = document.querySelector('#props-content input[placeholder]');
+      const ph = rgb(getComputedStyle(inp, '::placeholder').color);
+      return { panel: ratio(tok('--text-faint'), tok('--panel')), canvas: ratio(tok('--text-faint'), tok('--canvas')),
+        dimmer: ratio(tok('--text-faint'), tok('--panel')) < ratio(tok('--text-dim'), tok('--panel')),
+        placeholder: ratio(ph, tok('--canvas')) };
+    });
+    // 8. Library Load buttons name their entry; 9. tabs use arrow keys.
+    await kp.evaluate(() => { window.app._openLibrary(); window.app._setLibraryTab('templates'); });
+    out.loads = await kp.evaluate(() => [...document.querySelectorAll('#lib-templates button')]
+      .map(b => b.getAttribute('aria-label') || b.textContent));
+    await kp.focus('#lib-tab-templates');
+    await kp.keyboard.press('ArrowLeft');
+    out.tabs = await kp.evaluate(() => ({
+      focus: document.activeElement.id,
+      selected: document.getElementById('lib-tab-components').getAttribute('aria-selected'),
+      roving: [...document.querySelectorAll('.lib-tab')].map(t => t.tabIndex).join(),
+    }));
+    await kp.keyboard.press('Escape');
+    // 9. The File menu and the run popover close when focus leaves them.
+    await kp.click('#btn-file-menu');
+    for (let i = 0; i < 30 && await inside('.menu-popup'); i++) await kp.keyboard.press('Tab');
+    out.fileMenu = await kp.evaluate(() => document.getElementById('btn-file-menu').getAttribute('aria-expanded'));
+    await kp.click('#step-counter');
+    for (let i = 0; i < 10 && await inside('#run-steps'); i++) await kp.keyboard.press('Tab');
+    out.popover = await kp.evaluate(() => document.getElementById('run-steps').matches(':popover-open'));
+    // 10. Help documents the canvas keys; the tour copy and coach are keyboard friendly.
+    out.help = await kp.evaluate(() => document.getElementById('help-overlay').textContent);
+    await kp.evaluate(() => window.app._startTour());
+    out.tour = await kp.evaluate(() => ({
+      text: document.getElementById('tour-text').textContent,
+      coach: !!document.activeElement.closest('#tour-coach'),
+    }));
+    await kp.keyboard.press('Escape');
+    out.tourEnd = await active();
+    await ctx.close();
+    // Welcome dialog at load: Escape with nothing to return to focuses the canvas.
+    const wctx = await browser.newContext();
+    const wp = await wctx.newPage();
+    await wp.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
+    await wp.goto(URL, { waitUntil: 'networkidle' });
+    await wp.keyboard.press('Escape');
+    out.welcome = await wp.evaluate(() => document.activeElement.id);
+    await wctx.close();
+    // 3. Phone sheet: closed means inert; Close panel keeps focus on the page.
+    const pctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const pp = await pctx.newPage();
+    await pp.addInitScript(() => { try { localStorage.setItem('sim_seen_welcome', '1'); } catch (e) {} });
+    await pp.goto(URL, { waitUntil: 'networkidle' });
+    out.phone = await pp.evaluate(() => {
+      const app = window.app, panel = document.getElementById('props-panel');
+      app._clearAll(); app.editor._select(null, null);
+      const closed = panel.inert;
+      const n = app.diagram.addNode(new MNode(NodeType.POOL, 200, 200));
+      app.renderer.render(); app.editor._select(n.id, 'node');
+      const open = panel.inert;
+      document.getElementById('props-close').focus();
+      document.getElementById('props-close').click();
+      return { closed, open, after: panel.inert, focus: document.activeElement === document.body ? 'BODY' : document.activeElement.id };
+    });
+    await pctx.close();
+    return out;
+  })();
+  {
+    const k = kbUx;
+    const kinds = ['pool Gold', 'pool Wood', 'connection', 'note', 'chart', 'group'];
+    const checks = {
+      walk: kinds.every(w => k.said.some(s => s.includes(w))) && k.said.every(s => / of 6$/.test(s)),
+      pastLast: k.pastLast.props && k.pastLast.sel,
+      escBack: k.escBack === 'canvas', enter: k.enterProps, f6: k.f6Props,
+      said: /^Deleted pool Gold/.test(k.deleted) && /^Undone/.test(k.undone) && /^Added source/.test(k.added) && /Step 1/.test(k.stepSaid),
+      focus: [k.undoFocus, k.liveFocus, k.closeFocus, k.mcBusyFocus].every(f => f && f !== 'BODY')
+        && /Checkpoint now/.test(k.cpFocus) && /^Fork from/.test(k.forkFocus) && k.welcome === 'canvas' && k.tourEnd !== 'BODY',
+      mc: k.mc.focus && /runs/.test(k.mc.status),
+      timeline: !/Tip: drag/.test(k.tipToast) && k.tlCanvas.role === 'img' && !!k.tlCanvas.label && /^Step \d+/.test(k.valuetext || ''),
+      fields: !k.unlabeled.length && k.formula.invalid === 'true' && k.formula.tied,
+      contrast: k.contrast.panel >= 4.5 && k.contrast.canvas >= 4.5 && k.contrast.dimmer && k.contrast.placeholder >= 4.5,
+      lib: k.loads.length === 11 && new Set(k.loads).size === 11 && k.loads.includes('Load F2P Mobile Economy')
+        && k.tabs.focus === 'lib-tab-components' && k.tabs.selected === 'true' && k.tabs.roving === '-1,0,-1',
+      menus: k.fileMenu === 'false' && k.popover === false,
+      help: /F6/.test(k.help) && /Shift\+F10/.test(k.help.replace(/\s+/g, '')) && /Enter/.test(k.tour.text) && k.tour.coach,
+      phone: k.phone.closed === true && k.phone.open === false && k.phone.after === true && k.phone.focus !== 'BODY',
+    };
+    const bad = Object.keys(checks).filter(c => !checks[c]);
+    if (!bad.length) ok('keyboard and screen readers: Tab walk and panel hand-off, focus kept, phone sheet, announcements, names, contrast, menus, help');
+    else fail('keyboard/screen reader (' + bad.join(', ') + '): ' + JSON.stringify(kbUx));
+  }
+
   // Security: a diagram is untrusted input. Its parameter names reach the sweep
   // results table, which built its header row with innerHTML and no escaping.
   const sweepXss = await page.evaluate(async () => {

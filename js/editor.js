@@ -182,6 +182,14 @@ class Editor {
     });
 
     window.addEventListener('keydown', e => this._onKey(e));
+    // Focus arriving from outside the canvas and its properties panel restarts
+    // the Tab walk at the top; a click (which also focuses the svg) does not.
+    this.svg.addEventListener('pointerdown', () => { this._ptrAt = performance.now(); });
+    this.svg.addEventListener('focus', e => {
+      const from = e.relatedTarget;
+      this._tabFresh = performance.now() - (this._ptrAt || 0) > 300
+        && !(from && from.closest && from.closest('#props-panel'));
+    });
     window.addEventListener('keyup', e => this._onKeyUp(e));
   }
 
@@ -842,16 +850,46 @@ class Editor {
   // The canvas is role="application" and a tab stop, which promises assistive
   // tech that it handles keys itself, but nothing was bound to it: every
   // existing shortcut (Delete, the arrow nudge, Escape) needs a selection, and
-  // a selection could only be made with a mouse. Tab walks the nodes, Enter
+  // a selection could only be made with a mouse. Tab walks the items, Enter
   // acts with the current tool, and the rest of the editor works as it already
   // did once something is selected.
 
   _canvasFocused() { return document.activeElement === this.svg; }
 
-  // Reading order, so Tab walks the diagram roughly the way it is laid out
-  // rather than in creation order.
-  _nodesInReadingOrder() {
-    return [...this.diagram.nodes.values()].sort((a, b) => (a.y - b.y) || (a.x - b.x));
+  // Everything Tab can land on, in reading order, so Tab walks the diagram
+  // roughly the way it is laid out rather than in creation order. Nodes alone
+  // left connections, notes, groups and charts unreachable without a mouse.
+  // Each entry carries the point it sorts by and recentres on: a node's own
+  // centre, a connection's midpoint, a box's centre.
+  _itemsInReadingOrder() {
+    const d = this.diagram, items = [];
+    for (const n of d.nodes.values()) items.push({ item: n, kind: 'node', x: n.x, y: n.y });
+    for (const c of d.connections.values()) {
+      const a = d.nodes.get(c.sourceId), b = d.nodes.get(c.targetId);
+      if (a && b) items.push({ item: c, kind: 'conn', x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+    }
+    for (const [map, kind] of [[d.notes, 'note'], [d.groups, 'group'], [d.charts, 'chart']])
+      for (const it of map.values()) items.push({ item: it, kind, x: it.x + it.w / 2, y: it.y + it.h / 2 });
+    return items.sort((a, b) => (a.y - b.y) || (a.x - b.x));
+  }
+
+  // A short spoken name for any canvas item: "pool Gold", "resource
+  // connection, Gold to Wood", "note Read me".
+  _describeItem(item, kind) {
+    if (kind === 'node') return `${item.type} ${item.label || item.type}`;
+    if (kind === 'conn') {
+      const name = id => { const n = this.diagram.nodes.get(id); return n ? (n.label || n.type) : 'unknown'; };
+      return `${item.type} connection${item.label ? ' ' + item.label : ''}, ${name(item.sourceId)} to ${name(item.targetId)}`;
+    }
+    if (kind === 'note') return `note ${String(item.text || '').trim().slice(0, 60) || '(empty)'}`;
+    return `${kind} ${item.label || kind}`;
+  }
+
+  // Route a spoken message to the host's live region (App._announce, which
+  // also clears it again so stale text does not linger).
+  _say(msg) {
+    if (this.onAnnounce) this.onAnnounce(msg);
+    else { const live = document.getElementById('canvas-live'); if (live) live.textContent = msg; }
   }
 
   // Select a node from the keyboard and make sure it can actually be seen.
@@ -861,28 +899,24 @@ class Editor {
   // DOM focus never moves and assistive technology is told nothing at all:
   // tabbing through a diagram was completely silent. The properties panel does
   // repaint, but it is not focused and not a live region.
-  _announceSelection(node, index, total) {
-    const live = document.getElementById('canvas-live');
-    if (!live || !node) return;
-    const name = node.label || node.type;
-    const value = node.chartValue;
-    const parts = [`${node.type} ${name}`];
-    if (isFinite(value)) parts.push(String(value));
+  _announceSelection(entry, index, total) {
+    if (!entry) return;
+    const parts = [this._describeItem(entry.item, entry.kind)];
+    if (entry.kind === 'node' && isFinite(entry.item.chartValue)) parts.push(String(entry.item.chartValue));
     parts.push(`${index + 1} of ${total}`);
-    live.textContent = parts.join(', ');
+    this._say(parts.join(', '));
   }
 
-  _keyboardGoTo(node) {
-    if (!node) return;
-    const order = this._nodesInReadingOrder();
-    this._announceSelection(node, order.findIndex(n => n.id === node.id), order.length);
-    this._select(node.id, 'node');
+  _keyboardGoTo(entry, order = this._itemsInReadingOrder()) {
+    if (!entry) return;
+    this._announceSelection(entry, order.findIndex(e => e.item.id === entry.item.id), order.length);
+    this._select(entry.item.id, entry.kind);
     const r = this.svg.getBoundingClientRect();
-    const sx = node.x * this.renderer._scale + this.renderer._panX;
-    const sy = node.y * this.renderer._scale + this.renderer._panY;
+    const sx = entry.x * this.renderer._scale + this.renderer._panX;
+    const sy = entry.y * this.renderer._scale + this.renderer._panY;
     const m = 60;
     if (sx < m || sy < m || sx > r.width - m || sy > r.height - m) {
-      this.renderer.centerOn(node.x, node.y);
+      this.renderer.centerOn(entry.x, entry.y);
     }
     this.renderer.render();
   }
@@ -907,6 +941,7 @@ class Editor {
       this.renderer.render();
       this._select(placed.id, kind);
       this._changed();
+      this._say(`Added ${kind === 'node' ? placed.type : kind}`);
       if (this.autoRevert) { this.setTool('select'); if (this.onToolChange) this.onToolChange('select'); }
       return true;
     }
@@ -957,24 +992,36 @@ class Editor {
     // the rest of the page keeps ordinary tab traversal. Escape clears the
     // selection, and the next Tab then leaves the canvas normally, so this is
     // never a keyboard trap.
-    if (this._canvasFocused() && e.key === 'Tab' && this.diagram.nodes.size) {
-      const order = this._nodesInReadingOrder();
-      const at = order.findIndex(n => n.id === this.renderer.selectedId);
+    const order = this._canvasFocused() && e.key === 'Tab' ? this._itemsInReadingOrder() : null;
+    if (order && order.length) {
+      // Arriving from before the canvas starts the walk from the top, even with
+      // an item still selected from an earlier visit.
+      const fresh = this._tabFresh;
+      this._tabFresh = false;
+      let at = order.findIndex(it => it.item.id === this.renderer.selectedId);
+      if (fresh && !e.shiftKey) at = -1;
       if (at === -1 && e.shiftKey) return;      // nothing selected: Shift+Tab leaves
-      // Both ends release. Forward past the last node was handled; backward from
-      // the first was not, so `next` went to -1, clamped back to 0 and reselected
-      // the same node forever after preventDefault had already eaten the key.
-      // Backward focus order through the page was simply a dead end, and a user
-      // who merely still had a node selected got pulled into it.
-      if (at === order.length - 1 && !e.shiftKey) { this._select(null, null); this.renderer.render(); return; }
+      // Both ends release. Backward from the first item clears the selection
+      // and lets the browser move on. Forward past the last keeps it and hands
+      // focus to its properties: clearing it there sent Tab into the diagram's
+      // Simulation fields, the one place the user was not heading.
+      if (at === order.length - 1 && !e.shiftKey) {
+        if (this.onFocusProps && this.onFocusProps()) e.preventDefault();
+        return;
+      }
       if (at === 0 && e.shiftKey) { this._select(null, null); this.renderer.render(); return; }
       e.preventDefault();
       const next = at === -1 ? 0 : at + (e.shiftKey ? -1 : 1);
-      this._keyboardGoTo(order[Math.max(0, Math.min(order.length - 1, next))]);
+      this._keyboardGoTo(order[Math.max(0, Math.min(order.length - 1, next))], order);
       return;
     }
     if (this._canvasFocused() && e.key === 'Enter') {
       if (this._keyboardActivate()) { e.preventDefault(); return; }
+    }
+    // Enter (when it has nothing else to do) or F6 moves into the selected
+    // item's properties; Escape or F6 there comes back (App wires that half).
+    if (this._canvasFocused() && (e.key === 'F6' || e.key === 'Enter') && this.renderer.selectedId && this.onFocusProps) {
+      if (this.onFocusProps()) { e.preventDefault(); return; }
     }
     // Hold Space to pan the canvas from anywhere (released in _onKeyUp).
     if (e.code === 'Space') {
@@ -984,18 +1031,26 @@ class Editor {
     }
     if (e.key === 'Delete' || e.key === 'Backspace') {
       if (this.selection.size) {
+        const one = this.selection.size === 1 && this.diagram.nodes.get([...this.selection][0]);
+        const said = one ? `Deleted ${this._describeItem(one, 'node')}` : `Deleted ${this.selection.size} nodes`;
         for (const id of this.selection) this.diagram.removeNode(id);
         this._select(null, null);
         this.renderer.render();
         this._changed();
+        this._say(said);
       } else if (this.renderer.selectedId) {
-        const id = this.renderer.selectedId;
-        let changed = false;
-        if (this.diagram.connections.has(id)) { this.diagram.removeConnection(id); changed = true; }
-        else if (this.diagram.groups.has(id)) { this.diagram.removeGroup(id); changed = true; }
-        else if (this.diagram.notes.has(id)) { this.diagram.removeNote(id); changed = true; }
-        else if (this.diagram.charts.has(id)) { this.diagram.removeChart(id); changed = true; }
-        if (changed) { this._select(null, null); this.renderer.render(); this._changed(); }
+        const id = this.renderer.selectedId, d = this.diagram;
+        const kind = d.connections.has(id) ? 'conn' : d.groups.has(id) ? 'group'
+          : d.notes.has(id) ? 'note' : d.charts.has(id) ? 'chart' : null;
+        if (kind) {
+          const said = `Deleted ${this._describeItem((kind === 'conn' ? d.connections : d[kind + 's']).get(id), kind)}`;
+          if (kind === 'conn') d.removeConnection(id);
+          else if (kind === 'group') d.removeGroup(id);
+          else if (kind === 'note') d.removeNote(id);
+          else d.removeChart(id);
+          this._select(null, null); this.renderer.render(); this._changed();
+          this._say(said);
+        }
       }
     }
     if (e.key === 'Escape') {

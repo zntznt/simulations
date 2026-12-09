@@ -276,9 +276,15 @@ class AppFields {
     // which name is the problem instead of letting the run quietly do nothing.
     const unknown = document.createElement('p');
     unknown.className = 'prop-inline-warn formula-unknown';
+    unknown.id = this._uid();
     const check = v => {
       inp.classList.toggle('invalid', isBad(v));
       const names = unknownFormulaNames(v, vars);
+      // The red outline and the message were visual only.
+      if (isBad(v) || names.length) inp.setAttribute('aria-invalid', 'true');
+      else inp.removeAttribute('aria-invalid');
+      if (names.length) inp.setAttribute('aria-describedby', unknown.id);
+      else inp.removeAttribute('aria-describedby');
       unknown.hidden = !names.length;
       unknown.textContent = names.length
         ? `Not defined: ${names.join(', ')}. This formula evaluates to 0 until ${names.length > 1 ? 'they exist' : 'it exists'}.`
