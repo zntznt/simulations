@@ -109,17 +109,31 @@ class AppAnalysis {
   // state afterwards — sweep/sensitivity may be conditionally disabled).
   _mcSetRunning(on) {
     const ids = ['mc-run', 'mc-sweep-run', 'mc-sens-run'];
+    const out = document.getElementById('mc-results');
+    const status = document.getElementById('mc-status');
     if (on) {
+      // Disabling the button that was just pressed drops focus to <body>; the
+      // progress block's Cancel is the one control that still means something.
+      const pressed = ids.includes(document.activeElement && document.activeElement.id);
       this._mcPrevDisabled = {};
       for (const id of ids) {
         const b = document.getElementById(id);
         if (b) { this._mcPrevDisabled[id] = b.disabled; b.disabled = true; }
       }
+      if (status) status.textContent = '';
+      if (pressed) (document.getElementById('mc-cancel') || out).focus();
     } else {
       for (const id of ids) {
         const b = document.getElementById(id);
         if (b) b.disabled = this._mcPrevDisabled ? !!this._mcPrevDisabled[id] : false;
       }
+      // Finished: say so, and hand focus to the results if it was on the run
+      // controls (now gone or re-enabled) rather than somewhere the user chose.
+      if (document.getElementById('mc-overlay').classList.contains('hidden')) return;
+      const first = out.querySelector('p');
+      if (status) status.textContent = `Results ready. ${first ? first.textContent.trim() : ''}`.trim();
+      const a = document.activeElement;
+      if (!a || a === document.body || !a.isConnected || ids.includes(a.id) || out.contains(a)) out.focus();
     }
   }
 

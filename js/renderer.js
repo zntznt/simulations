@@ -564,9 +564,9 @@ class Renderer {
     // narrower than that, which includes a 1024px window.
     const hintLines = [
       ['An empty economy', '16', '600', '#8a90a0'],
-      ['Pick a node from the palette, then click to place it.', '12', '400', '#6b7180'],
-      ['Connect nodes with Resource (R) or State (T).', '12', '400', '#6b7180'],
-      ['Or browse the starter templates in Library.', '12', '400', '#6b7180'],
+      ['Pick a node from the palette, then click to place it.', '12', '400', '#818797'],
+      ['Connect nodes with Resource (R) or State (T).', '12', '400', '#818797'],
+      ['Or browse the starter templates in Library.', '12', '400', '#818797'],
     ];
     hintLines.forEach(([txt, size, weight, fill], i) => {
       const t = svgEl('text', {
@@ -1052,7 +1052,7 @@ class Renderer {
       clearPlot();
       const t = svgEl('text', {
         x: String(chart.x + chart.w / 2), y: String(chart.y + chart.h / 2 + 6),
-        'text-anchor': 'middle', 'font-size': '10', 'font-family': 'var(--font)', fill: '#6b7180',
+        'text-anchor': 'middle', 'font-size': '10', 'font-family': 'var(--font)', fill: '#818797',
       });
       t.textContent = msg;
       plot.appendChild(t);
@@ -1115,10 +1115,10 @@ class Renderer {
         t.textContent = text;
         plot.appendChild(t);
       };
-      lbl(chart.x + 3, y0 + 6, fmtv(rawY[1]), '#6b7180');
-      lbl(chart.x + 3, baseY, fmtv(rawY[0]), '#6b7180');
-      lbl(x0, baseY + 8, fmtv(rawX[0]), '#6b7180');
-      lbl(x0 + plotW, baseY + 8, fmtv(rawX[1]), '#6b7180', 'end');
+      lbl(chart.x + 3, y0 + 6, fmtv(rawY[1]), '#818797');
+      lbl(chart.x + 3, baseY, fmtv(rawY[0]), '#818797');
+      lbl(x0, baseY + 8, fmtv(rawX[0]), '#818797');
+      lbl(x0 + plotW, baseY + 8, fmtv(rawX[1]), '#818797', 'end');
       const xNode = this.diagram.nodes.get(xId), yNode = this.diagram.nodes.get(yId);
       lbl(x0 + plotW, baseY - 4, (xNode && (xNode.label || xNode.type)) || '', xColor, 'end');
       lbl(x0 + 4, y0 + 6, (yNode && (yNode.label || yNode.type)) || '', yColor);
@@ -1158,10 +1158,10 @@ class Renderer {
       fill: 'none', stroke: '#22252e', 'stroke-width': '1',
     });
     plot.appendChild(axis);
-    const maxLbl = svgEl('text', { x: String(chart.x + 3), y: String(y0 + 6), 'font-size': '8', 'font-family': 'monospace', fill: '#6b7180' });
+    const maxLbl = svgEl('text', { x: String(chart.x + 3), y: String(y0 + 6), 'font-size': '8', 'font-family': 'monospace', fill: '#818797' });
     maxLbl.textContent = String(+max.toFixed(max < 10 ? 1 : 0));
     plot.appendChild(maxLbl);
-    const zeroLbl = svgEl('text', { x: String(chart.x + 3), y: String(y0 + plotH), 'font-size': '8', 'font-family': 'monospace', fill: '#6b7180' });
+    const zeroLbl = svgEl('text', { x: String(chart.x + 3), y: String(y0 + plotH), 'font-size': '8', 'font-family': 'monospace', fill: '#818797' });
     zeroLbl.textContent = '0';
     plot.appendChild(zeroLbl);
 

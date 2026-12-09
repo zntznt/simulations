@@ -69,10 +69,22 @@ class AppLibrary {
     });
 
     // Tabs: one focused list per view. Counts update on every open/save.
-    for (const key of ['mine', 'components', 'templates']) {
+    // ARIA tab pattern: one tab stop for the row (roving tabindex), arrow keys
+    // and Home/End move between tabs and select them.
+    const keys = ['mine', 'components', 'templates'];
+    for (const key of keys) {
       document.getElementById(`lib-tab-${key}`)
         .addEventListener('click', () => this._setLibraryTab(key));
     }
+    document.querySelector('.lib-tabs').addEventListener('keydown', (e) => {
+      const at = keys.indexOf(this._libTab);
+      const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: keys.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault();
+      const key = keys[(to + keys.length) % keys.length];
+      this._setLibraryTab(key);
+      document.getElementById(`lib-tab-${key}`).focus();
+    });
   }
 
   _setLibraryTab(key) {
@@ -82,6 +94,7 @@ class AppLibrary {
       const tab = document.getElementById(`lib-tab-${k}`);
       tab.classList.toggle('active', active);
       tab.setAttribute('aria-selected', active ? 'true' : 'false');
+      tab.tabIndex = active ? 0 : -1;
       document.getElementById(`lib-pane-${k}`).classList.toggle('hidden', !active);
     }
   }
@@ -213,6 +226,7 @@ class AppLibrary {
       btns.style.cssText = 'display:flex;gap:6px;flex-shrink:0';
       const insertBtn = document.createElement('button');
       insertBtn.textContent = 'Insert';
+      insertBtn.setAttribute('aria-label', `Insert ${comp.name}`);
       insertBtn.className = 'btn btn-primary';
       // One number field per param the component's formulas use; each insert
       // gets its own copy of the param with the value typed here.
@@ -277,6 +291,7 @@ class AppLibrary {
       info.innerHTML = `<b>${this._esc(t.name)}</b><span class="lib-desc">${this._esc(t.desc)}</span>`;
       const loadBtn = document.createElement('button');
       loadBtn.textContent = 'Load';
+      loadBtn.setAttribute('aria-label', `Load ${t.name}`);
       loadBtn.className = 'btn';
       loadBtn.addEventListener('click', () => this._loadTemplate(t));
       row.appendChild(info);
@@ -350,6 +365,7 @@ class AppLibrary {
       btns.style.cssText = 'display:flex;gap:6px;flex-shrink:0';
       const loadBtn = document.createElement('button');
       loadBtn.textContent = 'Load';
+      loadBtn.setAttribute('aria-label', `Load ${entry.name}`);
       loadBtn.className = 'btn';
       loadBtn.addEventListener('click', () => this._loadLibraryEntry(entry));
 

@@ -27,8 +27,44 @@ class AppProps {
 
   // ── Properties panel ──────────────────────────────────────────────────────
 
+  // The panel is rebuilt from scratch, which destroyed whatever control had
+  // focus and dropped the keyboard to <body> (Checkpoint now, Fork from, any
+  // button that re-renders its own panel). Remember the focused control by a
+  // stable key (its id, a data-* attribute or its aria-label) and its position,
+  // then focus the rebuilt equivalent.
   _renderProps() {
     const panel = document.getElementById('props-content');
+    const focusables = () => [...panel.querySelectorAll('input, select, textarea, button, [tabindex="0"]')]
+      .filter(e => !e.disabled && e.getClientRects().length);
+    const a = document.activeElement;
+    let key = null, pos = -1;
+    // Text fields commit on change, which fires as focus is already leaving
+    // them (a click on the canvas, a Tab): pulling it back would hijack that.
+    const typing = a && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT'
+      && !['checkbox', 'radio', 'color', 'range', 'button'].includes(a.type)));
+    if (a && a !== panel && !typing && panel.contains(a)) {
+      pos = focusables().indexOf(a);
+      const data = [...a.attributes].find(at => at.name.startsWith('data-'));
+      if (a.id && !a.id.startsWith('fld-')) key = `#${CSS.escape(a.id)}`;
+      else if (data) key = `${a.tagName}[${data.name}="${CSS.escape(data.value)}"]`;
+      else if (a.getAttribute('aria-label')) key = `${a.tagName}[aria-label="${CSS.escape(a.getAttribute('aria-label'))}"]`;
+    }
+    this._buildProps(panel);
+    if (pos === -1 && !key) return;
+    if (panel.contains(document.activeElement)) return;   // a caller already placed it
+    const list = focusables();
+    const back = (key && list.find(e => e.matches(key))) || list[Math.min(pos, list.length - 1)];
+    if (back) back.focus();
+  }
+
+  // Phone widths: the closed bottom sheet is translated off-screen, so take it
+  // out of the Tab order and the accessibility tree too.
+  _syncPropsInert() {
+    const open = document.body.classList.contains('props-open');
+    document.getElementById('props-panel').inert = !open && matchMedia('(max-width: 768px)').matches;
+  }
+
+  _buildProps(panel) {
     panel.innerHTML = '';
     this._clearSparklines();
 
@@ -36,6 +72,7 @@ class AppProps {
     // there is something to show (a selection or an active rail feature).
     document.body.classList.toggle('props-open',
       !!(this._selectedId || this._activeFeature || this._selCount > 1));
+    this._syncPropsInert();
 
     // A diagram-rail feature takes over the panel when active, replacing the
     // selection view until it's toggled off (or a node/connection is selected).
@@ -166,16 +203,21 @@ class AppProps {
     const meta = this.diagram.meta;
     this._title(panel, 'Simulation');
 
+    // The heading above a control. Returns its id for aria-labelledby: these
+    // controls had no accessible name at all.
     const field = (labelText) => {
       const l = document.createElement('div');
       l.className = 'field-label';
       l.textContent = labelText;
+      l.id = this._uid();
       panel.appendChild(l);
+      return l.id;
     };
 
     // ── Identity ────────────────────────────────────────────────────────────
-    field('Name');
+    const nameLbl = field('Name');
     const name = document.createElement('input');
+    name.setAttribute('aria-labelledby', nameLbl);
     name.type = 'text'; name.className = 'wide-input';
     name.value = meta.name; name.placeholder = 'Untitled simulation';
     name.addEventListener('change', () => {
@@ -184,8 +226,9 @@ class AppProps {
     });
     panel.appendChild(name);
 
-    field('Description');
+    const descLbl = field('Description');
     const desc = document.createElement('textarea');
+    desc.setAttribute('aria-labelledby', descLbl);
     desc.className = 'wide-input sim-desc';
     desc.rows = 3; desc.value = meta.description;
     desc.placeholder = 'What does this simulation model?';
@@ -232,8 +275,9 @@ class AppProps {
 
     // ── Appearance ──────────────────────────────────────────────────────────
     this._sep(panel);
-    field('Color scheme');
+    const schemeLbl = field('Color scheme');
     const schemeSel = document.createElement('select');
+    schemeSel.setAttribute('aria-labelledby', schemeLbl);
     schemeSel.className = 'wide-input';
     for (const [key, s] of Object.entries(COLOR_SCHEMES)) {
       const o = document.createElement('option');
@@ -269,8 +313,9 @@ class AppProps {
     bgRow.appendChild(bg); bgRow.appendChild(bgReset);
     panel.appendChild(bgRow);
 
-    field('Display font');
+    const fontLbl = field('Display font');
     const fontSel = document.createElement('select');
+    fontSel.setAttribute('aria-labelledby', fontLbl);
     fontSel.className = 'wide-input';
     const defOpt = document.createElement('option');
     defOpt.value = ''; defOpt.textContent = 'Space Grotesk (default)';
@@ -294,7 +339,12 @@ class AppProps {
     this._sep(panel);
     const seedLbl = document.createElement('div');
     seedLbl.className = 'field-label field-label-row';
-    seedLbl.appendChild(document.createTextNode('Run seed'));
+    // In its own span so the input's name is "Run seed", not that plus the
+    // help button's label.
+    const seedText = document.createElement('span');
+    seedText.textContent = 'Run seed';
+    seedText.id = this._uid();
+    seedLbl.appendChild(seedText);
     if (typeof KB_ARTICLES !== 'undefined' && KB_ARTICLES.some(a => a.id === 'seed')) {
       const help = document.createElement('button');
       help.className = 'props-help';
@@ -309,6 +359,7 @@ class AppProps {
 
     const seedInp = document.createElement('input');
     seedInp.type = 'text';
+    seedInp.setAttribute('aria-labelledby', seedText.id);
     seedInp.className = 'wide-input';
     seedInp.value = this.diagram.seed || '';
     seedInp.placeholder = 'blank = fresh randomness each run';
@@ -463,6 +514,7 @@ class AppProps {
 
     const cpBtn = document.createElement('button');
     cpBtn.className = 'btn branch-action-btn';
+    cpBtn.dataset.focusKey = 'checkpoint';
     // No step in the label: the panel is not redrawn per tick, so it went stale
     // mid-run. The toast names the step that was taken.
     cpBtn.append(this._faIcon('flag'), ' Checkpoint now');

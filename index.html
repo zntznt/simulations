@@ -334,7 +334,7 @@
           <button class="btn" data-kb-article="timeline" title="Learn about the timeline chart in the guide" aria-label="Learn about the timeline chart"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></button>
           <button class="btn" id="tl-close" title="Hide timeline" aria-label="Hide timeline"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
-        <canvas id="timeline-canvas"></canvas>
+        <canvas id="timeline-canvas" role="img" aria-label="Timeline chart of node values over the run. Use the slider below to step through it."></canvas>
         <div id="tl-scrub">
           <button class="btn" id="tl-play" title="Replay the run" aria-label="Replay the run" disabled><i class="fa-solid fa-play" aria-hidden="true"></i></button>
           <input type="range" id="tl-range" min="0" max="0" value="0" step="1" aria-label="Scrub through run history" disabled>
@@ -499,7 +499,9 @@
       </div>
     </div>
 
-    <div id="mc-results"></div>
+    <!-- Inside the dialog: aria-modal hides the page's other live regions. -->
+    <p id="mc-status" class="sr-only" role="status"></p>
+    <div id="mc-results" tabindex="-1" role="region" aria-label="Results"></div>
   </div>
 </div>
 
@@ -542,10 +544,14 @@
         </dl>
         <h3>Keyboard only</h3>
         <dl>
-          <dt><kbd>Tab</kbd> on the canvas</dt><dd>Step through the nodes, selecting each</dd>
-          <dt><kbd>Shift</kbd>+<kbd>Tab</kbd></dt><dd>Step back. Past the last node, Tab leaves the canvas</dd>
+          <dt><kbd>Tab</kbd> on the canvas</dt><dd>Step through nodes, connections, notes, groups and charts, selecting each</dd>
+          <dt><kbd>Shift</kbd>+<kbd>Tab</kbd></dt><dd>Step back. Past the last item, Tab moves to its properties</dd>
+          <dt><kbd>Enter</kbd> or <kbd>F6</kbd></dt><dd>Edit the selected item's properties. <kbd>Esc</kbd> or <kbd>F6</kbd> there returns to the canvas</dd>
           <dt><kbd>Enter</kbd> with a node tool</dt><dd>Place it in the middle of the view</dd>
           <dt><kbd>Enter</kbd> with R or T</dt><dd>Start at the selected node, Tab to the target, Enter again</dd>
+          <dt><kbd>↑↓←→</kbd></dt><dd>Nudge the selected item</dd>
+          <dt><kbd>Del</kbd></dt><dd>Delete the selected item</dd>
+          <dt><kbd>Shift</kbd>+<kbd>F10</kbd></dt><dd>Open the context menu for the selection</dd>
         </dl>
         <h3>Connections &amp; nodes</h3>
         <dl>
@@ -656,7 +662,7 @@
 <!-- Interactive tour (coach-marks over the real UI) -->
 <div id="tour" class="hidden">
   <div id="tour-spotlight" aria-hidden="true"></div>
-  <div id="tour-coach" role="dialog" aria-modal="false" aria-labelledby="tour-text" aria-live="polite">
+  <div id="tour-coach" role="dialog" aria-modal="false" aria-labelledby="tour-text" aria-live="polite" tabindex="-1">
     <div class="tour-count" id="tour-count"></div>
     <p id="tour-text"></p>
     <div class="tour-actions">
