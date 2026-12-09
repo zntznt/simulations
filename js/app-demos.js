@@ -31,7 +31,13 @@ class AppDemos {
       res: (s, t, f) => { const c = d.addConnection(new MConnection(s.id, t.id)); if (f) f(c); return c; },
       st: (s, t, f) => { const c = d.addConnection(new MConnection(s.id, t.id, ConnectionType.STATE)); if (f) f(c); return c; },
       group: (x, y, w, h, label, color) => { const g = d.addGroup(new MGroup(x, y, w, h)); g.label = label; if (color) g.color = color; return g; },
-      note: (x, y, w, h, text) => { const n = d.addNote(new MNote(x, y)); n.w = w; n.h = h; n.text = text; return n; },
+      // h = 0 sizes the note to its text, using the renderer's own wrapping
+      // (15 px a line plus padding), so no note is clipped or half empty.
+      note: (x, y, w, h, text) => {
+        const n = d.addNote(new MNote(x, y)); n.w = w; n.text = text;
+        n.h = h || this.renderer._wrapNoteText(text, Math.max(8, Math.floor((w - 16) / 6.5))).length * 15 + 24;
+        return n;
+      },
       chart: (x, y, w, h, label, ids) => { const c = d.addChart(new MChart(x, y)); c.w = w; c.h = h; c.label = label; c.nodeIds = ids; return c; },
     };
   }
@@ -44,7 +50,7 @@ class AppDemos {
     b.d.params = { breedRate: 0.45, carrying: 200, hunt: 0.008 };
     // Name the resource colors so panels show "Rabbits", not a raw hex code.
     b.d.resourceTypes = [{ name: 'Rabbits', color: '#7cb342' }, { name: 'Foxes', color: '#ef5350' }];
-    b.group(250, 70, 700, 590, 'Predator–Prey Ecosystem', '#7cb342');
+    b.group(250, 70, 880, 620, 'Predator–Prey Ecosystem', '#7cb342');
 
     const births = b.node(NodeType.REGISTER, 470, 165, 'births',
       n => { n.formula = 'Math.round(breedRate * prey * (1 - prey/carrying))'; });
@@ -52,18 +58,18 @@ class AppDemos {
       n => { n.setCount(80, '#7cb342'); n.capacity = 500; });
     const foxes = b.node(NodeType.POOL, 760, 340, 'Foxes', n => n.setCount(20, '#ef5350'));
 
-    b.st(rabbits, births, c => { c.variableName = 'prey'; c.label = 'prey'; });
-    b.st(births, rabbits, c => { c.modifier = true; c.modFactor = 1; c.label = 'breed'; });
+    b.st(rabbits, births, c => { c.variableName = 'prey'; c.label = 'prey'; c.labelT = 0.25; });
+    b.st(births, rabbits, c => { c.modifier = true; c.modFactor = 1; c.label = 'breed'; c.labelT = 0.45; });
     b.st(foxes, rabbits, c => { c.variableName = 'pred'; c.label = 'pred'; });
     b.res(rabbits, foxes, c => { c.rateMode = RateMode.FORMULA; c.formula = 'hunt * prey * pred'; c.label = 'hunt'; });
     b.st(foxes, foxes, c => { c.modifier = true; c.modFactor = -0.28; c.label = 'starve'; });
 
-    b.chart(370, 470, 470, 170, 'Populations', [rabbits.id, foxes.id]);
+    b.chart(290, 470, 500, 190, 'Populations: foxes peak after rabbits', [rabbits.id, foxes.id]);
     // State-space view of the same pair: the limit cycle draws itself as an
     // orbit (rabbits across, foxes up).
-    const phase = b.chart(860, 470, 260, 190, 'Phase portrait', [rabbits.id, foxes.id]);
+    const phase = b.chart(820, 470, 270, 190, 'Phase portrait: the loop is the cycle', [rabbits.id, foxes.id]);
     phase.chartType = 'phase';
-    b.note(980, 165, 250, 250,
+    b.note(1170, 165, 250, 0,
       'Foxes eat rabbits; rabbits breed (slowing as they crowd their range); ' +
       'foxes starve without food.\n\nNo target was set, yet the two populations ' +
       'lock into a self-sustaining oscillation, foxes peaking just after rabbits. ' +
@@ -77,7 +83,7 @@ class AppDemos {
   _demoEpidemic() {
     const b = this._demo();
     b.d.params = { beta: 0.6, gamma: 0.18, N: 600 };
-    b.group(240, 70, 840, 540, 'Epidemic (SIR Model)', '#ef5350');
+    b.group(240, 70, 840, 590, 'Epidemic (SIR Model)', '#ef5350');
 
     const reff = b.node(NodeType.REGISTER, 640, 165, 'Reff',
       n => { n.formula = '(beta/gamma) * S / N'; });
@@ -93,12 +99,12 @@ class AppDemos {
     b.st(sus, reff, c => { c.variableName = 'S'; c.label = 'S'; });
     b.st(inf, sus, c => { c.variableName = 'I'; c.label = 'I'; });
 
-    b.chart(380, 470, 520, 150, 'S / I / R', [sus.id, inf.id, rec.id]);
-    b.note(1110, 165, 250, 270,
+    b.chart(330, 470, 660, 170, 'S / I / R: infections crest, then fade', [sus.id, inf.id, rec.id]);
+    b.note(1120, 165, 250, 0,
       'Each infected person infects susceptibles at rate β·S·I/N and recovers at ' +
       'rate γ·I.\n\nWatch infections crest the instant Rₑ drops below 1, the herd-' +
       'immunity threshold. A slice of the population is never infected. ' +
-      'Open the Timeline to trace all three curves.');
+      'Try raising beta in Parameters for a faster, taller peak.');
     this.renderer.render();
   }
 
@@ -124,8 +130,9 @@ class AppDemos {
     b.res(ingots, shipping, c => { c.rate = 1; });
     b.res(shipping, market, c => { c.rate = 1; });
 
-    b.chart(250, 470, 560, 180, 'Ore · Ingots · Sold', [ore.id, ingots.id, market.id]);
-    b.note(880, 470, 300, 180,
+    b.chart(170, 460, 320, 180, 'Sold: nothing until the pipeline fills', [market.id]);
+    b.chart(520, 460, 320, 180, 'Ore and ingots in stock', [ore.id, ingots.id]);
+    b.note(880, 460, 300, 0,
       'The Smelter converts 2 ore → 1 ingot; Shipping is a 3-step delay before ' +
       'the Market buys.\n\nNothing sells until the pipeline fills. Then output ' +
       'holds steady at 1/step. Speed up the Mine and the Ore buffer (cap 12) ' +
@@ -158,7 +165,7 @@ class AppDemos {
     b.res(granary, builders, c => { c.rate = 2; c.colorFilter = '#8d6e63'; c.label = 'timber'; });
     b.res(yard, sawmill, c => { c.rate = 2; c.colorFilter = '#fdd835'; c.label = 'grain'; });
 
-    b.note(1030, 250, 250, 280,
+    b.note(1030, 120, 250, 0,
       'The Granary makes grain, the Lumberyard makes timber, but each needs the ' +
       "other.\n\nThe Market is a Trader: it swaps 2 grain for 2 timber atomically " +
       '(all-or-nothing). Imported goods are then consumed. Select a storehouse: ' +
@@ -183,8 +190,9 @@ class AppDemos {
     });
     b.res(desk, served, c => { c.rate = 1; });
 
-    b.chart(330, 470, 480, 160, 'Waiting · Served', [desk.id, served.id]);
-    b.note(900, 250, 270, 220,
+    const line = b.chart(260, 450, 600, 170, 'Customers waiting: the line builds and clears', [desk.id]);
+    line.chartType = 'step';
+    b.note(900, 180, 270, 0,
       'Customers arrive at random (Poisson, ~0.35/step); one server takes 2 steps ' +
       'each.\n\nThe line breathes, building when arrivals cluster, draining when ' +
       'they thin. Run it again for a different trace, or open Batch Analysis to ' +

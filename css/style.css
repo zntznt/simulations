@@ -1292,6 +1292,12 @@ input[type="range"] {
 .lib-info b { display: block; color: var(--text-bright); }
 .lib-date { color: var(--text-dim); font-size: 11px; }
 .lib-desc { display: block; color: var(--text-dim); font-size: 11px; margin-top: 1px; }
+.lib-shows { display: block; color: var(--text-faint); font-size: 10px; font-family: var(--mono); margin-top: 3px; }
+.lib-subhead {
+  font-size: 11px; font-weight: 600; color: var(--accent); padding: 14px 0 2px;
+  border-bottom: 1px solid var(--border-soft);
+}
+.lib-subhead:first-child { padding-top: 4px; }
 .lib-params { display: flex; flex-wrap: wrap; gap: 4px 10px; margin-top: 4px; color: var(--text-dim); font-size: 11px; }
 .lib-params label { display: inline-flex; align-items: center; gap: 6px; }
 .lib-params input {
