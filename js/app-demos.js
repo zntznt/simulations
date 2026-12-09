@@ -543,20 +543,20 @@ class AppDemos {
     b.d.params = { ironYield:9, copperYield:4 };
 
     // ───── Tier bands ─────
-    b.group(80, 60, 520, 740, 'Tier 0 · Raw Extraction', '#78909c');
-    b.group(620, 60, 560, 740, 'Tier 1 · Smelting', '#ffa726');
-    b.group(1200, 60, 540, 740, 'Tier 2 · Component Assembly', '#66bb6a');
-    b.group(1760, 60, 900, 740, 'Tier 3 · Final Assembly & Shipping', '#42a5f5');
+    b.group(70, 210, 280, 440, 'Tier 0 · Raw Extraction', '#78909c');
+    b.group(390, 210, 420, 440, 'Tier 1 · Smelting', '#ffa726');
+    b.group(850, 50, 620, 600, 'Tier 2 · Component Assembly', '#66bb6a');
+    b.group(530, 690, 940, 320, 'Tier 3 · Final Assembly & Shipping', '#42a5f5');
 
     // ===================== TIER 0 — RAW EXTRACTION =====================
     // Finite iron & copper mines + an infinite coal seam feeding ore buffers.
-    const ironMine = b.node(NodeType.SOURCE, 150, 170, 'Iron Mine', n=>{ n.resourceColor=C.ironOre; n.limited=true; n.setCount(1400, C.ironOre); });
-    const copperMine = b.node(NodeType.SOURCE, 150, 400, 'Copper Mine', n=>{ n.resourceColor=C.copperOre; n.limited=true; n.setCount(800, C.copperOre); });
-    const coalSeam = b.node(NodeType.SOURCE, 150, 640, 'Coal Seam', n=>{ n.resourceColor=C.coal; });
+    const ironMine = b.node(NodeType.SOURCE, 140, 580, 'Iron Mine', n=>{ n.resourceColor=C.ironOre; n.limited=true; n.setCount(1400, C.ironOre); });
+    const copperMine = b.node(NodeType.SOURCE, 140, 300, 'Copper Mine', n=>{ n.resourceColor=C.copperOre; n.limited=true; n.setCount(800, C.copperOre); });
+    const coalSeam = b.node(NodeType.SOURCE, 140, 440, 'Coal Seam', n=>{ n.resourceColor=C.coal; });
 
-    const ironOreBuf = b.node(NodeType.POOL, 380, 170, 'Iron Ore', n=>{ n.capacity=30; n.setCount(10, C.ironOre); });
-    const copperOreBuf = b.node(NodeType.POOL, 380, 400, 'Copper Ore', n=>{ n.capacity=24; n.setCount(10, C.copperOre); });
-    const coalBuf = b.node(NodeType.POOL, 380, 640, 'Coal Stock', n=>{ n.capacity=40; n.setCount(20, C.coal); });
+    const ironOreBuf = b.node(NodeType.POOL, 280, 580, 'Iron Ore', n=>{ n.capacity=30; n.setCount(10, C.ironOre); });
+    const copperOreBuf = b.node(NodeType.POOL, 280, 300, 'Copper Ore', n=>{ n.capacity=24; n.setCount(10, C.copperOre); });
+    const coalBuf = b.node(NodeType.POOL, 280, 440, 'Coal Stock', n=>{ n.capacity=40; n.setCount(20, C.coal); });
 
     b.res(ironMine, ironOreBuf, c=>{ c.rateMode=RateMode.FORMULA; c.formula='ironYield'; c.label='extract'; });
     b.res(copperMine, copperOreBuf, c=>{ c.rateMode=RateMode.FORMULA; c.formula='copperYield'; c.label='extract'; });
@@ -565,15 +565,15 @@ class AppDemos {
     // ===================== TIER 1 — SMELTING =====================
     // 2 ore -> 1 plate. Smelters fire only while the burner holds fuel (activator).
     // Belt DELAYS (conveyor transit) sit between smelter and plate buffer.
-    const burner = b.node(NodeType.POOL, 700, 640, 'Burner Fuel', n=>{ n.capacity=14; n.setCount(6, C.coal); });
+    const burner = b.node(NodeType.POOL, 600, 440, 'Burner Fuel', n=>{ n.capacity=14; n.setCount(6, C.coal); });
     b.res(coalBuf, burner, c=>{ c.rate=2; c.label='stoke'; });
     // Steady fuel burn each step (the furnaces consume coal as they run).
     b.st(burner, burner, c=>{ c.modifier=true; c.modMode='step'; c.modFactor=-1; c.label='burn'; });
 
     // Converters carry a small working buffer (capacity) so a blocked output
     // backs pressure UP the line instead of letting the machine hoard input.
-    const ironSmelter = b.node(NodeType.CONVERTER, 720, 170, 'Iron Smelter', n=>{ n.inputAmount=2; n.outputColor=C.ironPlate; n.capacity=8; });
-    const copperSmelter = b.node(NodeType.CONVERTER, 720, 400, 'Copper Smelter', n=>{ n.inputAmount=2; n.outputColor=C.copperPlate; n.capacity=8; });
+    const ironSmelter = b.node(NodeType.CONVERTER, 460, 580, 'Iron Smelter', n=>{ n.inputAmount=2; n.outputColor=C.ironPlate; n.capacity=8; });
+    const copperSmelter = b.node(NodeType.CONVERTER, 460, 300, 'Copper Smelter', n=>{ n.inputAmount=2; n.outputColor=C.copperPlate; n.capacity=8; });
     b.res(ironOreBuf, ironSmelter, c=>{ c.rate=8; c.label='2 ore'; });
     b.res(copperOreBuf, copperSmelter, c=>{ c.rate=3; c.label='2 ore'; });
     // Activator: a smelter only runs while fuel is present.
@@ -582,120 +582,123 @@ class AppDemos {
 
     // Belts are capacity-bounded too, so a full plate buffer backs pressure onto
     // the smelter rather than letting the belt hoard an unbounded backlog.
-    const ironBelt = b.node(NodeType.DELAY, 920, 170, 'Iron Belt', n=>{ n.delay=3; n.capacity=12; });
-    const copperBelt = b.node(NodeType.DELAY, 920, 400, 'Copper Belt', n=>{ n.delay=3; n.capacity=12; });
+    const ironBelt = b.node(NodeType.DELAY, 600, 580, 'Iron Belt', n=>{ n.delay=3; n.capacity=12; });
+    const copperBelt = b.node(NodeType.DELAY, 600, 300, 'Copper Belt', n=>{ n.delay=3; n.capacity=12; });
     b.res(ironSmelter, ironBelt, c=>{ c.rate=4; c.label='plate'; });
     b.res(copperSmelter, copperBelt, c=>{ c.rate=2; c.label='plate'; });
 
-    const ironPlateBuf = b.node(NodeType.POOL, 1080, 170, 'Iron Plates', n=>{ n.capacity=28; });
-    const copperPlateBuf = b.node(NodeType.POOL, 1080, 400, 'Copper Plates', n=>{ n.capacity=24; });
+    const ironPlateBuf = b.node(NodeType.POOL, 740, 580, 'Iron Plates', n=>{ n.capacity=28; });
+    const copperPlateBuf = b.node(NodeType.POOL, 740, 300, 'Copper Plates', n=>{ n.capacity=24; });
     b.res(ironBelt, ironPlateBuf, c=>{ c.rate=7; });
     b.res(copperBelt, copperPlateBuf, c=>{ c.rate=4; });
 
     // ===================== TIER 2 — COMPONENT ASSEMBLY =====================
     // Gears (2 iron plate -> 1 gear) and Wire (1 copper plate -> 1 wire).
-    const gearPress = b.node(NodeType.CONVERTER, 1260, 170, 'Gear Press', n=>{ n.inputAmount=2; n.outputColor=C.gear; n.capacity=8; });
-    const wireDrawer = b.node(NodeType.CONVERTER, 1260, 400, 'Wire Drawer', n=>{ n.inputAmount=1; n.outputColor=C.wire; n.capacity=8; });
+    const gearPress = b.node(NodeType.CONVERTER, 920, 440, 'Gear Press', n=>{ n.inputAmount=2; n.outputColor=C.gear; n.capacity=8; });
+    const wireDrawer = b.node(NodeType.CONVERTER, 920, 300, 'Wire Drawer', n=>{ n.inputAmount=1; n.outputColor=C.wire; n.capacity=8; });
     b.res(ironPlateBuf, gearPress, c=>{ c.rate=4; c.label='2 plate'; });
     b.res(copperPlateBuf, wireDrawer, c=>{ c.rate=3; c.label='plate'; });
 
-    const gearBuf = b.node(NodeType.POOL, 1440, 170, 'Gears', n=>{ n.capacity=22; });
-    const wireBuf = b.node(NodeType.POOL, 1440, 400, 'Wire', n=>{ n.capacity=22; });
+    const gearBuf = b.node(NodeType.POOL, 1080, 440, 'Gears', n=>{ n.capacity=22; });
+    const wireBuf = b.node(NodeType.POOL, 1080, 300, 'Wire', n=>{ n.capacity=22; });
     b.res(gearPress, gearBuf, c=>{ c.rate=2; });
     b.res(wireDrawer, wireBuf, c=>{ c.rate=3; });
 
     // Circuit Lab: a multi-ingredient recipe — gears + wire pushed into one
     // converter (inputAmount=3 held resources per circuit).
-    const circuitLab = b.node(NodeType.CONVERTER, 1620, 290, 'Circuit Lab', n=>{ n.inputAmount=3; n.outputColor=C.circuit; n.capacity=9; });
-    b.res(gearBuf, circuitLab, c=>{ c.rate=2; c.label='gear'; });
-    b.res(wireBuf, circuitLab, c=>{ c.rate=3; c.label='wire'; });
+    const circuitLab = b.node(NodeType.CONVERTER, 1240, 300, 'Circuit Lab', n=>{ n.inputAmount=3; n.outputColor=C.circuit; n.capacity=9; });
+    b.res(gearBuf, circuitLab, c=>{ c.rate=2; c.label='gear'; c.labelT=0.6; });
+    b.res(wireBuf, circuitLab, c=>{ c.rate=3; c.label='wire'; c.labelT=0.25; });
 
     // ── Parallel STEEL sub-line (structural frames) ──
     // Iron plates also feed a steel furnace (2 plate -> 1 beam); beams weld into
     // frames. This contends with the gear press for the iron plate buffer — fair
     // allocation splits the plates between the two recipes.
-    const steelFurnace = b.node(NodeType.CONVERTER, 1260, 620, 'Steel Furnace', n=>{ n.inputAmount=2; n.outputColor=C.steel; n.capacity=8; });
+    const steelFurnace = b.node(NodeType.CONVERTER, 920, 580, 'Steel Furnace', n=>{ n.inputAmount=2; n.outputColor=C.steel; n.capacity=8; });
     b.res(ironPlateBuf, steelFurnace, c=>{ c.rate=3; c.label='2 plate'; });
-    const steelBuf = b.node(NodeType.POOL, 1440, 620, 'Steel Beams', n=>{ n.capacity=18; });
+    const steelBuf = b.node(NodeType.POOL, 1080, 580, 'Steel Beams', n=>{ n.capacity=18; });
     b.res(steelFurnace, steelBuf, c=>{ c.rate=2; });
     // Frame Welder is intentionally slow (draws beams at rate 1) so Steel Beams
     // backs up toward its cap — a second, milder back-pressure point.
-    const frameWelder = b.node(NodeType.CONVERTER, 1620, 620, 'Frame Welder', n=>{ n.inputAmount=2; n.outputColor=C.frame; n.capacity=8; });
+    const frameWelder = b.node(NodeType.CONVERTER, 1240, 580, 'Frame Welder', n=>{ n.inputAmount=2; n.outputColor=C.frame; n.capacity=8; });
     b.res(steelBuf, frameWelder, c=>{ c.rate=1; c.label='beam'; });
 
     // Maintenance depot: gears are ALSO consumed (in a small share) to keep the
     // machines running — a competing draw on the gear buffer, drained on demand
     // (PULL, all-or-nothing every few steps).
-    const maint = b.node(NodeType.POOL, 1620, 70, 'Spare Parts', n=>{ n.capacity=16; n.flowMode='pull'; n.pullPolicy='all'; });
+    const maint = b.node(NodeType.POOL, 1240, 440, 'Spare Parts', n=>{ n.capacity=16; n.flowMode='pull'; n.pullPolicy='all'; });
     b.res(gearBuf, maint, c=>{ c.rate=1; c.interval=3; c.label='upkeep'; });
-    const repairs = b.node(NodeType.DRAIN, 1760, 70, 'Repairs');
+    const repairs = b.node(NodeType.DRAIN, 1400, 440, 'Repairs');
     b.res(maint, repairs, c=>{ c.rate=1; c.interval=4; c.label='use'; });
 
     // ===================== TIER 3 — FINAL ASSEMBLY & SHIPPING =====================
     // *** BOTTLENECK: a tiny Circuit buffer (cap 6) drained by a SLOW serial
     // Assembly queue (1 unit / 3 steps). The circuit buffer pins at 6 while the
     // Circuit Lab idles and gears/wire pile up upstream. ***
-    const circuitBuf = b.node(NodeType.POOL, 1820, 290, 'Circuits', n=>{ n.capacity=6; n.setCount(0, C.circuit); });
+    const circuitBuf = b.node(NodeType.POOL, 1400, 300, 'Circuits', n=>{ n.capacity=6; n.setCount(0, C.circuit); });
     b.res(circuitLab, circuitBuf, c=>{ c.rate=2; c.label='circuit'; });
 
     // Capacity 4 on the queue means its intake stalls once it is holding 4
     // units — so the slow service rate (1 / 3 steps) propagates back and pins
     // the Circuits buffer at its cap of 6.
-    const assemblyQ = b.node(NodeType.QUEUE, 1820, 480, 'Assembly Station', n=>{ n.processTime=3; n.capacity=4; });
-    b.res(circuitBuf, assemblyQ, c=>{ c.rate=2; c.label='feed'; });
+    const assemblyQ = b.node(NodeType.QUEUE, 600, 800, 'Assembly Station', n=>{ n.processTime=3; n.capacity=4; });
+    // The line wraps here: Tier 3 sits on the row below, so this feed runs as
+    // a conveyor out past Tier 2, back along the gutter and into the station.
+    b.res(circuitBuf, assemblyQ, c=>{ c.rate=2; c.label='feed'; c.pathStyle='ortho';
+      c.waypoints=[{x:1490,y:300},{x:1490,y:670},{x:510,y:670},{x:510,y:800}]; c.labelT=0.55; });
 
     // Packer: 1 assembled circuit -> 1 widget.
-    const packer = b.node(NodeType.CONVERTER, 2000, 480, 'Widget Packer', n=>{ n.inputAmount=1; n.outputColor=C.widget; n.capacity=6; });
+    const packer = b.node(NodeType.CONVERTER, 760, 800, 'Widget Packer', n=>{ n.inputAmount=1; n.outputColor=C.widget; n.capacity=6; });
     b.res(assemblyQ, packer, c=>{ c.rate=1; });
 
-    const widgetBuf = b.node(NodeType.POOL, 2000, 290, 'Widgets', n=>{ n.capacity=40; n.setCount(0, C.widget); });
+    const widgetBuf = b.node(NodeType.POOL, 920, 800, 'Widgets', n=>{ n.capacity=40; n.setCount(0, C.widget); });
     b.res(packer, widgetBuf, c=>{ c.rate=1; });
 
     // Frames buffer (output of the steel sub-line).
-    const frameBuf = b.node(NodeType.POOL, 2000, 620, 'Frames', n=>{ n.capacity=24; });
+    const frameBuf = b.node(NodeType.POOL, 1400, 580, 'Frames', n=>{ n.capacity=24; });
     b.res(frameWelder, frameBuf, c=>{ c.rate=1; });
 
     // WAREHOUSE — a PULL pool that draws finished widgets + frames on demand
     // (flowMode=pull). It requests up to its incoming rates and takes what is
     // available, decoupling production from dispatch.
-    const warehouse = b.node(NodeType.POOL, 2180, 460, 'Warehouse', n=>{ n.capacity=30; n.flowMode='pull'; n.pullPolicy='any'; });
+    const warehouse = b.node(NodeType.POOL, 1080, 800, 'Warehouse', n=>{ n.capacity=30; n.flowMode='pull'; n.pullPolicy='any'; });
     b.res(widgetBuf, warehouse, c=>{ c.rate=2; c.label='draw'; });
     b.res(frameBuf, warehouse, c=>{ c.rate=2; c.label='draw'; });
 
     // QC GATE splitter — probabilistic ~90% pass / ~10% scrap, fed from warehouse.
-    const qcGate = b.node(NodeType.GATE, 2360, 170, 'QC Sorter', n=>{ n.gateMode='probabilistic'; });
+    const qcGate = b.node(NodeType.GATE, 1240, 800, 'QC Sorter', n=>{ n.gateMode='probabilistic'; });
     b.res(warehouse, qcGate, c=>{ c.rate=3; });
-    const shipping = b.node(NodeType.DRAIN, 2520, 120, 'Shipping');
-    const scrapBin = b.node(NodeType.DRAIN, 2520, 250, 'Scrap Bin');
+    const shipping = b.node(NodeType.DRAIN, 1400, 800, 'Shipping');
+    const scrapBin = b.node(NodeType.DRAIN, 1240, 940, 'Scrap Bin');
     b.res(qcGate, shipping, c=>{ c.weight=9; c.label='pass'; });
     b.res(qcGate, scrapBin, c=>{ c.weight=1; c.label='scrap'; });
 
     // Registers: throughput (shipped tally) and a yield % efficiency metric.
-    const throughput = b.node(NodeType.REGISTER, 2520, 380, 'throughput', n=>{ n.formula='shipped'; });
+    const throughput = b.node(NodeType.REGISTER, 1400, 940, 'throughput', n=>{ n.formula='shipped'; });
     b.st(shipping, throughput, c=>{ c.variableName='shipped'; c.label='shipped'; });
     b.st(scrapBin, throughput, c=>{ c.variableName='scrapped'; c.label='scrapped'; });
-    const yieldPct = b.node(NodeType.REGISTER, 2520, 500, 'yieldPct', n=>{ n.formula='round(100 * shipped / max(1, shipped + scrapped))'; });
+    const yieldPct = b.node(NodeType.REGISTER, 1080, 940, 'yieldPct', n=>{ n.formula='round(100 * shipped / max(1, shipped + scrapped))'; });
     // wipRegister — total work-in-progress held across the component buffers
     // (a one-step-lagged live readout of how clogged the mid-line is).
-    const wip = b.node(NodeType.REGISTER, 2520, 620, 'wip', n=>{ n.formula='gearsHeld + wireHeld + circHeld'; });
-    b.st(gearBuf, wip, c=>{ c.variableName='gearsHeld'; c.label='gears'; });
+    const wip = b.node(NodeType.REGISTER, 1240, 160, 'wip', n=>{ n.formula='gearsHeld + wireHeld + circHeld'; });
+    b.st(gearBuf, wip, c=>{ c.variableName='gearsHeld'; c.label='gears'; c.labelT=0.1; });
     b.st(wireBuf, wip, c=>{ c.variableName='wireHeld'; c.label='wire'; });
     b.st(circuitBuf, wip, c=>{ c.variableName='circHeld'; c.label='circ'; });
 
     // ───── Charts + notes ─────
-    b.chart(120, 880, 640, 150, 'Back-pressure: Gears · Wire · Circuits(6) · Steel Beams', [gearBuf.id, wireBuf.id, circuitBuf.id, steelBuf.id]);
-    b.chart(1640, 880, 640, 150, 'Output: Shipped · Scrap · Throughput · WIP', [shipping.id, scrapBin.id, throughput.id, wip.id]);
-    b.note(800, 880, 400, 150,
-      'BOTTLENECK: the Circuits buffer holds only 6 and is drained by the slow Assembly '+
-      'Station (1 unit / 3 steps). Circuits pin at 6 while the Circuit Lab idles and '+
-      'Gears / Wire swell to their caps. Classic back-pressure. The Steel Beams buffer '+
-      'is a milder second one (the Frame Welder is slow). '+
-      'FIX: raise the Circuits cap and/or lower the station processTime.');
-    b.note(1230, 880, 380, 150,
-      'Iron & Copper mines are FINITE; they deplete over a long run. Coal fuels the '+
-      'smelters via an activator (no fuel -> no smelting). The Warehouse PULLS finished '+
-      'widgets & frames on demand; Spare Parts is a competing pull on gears. The QC '+
-      'Sorter is a probabilistic ~90/10 pass/scrap gate; yieldPct tracks the pass rate.');
+    // Layout: Tiers 0 to 2 read left to right along the top row, and the line
+    // wraps down to Tier 3. Notes sit above the short Tier 0/1 groups, the
+    // charts left of Tier 3.
+    b.note(70, 50, 360, 114,
+      'What to watch: Circuits holds only 6, and the slow Assembly Station takes '+
+      'one every 3 steps. Circuits pins at its cap, the Circuit Lab idles and Gears '+
+      'and Wire fill to 22. Try a bigger Circuits cap or a shorter process time.');
+    b.note(450, 50, 360, 114,
+      'Mines slowly run down. Smelters only fire while the Burner holds coal. Steel '+
+      'Beams back up behind the slow Frame Welder, a milder second jam. The '+
+      'Warehouse pulls finished goods, and QC passes about 90%.');
+    b.chart(70, 690, 420, 150, 'Back-pressure: Gears and Wire fill, Circuits pins at 6', [gearBuf.id, wireBuf.id, circuitBuf.id, steelBuf.id]);
+    b.chart(70, 860, 420, 150, 'Shipped vs scrapped: about 9 in 10 pass QC', [shipping.id, scrapBin.id]);
     this.renderer.render();
   }
 
@@ -704,7 +707,10 @@ class AppDemos {
   // a closed money loop the engine conserves. Banks lend (accelerator),
   // government spends, and a central bank injects countercyclical stimulus
   // through a 6-step policy lag. The lag makes output overshoot, an inflation
-  // tax cools it, and "animal spirits" Poisson shocks sustain a boom-bust cycle.
+  // tax cools it, and "animal spirits" Poisson shocks keep it noisy. Measured
+  // (seeds 1-3): GDP swings 45-290 early, the swings fade by about step 250,
+  // and GDP settles near 122, below the 175 target, with QE pinned at cbCap.
+  // At cbCap=200 the cycle does not fade (GDP keeps swinging 44-300).
   _demoBusinessCycle() {
     const b = this._demo();
     b.d.params = {
@@ -725,69 +731,70 @@ class AppDemos {
     ];
 
     // ── Groups ──
-    b.group(120, 110, 980, 600, 'Real Economy: Circular Flow', '#43a047');
-    b.group(120, 760, 1360, 320, 'Banking & Credit', '#1e88e5');
-    b.group(1140, 110, 800, 600, 'Government & Central Bank', '#fb8c00');
-    b.group(1520, 760, 420, 320, 'Foreign Sector', '#26a69a');
+    b.group(80, 320, 760, 520, 'Real Economy: Circular Flow', '#43a047');
+    b.group(80, 880, 760, 360, 'Banking & Credit', '#1e88e5');
+    b.group(880, 320, 560, 520, 'Government & Central Bank', '#fb8c00');
+    b.group(880, 880, 560, 360, 'Foreign Sector', '#26a69a');
 
     // ── Registers (dashboard row) ──
-    const gdp        = b.node(NodeType.REGISTER, 300, 200, 'gdp',       n => { n.formula = 'cons + inv + gov + nx'; });
-    const moneySupply= b.node(NodeType.REGISTER, 540, 200, 'money',     n => { n.formula = 'hh + fm + dep + tre + wf + ln + gm + iv + stm + go + res'; });
-    const employment = b.node(NodeType.REGISTER, 780, 200, 'employ',    n => { n.formula = 'min(100, round(gdp / 2.2))'; });
-    const confidence = b.node(NodeType.REGISTER, 1020, 200, 'confidence', n => { n.formula = 'max(0, min(100, 50 - gap * 0.25))'; });
-    const gdpGap     = b.node(NodeType.REGISTER, 1240, 200, 'gap',      n => { n.formula = 'gTarget - gdp'; });
-    const inflation  = b.node(NodeType.REGISTER, 1480, 200, 'inflation',n => { n.formula = 'max(0, (money - inflThresh) * inflGain)'; });
-    const policyRate = b.node(NodeType.REGISTER, 1720, 200, 'rate',     n => { n.formula = 'max(0, 1 + inflation * 0.05 - gap * 0.02)'; });
+    const gdp        = b.node(NodeType.REGISTER, 160, 420, 'gdp',       n => { n.formula = 'cons + inv + gov + nx'; });
+    const moneySupply= b.node(NodeType.REGISTER, 360, 420, 'money',     n => { n.formula = 'hh + fm + dep + tre + wf + ln + gm + iv + stm + go + res'; });
+    const employment = b.node(NodeType.REGISTER, 560, 420, 'employ',    n => { n.formula = 'min(100, round(gdp / 2.2))'; });
+    const confidence = b.node(NodeType.REGISTER, 760, 420, 'confidence', n => { n.formula = 'max(0, min(100, 50 - gap * 0.25))'; });
+    const gdpGap     = b.node(NodeType.REGISTER, 1360, 420, 'gap',      n => { n.formula = 'gTarget - gdp'; });
+    const inflation  = b.node(NodeType.REGISTER, 1160, 420, 'inflation',n => { n.formula = 'max(0, (money - inflThresh) * inflGain)'; });
+    const policyRate = b.node(NodeType.REGISTER, 960, 420, 'rate',     n => { n.formula = 'max(0, 1 + inflation * 0.05 - gap * 0.02)'; });
 
     // ── HOUSEHOLDS / FIRMS (circular flow) ──
-    const households = b.node(NodeType.POOL, 280, 380, 'Households',   n => { n.setCount(240, '#43a047'); n.capacity = 1e7; });
-    const incomeSplit= b.node(NodeType.GATE, 520, 380, 'Income Split', n => { n.gateMode = 'deterministic'; });
-    const goodsMkt   = b.node(NodeType.POOL, 760, 380, 'Goods Market', n => { n.setCount(0, '#43a047');   n.capacity = 1e7; });
-    const production = b.node(NodeType.CONVERTER, 760, 560, 'Production', n => { n.inputAmount = 1; n.outputColor = '#43a047'; });
-    const firms      = b.node(NodeType.POOL, 980, 380, 'Firms',        n => { n.setCount(160, '#43a047'); n.capacity = 1e7; });
-    const wagePool   = b.node(NodeType.POOL, 520, 560, 'Wage Fund',    n => { n.setCount(0, '#43a047');   n.capacity = 1e7; });
-    const capital    = b.node(NodeType.POOL, 980, 560, 'Capital Stock',n => { n.setCount(50, '#26a69a');  n.capacity = 1e7; });
-    const cpiDrain   = b.node(NodeType.DRAIN, 280, 560, 'Inflation Tax');
+    const households = b.node(NodeType.POOL, 160, 580, 'Households',   n => { n.setCount(240, '#43a047'); n.capacity = 1e7; });
+    const incomeSplit= b.node(NodeType.GATE, 360, 580, 'Income Split', n => { n.gateMode = 'deterministic'; });
+    const goodsMkt   = b.node(NodeType.POOL, 560, 580, 'Goods Market', n => { n.setCount(0, '#43a047');   n.capacity = 1e7; });
+    const production = b.node(NodeType.CONVERTER, 560, 740, 'Production', n => { n.inputAmount = 1; n.outputColor = '#43a047'; });
+    const firms      = b.node(NodeType.POOL, 760, 580, 'Firms',        n => { n.setCount(160, '#43a047'); n.capacity = 1e7; });
+    const wagePool   = b.node(NodeType.POOL, 360, 740, 'Wage Fund',    n => { n.setCount(0, '#43a047');   n.capacity = 1e7; });
+    const capital    = b.node(NodeType.POOL, 760, 740, 'Capital Stock',n => { n.setCount(50, '#26a69a');  n.capacity = 1e7; });
+    const cpiDrain   = b.node(NodeType.DRAIN, 160, 740, 'Inflation Tax');
 
     // ── BANKING ──
-    const deposits   = b.node(NodeType.POOL, 280, 880, 'Deposits',       n => { n.setCount(90, '#1e88e5'); n.capacity = 1e7; });
-    const reserves   = b.node(NodeType.POOL, 520, 880, 'Bank Reserves',  n => { n.setCount(30, '#1e88e5'); n.capacity = 1e7; });
-    const loans      = b.node(NodeType.POOL, 760, 880, 'Loans',          n => { n.setCount(0, '#8e24aa');  n.capacity = 1e7; });
-    const invLag     = b.node(NodeType.DELAY, 1000, 880, 'Investment Lag', n => { n.delay = 3; });
-    const investment = b.node(NodeType.POOL, 1240, 880, 'Investment',    n => { n.setCount(0, '#8e24aa');  n.capacity = 1e7; });
+    const deposits   = b.node(NodeType.POOL, 160, 1140, 'Deposits',       n => { n.setCount(90, '#1e88e5'); n.capacity = 1e7; });
+    const reserves   = b.node(NodeType.POOL, 360, 1140, 'Bank Reserves',  n => { n.setCount(30, '#1e88e5'); n.capacity = 1e7; });
+    const loans      = b.node(NodeType.POOL, 360, 980, 'Loans',          n => { n.setCount(0, '#8e24aa');  n.capacity = 1e7; });
+    const invLag     = b.node(NodeType.DELAY, 560, 980, 'Investment Lag', n => { n.delay = 3; });
+    const investment = b.node(NodeType.POOL, 760, 980, 'Investment',    n => { n.setCount(0, '#8e24aa');  n.capacity = 1e7; });
 
     // ── GOVERNMENT / CENTRAL BANK ──
-    const treasury   = b.node(NodeType.POOL, 1240, 380, 'Treasury',      n => { n.setCount(60, '#fb8c00'); n.capacity = 1e7; });
-    const govSpend   = b.node(NodeType.POOL, 1480, 380, 'Govt Purchases',n => { n.setCount(0, '#fb8c00');  n.capacity = 1e7; });
-    const bonds      = b.node(NodeType.POOL, 1720, 380, 'Bond Market',   n => { n.setCount(0, '#ec407a');  n.capacity = 1e7; });
-    const centralBank= b.node(NodeType.SOURCE, 1240, 560, 'Central Bank',n => { n.resourceColor = '#43a047'; });
-    const policyLag  = b.node(NodeType.DELAY, 1480, 560, 'Policy Lag',   n => { n.delay = 6; });
-    const stimulus   = b.node(NodeType.POOL, 1720, 560, 'Stimulus',      n => { n.setCount(0, '#43a047');  n.capacity = 1e7; });
+    const treasury   = b.node(NodeType.POOL, 1160, 740, 'Treasury',      n => { n.setCount(60, '#fb8c00'); n.capacity = 1e7; });
+    const govSpend   = b.node(NodeType.POOL, 960, 740, 'Govt Purchases',n => { n.setCount(0, '#fb8c00');  n.capacity = 1e7; });
+    const bonds      = b.node(NodeType.POOL, 1360, 740, 'Bond Market',   n => { n.setCount(0, '#ec407a');  n.capacity = 1e7; });
+    const centralBank= b.node(NodeType.SOURCE, 1360, 580, 'Central Bank',n => { n.resourceColor = '#43a047'; });
+    const policyLag  = b.node(NodeType.DELAY, 1160, 580, 'Policy Lag',   n => { n.delay = 6; });
+    const stimulus   = b.node(NodeType.POOL, 960, 580, 'Stimulus',      n => { n.setCount(0, '#43a047');  n.capacity = 1e7; });
 
     // ── FOREIGN SECTOR ──
-    const rowSrc     = b.node(NodeType.SOURCE, 1600, 840, 'Rest of World', n => { n.resourceColor = '#43a047'; });
-    const exportsP   = b.node(NodeType.POOL, 1600, 980, 'Exports',  n => { n.setCount(0, '#43a047'); n.capacity = 1e7; });
-    const importsD   = b.node(NodeType.DRAIN, 1820, 980, 'Imports');
-    const nx         = b.node(NodeType.REGISTER, 1820, 840, 'nx', n => { n.formula = 'exportBase - round(importProp * hh)'; });
-    const spirits    = b.node(NodeType.SOURCE, 1340, 720, 'Animal Spirits', n => { n.resourceColor = '#8e24aa'; });
+    const rowSrc     = b.node(NodeType.SOURCE, 1160, 980, 'Rest of World', n => { n.resourceColor = '#43a047'; });
+    const exportsP   = b.node(NodeType.POOL, 960, 980, 'Exports',  n => { n.setCount(0, '#43a047'); n.capacity = 1e7; });
+    const importsD   = b.node(NodeType.DRAIN, 960, 1140, 'Imports');
+    const nx         = b.node(NodeType.REGISTER, 1360, 980, 'nx', n => { n.formula = 'exportBase - round(importProp * hh)'; });
+    const spirits    = b.node(NodeType.SOURCE, 560, 1140, 'Animal Spirits', n => { n.resourceColor = '#8e24aa'; });
 
     // ── CIRCULAR FLOW: income -> C/S/T; production -> revenue -> wages -> income ──
     b.res(households, incomeSplit, c => { c.rateMode = RateMode.FORMULA; c.formula = '(mpc + savRate + taxRate) * hh'; c.label = 'income'; });
     b.res(incomeSplit, goodsMkt,  c => { c.weight = 60; c.label = 'consume (C)'; });
     b.res(incomeSplit, deposits,  c => { c.weight = 22; c.label = 'save (S)'; });
-    b.res(incomeSplit, treasury,  c => { c.weight = 18; c.label = 'tax (T)'; });
-    b.res(goodsMkt, production,    c => { c.rate = 1e7; c.label = 'demand'; });
+    b.res(incomeSplit, treasury,  c => { c.weight = 18; c.label = 'tax (T)';
+      c.pathStyle = 'ortho'; c.waypoints = [{ x: 360, y: 660 }, { x: 1160, y: 660 }]; c.labelT = 0.75; });
+    b.res(goodsMkt, production,    c => { c.rate = 1e7; c.label = 'demand'; c.cpDx = -40; c.cpDy = 80; });
     b.res(production, firms,       c => { c.rate = 1;   c.label = 'output'; });   // 1:1 conversion (conserves money)
-    b.res(firms, wagePool,        c => { c.rateMode = RateMode.FORMULA; c.formula = 'wageShare * fm'; c.label = 'wages'; });
+    b.res(firms, wagePool,        c => { c.rateMode = RateMode.FORMULA; c.formula = 'wageShare * fm'; c.label = 'wages'; c.cpDx = 180; });
     b.res(wagePool, households,    c => { c.rate = 1e7; c.label = 'pay'; });
 
     // ── BANKING: deposits -> loans (accelerator) -> investment lag -> firms; capital builds & depreciates ──
-    b.res(deposits, reserves, c => { c.rateMode = RateMode.FORMULA; c.formula = '0.10 * dep'; c.label = 'reserve req'; });
+    b.res(deposits, reserves, c => { c.rateMode = RateMode.FORMULA; c.formula = '0.10 * dep'; c.label = 'reserve req'; c.cpDy = 40; });
     b.res(reserves, deposits, c => { c.rate = 4; c.label = 'reflow'; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'gap'; c.condOperator = '<'; c.condValue = 0; });
     b.res(deposits, loans,    c => { c.rateMode = RateMode.FORMULA; c.formula = 'loanRatio * dep + accel * max(0, gap)'; c.label = 'lend'; });
     b.res(loans, invLag,      c => { c.rate = 1e7; c.label = 'fund'; });
     b.res(invLag, investment, c => { c.rate = 1e7; c.label = 'release'; });
-    b.res(investment, firms,  c => { c.rateMode = RateMode.FORMULA; c.formula = '0.7 * iv'; c.label = 'invest (I)'; });
+    b.res(investment, firms,  c => { c.rateMode = RateMode.FORMULA; c.formula = '0.7 * iv'; c.label = 'invest (I)'; c.cpDx = 80; c.cpDy = 80; });
     b.res(investment, capital,c => { c.rate = 1e7; c.label = 'capex'; });
     b.st(deposits, deposits,  c => { c.modifier = true; c.modMode = 'rate'; c.modFactor = 0.02; c.label = 'interest'; });
     b.st(capital, capital,    c => { c.modifier = true; c.modMode = 'rate'; c.modFactor = -0.06; c.label = 'depreciation'; });
@@ -795,16 +802,19 @@ class AppDemos {
     // ── GOVERNMENT: spend purchases; deficit-finance via bonds when gap>0 ──
     b.res(treasury, govSpend, c => { c.rateMode = RateMode.FORMULA; c.formula = 'govProp * tre'; c.label = 'budget'; });
     b.res(govSpend, firms,    c => { c.rate = 1e7; c.label = 'spend (G)'; });
-    b.res(reserves, bonds,    c => { c.rateMode = RateMode.FORMULA; c.formula = 'gap > 0 ? round(gap * 0.06) : 0'; c.label = 'bond sale'; });
+    b.res(reserves, bonds,    c => { c.rateMode = RateMode.FORMULA; c.formula = 'gap > 0 ? round(gap * 0.06) : 0'; c.label = 'bond sale';
+      c.pathStyle = 'ortho'; c.waypoints = [{ x: 360, y: 1060 }, { x: 860, y: 1060 }, { x: 860, y: 860 }, { x: 1360, y: 860 }]; c.labelT = 0.6; });
     b.res(bonds, treasury,    c => { c.rate = 1e7; c.label = 'finance'; });
 
     // ── CENTRAL BANK: countercyclical money creation, capped, through a policy lag (overshoot -> cycle) ──
     b.res(centralBank, policyLag, c => { c.rateMode = RateMode.FORMULA; c.formula = 'min(cbCap, max(0, gap * cbGain))'; c.label = 'QE'; });
     b.res(policyLag, stimulus,    c => { c.rate = 1e7; c.label = 'arrive'; });
-    b.res(stimulus, households,   c => { c.rate = 1e7; c.label = 'transfer'; });
+    // Runs along the corridor under the indicator row, clear of the circular flow.
+    b.res(stimulus, households,   c => { c.rate = 1e7; c.label = 'transfer'; c.pathStyle = 'ortho';
+      c.waypoints = [{ x: 960, y: 500 }, { x: 110, y: 500 }, { x: 110, y: 580 }]; c.labelT = 0.3; });
     b.st(gdpGap, centralBank, c => { c.activator = true; c.actOperator = '>'; c.actValue = 0; });   // policy fires only while below target
 
-    // ── ANIMAL SPIRITS: random (Poisson) investment-confidence bursts, likelier in slumps — sustains the cycle ──
+    // ── ANIMAL SPIRITS: random (Poisson) investment-confidence bursts, likelier in slumps ──
     b.res(spirits, loans, c => { c.rateMode = RateMode.DISTRIBUTION; c.distType = 'poisson'; c.distParam1 = 6; c.label = 'optimism';
       c.chance = 35; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'confidence'; c.condOperator = '<'; c.condValue = 45; });
 
@@ -814,44 +824,39 @@ class AppDemos {
 
     // ── FOREIGN SECTOR: exports add demand, imports leak ──
     b.res(rowSrc, exportsP, c => { c.rateMode = RateMode.FORMULA; c.formula = 'max(0, exportBase)'; c.label = 'X'; });
-    b.res(exportsP, firms,  c => { c.rate = 1e7; c.label = 'sell abroad'; });
-    b.res(households, importsD, c => { c.rateMode = RateMode.FORMULA; c.formula = 'round(importProp * hh)'; c.label = 'M'; });
+    b.res(exportsP, firms,  c => { c.rate = 1e7; c.label = 'sell abroad'; c.cpDx = -40; });
+    b.res(households, importsD, c => { c.rateMode = RateMode.FORMULA; c.formula = 'round(importProp * hh)'; c.label = 'M'; c.cpDx = -180; c.cpDy = 120; });
 
     // ── STATE PUBLICATIONS (for registers / formula rates) ──
     b.st(households, gdp, c => { c.variableName = 'hh'; });
-    b.st(firms, moneySupply, c => { c.variableName = 'fm'; });
-    b.st(deposits, gdp, c => { c.variableName = 'dep'; });
-    b.st(reserves, moneySupply, c => { c.variableName = 'res'; });
-    b.st(treasury, gdp, c => { c.variableName = 'tre'; });
-    b.st(wagePool, moneySupply, c => { c.variableName = 'wf'; });
-    b.st(loans, moneySupply, c => { c.variableName = 'ln'; });
-    b.st(goodsMkt, gdp, c => { c.variableName = 'cons'; });
+    b.st(firms, moneySupply, c => { c.variableName = 'fm'; c.cpDy = 40; });
+    b.st(deposits, gdp, c => { c.variableName = 'dep'; c.cpDx = 40; c.cpDy = -120; });
+    b.st(reserves, moneySupply, c => { c.variableName = 'res'; c.cpDx = 80; });
+    b.st(treasury, gdp, c => { c.variableName = 'tre'; c.cpDx = -120; c.cpDy = 120; });
+    b.st(wagePool, moneySupply, c => { c.variableName = 'wf'; c.cpDx = 80; c.cpDy = -40; });
+    b.st(loans, moneySupply, c => { c.variableName = 'ln'; c.cpDx = 40; c.cpDy = -80; });
+    b.st(goodsMkt, gdp, c => { c.variableName = 'cons'; c.cpDy = 40; });
     b.st(goodsMkt, moneySupply, c => { c.variableName = 'gm'; });
-    b.st(investment, gdp, c => { c.variableName = 'inv'; });
-    b.st(investment, moneySupply, c => { c.variableName = 'iv'; });
-    b.st(govSpend, gdp, c => { c.variableName = 'gov'; });
-    b.st(govSpend, moneySupply, c => { c.variableName = 'go'; });
-    b.st(stimulus, moneySupply, c => { c.variableName = 'stm'; });
-    b.st(nx, gdp, c => { c.variableName = 'nx'; });
+    b.st(investment, gdp, c => { c.variableName = 'inv'; c.cpDx = -180; c.cpDy = 40; });
+    b.st(investment, moneySupply, c => { c.variableName = 'iv'; c.cpDy = 40; });
+    b.st(govSpend, gdp, c => { c.variableName = 'gov'; c.cpDx = -180; });
+    b.st(govSpend, moneySupply, c => { c.variableName = 'go'; c.cpDy = 80; });
+    b.st(stimulus, moneySupply, c => { c.variableName = 'stm'; c.cpDx = -40; c.cpDy = 40; });
+    b.st(nx, gdp, c => { c.variableName = 'nx'; c.cpDx = -80; c.cpDy = 120; });
 
-    // ── CHARTS & NOTES ──
-    // Below the banking group, not across it: at y=790 this covered the
-    // Investment pool, and a chart paints above nodes and wins the hit test.
-    b.chart(1140, 1120, 360, 270, 'GDP · Money · Employment', [gdp.id, moneySupply.id, employment.id]);
-    // Captions sit above their group, not inside it. At the old y they overlapped
-    // the dashboard row and swallowed a register each: the note box covered gdp
-    // and, on the right, rate. Notes paint above nodes and win the hit test, so
-    // those two could not be clicked, selected or inspected at all. The band
-    // above the groups is empty, and the widest free gap on the dashboard row is
-    // 169px against a 300px note, so there is nowhere on that row to put them.
-    b.note(140, -70, 300, 150,
-      'CIRCULAR FLOW. Household income splits at the gate into Consumption (C -> firms), ' +
-      'Saving (S -> banks) and Taxes (T -> treasury). Firms pay Wages back to households, ' +
-      'a closed loop that conserves money exactly.');
-    b.note(1560, -70, 350, 150,
-      'BUSINESS CYCLE. When GDP dips below target the Central Bank injects money (QE) ' +
-      'through a 6-step Policy Lag, while banks lend more (accelerator). The lag makes ' +
-      'output OVERSHOOT, then an inflation tax cools it, a self-sustaining cycle.');
+    // ── NOTES & CHART ──
+    // A band above the groups: the notes over the Real Economy they explain,
+    // the cycle chart over Government, where the stimulus lives.
+    b.note(80, 80, 360, 114,
+      'What to watch: GDP booms and busts because QE reaches households 6 steps '+
+      'late, so it lands after the economy has already turned. The swings fade '+
+      'over about 250 steps and GDP settles below target. Try cbCap = 200 in '+
+      'Params and the cycle keeps going.');
+    b.chart(880, 80, 560, 200, 'GDP swings while late stimulus lands', [gdp.id, stimulus.id]);
+    b.note(460, 80, 380, 99,
+      'Circular flow: household income splits into consumption, saving and '+
+      'taxes. Firms pay wages back to households, a closed loop that conserves '+
+      'money exactly.');
     this.renderer.render();
   }
 
