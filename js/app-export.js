@@ -347,6 +347,15 @@ class AppExport {
     }
   }
 
+  // Links past about 8000 characters still work in a browser's address bar,
+  // but chat apps, email clients and some browsers cut or refuse them. The
+  // link is copied anyway, with a warning and a better route.
+  static LONG_LINK = 8000;
+  _longLinkNote(text, done) {
+    if (text.length <= AppExport.LONG_LINK) return done;
+    return `${done}, but it is long (${text.length.toLocaleString()} characters). Long links may break in some chat apps or browsers, so for this diagram File > Save as JSON is the safer way to share.`;
+  }
+
   // An <iframe> for pasting into a web page: the diagram in embed mode
   // (editing chrome hidden), playing on load (?play; delete it to start paused).
   async _embedCode() {
@@ -357,13 +366,14 @@ class AppExport {
 
   async _copyEmbedCode() {
     if (!this.diagram.nodes.size) { this._toast('Nothing to embed yet. Add a node first.'); return; }
-    this._copyText(await this._embedCode(), 'Embed code copied to clipboard', 'Copy this embed code:');
+    const code = await this._embedCode();
+    this._copyText(code, this._longLinkNote(code, 'Embed code copied to clipboard'), 'Copy this embed code:');
   }
 
   async _shareURL() {
     if (!this.diagram.nodes.size) { this._toast('Nothing to share yet. Add a node first.'); return; }
     const url = location.origin + location.pathname + '#' + await this._encodeDiagram();
-    this._copyText(url, 'Share link copied to clipboard', 'Copy this share link:');
+    this._copyText(url, this._longLinkNote(url, 'Share link copied to clipboard'), 'Copy this share link:');
     // Deliberately NOT written into the address bar. The link goes to the
     // clipboard (or the prompt fallback above), which is how it reaches anyone.
     // Putting it in the location hash pinned this tab to that snapshot instead:

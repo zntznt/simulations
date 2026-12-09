@@ -4530,6 +4530,46 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ok('paste rewires internal links and steps out; undo caps at 100 and a size budget; share keeps Unicode');
   else fail('ui edges: ' + JSON.stringify(uiEdges));
 
+  // Large diagrams: library entries hold the diagram as an object (older
+  // string entries still read), long share links warn, and the timeline
+  // starts with a readable number of series.
+  const large = await page.evaluate(async () => {
+    const app = window.app, d = app.diagram;
+    app._clearAll(); app._resetHistory();
+    for (let i = 0; i < 30; i++) d.addNode(new MNode(NodeType.POOL, 120 * (i % 10), 120 * Math.floor(i / 10)));
+    app._commit();
+    const before = localStorage.getItem('sim_library');
+    localStorage.setItem('sim_library', '[]');
+    app._openLibrary();
+    document.getElementById('lib-name').value = 'perf entry';
+    document.getElementById('lib-save').click();
+    const t0 = Date.now();
+    while (JSON.parse(localStorage.getItem('sim_library')).length === 0 && Date.now() - t0 < 3000) await new Promise(r => setTimeout(r, 50));
+    const saved = JSON.parse(localStorage.getItem('sim_library'))[0];
+    app._hideModal('lib-overlay');
+    if (before == null) localStorage.removeItem('sim_library'); else localStorage.setItem('sim_library', before);
+    const legacy = { name: 'old', json: JSON.stringify(d.toJSON()) };
+    const note = app._longLinkNote('x'.repeat(9000), 'Share link copied');
+    const shortNote = app._longLinkNote('x'.repeat(100), 'Share link copied');
+    // Timeline: 30 pools would be 30 lines; only the first few start visible.
+    if (!app._timelineVisible) document.getElementById('btn-timeline').click();
+    app.engine.doStep(); app.timeline.update();
+    const tl = app.timeline;
+    const shown = tl._cachedNodes.filter(n => !tl._hidden.has(n.id)).length;
+    const more = /\+18 more/.test(document.querySelector('#tl-legend .tl-more')?.textContent || '');
+    document.getElementById('btn-timeline').click();
+    app._clearAll(); app._resetHistory();
+    return {
+      object: !!saved && typeof saved.data === 'object' && saved.json === undefined && saved.data.nodes.length === 30,
+      legacyReads: app._libraryData(legacy).nodes.length === 30,
+      warns: /Long links may break/.test(note) && !/—/.test(note), quiet: shortNote === 'Share link copied',
+      shown, more,
+    };
+  });
+  if (large.object && large.legacyReads && large.warns && large.quiet && large.shown === 12 && large.more)
+    ok('large diagrams: library stores objects and reads old entries; long links warn; timeline starts with 12 series');
+  else fail('large diagrams: ' + JSON.stringify(large));
+
   // Usability pass: the State connection "Variable name" field rebuilt the
   // panel on every keystroke, so typing "Level" saved "L" and the rest went to
   // the canvas; renaming a parameter and pressing Tab dropped focus to <body>
