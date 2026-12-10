@@ -2292,6 +2292,30 @@ test('random()/pickRandom() in formulas draw from the seeded stream too', () => 
   assert([10, 20, 30].includes(a[2]), 'pickRandom returns a list element');
 });
 
+test('binomial(n, p) counts dice-pool successes from the seeded stream', () => {
+  // Dice pools (roll n, count faces at or below s) had no formula form: dice
+  // were sums only, and an array workaround was rejected and read as 0.
+  eq(validateFormula('binomial(5, 0.5)'), true, 'binomial is an allowed function');
+  eq(evalFormula('binomial(0, 0.5)'), 0, 'no dice, no successes');
+  eq(evalFormula('binomial(7, 1)'), 7, 'p = 1: every die succeeds');
+  eq(evalFormula('binomial(7, 0)'), 0, 'p = 0: none do');
+  eq(evalFormula('binomial(-3, 0.5)'), 0, 'a negative pool rolls nothing');
+  SimRandom.seed('pool');
+  const a = Array.from({ length: 5 }, () => evalFormula('binomial(n, s / 6)', { n: 4, s: 3 }));
+  SimRandom.seed('pool');
+  const b = Array.from({ length: 5 }, () => evalFormula('binomial(n, s / 6)', { n: 4, s: 3 }));
+  eq(a.join(','), b.join(','), 'same seed, same rolls');
+  // Mean of Bin(4, 1/2) is 2; 20000 draws put the sample mean within ±0.05
+  // (sd of the mean ≈ 0.007). P(K >= 2) is 11/16, Layan's (n 4, s 3, d 2).
+  let sum = 0, pass = 0;
+  for (let i = 0; i < 20000; i++) { const k = evalFormula('binomial(4, 0.5)'); sum += k; if (k >= 2) pass++; }
+  SimRandom.seed(null);
+  assert(Math.abs(sum / 20000 - 2) < 0.05, `mean ≈ n·p (got ${sum / 20000})`);
+  assert(Math.abs(pass / 20000 - 11 / 16) < 0.015, `P(K >= 2) ≈ 11/16 (got ${pass / 20000})`);
+  const big = evalFormula('binomial(1000000, 0.5)');
+  assert(big > 495000 && big < 505000, 'a huge pool samples its total, not a million draws');
+});
+
 test('older JS-syntax formulas (Math.random) are seeded as well', () => {
   // `Math` resolves to _seededMathScope, which draws from SimRandom.
   SimRandom.seed('legacy');

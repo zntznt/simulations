@@ -339,7 +339,7 @@ const KB_ARTICLES = [
   },
   {
     id: 'formulas', category: 'Values and formulas', title: 'Formulas',
-    keywords: 'formula expression math function round min max variable register rate',
+    keywords: 'formula expression math function round min max variable register rate binomial dice pool successes',
     body: 'Formulas let you compute values from the rest of the model using '
       + 'ordinary math. Write expressions with the usual operators and functions '
       + '(addition, multiplication, round, min, max, sqrt, log, trig and '
@@ -349,7 +349,9 @@ const KB_ARTICLES = [
       + 'change. The editor lists the variables you can reference and flags an '
       + 'expression it cannot parse, or names a variable that does not exist, so you can fix it '
       + 'before running. Only a fixed set of numeric functions is allowed, and a '
-      + 'formula that cannot be evaluated counts as 0.',
+      + 'formula that cannot be evaluated counts as 0. For dice pools, '
+      + 'binomial(n, p) counts successes among n tries of chance p: binomial(5, 3/6) '
+      + 'rolls five d6 and counts the faces of 3 or less.',
   },
   {
     id: 'params', category: 'Values and formulas', title: 'Diagram parameters',
