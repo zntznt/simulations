@@ -167,6 +167,7 @@ assert "eventually score >= 100"
 | `eventually E` | E becomes true at one or more steps |
 | `at end: E` | E is true at the final step |
 | `at step N: E` | E is true at exactly step N (fails if the run ends sooner) |
+| `on average: E = V` | Across a batch (`--runs N`), the exact value V lies inside the 99.9% interval of E's mean at the end of each run. A single run skips it |
 
 The expression language is the same one rates and registers use (math.js
 syntax; older JS-style spellings like `Math.round(x)` still work): comparisons,
@@ -191,6 +192,16 @@ usage/file errors), so a CI job is just the command itself.
 assertions (default 100). The report shows per-assertion failure counts and the
 first failing run. `--assert-file checks.txt` loads one assertion per line
 (`//` comments allowed).
+
+**Averages**: `on average: E = V` checks a model against a value worked out
+independently, such as an exact probability. `on average: K = 3` with
+`K = binomial(10, 0.3)` passes; `on average: K >= 5 = 0.1502683` checks a
+share of runs. When E is 0 or 1 in every run the interval is Wilson's,
+otherwise the mean ± 3.29 standard errors. A correct value still fails about
+once in 1000 checks, so rerun a single failure with another seed before
+believing it, and size `--runs` so the interval is tighter than the error you
+care about. These checks do not count toward `--pass-rate`; a failing one
+exits with code 2.
 
 ---
 

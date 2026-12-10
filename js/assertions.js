@@ -61,19 +61,26 @@ function parseAssertion(src) {
   if (!s) throw new Error('empty assertion');
   // A quantifier with nothing after it would otherwise parse as an end check
   // on a variable named after the keyword.
-  if (/^(always|never|eventually|at\s+end|at\s+step\s+\d+)\s*:?$/i.test(s)) {
+  if (/^(always|never|eventually|on\s+average|at\s+end|at\s+step\s+\d+)\s*:?$/i.test(s)) {
     throw new Error(`assertion "${s}" has no expression`);
   }
   // A leading word followed by more formula is an unknown quantifier, which
   // math.js would otherwise read as an implicit product (sometimes * x > 3).
   const lead = s.match(/^([A-Za-z]+)\s*:?\s+[A-Za-z_(]/);
-  if (lead && !/^(always|never|eventually|at|not)$/i.test(lead[1])) {
+  if (lead && !/^(always|never|eventually|on|at|not)$/i.test(lead[1])) {
     throw new Error(`unknown quantifier "${lead[1]}". Use always, never, eventually, at end or at step N`);
   }
-  let quant = 'end', atStep = null, expr = s;
+  let quant = 'end', atStep = null, expr = s, target = null;
 
   let m;
-  if ((m = s.match(/^(always|never|eventually)\s*:?\s+(.+)$/i))) {
+  if ((m = s.match(/^on\s+average\s*:?\s*(.+)$/i))) {
+    // The exact value follows the last lone '=' (not ==, <=, >= or !=).
+    const eq = m[1].match(/^(.+?)(?<![=<>!])=(?!=)\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)\s*$/i);
+    if (!eq) throw new Error(`"${s}" needs an exact value: on average: <expression> = <number>`);
+    quant = 'average';
+    expr = eq[1];
+    target = Number(eq[2]);
+  } else if ((m = s.match(/^(always|never|eventually)\s*:?\s+(.+)$/i))) {
     quant = m[1].toLowerCase();
     expr = m[2];
   } else if ((m = s.match(/^at\s+end\s*:?\s*(.+)$/i))) {
@@ -89,7 +96,7 @@ function parseAssertion(src) {
   if (typeof validateFormula === 'function' && !validateFormula(expr)) {
     throw new Error(`assertion expression does not parse: ${expr}`);
   }
-  return { quant, atStep, expr, src: s };
+  return { quant, atStep, expr, target, src: s };
 }
 
 // Checks a list of parsed assertions over one run. Call check(engine) at
@@ -117,6 +124,7 @@ class AssertionChecker {
       else if (a.quant === 'eventually' && truthy && !st.met) { st.met = true; st.metStep = step; }
       else if (a.quant === 'step') { st.sawStep = true; st.last = truthy; }
       else if (a.quant === 'end') st.last = truthy;
+      else if (a.quant === 'average') st.value = evalFormula(a.expr, scope);
     }
   }
 
@@ -131,6 +139,11 @@ class AssertionChecker {
           detail: `unknown name ${unknown.join(', ')} (not a node, variable or step)` };
       }
       let pass, detail = '';
+      // One run cannot judge an average: it reports its end value for the batch.
+      if (a.quant === 'average') {
+        return { src: a.src, quant: a.quant, pass: null, failStep: null, value: st.value,
+          detail: 'needs a batch of runs to judge an average' };
+      }
       if (a.quant === 'always' || a.quant === 'never') {
         pass = st.failStep === null;
         if (!pass) detail = `violated at step ${st.failStep}`;
@@ -147,4 +160,37 @@ class AssertionChecker {
       return { src: a.src, quant: a.quant, pass, failStep: st.failStep, detail };
     });
   }
+}
+
+// Judges every 'on average' check over a batch. perRun[r] is the finish() list
+// of run r. The exact value passes when it lies inside the 99.9% interval of
+// the batch mean: Wilson when every run gave 0 or 1 (a share of runs), else
+// mean +/- z*sd/sqrt(n). Expect about 1 false alarm in 1000 correct checks.
+const AVERAGE_Z = 3.2905267;
+function summarizeAverages(parsed, perRun) {
+  const out = [];
+  parsed.forEach((a, i) => {
+    if (a.quant !== 'average') return;
+    const xs = perRun.map(res => res && res[i] && res[i].value).filter(v => typeof v === 'number' && isFinite(v));
+    const n = xs.length;
+    if (!n) { out.push({ src: a.src, target: a.target, n, pass: false, detail: 'no run produced a value' }); return; }
+    const mean = xs.reduce((t, v) => t + v, 0) / n;
+    const wilson = xs.every(v => v === 0 || v === 1);
+    let lo, hi;
+    if (wilson) {
+      const z2 = AVERAGE_Z * AVERAGE_Z, mid = (mean + z2 / (2 * n)) / (1 + z2 / n);
+      const half = (AVERAGE_Z / (1 + z2 / n)) * Math.sqrt(mean * (1 - mean) / n + z2 / (4 * n * n));
+      lo = mid - half; hi = mid + half;
+    } else {
+      const sd = n > 1 ? Math.sqrt(xs.reduce((t, v) => t + (v - mean) ** 2, 0) / (n - 1)) : 0;
+      lo = mean - AVERAGE_Z * sd / Math.sqrt(n); hi = mean + AVERAGE_Z * sd / Math.sqrt(n);
+    }
+    // A tiny tolerance keeps a constant expression equal to its value.
+    const eps = 1e-9 * Math.max(1, Math.abs(a.target));
+    const pass = a.target >= lo - eps && a.target <= hi + eps;
+    const r = (v) => Number(v.toPrecision(6));
+    out.push({ src: a.src, target: a.target, n, mean: r(mean), lo: r(lo), hi: r(hi), wilson, pass,
+      detail: `mean ${r(mean)}, 99.9% interval [${r(lo)}, ${r(hi)}] over ${n} runs` });
+  });
+  return out;
 }

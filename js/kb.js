@@ -794,12 +794,15 @@ const KB_ARTICLES = [
   },
   {
     id: 'econ-assert', category: 'Economy as code', title: 'Design tests (assertions)',
-    keywords: 'test ci check invariant always never eventually at end step regression balance guard rail panel',
+    keywords: 'test ci check invariant always never eventually at end step regression balance guard rail panel average mean expected value confidence interval statistics',
     body: 'Design tests are checks written as a quantifier plus a formula: '
       + '"always gold < 500" must hold at every step, "never wood == 0" is its '
       + 'opposite, "eventually score >= 100" must become true at some step, and '
       + '"at step 25: queue <= 3" or a bare "widgets > 50" (checked at the end) '
-      + 'pin down a moment. Node labels are the identifiers, with spaces turned '
+      + 'pin down a moment. "on average: K = 3" is judged over a batch: it '
+      + 'passes when 3 lies inside the 99.9% interval of K\'s mean at the end '
+      + 'of each run, so a model can be checked against an exact value. '
+      + 'Node labels are the identifiers, with spaces turned '
       + 'into underscores, and diagram variables and step are in scope too. '
       + 'Edit them in the Checks rail panel, where Check once runs them against '
       + 'a fresh isolated run and Check batch verifies every trial of a Monte '

@@ -155,7 +155,9 @@ top bar for run/zoom/file controls.
   that lives happily in git (one line per node/connection; full round‑trip with
   the canvas). See **[docs/ECONOMY_AS_CODE.md](docs/ECONOMY_AS_CODE.md)**.
 - **Design tests (assertions)** — checks like `always gold < 500` or
-  `eventually score >= 100`, run per step (and across Monte Carlo trials).
+  `eventually score >= 100`, run per step (and across Monte Carlo trials),
+  plus `on average: K = 3`, which checks a batch mean against an exact value
+  at 99.9%.
   Edit and run them in the **Checks** rail panel; they save with the diagram
   (`assert` lines in `.econ`), and `cli.js --check` runs the same suite with a
   non‑zero exit on failure — balance regressions become CI failures.
