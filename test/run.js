@@ -427,6 +427,30 @@ test('a random register is drawn once per step, and its dependents see that draw
   eq(mismatch, 0, 'net always equals the K drawn this step');
 });
 
+test('formulas read the step number as step', () => {
+  // Models used a clock source, a pool and a state connection just to know the
+  // step, mostly to keep step 0 (the reset) from rolling.
+  const { d, e } = setup();
+  const r = node(d, NodeType.REGISTER); r.label = 'at'; r.formula = 'step';
+  d.customVars = [{ name: 'v', kind: 'math', formula: 'step * 10', update: 'step', value: 0 }];
+  e.reset();
+  eq(r.value, 0, 'the reset is step 0');
+  const seen = [];
+  for (let i = 0; i < 3; i++) { e.doStep(); seen.push(`${r.value}/${d.variables.v}`); }
+  eq(seen.join(','), '1/10,2/20,3/30', 'registers and per-step variables see the step being run');
+});
+
+test('a name the model defines as step wins over the built-in', () => {
+  const { d, e } = setup();
+  d.params = { step: 5 };
+  const r = node(d, NodeType.REGISTER); r.label = 'at'; r.formula = 'step';
+  e.reset(); e.doStep();
+  eq(r.value, 5, 'the param named step is kept');
+  const { d: d2, e: e2 } = setup();
+  e2.reset(); e2.doStep(); d2.params = { step: 7 }; e2.doStep();
+  eq(JSON.parse(JSON.stringify(d2.variables)).step, 7, 'a step param added later is saved like any other');
+});
+
 test('a self-referencing register advances once per step beside other registers', () => {
   // With a second register present, R = R + 1 was evaluated once per settling
   // pass and climbed 2, 4, 6 instead of 1, 2, 3.

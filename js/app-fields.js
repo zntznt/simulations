@@ -255,7 +255,7 @@ class AppFields {
   // custom variables, named state connections, and register labels. (Mirrors
   // how the engine builds its variable store.)
   _availableVars() {
-    const names = new Set();
+    const names = new Set(['step']);
     for (const k of Object.keys(this.diagram.params || {})) names.add(k);
     for (const v of (this.diagram.customVars || [])) if (v && v.name) names.add(v.name);
     for (const c of this.diagram.connections.values())
