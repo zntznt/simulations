@@ -598,18 +598,58 @@ class SimEngine {
     const d = this.diagram;
     const regs = [...d.nodes.values()].filter(n => n.type === NodeType.REGISTER);
     if (!regs.length) return;
-    // Re-evaluate to a fixpoint so registers that reference other registers'
-    // labels resolve in one tick regardless of node-creation order. Bounded by
-    // the register count (the longest possible dependency chain).
-    for (let pass = 0; pass < regs.length; pass++) {
-      let changed = false;
-      for (const n of regs) {
-        const prev = n.value;
-        this._evalRegister(n, d);
-        if (n.value !== prev) changed = true;
+    // Evaluate in dependency order so a register reads the labels it names
+    // after they are computed this step, whatever the node-creation order.
+    // Each register outside a cycle runs exactly once: a random formula draws
+    // once per step and its dependents see that draw, and a self-reference
+    // (R = R + 1) reads last step's value. Only a cycle of distinct registers
+    // still settles by re-evaluation, bounded by its size.
+    for (const group of this._registerOrder(regs)) {
+      if (group.length === 1) { this._evalRegister(group[0], d); continue; }
+      for (let pass = 0; pass < group.length; pass++) {
+        let changed = false;
+        for (const n of group) {
+          const prev = n.value;
+          this._evalRegister(n, d);
+          if (n.value !== prev) changed = true;
+        }
+        if (!changed) break;
       }
-      if (!changed) break;
     }
+  }
+
+  // Registers grouped into strongly connected components (Tarjan), dependencies
+  // first. Cached on the registers' labels and formulas, which is all it reads.
+  _registerOrder(regs) {
+    const key = regs.map(n => n.id + '\u0001' + n.label + '\u0001' + (n.formula || '')).join('\u0002');
+    if (this._regOrderKey === key) return this._regOrder;
+    const byLabel = new Map();
+    for (const n of regs) if (n.label) byLabel.set(n.label, [...(byLabel.get(n.label) || []), n]);
+    const deps = new Map(regs.map(n => {
+      const f = n.formula && n.formula.trim();
+      const names = f ? unknownFormulaNames(f, []) : [];
+      return [n, names.flatMap(x => byLabel.get(x) || []).filter(m => m !== n)];
+    }));
+    const index = new Map(), low = new Map(), onStack = new Set(), stack = [], out = [];
+    let i = 0;
+    const visit = (v) => {
+      index.set(v, i); low.set(v, i); i++;
+      stack.push(v); onStack.add(v);
+      for (const w of deps.get(v)) {
+        if (!index.has(w)) { visit(w); low.set(v, Math.min(low.get(v), low.get(w))); }
+        else if (onStack.has(w)) low.set(v, Math.min(low.get(v), index.get(w)));
+      }
+      if (low.get(v) === index.get(v)) {
+        const group = [];
+        let w;
+        do { w = stack.pop(); onStack.delete(w); group.push(w); } while (w !== v);
+        out.push(group.reverse());
+      }
+    };
+    for (const n of regs) if (!index.has(n)) visit(n);
+    this._regOrderKey = key;
+    this._regOrder = out;
+    return out;
   }
 
   _evalRegister(n, d) {

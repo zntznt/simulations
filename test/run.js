@@ -414,6 +414,32 @@ test('register chains resolve in one tick regardless of node order', () => {
   eq(rb.value, 10, 'b = a*2 resolved same tick (no lag)');
 });
 
+test('a random register is drawn once per step, and its dependents see that draw', () => {
+  // Registers settled by re-evaluating all of them until nothing changed, so a
+  // random formula re-rolled on every pass and a dependent created before it
+  // kept the previous pass's roll: net = K disagreed with K on ~60% of steps.
+  const { d, e } = setup();
+  const net = node(d, NodeType.REGISTER); net.label = 'net'; net.formula = 'K - 1';
+  const k = node(d, NodeType.REGISTER); k.label = 'K'; k.formula = 'binomial(6, 0.5)';
+  d.seed = 'once';
+  let mismatch = 0;
+  for (let i = 0; i < 200; i++) { e.doStep(); if (net.value !== k.value - 1) mismatch++; }
+  eq(mismatch, 0, 'net always equals the K drawn this step');
+});
+
+test('a self-referencing register advances once per step beside other registers', () => {
+  // With a second register present, R = R + 1 was evaluated once per settling
+  // pass and climbed 2, 4, 6 instead of 1, 2, 3.
+  const { d, e } = setup();
+  const r = node(d, NodeType.REGISTER); r.label = 'R'; r.formula = 'R + 1';
+  const o = node(d, NodeType.REGISTER); o.label = 'other'; o.formula = '7';
+  steps(e, 1);
+  const seen = [];
+  for (let i = 0; i < 4; i++) { const before = r.value; e.doStep(); seen.push(r.value - before); }
+  eq(seen.join(','), '1,1,1,1', 'R rises by one per step');
+  eq(o.value, 7, 'the other register is unaffected');
+});
+
 test('source state value is produced count, never Infinity', () => {
   const { d, e } = setup();
   const s = node(d, NodeType.SOURCE);
@@ -4808,8 +4834,8 @@ console.log('\nLarge-diagram performance');
 test('seeded template traces are bit-identical to the recorded baseline', () => {
   const crypto = require('crypto');
   const want = {
-    _demoF2P: '4e73acac659e4276', _demoCiv: '3aef503c51276317', _demoFactory: 'da61bd6ae6922877',
-    _demoBusinessCycle: 'e878565039ec5088', _demoFoodWeb: '2ea2f9208f0a8988',
+    _demoF2P: '4e73acac659e4276', _demoCiv: '9507e333e40e2858', _demoFactory: 'da61bd6ae6922877',
+    _demoBusinessCycle: '959a50f3e41fc7ea', _demoFoodWeb: '2ea2f9208f0a8988',
     _demoAuction: '9ddfe3c9f5081672', _demoQueue: '9011255c686cdd53',
   };
   for (const [name, digest] of Object.entries(want)) {
