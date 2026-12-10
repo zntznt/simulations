@@ -2514,6 +2514,37 @@ test('gate "all" stops when resources exhausted mid-outputs', () => {
 // ── P2: serialization of new fields ──────────────────────────────────────────
 console.log('\nP2 serialization');
 
+test('.econ nodes without @ are laid out, flow left to right, and fit= groups wrap their members', () => {
+  // A generated model had to invent every coordinate and refit its groups by hand.
+  const src = [
+    'source Mine', 'pool Ore', 'converter Smelt', 'pool Bars', 'register score = "bars * 2"',
+    'pool Fixed @ 40,40',
+    'Mine -> Ore : 2', 'Ore -> Smelt : 1', 'Smelt -> Bars : 1', 'Bars ~> score name=bars',
+    'group "Mining" fit=Mine,Ore', 'group "Making" fit=Smelt,Bars,score',
+    'note "Read me"', 'chart "Bars" tracks=Bars',
+  ].join('\n');
+  const j = dslParse(src);
+  const at = Object.fromEntries(j.nodes.map(n => [n.label, n]));
+  eq(`${at.Fixed.x},${at.Fixed.y}`, '40,40', 'a node with @ keeps its position');
+  for (let i = 0; i < j.nodes.length; i++) for (let k = i + 1; k < j.nodes.length; k++) {
+    const a = j.nodes[i], b = j.nodes[k];
+    assert(Math.hypot(a.x - b.x, a.y - b.y) >= 100, `${a.label} and ${b.label} are apart`);
+  }
+  assert(at.Mine.x < at.Ore.x && at.Smelt.x < at.Bars.x && at.Bars.x < at.score.x, 'each step of the flow sits to the right of the one before');
+  const [mining, making] = j.groups;
+  const holds = (g, n) => n.x - g.x >= 70 && g.x + g.w - n.x >= 70 && n.y - g.y >= 90 && g.y + g.h - n.y >= 70;
+  assert(holds(mining, at.Mine) && holds(mining, at.Ore), `Mining wraps its members: ${JSON.stringify(mining)}`);
+  assert(['Smelt', 'Bars', 'score'].every(l => holds(making, at[l])), `Making wraps its members: ${JSON.stringify(making)}`);
+  assert(mining.x + mining.w <= making.x || making.x + making.w <= mining.x, 'groups do not overlap');
+  assert(!holds(mining, at.Fixed) && !holds(making, at.Fixed), 'placed nodes stay clear of fitted groups');
+  const bottom = Math.max(...j.nodes.map(n => n.y), ...j.groups.map(g => g.y + g.h));
+  assert(j.notes[0].y > bottom && j.charts[0].y > bottom, 'notes and charts without @ go below');
+  assert(/group "Mining" @ -?\d+,-?\d+ \d+x\d+/.test(dslSerialize(j)), 'serializing writes the computed geometry');
+  let threw = false;
+  try { dslParse('pool A\ngroup "G" fit=A,Nope'); } catch { threw = true; }
+  assert(threw, 'fit= names must be nodes');
+});
+
 test('reverse trigger and condRefMode survive JSON round-trip', () => {
   const { d } = setup();
   const a = node(d, NodeType.POOL);

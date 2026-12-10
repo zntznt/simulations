@@ -37,6 +37,7 @@
 //   Forge ~> Mine trigger triggerChance=50
 //
 //   group "Economy" @ 60,40 520x300 color=#4a9eff
+//   group "Mining" fit=Mine,Ore   // no @: laid out around its members
 //   note @ 620,40 160x80 "Balance me"
 //   chart "Gold over time" @ 620,160 240x150 type=area tracks=Gold,Score
 //
@@ -578,7 +579,7 @@ function dslParse(text) {
       const rest = [];
       for (; i < tokens.length; i++) {
         const t = tokens[i];
-        if (t === '@') { const p = (tokens[++i] || '').split(','); el.x = Number(p[0]); el.y = Number(p[1]); continue; }
+        if (t === '@') { const p = (tokens[++i] || '').split(','); el.x = Number(p[0]); el.y = Number(p[1]); el.placed = true; continue; }
         const sz = t.match(/^(-?[\d.]+)x(-?[\d.]+)$/);
         if (sz) { el.w = Number(sz[1]); el.h = Number(sz[2]); continue; }
         rest.push(t);
@@ -588,6 +589,7 @@ function dslParse(text) {
         const a = _econSplitAttr(t);
         if (!a) throw _econErr(`unexpected token ${t}`, lineNo);
         if (head === 'chart' && a.key === 'tracks') { el.tracks = _econSplitList(a.raw); continue; }
+        if (head === 'group' && a.key === 'fit') { el.fit = { refs: _econSplitList(a.raw), lineNo }; continue; }
         if (head === 'chart' && a.key === 'type') { el.chartType = String(_econParseValue(a.raw, lineNo)); continue; }
         el[a.key] = _econParseValue(a.raw, lineNo);
       }
@@ -625,6 +627,9 @@ function dslParse(text) {
     return nd.id;
   };
   nodeOrder.forEach((nd, i) => { nd.id = 'n' + (i + 1); delete nd._ord; });
+  // Nodes written without @ are placed by _econAutoLayout once the model is built.
+  const auto = new Set(nodeOrder.filter(nd => !nd._placed).map(nd => nd.id));
+  nodeOrder.forEach(nd => { delete nd._placed; });
 
   let connSeq = 0;
   for (const { tokens, arrowIdx, lineNo } of pendingConns) {
@@ -651,6 +656,9 @@ function dslParse(text) {
       d.nodeIds = (el.tracks || []).map(r => resolve(r, lineNo));
     }
   }
+  const fits = groups.map((g, i) => (g.fit ? { group: json.groups[i], ids: g.fit.refs.map(r => resolve(r, g.fit.lineNo)) } : null)).filter(Boolean);
+  const loose = [...notes.map((n, i) => (n.placed ? null : json.notes[i])), ...charts.map((c, i) => (c.placed ? null : json.charts[i]))].filter(Boolean);
+  _econAutoLayout(json, auto, fits, loose);
   if (types.length) json.resourceTypes = types;
   if (Object.keys(params).length) json.params = params;
   if (customVars.length) json.customVars = customVars;
@@ -665,6 +673,90 @@ function dslParse(text) {
 // written from _initialResources).
 function _econKnownField(inst, key) {
   return Object.hasOwn(inst, key) || Object.hasOwn(inst, '_' + key);
+}
+
+// Places what an .econ file left unplaced. Nodes without @ are layered so each
+// flows to the right of what feeds it (connections and formula reads), one
+// block per group with fit=, then the rest; the blocks sit right of any placed
+// node. A fit= group then wraps its members with the room a group needs for
+// its title. Notes and charts without @ go in a row below everything.
+const _ECON_LAYOUT = { dx: 200, dy: 130, padTop: 90, padSide: 70, padBottom: 70, gap: 60 };
+function _econAutoLayout(json, auto, fits, loose) {
+  if (!auto.size && !fits.length && !loose.length) return;
+  const L = _ECON_LAYOUT;
+  const byId = new Map(json.nodes.map(n => [n.id, n]));
+  // Who feeds whom: flows and state connections, plus the names a formula reads.
+  const named = new Map();
+  for (const n of json.nodes) if (n.type === 'register' && n.label) named.set(n.label, n.id);
+  for (const c of json.connections) if (c.type === 'state' && (c.variableName || c.label)) named.set(c.variableName || c.label, c.sourceId);
+  const succ = new Map(json.nodes.map(n => [n.id, []]));
+  const link = (a, b) => { if (a && b && a !== b && succ.has(a)) succ.get(a).push(b); };
+  for (const c of json.connections) link(c.sourceId, c.targetId);
+  for (const n of json.nodes) {
+    if (!n.formula) continue;
+    for (const name of unknownFormulaNames(n.formula, [], { prev: false })) link(named.get(name), n.id);
+  }
+  // Blocks: each fit= group's unplaced members, then every other unplaced node.
+  const owner = new Map();
+  fits.forEach((f, i) => f.ids.forEach(id => { if (auto.has(id) && !owner.has(id)) owner.set(id, i); }));
+  const blocks = fits.map((_, i) => json.nodes.filter(n => owner.get(n.id) === i).map(n => n.id));
+  blocks.push(json.nodes.filter(n => auto.has(n.id) && !owner.has(n.id)).map(n => n.id));
+  const placed = json.nodes.filter(n => !auto.has(n.id));
+  let x = placed.length ? Math.max(...placed.map(n => n.x)) + L.dx : 100;
+  const y0 = placed.length ? Math.min(...placed.map(n => n.y)) : 100;
+  for (const ids of blocks) {
+    if (!ids.length) continue;
+    const layers = _econLayers(ids, succ);
+    layers.forEach((layer, li) => layer.forEach((id, k) => {
+      byId.get(id).x = x + L.padSide + li * L.dx;
+      byId.get(id).y = y0 + L.padTop + k * L.dy;
+    }));
+    x += (layers.length - 1) * L.dx + 2 * L.padSide + L.gap;
+  }
+  for (const { group, ids } of fits) {
+    const ms = ids.map(id => byId.get(id));
+    const minX = Math.min(...ms.map(n => n.x)), maxX = Math.max(...ms.map(n => n.x));
+    const minY = Math.min(...ms.map(n => n.y)), maxY = Math.max(...ms.map(n => n.y));
+    Object.assign(group, { x: minX - L.padSide, y: minY - L.padTop, w: maxX - minX + 2 * L.padSide, h: maxY - minY + L.padTop + L.padBottom });
+  }
+  if (loose.length) {
+    const boxes = [...json.nodes.map(n => ({ l: n.x, b: n.y + 60 })), ...(json.groups || []).map(g => ({ l: g.x, b: g.y + g.h })),
+      ...[...(json.notes || []), ...(json.charts || [])].filter(o => !loose.includes(o)).map(o => ({ l: o.x, b: o.y + o.h }))];
+    let lx = boxes.length ? Math.min(...boxes.map(b => b.l)) : 100;
+    const ly = (boxes.length ? Math.max(...boxes.map(b => b.b)) : 0) + L.gap;
+    for (const o of loose) { o.x = lx; o.y = ly; lx += o.w + L.gap; }
+  }
+}
+
+// Longest-path layers over the block's own edges, cycles broken where a DFS
+// meets a node it is still inside; each layer keeps declaration order, then
+// sorts once by the mean position of what feeds it.
+function _econLayers(ids, succ) {
+  const inBlock = new Set(ids), state = new Map(), post = [];
+  const visit = (v) => {
+    state.set(v, 1);
+    for (const w of succ.get(v)) if (inBlock.has(w) && !state.has(w)) visit(w);
+    state.set(v, 2); post.push(v);
+  };
+  for (const v of ids) if (!state.has(v)) visit(v);
+  const topo = post.reverse(), at = new Map(topo.map((v, i) => [v, i]));
+  const depth = new Map(ids.map(v => [v, 0])), preds = new Map(ids.map(v => [v, []]));
+  for (const v of topo) for (const w of succ.get(v)) {
+    if (!inBlock.has(w) || at.get(w) <= at.get(v)) continue;
+    depth.set(w, Math.max(depth.get(w), depth.get(v) + 1));
+    preds.get(w).push(v);
+  }
+  const layers = [];
+  for (const v of ids) (layers[depth.get(v)] = layers[depth.get(v)] || []).push(v);
+  const dense = layers.filter(Boolean), slot = new Map();
+  dense.forEach((layer, li) => {
+    if (li) {
+      const key = v => { const ps = preds.get(v).filter(p => slot.has(p)); return ps.length ? ps.reduce((a, p) => a + slot.get(p), 0) / ps.length : Infinity; };
+      layer.sort((a, b) => { const ka = key(a), kb = key(b); return ka === kb ? 0 : (ka < kb ? -1 : 1); });
+    }
+    layer.forEach((v, k) => slot.set(v, k));
+  });
+  return dense;
 }
 
 function _econParseNodeLine(kind, tokens, lineNo, colorOf) {
@@ -684,6 +776,7 @@ function _econParseNodeLine(kind, tokens, lineNo, colorOf) {
       const p = (tokens[++i] || '').split(',');
       nd.x = Number(p[0]); nd.y = Number(p[1]);
       if (!isFinite(nd.x) || !isFinite(nd.y)) throw _econErr(`bad position after @`, lineNo);
+      nd._placed = true;
       i++;
       continue;
     }
