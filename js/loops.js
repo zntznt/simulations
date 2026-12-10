@@ -58,15 +58,20 @@ function _loopProbeSign(expr, name, vars) {
   const signs = new Set();
   const had = Object.prototype.hasOwnProperty.call(vars, name), was = vars[name];
   try {
-    for (const base of [0.7, 3, 11]) {
-      const at = (v) => {
-        SimRandom.seed('loop-probe');
-        vars[name] = v;
-        return evalFormula(expr, vars);
-      };
-      const d = at(base * 1.07 + 0.4) - at(base);
-      if (d > 1e-9) signs.add(1);
-      else if (d < -1e-9) signs.add(-1);
+    const at = (v) => {
+      SimRandom.seed('loop-probe');
+      vars[name] = v;
+      return evalFormula(expr, vars);
+    };
+    // A small nudge first; if round()/floor() swallows it everywhere, retry
+    // with a wide one so a rounded formula still shows its influence.
+    for (const [mul, add] of [[1.07, 0.4], [2, 2]]) {
+      for (const base of [0.7, 3, 11]) {
+        const d = at(base * mul + add) - at(base);
+        if (d > 1e-9) signs.add(1);
+        else if (d < -1e-9) signs.add(-1);
+      }
+      if (signs.size) break;
     }
   } finally {
     SimRandom.setState(rng);
