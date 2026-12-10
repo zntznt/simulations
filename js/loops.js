@@ -140,6 +140,7 @@ function detectLoops(diagram, opts = {}) {
       raw.push({ from: c.sourceId, to: c.targetId, sign: 1, kind: 'flow', connId: c.id });
       if (c.rateMode === RateMode.FORMULA && c.formula) addFormulaEdges(c.formula, c.targetId, 'rate');
       if (c.weightFormula) addFormulaEdges(c.weightFormula, c.targetId, 'weight');
+      if (c.condEnabled && c.condRefMode === 'formula' && c.condFormula) addFormulaEdges(c.condFormula, c.targetId, 'condition');
       if (c.condEnabled && c.condRefMode === 'variable' && c.condVariable) {
         const from = pub.get(c.condVariable);
         if (from) raw.push({ from, to: c.targetId, sign: _loopOpSign(c.condOperator), kind: 'condition', connId: null, via: 'condition' });

@@ -4857,6 +4857,26 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ok('run N steps: stops exactly on target, survives a speed change, leaves plain Run unlimited');
   else fail('run N steps: ' + JSON.stringify(runN));
 
+  // A formula condition shows its formula field and hides the operator row.
+  const condUi = await page.evaluate(() => {
+    const app = window.app, d = app.diagram;
+    app._clearAll(); app._resetHistory(); app._closeFeature();
+    const s = d.addNode(new MNode(NodeType.SOURCE, 100, 100));
+    const p = d.addNode(new MNode(NodeType.POOL, 300, 100));
+    const c = d.addConnection(new MConnection(s.id, p.id));
+    c.condEnabled = true; c.condRefMode = 'formula'; c.condFormula = 'a + b >= 1';
+    app._onSelect(c.id, 'conn');
+    const panel = document.getElementById('props-content');
+    const inputs = [...panel.querySelectorAll('.cond-details input[type="text"]')];
+    const formula = inputs.find(i => i.value === 'a + b >= 1');
+    const opRow = panel.querySelector('.cond-details .prop-row');
+    const res = { formula: !!formula, opHidden: opRow && opRow.style.display === 'none' };
+    app._clearAll(); app._resetHistory();
+    return res;
+  });
+  if (condUi.formula && condUi.opHidden) ok('conditions: a formula condition edits its formula and hides the operator row');
+  else fail('formula condition panel: ' + JSON.stringify(condUi));
+
   // A long formula or a list of in-scope names must wrap inside the panel. The
   // name chips had no break between them, so the panel scrolled sideways.
   const panelFit = await page.evaluate(() => {

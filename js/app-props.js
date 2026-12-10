@@ -2162,13 +2162,13 @@ class AppProps {
 
           this._conditionRow(panel, 'Condition', conn,
             { enabled: 'condEnabled', op: 'condOperator', val: 'condValue', val2: 'condValue2', lead: 'if source' },
-            (details) => {
+            (details, opRow) => {
               // Compare against: source value OR a named diagram variable
               const refRow = document.createElement('div');
               refRow.className = 'prop-row';
               const rl = document.createElement('label'); rl.textContent = 'Compare';
               const rs = document.createElement('select');
-              for (const [v, t] of [['source', 'Source value'], ['variable', 'Variable']]) {
+              for (const [v, t] of [['source', 'Source value'], ['variable', 'Variable'], ['formula', 'Formula']]) {
                 const o = document.createElement('option');
                 o.value = v; o.textContent = t;
                 if (v === (conn.condRefMode || 'source')) o.selected = true;
@@ -2183,13 +2183,26 @@ class AppProps {
               vi.placeholder = 'variable name';
               vi.addEventListener('input', () => { conn.condVariable = vi.value; });
               varRow.appendChild(vl); varRow.appendChild(vi);
+              // Formula mode: the connection fires while the formula is nonzero,
+              // so the operator row does not apply.
+              const formulaBox = document.createElement('div');
+              this._formulaField(formulaBox, conn.condFormula || '', v => { conn.condFormula = v; this.renderer.render(); },
+                { label: 'Fires while', placeholder: 'e.g. a + b >= 1', showTip: false });
+              const show = (mode) => {
+                varRow.style.display = mode === 'variable' ? '' : 'none';
+                formulaBox.style.display = mode === 'formula' ? '' : 'none';
+                opRow.style.display = mode === 'formula' ? 'none' : '';
+              };
+              show(conn.condRefMode || 'source');
               rs.addEventListener('change', () => {
                 conn.condRefMode = rs.value;
-                varRow.style.display = rs.value === 'variable' ? '' : 'none';
+                show(rs.value);
+                this.renderer.render();
               });
               refRow.appendChild(rl); refRow.appendChild(rs);
               details.appendChild(refRow);
               details.appendChild(varRow);
+              details.appendChild(formulaBox);
             });
         }
       }

@@ -345,11 +345,14 @@ function dslSerialize(json) {
     if (c.interval && c.interval !== 1) { parts.push(`every=${_econNum(c.interval)}`); skip.add('interval'); }
     if (c.chance !== undefined && c.chance !== 100) { parts.push(`${_econNum(c.chance)}%`); skip.add('chance'); }
     if (c.colorFilter) { parts.push(`color=${_econColorRef(c.colorFilter, types)}`); skip.add('colorFilter'); }
-    if (c.condEnabled) {
+    if (c.condEnabled && c.condRefMode === 'formula') {
+      parts.push(`if=${_econQuote(c.condFormula || '0')}`);
+      for (const k of ['condEnabled', 'condOperator', 'condValue', 'condValue2', 'condRefMode', 'condVariable', 'condFormula']) skip.add(k);
+    } else if (c.condEnabled) {
       const ref = (c.condRefMode === 'variable' && c.condVariable) ? c.condVariable : 'self';
       const tail = c.condOperator === 'between' ? `${_econNum(c.condValue)} ${_econNum(c.condValue2 || 0)}` : _econNum(c.condValue);
       parts.push(`if=${_econQuote(`${ref} ${c.condOperator} ${tail}`)}`);
-      for (const k of ['condEnabled', 'condOperator', 'condValue', 'condValue2', 'condRefMode', 'condVariable']) skip.add(k);
+      for (const k of ['condEnabled', 'condOperator', 'condValue', 'condValue2', 'condRefMode', 'condVariable', 'condFormula']) skip.add(k);
     }
     if (c.variableName) { parts.push(`name=${_econAttrValue(c.variableName)}`); skip.add('variableName'); }
     if (c.trigger) { parts.push('trigger'); skip.add('trigger'); }
@@ -796,8 +799,13 @@ function _econParseConnLine(tokens, arrowIdx, lineNo, resolve, colorOf) {
     const raw = a.raw;
     if (a.key === 'if') {
       const s = String(_econParseValue(raw, lineNo));
-      const m = s.match(/^(\S+)\s+(\S+)\s+(-?[\d.]+)(?:\s+(-?[\d.]+))?$/);
-      if (!m) throw _econErr(`if expects "<self|var> <op> <n> [n2]"`, lineNo);
+      const m = s.match(/^(\S+)\s+(>=|<=|==|!=|>|<|between)\s+(-?[\d.]+)(?:\s+(-?[\d.]+))?$/);
+      if (!m) {
+        // Anything else is a formula: the connection fires while it is nonzero.
+        if (!validateFormula(s)) throw _econErr(`if expects "<self|var> <op> <n> [n2]" or a formula, got "${s}"`, lineNo);
+        Object.assign(cd, { condEnabled: true, condRefMode: 'formula', condFormula: s });
+        continue;
+      }
       cd.condEnabled = true;
       cd.condOperator = m[2];
       cd.condValue = Number(m[3]);

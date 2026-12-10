@@ -1612,7 +1612,10 @@ class Renderer {
       if (conn.interval > 1) segs.push({ t: `⏱${conn.interval}`, color: SEG.interval });
       if (conn.chance < 100) segs.push({ t: `${conn.chance}%`, color: SEG.chance });
       if (conn.colorFilter) segs.push({ t: '●', color: conn.colorFilter });
-      if (conn.condEnabled) {
+      if (conn.condEnabled && conn.condRefMode === 'formula') {
+        const f = conn.condFormula || '';
+        segs.push({ t: `if ${f.length > 24 ? f.slice(0, 23) + '…' : f}`, color: SEG.cond });
+      } else if (conn.condEnabled) {
         const ref = conn.condRefMode === 'variable' ? (conn.condVariable || 'var') : 'src';
         const cond = conn.condOperator === 'between'
           ? `if ${ref} in ${Math.min(conn.condValue, conn.condValue2)}..${Math.max(conn.condValue, conn.condValue2)}`

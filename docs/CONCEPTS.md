@@ -99,8 +99,9 @@ Additional per‑connection controls:
 - **Chance %** — fire with probability `chance/100` each time.
 - **Colour / type filter** — only move resources of a given colour (type).
 - **Condition** — compare the **source value** *or* a **named variable** against a
-  threshold with `> >= < <= == !=` or `between` (two thresholds, inclusive); skip the
-  connection when false.
+  threshold with `> >= < <= == !=` or `between` (two thresholds, inclusive), or write a
+  **formula** (`condRefMode: 'formula'`, `condFormula`) that fires the connection while it
+  is nonzero; skip the connection when false.
 
 A resource connection **out of a gate** carries a **weight** (its share of the
 split) instead of a rate. A weight can be a fixed number *or* a **formula** over

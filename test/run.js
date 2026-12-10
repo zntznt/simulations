@@ -2210,6 +2210,35 @@ test('condition over variable blocks flow when variable is too low', () => {
   eq(pool.resources, 0, 'blocked — lvl not set (defaults to 0 < 10)');
 });
 
+test('a condition can be any formula, and fires while it is nonzero', () => {
+  // Conditions took only "var op number", so "a + b >= 1" needed a helper register.
+  const { d, e } = setup();
+  d.params = { a: 0, b: 1 };
+  const src = node(d, NodeType.SOURCE);
+  const pool = node(d, NodeType.POOL);
+  const rc = conn(d, src, pool); rc.rate = 2;
+  rc.condEnabled = true; rc.condRefMode = 'formula'; rc.condFormula = 'a + b >= 1 and step <= 2';
+  steps(e, 4);
+  eq(pool.resources, 4, 'fires on steps 1 and 2 only');
+  const back = new Diagram(); back.loadJSON(JSON.parse(JSON.stringify(d.toJSON())));
+  eq([...back.connections.values()][0].condFormula, 'a + b >= 1 and step <= 2', 'condFormula survives JSON');
+  const used = componentParams([], [{ condRefMode: 'formula', condFormula: 'a * 2 > 1' }], { a: 1, z: 2 });
+  eq(Object.keys(used).join(), 'a', 'a component carries the params its condition reads');
+});
+
+test('if= in .econ takes a formula, and the old "var op n" form is unchanged', () => {
+  const src = 'source S @ 0,0\npool P @ 100,0\nS -> P : 1 if="a + b >= 1"\nS -> P : 2 if="gold < 5"\n';
+  const d = new Diagram(); d.loadJSON(dslParse(src));
+  const [f, old] = [...d.connections.values()];
+  eq(`${f.condRefMode}|${f.condFormula}`, 'formula|a + b >= 1', 'a formula condition');
+  eq(`${old.condRefMode}|${old.condVariable}|${old.condOperator}|${old.condValue}`, 'variable|gold|<|5', 'the old form');
+  const text = dslSerialize(d.toJSON());
+  assert(text.includes('if="a + b >= 1"') && text.includes('if="gold < 5"'), `round-trips: ${text}`);
+  let threw = false;
+  try { dslParse('source S @ 0,0\npool P @ 100,0\nS -> P : 1 if="a +"\n'); } catch { threw = true; }
+  assert(threw, 'an unparseable condition is an error');
+});
+
 // ── P2: diagram params seeded into variables ─────────────────────────────────
 console.log('\nDiagram params');
 
