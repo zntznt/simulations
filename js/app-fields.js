@@ -219,7 +219,7 @@ class AppFields {
     inner.appendChild(val);
     if (val2) inner.appendChild(val2);
     details.appendChild(inner);
-    if (extraFn) extraFn(details);
+    if (extraFn) extraFn(details, inner);
     panel.appendChild(details);
     return chk;
   }

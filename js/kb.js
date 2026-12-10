@@ -233,10 +233,12 @@ const KB_ARTICLES = [
   },
   {
     id: 'conditions', category: 'Logic and control', title: 'Conditions, chance and intervals',
-    keywords: 'condition chance probability interval gate fire compare threshold variable',
+    keywords: 'condition chance probability interval gate fire compare threshold variable formula expression',
     body: 'A connection can gate its own firing in three ways. A condition '
       + 'compares a value (the source’s amount or a named variable) against '
-      + 'a threshold and fires only when the test passes. A chance gives the '
+      + 'a threshold and fires only when the test passes; choose Formula to '
+      + 'write any expression instead, such as a + b >= 1, and the connection '
+      + 'fires while it is nonzero. A chance gives the '
       + 'connection a percentage probability of firing each time, for randomness. '
       + 'An interval fires the connection only every few steps rather than '
       + 'continuously. Combine them to express rules like a 50% chance to spend '

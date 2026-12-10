@@ -1573,7 +1573,9 @@ class SimEngine {
   _connFires(conn, sourceNode) {
     if (conn.interval > 1 && (this.step - 1) % conn.interval !== 0) return false;
     if (conn.chance < 100 && SimRandom.random() * 100 >= conn.chance) return false;
-    if (conn.condEnabled) {
+    if (conn.condEnabled && conn.condRefMode === 'formula') {
+      if (evalFormula(conn.condFormula, this.diagram.variables) === 0) return false;
+    } else if (conn.condEnabled) {
       // Source-value conditions read the tick-start snapshot (variables
       // already lag one step by design). Cascade-fired nodes never get here:
       // their fires are forced, which bypasses _connFires entirely.

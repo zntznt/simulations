@@ -109,7 +109,8 @@ rate clause, then attributes:
 - `every=3` — fire interval; `40%` — chance per firing.
 - `color=Wood` — color filter (also the converter's per-output mint color).
 - `if="self > 5"` / `if="gold >= 2"` / `if="self between 2 8"` — condition on
-  the source's value (`self`) or a named variable.
+  the source's value (`self`) or a named variable. Any other text is a formula,
+  and the connection fires while it is nonzero: `if="a + b >= 1 and step > 3"`.
 - `name=gold` — state connection's variable name.
 - `trigger`, `triggerChance=50`, `triggerEvery=2`, `reverseTrigger`.
 - `act=">= 5"` / `act="between 1 99"` — activator on the target.

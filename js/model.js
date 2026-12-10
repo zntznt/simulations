@@ -834,6 +834,7 @@ class MConnection {
     // value; 'variable' compares a named diagram variable instead.
     this.condRefMode = 'source';
     this.condVariable = '';
+    this.condFormula = '';     // condRefMode 'formula': fires while it is nonzero
 
     // Distribution rate parameters (when rateMode === RateMode.DISTRIBUTION).
     this.distType = 'normal';   // 'normal' | 'uniform' | 'exponential' | 'poisson'
@@ -863,6 +864,7 @@ class MConnection {
       condValue2: this.condValue2 || undefined,
       condRefMode: this.condRefMode !== 'source' ? this.condRefMode : undefined,
       condVariable: this.condVariable || undefined,
+      condFormula: this.condFormula || undefined,
       variableName: this.variableName,
       trigger: this.trigger || undefined,
       triggerChance: this.triggerChance !== 100 ? this.triggerChance : undefined,
@@ -954,7 +956,7 @@ class MChart {
 // ── Components ───────────────────────────────────────────────────────────────
 // Fields of node/connection JSON that name diagram variables: formulas hold
 // expressions, condVariable a bare name.
-const _COMPONENT_FORMULA_FIELDS = ['formula', 'weightFormula', 'modFormula'];
+const _COMPONENT_FORMULA_FIELDS = ['formula', 'weightFormula', 'modFormula', 'condFormula'];
 // An identifier in an expression, skipping member names (Math.round).
 const _IDENT_RE = /(?<![\w$.])[A-Za-z_$][\w$]*/g;
 
