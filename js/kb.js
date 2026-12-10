@@ -79,8 +79,8 @@ const KB_ARTICLES = [
     keywords: 'convert craft refine recipe transform input output exchange multi ingredient',
     body: 'A converter turns one or more resource types into one or more outputs, '
       + 'consuming a fixed amount each conversion. In single-input mode the '
-      + '"Input / conversion" number sets how many aggregate resources are consumed per '
-      + 'batch and every output fires in the converter\'s output color. For crafting '
+      + '"consumes" number sets how many held resources of any color are used per '
+      + 'conversion and every output fires in the converter\'s output color. For crafting '
       + 'recipes that require specific resource types (2 wood and 1 stone to make a '
       + 'building, for example), click "Add multi-ingredient recipe" to switch to recipe '
       + 'mode: define each ingredient with its color and amount, and the converter only '
@@ -105,8 +105,8 @@ const KB_ARTICLES = [
     id: 'node-delay', category: 'Nodes', title: 'Delay',
     keywords: 'wait hold time shift cooldown shipping latency buffer',
     body: 'A delay holds resources for a fixed number of steps and then releases '
-      + 'them, preserving the amount but shifting it later in time. Set the delay '
-      + 'length to control the wait: a delay of three releases each batch three '
+      + 'them, preserving the amount but shifting it later in time. Set Delay steps '
+      + 'to control the wait: a delay of three releases each batch three '
       + 'steps after it arrives. Use a delay to model shipping time, cooldowns, '
       + 'construction or any process that takes a while to pay off. Resources in '
       + 'transit are kept separately for each batch, so amounts that arrive on '
@@ -245,7 +245,8 @@ const KB_ARTICLES = [
   {
     id: 'capacity', category: 'Logic and control', title: 'Capacity',
     keywords: 'capacity limit cap ceiling full maximum storage overflow work-conserving',
-    body: 'Capacity is the most a node can hold. Once a node reaches its capacity, '
+    body: 'Capacity is the most a node can hold, set in the Capacity field of a pool '
+      + 'or converter. Once a node reaches its capacity, '
       + 'it refuses further inflow, and the engine is work-conserving, so resources '
       + 'that cannot fit are offered to other nodes or stay with their source '
       + 'rather than vanishing. Leave capacity unlimited for an open-ended '
@@ -259,9 +260,10 @@ const KB_ARTICLES = [
     keywords: 'push pull demand draw policy all any atomic flow mode direction',
     body: 'Flow direction decides who initiates a transfer. By default a model '
       + 'pushes: the upstream node fires and sends resources downstream. Switch a '
-      + 'node to pull and it reaches upstream instead, drawing in what it needs '
+      + 'pool or drain to pull and it reaches upstream instead, drawing in what it needs '
       + 'each step. Pull comes with a policy: pull-all is atomic and moves nothing '
-      + 'unless every provider can supply its full share, while pull-any takes '
+      + 'unless every provider can supply its full share and the node has room for '
+      + 'all of it, while pull-any takes '
       + 'whatever each provider has available. Pull is the right model for '
       + 'demand-driven systems, where consumers ask for resources rather than '
       + 'waiting to be fed.',
@@ -270,8 +272,8 @@ const KB_ARTICLES = [
     id: 'end-conditions', category: 'Logic and control', title: 'End conditions',
     keywords: 'end goal win lose finish halt stop target operator victory',
     body: 'An end condition halts the whole simulation the moment a node’s '
-      + 'value meets a target you set. Pick a node, choose an operator and a '
-      + 'value, and the run stops as soon as the test passes, for instance when '
+      + 'value meets a target you set. In a node\'s Goal section, choose an operator '
+      + 'and a value, and the run stops as soon as the test passes, for instance when '
       + 'a score reaches 100 or a health pool hits zero. End conditions define '
       + 'what winning, losing or finishing means for your model, and the status '
       + 'bar reports which node ended the run and on what step. In a Monte Carlo '
@@ -313,7 +315,7 @@ const KB_ARTICLES = [
     keywords: 'modifier rate step pulse delta self interest decay compounding factor',
     body: 'A modifier is a state connection that changes a target’s quantity '
       + 'directly, in place, instead of moving resources into it. It has four '
-      + 'modes. Rate, the default, adds factor times the source value each step, '
+      + 'modes, and a new modifier starts in Step mode. Rate adds factor times the source value each step, '
       + 'where factor is a fraction (enter 0.05 for 5%) that models interest, or '
       + 'decay with a negative factor. Step adds a flat amount every step. Pulse '
       + 'adds a flat amount only on steps when the source fires. Delta adds the '
@@ -340,18 +342,20 @@ const KB_ARTICLES = [
     keywords: 'formula expression math function round min max variable register rate',
     body: 'Formulas let you compute values from the rest of the model using '
       + 'ordinary math. Write expressions with the usual operators and functions '
-      + '(addition, multiplication, round, min, max and more), referring to any '
+      + '(addition, multiplication, round, min, max, sqrt, log, trig and '
+      + 'random functions, among others), referring to any '
       + 'variable in scope by name. Registers use formulas to derive a value, '
       + 'connections use them to set a rate and modifiers use them to size a '
       + 'change. The editor lists the variables you can reference and flags an '
-      + 'expression it cannot parse, so you can fix it before running. When the '
-      + 'math library is available, formulas gain its full function set.',
+      + 'expression it cannot parse, or names a variable that does not exist, so you can fix it '
+      + 'before running. Only a fixed set of numeric functions is allowed, and a '
+      + 'formula that cannot be evaluated counts as 0.',
   },
   {
     id: 'params', category: 'Values and formulas', title: 'Diagram parameters',
     keywords: 'parameter constant global tune balance dial setting variable',
-    body: 'Parameters are named constants that belong to the whole model, set once '
-      + 'in the simulation’s properties. Any formula can read a parameter by '
+    body: 'Parameters are named constants that belong to the whole model, defined '
+      + 'in the Parameters panel of the diagram settings rail. Any formula can read a parameter by '
       + 'name, which makes them ideal for the numbers you want to tune in one '
       + 'place, such as a base income, a starting price or a difficulty multiplier. Change '
       + 'a parameter and every formula that uses it updates, so you can balance a '
@@ -360,14 +364,16 @@ const KB_ARTICLES = [
   },
   {
     id: 'custom-vars', category: 'Values and formulas', title: 'Custom variables',
-    keywords: 'custom variable list array lookup table sequence curve index values',
-    body: 'Custom variables let you define your own named values, including lists '
-      + 'of numbers, for formulas to draw on. They are handy for lookup tables and '
-      + 'sequences (a curve of level-up costs, a schedule of payouts, a set of '
-      + 'weights) that would be awkward to wire up as nodes. Reference a variable '
-      + 'by name in any formula, and index into a list when you need a particular '
-      + 'entry. The editor validates a variable’s definition and warns you '
-      + 'when a list is malformed.',
+    keywords: 'custom variable list array interval dice math random gaussian uniform values',
+    body: 'Custom variables are named values that any formula can read, defined in '
+      + 'the Custom variables panel of the diagram settings rail. Each one is one of '
+      + 'four kinds. Interval picks a random number between a min and a max. Array '
+      + 'picks one entry at random from a list of numbers you supply, such as a '
+      + 'set of loot values. Dice rolls notation such as 2d6. Math computes its value '
+      + 'from a formula over the other variables. The random kinds can draw '
+      + 'uniformly or cluster around the middle (gaussian), and every variable '
+      + 'updates either every step or once each time you press Run. Reference a '
+      + 'variable by name in any formula, the same way as a parameter.',
   },
   {
     id: 'time-clocks', category: 'Values and formulas', title: 'Time, clocks and seasons',
@@ -432,8 +438,8 @@ const KB_ARTICLES = [
       + 'ends and the delta between them. Press Clear or Esc to dismiss the '
       + 'comparison. The Y-axis scale control in the header switches between Linear '
       + '(raw values on a shared axis), Log (decade ticks, useful when series differ '
-      + 'by orders of magnitude) and Normalized (each series scaled 0–100%, for shape '
-      + 'comparison). The scrub slider beneath the canvas replays any past step '
+      + 'by orders of magnitude) and Normalized (each series scaled from 0 to 100%, '
+      + 'for shape comparison). The scrub slider beneath the canvas replays any past step '
       + 'without rerunning.',
   },
   {
@@ -445,7 +451,7 @@ const KB_ARTICLES = [
       + 'Parameter sweep varies one diagram parameter across a range and runs a '
       + 'batch for each value, showing the results side by side so you can find '
       + 'the inflection point where the model tips. Sensitivity analysis nudges '
-      + 'every parameter up and down by a small percentage, one at a time, and '
+      + 'every parameter up and down by a set percentage (10% by default), one at a time, and '
       + 'produces a heatmap of elasticities, showing which knobs move which outputs and '
       + 'by how much. Any analysis can be cancelled mid-run. None touch the live '
       + 'diagram; all work on copies.',
@@ -454,7 +460,8 @@ const KB_ARTICLES = [
     id: 'sensitivity', category: 'Running and analysis', title: 'Sensitivity analysis',
     keywords: 'sensitivity elasticity perturb parameter heatmap influence lever which matters tornado',
     body: 'A sensitivity analysis tells you which parameters matter most. It nudges '
-      + 'every parameter up and down by a small percentage, one at a time, then '
+      + 'every parameter up and down by a set percentage (10% by default, up to '
+      + '50%), one at a time, then '
       + 'measures how far each node’s average outcome moves in response. The result '
       + 'is a heatmap of elasticities (the percent change in a node per 1% change '
       + 'in a parameter), so a value near 1 means the two move together in lockstep, '
@@ -480,7 +487,7 @@ const KB_ARTICLES = [
     body: 'A canvas chart is a live graph you place directly on the diagram to '
       + 'watch a node as the model runs, keeping the data next to the system it '
       + 'describes. Drop a chart from the palette, point it at the nodes you want '
-      + 'to track, then run the model to see the line, bars or area fill in. '
+      + 'to track, then run the model to see the line, area, bars or steps fill in. '
       + 'The Phase style plots state space instead of time: the first tracked '
       + 'node is the x axis, the second the y axis, and the run traces a curve '
       + 'that fades from oldest to newest. A closed orbit means the pair cycles '
@@ -508,8 +515,9 @@ const KB_ARTICLES = [
     keywords: 'component subgraph reuse stamp paste copy building block group selection save library',
     body: 'A component is a named building block you save from any selection of '
       + 'nodes and connections, then stamp onto the canvas as many times as you '
-      + 'like. Select the nodes you want to reuse, open the Library, give the '
-      + 'component a name and click Save component. Each time you click Insert, '
+      + 'like. Select the nodes you want to reuse, open the Components tab '
+      + 'of the Library, give the component a name and click Save (or right-click '
+      + 'the selection and choose Save as component). Each time you click Insert, '
       + 'the app places a fresh independent copy (new node IDs, ready to edit) '
       + 'so modifying a placed copy never touches the saved original or any other '
       + 'instance. Components are a fast way to build repeated patterns such as a '
@@ -520,8 +528,8 @@ const KB_ARTICLES = [
     id: 'connecting', category: 'Building diagrams', title: 'Connecting nodes',
     keywords: 'draw connect arrow link wire drag tool R T resource state connection endpoint',
     body: 'To draw a connection, select the resource connection tool by pressing R, '
-      + 'then drag from one node to another. A green highlight appears when the '
-      + 'cursor reaches a valid endpoint; releasing the mouse completes the arrow. '
+      + 'then drag from one node to another. A dashed ring appears around a node '
+      + 'when the cursor can connect to it; releasing the mouse completes the arrow. '
       + 'For a state connection (the dashed kind that carries information rather '
       + 'than resources), press T first, then drag the same way. Once a connection '
       + 'exists, click it to select it and set its rate, mode and other properties '
@@ -549,10 +557,22 @@ const KB_ARTICLES = [
       + 'buttons in the toolbar. Click the zoom level readout to reset to 100%, or '
       + 'press Ctrl+0 to fit the whole diagram in view. Pan by dragging with the '
       + 'middle mouse button, or hold Alt or Space and drag with the left button. '
-      + 'The minimap in the corner shows a scaled-down overview of the whole canvas, '
-      + 'so click or drag inside it to jump to any area. On a touchscreen, pinch '
+      + 'The minimap button in the toolbar toggles a scaled-down overview of the whole '
+      + 'canvas; click or drag inside it to jump to any area. On a touchscreen, pinch '
       + 'with two fingers to zoom and drag with two fingers to pan; a single finger '
       + 'selects and moves elements.',
+  },
+  {
+    id: 'keyboard', category: 'Building diagrams', title: 'Working by keyboard',
+    keywords: 'keyboard only tab shift accessibility screen reader focus f6 enter escape arrow nudge shortcut shift f10 context menu',
+    body: 'Everything on the canvas can be reached without a mouse. With the canvas '
+      + 'focused, Tab steps through nodes, connections, notes, groups and charts, '
+      + 'selecting each, and Shift+Tab steps back. Press Enter or F6 to edit the '
+      + 'selected item\'s properties; Escape or F6 brings you back to the canvas. '
+      + 'With a node tool active, Enter places the node in the middle of the view. '
+      + 'To connect, pick R or T, press Enter on the source node, Tab to the target '
+      + 'and press Enter again. Arrow keys nudge the selection, Delete removes it '
+      + 'and Shift+F10 opens its context menu. Press ? for the full shortcut list.',
   },
   {
     id: 'undo-redo', category: 'Building diagrams', title: 'Undo and redo',
@@ -577,7 +597,7 @@ const KB_ARTICLES = [
       + 'that staggers the start. Use async when parts of the system run at '
       + 'different rates, such as a quarterly income and a daily spending loop, for '
       + 'example. Passive, interactive and starting nodes are unaffected by the '
-      + 'time mode; they still fire only when triggered or clicked.',
+      + 'time mode and keep their usual firing rules.',
   },
 
   // ── Values and formulas (additions) ────────────────────────────────────────
@@ -587,7 +607,7 @@ const KB_ARTICLES = [
     body: 'Named resource types give the colors in your model a label and show '
       + 'per-type holdings in the properties panel, turning an abstract color into '
       + 'a meaningful category like gold, wood or health. Define types in the '
-      + 'Resource Types section of the diagram settings rail; each type maps to one '
+      + 'Resource types panel of the diagram settings rail; each type maps to one '
       + 'color and appears as a row in any node’s property panel, live-updating as '
       + 'the simulation runs. Types do not change how the engine moves or routes '
       + 'resources (that still works by color), but they make the diagram easier '
@@ -601,8 +621,8 @@ const KB_ARTICLES = [
     body: 'A parameter sweep varies one diagram parameter across a range of values '
       + 'and runs a Monte Carlo batch for each value, then shows the results side '
       + 'by side so you can see the effect at a glance. Pick the parameter to vary, '
-      + 'set how many steps to test across the range and define the low and high '
-      + 'ends of the sweep. The output table shows per-node means for every value '
+      + 'set the low and high ends of the range and how many values to test across '
+      + 'it (two to 11). The output table shows per-node means for every value '
       + 'in one column each, making it straightforward to find the inflection point '
       + 'where the model tips from one behavior to another. Like all batch tools, '
       + 'the sweep runs on copies and never touches the live diagram.',
@@ -613,17 +633,17 @@ const KB_ARTICLES = [
     body: 'After a run, the scrub slider beneath the canvas lets you step back '
       + 'through the recorded history without rerunning the simulation. Drag the '
       + 'slider left and the canvas, charts and property readouts all update to '
-      + 'show what the model looked like at that tick. Click Live to jump back to '
-      + 'the end of the run. Scrubbing is read-only, so it does not alter the '
-      + 'simulation state, so you can review any past step and then press Run to '
-      + 'continue forward from where the run finished.',
+      + 'show what the model looked like at that tick. The play button beside it replays '
+      + 'the run, and Back to live jumps to the end. Scrubbing is read-only and '
+      + 'does not alter the simulation state, so you can review any past step and '
+      + 'then press Run to continue forward from where the run finished.',
   },
   {
     id: 'artificial-player', category: 'Running and analysis', title: 'Artificial player',
     keywords: 'artificial player actor bot scripted auto-click rule interval condition stress test interactive',
     body: 'The artificial player is a scripted actor that fires interactive nodes '
       + 'automatically during a run, so you can stress-test a design without '
-      + 'clicking by hand. Add rules in the artificial player panel, where each rule '
+      + 'clicking by hand. Turn on Enabled in the Artificial player panel and add rules, where each rule '
       + 'picks an interactive node and sets when it fires: on a fixed interval or '
       + 'while a named variable meets a condition such as gold being greater than '
       + '100. Multiple rules run in order each step. It is how you simulate a '
@@ -664,8 +684,8 @@ const KB_ARTICLES = [
     id: 'seed', category: 'Running and analysis', title: 'Run seed',
     keywords: 'seed random reproducible deterministic repeat same run rng dice distribution chance lock fixed reproduce replay',
     body: 'A run seed locks the simulation\'s randomness so a run plays out the same '
-      + 'way every time. Set it in the Run section of the Simulation panel, which '
-      + 'shows when nothing is selected. With a seed in place, every stochastic '
+      + 'way every time. Set it in the Run seed field of the Simulation panel, '
+      + 'which shows when nothing is selected. With a seed in place, every stochastic '
       + 'decision (dice rates, distributions, chance percentages, probabilistic '
       + 'gates and random custom variables) draws from a seeded generator, so the '
       + 'same seed reproduces the exact same run, bit for bit. Leave the field blank '
@@ -682,10 +702,10 @@ const KB_ARTICLES = [
     keywords: 'library template starter example diagram load browse manage built-in demo',
     body: 'The Library holds starter templates, reusable components and your saved '
       + 'diagrams. Starter templates are complete, pre-built models you can load '
-      + 'onto the canvas with one click to see a working economy in action, a good '
+      + 'onto the canvas from the Templates tab to see a working economy in action, a good '
       + 'way to learn how a loop is wired before building your own. Your saved '
       + 'diagrams are entries you manage yourself: give the current canvas a name '
-      + 'and click Save diagram to keep it, then Load to restore it later. The '
+      + 'in the Your diagrams tab and click Save to keep it, then Load to restore it later. The '
       + 'Library is reachable from the Library button in the toolbar, or from '
       + 'the menu button when the screen is narrow.',
   },
@@ -695,7 +715,7 @@ const KB_ARTICLES = [
     body: 'The diagram saves to the browser automatically on every change, so '
       + 'closing the tab does not lose your work. On your next visit the app '
       + 'restores your last diagram automatically, so you pick up where you left off. To keep '
-      + 'multiple named diagrams, open the Library and click Save diagram, and each '
+      + 'multiple named diagrams, open the Library, name the diagram and click Save, and each '
       + 'entry is stored independently in the browser and can be loaded, renamed '
       + 'or deleted at any time. Use File → Save as JSON to download the current '
       + 'diagram as a portable file, and File → Open file to bring a saved file '
@@ -714,7 +734,8 @@ const KB_ARTICLES = [
       + 'iframe it copies into your page. It plays on load; delete play from its '
       + 'address to start paused. SVG and PNG options in the File menu export a '
       + 'snapshot of the canvas for use outside the app, and Export as GIF records '
-      + 'the next 60 steps as an animation.',
+      + 'the next 60 steps as an animation. Export data as CSV downloads the recorded '
+      + 'history of the current run, one row per recorded step and one column per node.',
   },
 
   {
@@ -797,7 +818,8 @@ const KB_ARTICLES = [
       + 'fire() for interactive nodes, values() and onStep(), plus seed and '
       + 'parameter overrides. The same file comes out of the command line with '
       + 'node cli.js economy.json --emit economy.module.js. Formulas need '
-      + 'math.js through a global math object. Without it they evaluate to 0.',
+      + 'math.js through a global math object. Without it the module throws an '
+      + 'error the first time it evaluates a formula.',
   },
 ];
 

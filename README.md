@@ -108,8 +108,8 @@ thousands of Monte‑Carlo trials, and share the whole diagram in a URL.
 - **Artificial player** — a scripted actor that fires interactive nodes during a run, on a fixed interval or while a named‑variable condition holds.
 
 ### Editor
-Place / select / move / delete; click‑ or drag‑to‑connect; pan & zoom (wheel +
-fit); undo/redo; marquee multi‑select, shift‑click, copy/paste/duplicate, group
+Place / select / move / delete; click‑ or drag‑to‑connect; pan & zoom (wheel,
+fit, minimap); undo/redo; marquee multi‑select, shift‑click, copy/paste/duplicate, group
 delete; grid snap; optional auto‑revert to the Select tool after placing; touch /
 mobile support (single‑touch gestures, two‑finger pinch‑zoom & pan); an
 accessibility pass (keyboard tool shortcuts, focus outlines, ARIA roles/labels,
@@ -121,7 +121,8 @@ corner handles).
 A far‑right icon rail holds the **diagram‑wide** settings, each opening in the
 properties panel so they're never crammed together: **time mode**,
 **parameters**, **custom variables**, **resource types**, the **artificial
-player**, **scenario branches** (checkpoint / fork / compare), and a live
+player**, **scenario branches** (checkpoint / fork / compare), **design
+tests** (Checks), **feedback loops** (Loops), and a live
 **variable watch** that ticks with the simulation. Clicking
 a rail icon shows that editor in the panel; selecting a node or connection hands
 the panel back to the selection. The left palette stays for tools/nodes and the
@@ -133,7 +134,7 @@ top bar for run/zoom/file controls.
 - **Scenario branching** — checkpoint the simulation mid-run (full state: resources, in-flight queues, variables, history), fork back to it with any tweaks, and run forward again. The previous run is kept automatically as a **ghost branch** — dashed, faded traces overlaid on the timeline chart (same colour = same node across timelines), toggleable from the legend or the Branch rail panel. Reset still returns to the true run start. Session-only — branches aren't saved with the diagram.
 - **Global timeline chart** — every tracked node's value over time, with a legend.
 - **On‑canvas charts** — live charts placed in the diagram itself, tracking chosen nodes (line / area / bars / step), plus a **phase portrait** style that plots one node against another in state space — limit cycles draw themselves as orbits, equilibria as inward spirals.
-- **Monte Carlo / batch runs** — run N isolated simulations for up to M steps and report per‑node distributions (mean / min / p10 / p50 / p90 / max) plus goal reach‑rate and end‑step stats — non‑destructive to the live diagram. Batches run **chunked off the hot path** with live progress, so the UI never freezes.
+- **Monte Carlo / batch runs** — run N isolated simulations for up to M steps and report per‑node distributions (mean / min / p10 / p50 / p90 / max) plus goal reach‑rate and end‑step stats — non‑destructive to the live diagram. Batches run on a pool of **Web Workers** (falling back to time‑boxed chunks in the page) with live progress, so the UI never freezes.
 - **Seeded, reproducible randomness** — set a **run seed** in the Simulation panel to make a live run reproducible, or give a batch its own seed in the Monte Carlo modal; the same seed reproduces the exact same results, bit for bit. Every stochastic decision (dice, distributions, chance %, probabilistic gates, custom variables) draws from the seedable RNG, and the headless CLI's `--seed` flag does the same from the terminal.
 - **Parameter sweeps** — vary one diagram parameter across a range (e.g. 5 values from 0.5× to 1.5×) and compare per‑node means and goal reach‑rates side by side, one column per value. Runs on clones; the live diagram is untouched.
 - **Sensitivity analysis** — perturb every parameter ±10% (configurable) and get a diverging heatmap of each node's **elasticity** (the % change in its mean outcome per 1% change in the parameter), so the knobs that matter most stand out at a glance. The most‑influential parameter is called out, and results export to CSV. Runs on clones with common random numbers, so cells reflect the parameter, not RNG noise.
@@ -215,7 +216,7 @@ node cli.js economy.econ --to-json > economy.json
 
 # emit a standalone, dependency-free JS module of the economy
 node cli.js economy.econ --emit economy.module.js
-node -e "const E=require('./economy.module.js');
+node -e "global.math=require('./vendor/math.min.js'); const E=require('./economy.module.js');
          console.log(E.createEconomy({seed:42}).run(200).values())"
 ```
 
@@ -239,7 +240,9 @@ in **[docs/ECONOMY_AS_CODE.md](docs/ECONOMY_AS_CODE.md)**.
 | `Ctrl/⌘ + Z` | Undo |
 | `Ctrl/⌘ + Shift + Z` / `Ctrl + Y` | Redo |
 | `Ctrl/⌘ + C` / `V` / `D` | Copy / paste / duplicate selection |
+| `Ctrl/⌘ + A` | Select all nodes |
 | `Ctrl/⌘ + 0` | Fit / reset view |
+| Arrow keys | Nudge selection (`Shift` = fine) |
 | `Delete` / `Backspace` | Delete selection |
 | `Esc` | Cancel pending connection / clear selection |
 
@@ -248,7 +251,8 @@ in **[docs/ECONOMY_AS_CODE.md](docs/ECONOMY_AS_CODE.md)**.
 ## Bundled examples
 
 Each is a self-contained systems model with emergent behaviour, shipped with an
-explanatory note and an on-canvas chart. Open the **Library** to load one.
+explanatory note and (all but Barter Economy) an on-canvas chart. Open the
+**Library** to load one.
 
 ### Concept demos — one idea each, easy to read
 
@@ -260,15 +264,15 @@ explanatory note and an on-canvas chart. Open the **Library** to load one.
 
 ### Sprawling demos — full systems at production scale
 
-Each is a large (~30–37 node), multi-subsystem model that exercises nearly every
+Each is a large (29–37 node), multi-subsystem model that exercises nearly every
 engine feature at once, designed by a panel of domain experts and tuned to
 produce rich, non-degenerate dynamics. Open the **Timeline** and press **Run**.
 
 - **F2P Mobile Economy** (32 nodes) — a free-to-play live-ops loop: energy regen → play levels → Gold/XP faucets, a sqrt XP→level curve gating an Elite stage via an activator, a probabilistic gacha gate (70/22/7/1% rarity), a battle pass, a gold→gear crafting sink, and a DAU birth-death process feeding an IAP gem faucet. Faucets and sinks self-balance into limit cycles.
-- **Civilization Empire** (34 nodes) — a 4X economy: logistic population that follows an S-curve up to a food-determined carrying capacity; five yields (food/production/gold/science/culture); buildings as converters; and a Science-accumulation tech tree that trips four activators in sequence (irrigation, drama, banking, university), each compounding a yield. Theaters stay locked until Drama unlocks.
+- **Civilization Empire** (34 nodes) — a 4X economy: logistic population that follows an S-curve up to a food-determined carrying capacity; five yields (food/production/gold/science/culture); buildings as converters; and a Science-accumulation tech tree that unlocks four techs in sequence (irrigation, drama, banking, university): Irrigation lifts food, Drama opens Theaters through an activator, Banking boosts market gold and University boosts science.
 - **Megafactory Line** (35 nodes) — a 4-tier automated factory (extraction → smelting → components → assembly/shipping) with finite ore, belt delays, a serial assembly queue, a probabilistic QC gate and pull-mode dispatch. A deliberately undersized circuit buffer drained by a slow station creates classic capacity back-pressure.
 - **Business Cycle** (31 nodes) — a circular-flow macroeconomy: households↔firms money circulation, a gate splitting income into consume/save/tax, banking with interest and an accelerator, government deficit spending, and countercyclical central-bank stimulus through a policy lag that makes output overshoot — a self-sustaining boom-bust cycle.
-- **Food Web** (29 nodes) — a four-trophic ecosystem: seasonal sunlight and recycled nutrients feed logistic producers; three grazers, two carnivores and an apex predator couple through Lotka-Volterra predation; a decomposer loop closes the nutrient cycle. Prey and predators cycle against each other, and the foxes boom, crash and stay down unless the apex predator hunts less.
+- **Food Web** (29 nodes) — a four-trophic ecosystem: seasonal sunlight and recycled nutrients feed logistic producers; three grazers, two carnivores and an apex predator couple through Lotka-Volterra predation; a decomposer loop closes the nutrient cycle. Prey and predators cycle against each other, and the foxes boom, crash and stay scarce for hundreds of steps; with the apex predator hunting less they rebound twice before fading.
 - **Auction Economy** (37 nodes) — a player-driven MMO virtual economy: three gathering→refining chains (with a Forge delay and a Brew queue), a tier-2 toolsmith, an auction house built on Traders, and scarcity-driven price registers feeding price-elastic demand. Stocks and prices oscillate around a balanced gold faucet/sink loop. Exercises all nine node types.
 
 ---
@@ -287,7 +291,10 @@ no bundler.
 | `js/charts.js` | `Sparkline` and `TimelineChart` (canvas 2D). |
 | `js/kb.js` | Concept‑guide / knowledge‑base article content shown in the in‑app help. |
 | `js/app.js` (+ `js/app-props.js`, `-demos`, `-analysis`, `-fields`, `-library`, `-clipboard`, `-export`) | `App` — one logical class split across prototype‑mixin files: toolbar, properties panel, persistence, examples, import/export, Monte Carlo / sweeps / sensitivity, and clipboard. |
-| `cli.js` | Headless Node runner — simulate a diagram JSON from the terminal (traces, Monte Carlo, seeds, param overrides). |
+| `js/mc-pool.js` (+ `js/workers/mc-worker.js`) | Browser‑only Web Worker pool that runs Monte Carlo batches off the main thread. |
+| `js/dsl.js`, `js/assertions.js`, `js/codegen.js`, `js/loops.js`, `js/attribution.js` | Economy‑as‑code and analysis layer: `.econ` text format, design tests, JS module export, feedback‑loop detection, spike attribution. No DOM. |
+| `js/gif.js` | Animated GIF encoder for the GIF export. No DOM. |
+| `cli.js` | Headless Node runner: simulate a diagram (JSON or `.econ`) from the terminal (traces, Monte Carlo, seeds, param overrides, assertions, loops, attribution, format conversion, module export). |
 | `css/style.css` | All styling. |
 | `vendor/math.min.js` | Vendored [math.js](https://mathjs.org/) bundle — the formula evaluator. |
 | `index.html` | Markup + script includes. |
@@ -331,7 +338,7 @@ npm run smoke
 # override the URL with SMOKE_URL if needed
 ```
 
-Both suites run automatically on every push and pull request via GitHub Actions
+Both suites run automatically on every push to `main` and every pull request via GitHub Actions
 (`.github/workflows/tests.yml`); the badge at the top of this file reflects the
 latest run. (`test/export.js` is a manual‑run export check, not part of CI.)
 

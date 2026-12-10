@@ -905,8 +905,9 @@ class AppDemos {
   // the apex; a decomposer loop returns dead biomass to nutrients. Predation is
   // Lotka-Volterra formula rates; growth/death are register+modifier pairs. With
   // no goal set, the populations cycle against each other. Foxes are deliberately
-  // left over-exploiting: they boom, crash the rabbit base, and cannot recover,
-  // which is a real dynamic of this coupling rather than a mistuned constant.
+  // left over-exploiting: they boom, crash the rabbit base, and stay near 1 until
+  // a weak return after step ~737 (apex 0.002: rebounds at 103 and 167, then
+  // fade). A real dynamic of this coupling rather than a mistuned constant.
   // Measured: even at 3x the birth rate and a quarter of the death rate they
   // still peak (167) and collapse to 1.
   _demoFoodWeb() {
@@ -1151,11 +1152,11 @@ class AppDemos {
     // ───── notes ─────
     b.note(40, 40, 540, 84,
       'What to watch: no goal is set, yet the populations cycle, each predator peaking just ' +
-      'after its prey. Foxes boom on plentiful Rabbits, eat their prey base out and crash ' +
-      'to a level their births cannot climb back from. Press Run.');
+      'after its prey. Foxes boom on plentiful Rabbits, eat their prey base out and crash, ' +
+      'then stay scarce for hundreds of steps. Press Run.');
     b.note(40, 820, 280, 100,
       'Every death drops into Detritus, and Decomposers turn it back into Nutrients. ' +
-      'Try apex at 0.002 in Params: with Hawks hunting less, the Foxes keep coming back.');
+      'Try apex at 0.002 in Params: with Hawks hunting less, the Foxes rebound twice before fading.');
     this.renderer.render();
   }
 
