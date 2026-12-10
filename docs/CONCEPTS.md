@@ -229,9 +229,12 @@ The shared store is rebuilt each tick: first seeded from the diagram's **paramet
 every state connection's published **variable**, then by every **register** value
 (published under the register's label if it's a valid identifier).
 
-Registers are evaluated to a **fixpoint** (bounded by the register count) so a
-register that references another register's label resolves correctly in a single
-tick, regardless of creation order.
+Registers are evaluated in **dependency order**, so a register that references
+another register's label resolves correctly in a single tick, regardless of creation
+order. Each register outside a cycle is evaluated **once per step**: a random formula
+(`binomial(n, s / 6)`) draws once, and every register that reads it sees that draw.
+Only registers that reference each other in a cycle settle by re-evaluation, bounded
+by the cycle's size.
 
 **One‑step lag.** Variables are committed at the *end* of a tick, so a **rate
 formula**, and any **condition that references a named variable**, reads the value
@@ -243,10 +246,9 @@ so `if="self >= 3"` and `if="p >= 3"` (with `p` published from that same node) s
 on the same step.
 
 **Computing vs. accumulating.** A register is **recomputed from its formula every
-tick** — it holds an *instantaneous* value, not a running total. Don't reference a
-register's own label in its formula: the label does resolve to the last value, but
-the register is re‑evaluated on every fixpoint pass, so `R + 1` grows by a different
-amount per step depending on how many registers the diagram has. To **accumulate or
+tick** — it holds an *instantaneous* value, not a running total. A register that
+references its own label reads last step's value, so `R + 1` counts steps, but a
+pool shows the running total on the canvas and in charts. To **accumulate or
 compound** a value over time (a cumulative
 total, an inflation index, a savings balance), use a **pool with a self‑modifier**
 instead: the pool carries the value forward and the self‑modifier grows or decays it
