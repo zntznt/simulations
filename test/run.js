@@ -451,6 +451,33 @@ test('a name the model defines as step wins over the built-in', () => {
   eq(JSON.parse(JSON.stringify(d2.variables)).step, 7, 'a step param added later is saved like any other');
 });
 
+test('prev(x) reads last step\'s value, with a default before the first step', () => {
+  // Models read last step's value through a math variable sampled before the
+  // registers (var prevB = math(Bravery)), an ordering trick nothing named.
+  const { d, e } = setup();
+  const x = node(d, NodeType.REGISTER); x.label = 'x'; x.formula = 'step * 10';
+  const p = node(d, NodeType.REGISTER); p.label = 'p'; p.formula = 'prev(x, -1)';
+  const p0 = node(d, NodeType.REGISTER); p0.label = 'p0'; p0.formula = 'prev(x)';
+  e.reset();
+  eq(`${p.value}/${p0.value}`, '-1/0', 'before the first step: the default, else 0');
+  const seen = [];
+  for (let i = 0; i < 3; i++) { e.doStep(); seen.push(p.value); }
+  eq(seen.join(','), '0,10,20', 'each step sees x as the previous step left it');
+  eq(validateFormula('prev(x + 1)'), false, 'prev takes a name');
+  eq(validateFormula('prev(x, 3)'), true, 'and an optional default');
+  eq(unknownFormulaNames('prev(typo)', ['x']).join(), 'typo', 'a misspelled name is reported');
+});
+
+test('prev(x) does not order registers, so a pair can read each other a step late', () => {
+  const { d, e } = setup();
+  const a = node(d, NodeType.REGISTER); a.label = 'a'; a.formula = 'prev(b, 1) + 1';
+  const b = node(d, NodeType.REGISTER); b.label = 'b'; b.formula = 'a * 2';
+  e.reset();
+  const seen = [];
+  for (let i = 0; i < 3; i++) { e.doStep(); seen.push(`${a.value}/${b.value}`); }
+  eq(seen.join(','), '5/10,11/22,23/46', 'b uses this step\'s a; a uses last step\'s b');
+});
+
 test('a self-referencing register advances once per step beside other registers', () => {
   // With a second register present, R = R + 1 was evaluated once per settling
   // pass and climbed 2, 4, 6 instead of 1, 2, 3.
