@@ -255,7 +255,7 @@ class AppFields {
   // custom variables, named state connections, and register labels. (Mirrors
   // how the engine builds its variable store.)
   _availableVars() {
-    const names = new Set(['step']);
+    const names = new Set();
     for (const k of Object.keys(this.diagram.params || {})) names.add(k);
     for (const v of (this.diagram.customVars || [])) if (v && v.name) names.add(v.name);
     for (const c of this.diagram.connections.values())
@@ -279,7 +279,8 @@ class AppFields {
     unknown.id = this._uid();
     const check = v => {
       inp.classList.toggle('invalid', isBad(v));
-      const names = unknownFormulaNames(v, vars);
+      // step is built in: never undefined, but not listed as a model name.
+      const names = unknownFormulaNames(v, ['step', ...vars]);
       // The red outline and the message were visual only.
       if (isBad(v) || names.length) inp.setAttribute('aria-invalid', 'true');
       else inp.removeAttribute('aria-invalid');
