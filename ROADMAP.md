@@ -454,6 +454,29 @@ Ten findings, all fixed (PR #103):
       slider have spoken names, and the drag-to-compare tip skips keyboard
       users.
 
+## ✅ Ninth pass: the examples
+
+Every Library template was reviewed on the live site for layout, copy and
+behavior. A new layout lint (`test/layout-lint.js`, run by the smoke test and
+by `node test/lint-examples.js`) measures the rendered canvas; it found 165
+problems across the 11 templates, and the smallest fit zoom was 0.34.
+
+- [x] **Zero layout problems in all 11 templates**, and every one fits at a
+      readable zoom (0.55 or more, was as low as 0.34). Large templates use a
+      2x2 or row-per-chain grid with one reading direction.
+- [x] **Notes are short and sized to their text**: what to watch, then
+      something to try. `b.note(x, y, w, 0, text)` sizes a note automatically.
+- [x] **Charts tell one story each**: running totals no longer share an axis
+      with small levels, and titles say what to look for.
+- [x] **Label pills draw above the moving balls**, so a running diagram keeps
+      its rates and names readable.
+- [x] **The Library groups templates** into "Start here" and "Full economies",
+      with a one-line description and the building blocks each one shows.
+- [x] **Templates do what they say**: Business Cycle now sustains its cycle
+      (cbCap 120 to 200; at 120 the swings faded by step 250), Civilization's
+      granaries feed food as wired, and the notes for Food Web and Civilization
+      describe what actually happens.
+
 ## ✅ Sensitivity analysis
 
 - [x] **Parameter sensitivity heatmap.** From the Monte Carlo modal, "Run

@@ -368,7 +368,7 @@ class App {
     const node = label => nodes.find(n => n.label === label);
     const conn = (from, to) => conns.find(c => c.sourceId === node(from).id && c.targetId === node(to).id);
     const code = s => `<code>${this._esc(String(s))}</code>`;
-    const list = a => `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`;
+    const list = a => a.length < 2 ? String(a[0] ?? '') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`;
     // ids[0] is selected, which puts its settings in the panel beside it.
     const card = (ids, type, text) => ({
       target: ids.map(id => `[data-id="${id}"]`).concat('#props-panel').join(', '),
@@ -382,7 +382,9 @@ class App {
     const drops = conns.filter(c => c.sourceId === gate.id);
     const level = node('level');
     const unlock = conns.find(c => c.sourceId === level.id && c.activator);
-    const chart = [...d.charts.values()].find(c => c.label === 'Energy · Gold · XP');
+    // The chart with the most series, found by shape rather than by title so a
+    // retitled template chart can't break the card.
+    const chart = [...d.charts.values()].reduce((m, c) => (c.nodeIds.length > (m?.nodeIds.length ?? -1) ? c : m), null);
     const tracked = chart.nodeIds.map(id => d.nodes.get(id).label);
     return [
       card([faucet.id, faucet.sourceId, faucet.targetId], 'conn', `A real free-to-play economy. This faucet's rate isn't a number, it's a <b>formula</b>: ${code(faucet.formula)}. That name is a <b>parameter</b>, currently ${code(d.params[faucet.formula])}, so changing it once retunes everything that reads it.`),

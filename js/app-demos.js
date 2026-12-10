@@ -748,9 +748,8 @@ class AppDemos {
   // government spends, and a central bank injects countercyclical stimulus
   // through a 6-step policy lag. The lag makes output overshoot, an inflation
   // tax cools it, and "animal spirits" Poisson shocks keep it noisy. Measured
-  // (seeds 1-3): GDP swings 45-290 early, the swings fade by about step 250,
-  // and GDP settles near 122, below the 175 target, with QE pinned at cbCap.
-  // At cbCap=200 the cycle does not fade (GDP keeps swinging 44-300).
+  // (seeds 1-3, 500 steps): GDP keeps swinging about 43-300. With cbCap at
+  // 120 the swings faded by step 250 and GDP sat near 122, so the cap is 200.
   _demoBusinessCycle() {
     const b = this._demo();
     b.d.params = {
@@ -760,7 +759,7 @@ class AppDemos {
       accel: 1.6,                 // accelerator: extra lending when output is below target
       gTarget: 175,               // central-bank output target (potential GDP)
       govProp: 0.55,              // fraction of the treasury spent each step
-      cbGain: 3.0, cbCap: 120,    // monetary stimulus = gain*gap, hard-capped
+      cbGain: 3.0, cbCap: 200,    // monetary stimulus = gain*gap, hard-capped
       inflThresh: 1020, inflCap: 120, inflGain: 0.6,  // inflation tax (overheating leak)
       exportBase: 12, importProp: 0.06,               // foreign sector
     };
@@ -889,9 +888,9 @@ class AppDemos {
     // the cycle chart over Government, where the stimulus lives.
     b.note(80, 80, 360, 114,
       'What to watch: GDP booms and busts because QE reaches households 6 steps '+
-      'late, so it lands after the economy has already turned. The swings fade '+
-      'over about 250 steps and GDP settles below target. Try cbCap = 200 in '+
-      'Params and the cycle keeps going.');
+      'late, so it lands after the economy has already turned. Try cbCap = 120 '+
+      'in Params: with less stimulus the swings fade and GDP settles below '+
+      'target.');
     b.chart(880, 80, 560, 200, 'GDP swings while late stimulus lands', [gdp.id, stimulus.id]);
     b.note(460, 80, 380, 99,
       'Circular flow: household income splits into consumption, saving and '+

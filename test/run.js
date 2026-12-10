@@ -4773,7 +4773,7 @@ test('seeded template traces are bit-identical to the recorded baseline', () => 
   const crypto = require('crypto');
   const want = {
     _demoF2P: '4e73acac659e4276', _demoCiv: '3aef503c51276317', _demoFactory: 'da61bd6ae6922877',
-    _demoBusinessCycle: 'a3e13dbaf512823b', _demoFoodWeb: '2ea2f9208f0a8988',
+    _demoBusinessCycle: 'e878565039ec5088', _demoFoodWeb: '2ea2f9208f0a8988',
     _demoAuction: '9ddfe3c9f5081672', _demoQueue: '9011255c686cdd53',
   };
   for (const [name, digest] of Object.entries(want)) {
