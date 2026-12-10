@@ -14,17 +14,19 @@ class AppLibrary {
     // Starter templates live in the Library now (no separate dropdown). Each
     // entry builds a sample diagram via its existing loader.
     this._templates = [
-      { name: 'Predator & Prey', desc: 'Two populations lock into a self-sustaining oscillation, a stable limit cycle.', load: () => this._demoEcosystem() },
-      { name: 'Epidemic (SIR)', desc: 'The outbreak curve: infections peak as Rₑ falls through 1, then fade.', load: () => this._demoEpidemic() },
-      { name: 'Supply Chain', desc: 'A 2:1 smelter and a shipping delay produce pipeline latency, then steady output.', load: () => this._demoSupplyChain() },
-      { name: 'Barter Economy', desc: 'Two towns swap grain for timber through a Trader; watch the colors mix.', load: () => this._demoTradeNetwork() },
-      { name: 'Service Desk', desc: 'A single-server queue with random arrivals. The line builds and clears.', load: () => this._demoQueue() },
-      { name: 'F2P Mobile Economy', desc: 'A sprawling free-to-play live-ops loop: energy→levels→Gold/XP, a sqrt level curve gating Elite content, a probabilistic gacha gate, and a DAU/IAP economy.', load: () => this._demoF2P() },
-      { name: 'Civilization Empire', desc: 'A 4X economy in one diagram: logistic population, five yields, building converters, and a Science-gated tech tree (irrigation, drama, banking, university).', load: () => this._demoCiv() },
-      { name: 'Megafactory Line', desc: 'A 4-tier auto-factory: ore → smelting → components → widgets. A tiny circuit buffer and a slow assembly station back the line up. Watch the bottleneck.', load: () => this._demoFactory() },
-      { name: 'Business Cycle', desc: 'A full circular-flow macroeconomy with households, firms, banks, government and a central bank. Countercyclical stimulus through a policy lag drives a boom-bust cycle.', load: () => this._demoBusinessCycle() },
-      { name: 'Food Web', desc: 'A four-trophic ecosystem: producers, grazers, carnivores, an apex predator and a nutrient-recycling loop. Populations cycle against each other, and a predator that over-hunts its prey can collapse without recovering.', load: () => this._demoFoodWeb() },
-      { name: 'Auction Economy', desc: 'A player-driven MMO economy: gather, refine and craft goods, then watch the auction house prices and stocks oscillate as supply meets price-elastic demand.', load: () => this._demoAuction() },
+      // tier: 'start' templates teach one idea in a handful of nodes; 'full'
+      // ones are whole economies. `shows` names the building blocks on display.
+      { tier: 'start', name: 'Predator & Prey', desc: 'Two populations settle into a steady cycle, with no target set.', shows: 'Registers, modifiers, phase chart', load: () => this._demoEcosystem() },
+      { tier: 'start', name: 'Epidemic (SIR)', desc: 'Infections peak as Rₑ falls through 1, then fade.', shows: 'Formula rates, end condition', load: () => this._demoEpidemic() },
+      { tier: 'start', name: 'Supply Chain', desc: 'A 2:1 smelter and a shipping delay: a slow start, then steady output.', shows: 'Converter, delay', load: () => this._demoSupplyChain() },
+      { tier: 'start', name: 'Barter Economy', desc: 'Two towns swap grain for timber through a trader. Watch the colors mix.', shows: 'Trader, color filters', load: () => this._demoTradeNetwork() },
+      { tier: 'start', name: 'Service Desk', desc: 'Random arrivals at a single server. The line builds and clears.', shows: 'Queue, random arrivals', load: () => this._demoQueue() },
+      { tier: 'full', name: 'F2P Mobile Economy', desc: 'Energy, levels, a gacha and a player base in one live-ops loop.', shows: 'Probabilistic gate, activators, AI player', load: () => this._demoF2P() },
+      { tier: 'full', name: 'Civilization Empire', desc: 'A 4X empire: population, five yields, buildings and a tech tree.', shows: 'Logistic growth, converters, unlocks', load: () => this._demoCiv() },
+      { tier: 'full', name: 'Megafactory Line', desc: 'A four-tier factory where one slow station backs up the whole line.', shows: 'Converters, buffers, a bottleneck', load: () => this._demoFactory() },
+      { tier: 'full', name: 'Business Cycle', desc: 'Households, firms, banks and a central bank drive a boom and bust.', shows: 'Circular flow, policy lag', load: () => this._demoBusinessCycle() },
+      { tier: 'full', name: 'Food Web', desc: 'Four levels of predators and prey, with nutrients recycled to the plants.', shows: 'Interlocking cycles, collapse', load: () => this._demoFoodWeb() },
+      { tier: 'full', name: 'Auction Economy', desc: 'An MMO auction house where prices and stocks swing as supply meets demand.', shows: 'Price formulas, crafting chain', load: () => this._demoAuction() },
     ];
 
     document.getElementById('btn-library').addEventListener('click', () => this._openLibrary());
@@ -289,12 +291,19 @@ class AppLibrary {
   _renderTemplates() {
     const el = document.getElementById('lib-templates');
     el.innerHTML = '';
-    for (const t of this._templates) {
+    const tiers = [['start', 'Start here: one idea each'], ['full', 'Full economies']];
+    for (const [tier, title] of tiers) {
+    const head = document.createElement('div');
+    head.className = 'lib-subhead';
+    head.textContent = title;
+    el.appendChild(head);
+    for (const t of this._templates.filter(x => x.tier === tier)) {
       const row = document.createElement('div');
       row.className = 'lib-row';
       const info = document.createElement('div');
       info.className = 'lib-info';
-      info.innerHTML = `<b>${this._esc(t.name)}</b><span class="lib-desc">${this._esc(t.desc)}</span>`;
+      info.innerHTML = `<b>${this._esc(t.name)}</b><span class="lib-desc">${this._esc(t.desc)}</span>`
+        + `<span class="lib-shows">${this._esc(t.shows)}</span>`;
       const loadBtn = document.createElement('button');
       loadBtn.textContent = 'Load';
       loadBtn.setAttribute('aria-label', `Load ${t.name}`);
@@ -303,6 +312,7 @@ class AppLibrary {
       row.appendChild(info);
       row.appendChild(loadBtn);
       el.appendChild(row);
+    }
     }
   }
 
