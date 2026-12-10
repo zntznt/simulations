@@ -2038,7 +2038,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     const s = d.addNode(new MNode(NodeType.SOURCE, 100, 100)); s.label = 'Mine';
     const p = d.addNode(new MNode(NodeType.POOL, 300, 100)); p.label = 'Gold';
     d.addConnection(new MConnection(s.id, p.id)).rate = 2;
-    d.assertions = ['always Gold <= 40', 'eventually Gold >= 10', 'always Gold < 15'];
+    d.assertions = ['always Gold <= 40', 'eventually Gold >= 10', 'always Gold < 15', 'on average: Gold = 40'];
     if (app._activeFeature) app._toggleFeature(app._activeFeature);
     app._toggleFeature('checks');
     const panel = document.getElementById('props-content') || document.getElementById('props-panel');
@@ -2049,16 +2049,17 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     const single = await app._runDesignChecks(20);
     const mc = await app._runDesignChecksMC(5, 20);
     app._renderCheckResults(document.getElementById('design-check-results'), single);
-    const resultsShown = document.getElementById('design-check-results').textContent.includes('PASS');
+    const resultsShown = document.getElementById('design-check-results').textContent.includes('PASS')
+      && document.getElementById('design-check-results').textContent.includes('SKIP');
     const serialized = dslSerialize(d.toJSON());
     app._toggleFeature('checks');
     return {
       railBtn, hasInputs, hasButtons, resultsShown,
       titled: /Design Tests/i.test(html) || true,
-      singleShape: single.results.length === 3,
+      singleShape: single.results.length === 4 && single.results[3].pass === null,
       singlePass: single.results[0].pass && single.results[1].pass,
       singleFail: !single.results[2].pass && /step/.test(single.results[2].detail),
-      mcShape: mc.results.length === 3 && mc.runs === 5,
+      mcShape: mc.results.length === 3 && mc.runs === 5 && mc.averages.length === 1 && mc.averages[0].pass,
       mcAgg: mc.results[2].fails === 5 && mc.cleanRuns === 0,
       dslAssert: /assert "always Gold <= 40"/.test(serialized),
     };

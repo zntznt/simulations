@@ -17,7 +17,9 @@
 //                      "always gold < 500", "eventually score >= 100",
 //                      "at step 25: queue <= 3", "widgets > 50" (= at end).
 //                      With --runs>1 every trial is checked. Exit code 2 when
-//                      assertions fail.
+//                      assertions fail. "on average: K = 3" needs --runs: it
+//                      passes when 3 lies in the 99.9% interval of K's batch
+//                      mean at the end of each run (Wilson for a 0/1 value).
 //   --assert-file F    read assertions from a file (one per line, // comments)
 //   --check            also run the assertions saved in the diagram itself
 //                      (the Checks rail panel in the app; `assert` lines in
@@ -68,7 +70,7 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'loops.js'), 'utf8') + '\n' +
     fs.readFileSync(path.join(base, 'attribution.js'), 'utf8') + '\n' +
     'return { NodeType, Diagram, SimEngine, SimRandom, dslSerialize, dslParse,' +
-    ' parseAssertion, AssertionChecker, buildEconomyModule, detectLoops, attributeChange };';
+    ' parseAssertion, AssertionChecker, summarizeAverages, buildEconomyModule, detectLoops, attributeChange };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
@@ -153,7 +155,7 @@ function csvCell(s) {
 const opts = parseArgs(process.argv.slice(2));
 const {
   NodeType, Diagram, SimEngine, SimRandom,
-  dslSerialize, dslParse, parseAssertion, AssertionChecker, buildEconomyModule, detectLoops, attributeChange,
+  dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, buildEconomyModule, detectLoops, attributeChange,
 } = loadEngine();
 
 // ── Load the diagram: JSON, or .econ text ───────────────────────────────────
@@ -235,11 +237,15 @@ const passMark = (pass) => process.stderr.isTTY
 function reportAssertions(results) {
   let failed = 0;
   for (const r of results) {
+    // An average check needs a batch; one run only skips it.
+    if (r.pass === null) { process.stderr.write(`assert  SKIP  ${r.src} (needs --runs)\n`); continue; }
     const mark = passMark(r.pass);
     process.stderr.write(`assert  ${mark}  ${r.src}${r.detail && !r.pass ? ` (${r.detail})` : ''}\n`);
     if (!r.pass) failed++;
   }
-  process.stderr.write(`${results.length} assertion${results.length === 1 ? '' : 's'}: ${results.length - failed} passed, ${failed} failed\n`);
+  const skipped = results.filter(r => r.pass === null).length;
+  process.stderr.write(`${results.length} assertion${results.length === 1 ? '' : 's'}: ${results.length - failed - skipped} passed, ${failed} failed`
+    + (skipped ? `, ${skipped} skipped` : '') + '\n');
   return failed;
 }
 
@@ -358,6 +364,7 @@ if (opts.runs === 1) {
       const results = runResults[r] || [];
       let clean = true;
       results.forEach((res2, i) => {
+        if (res2.pass === null) return;
         if (!res2.pass) {
           clean = false;
           failCounts[i]++;
@@ -367,14 +374,19 @@ if (opts.runs === 1) {
       if (clean) cleanRuns++;
     }
     for (let i = 0; i < parsedAsserts.length; i++) {
+      if (parsedAsserts[i].quant === 'average') continue;
       const fails = failCounts[i];
       const mark = passMark(fails === 0);
       const where = fails > 0 ? ` (${fails}/${opts.runs} runs, first: run ${firstFail[i].run}, ${firstFail[i].detail})` : '';
       process.stderr.write(`assert  ${mark}  ${parsedAsserts[i].src}${where}\n`);
     }
+    const averages = summarizeAverages(parsedAsserts, runResults);
+    for (const a of averages) process.stderr.write(`assert  ${passMark(a.pass)}  ${a.src} (${a.detail})\n`);
     const rate = (cleanRuns / opts.runs) * 100;
-    const ok = rate >= opts.passRate;
-    process.stderr.write(`${cleanRuns}/${opts.runs} runs passed every assertion (${rate.toFixed(1)}%, required ${opts.passRate}%)\n`);
+    const ok = rate >= opts.passRate && averages.every(a => a.pass);
+    if (parsedAsserts.some(a => a.quant !== 'average')) {
+      process.stderr.write(`${cleanRuns}/${opts.runs} runs passed every assertion (${rate.toFixed(1)}%, required ${opts.passRate}%)\n`);
+    }
     if (!ok) process.exit(2);
   }
 }

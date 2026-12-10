@@ -35,7 +35,7 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
     ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, SimRandom, componentParams,' +
-    ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, buildEconomyModule, detectLoops, attributeChange, encodeGIF };';
+    ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
@@ -44,7 +44,7 @@ const API = loadEngine();
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
   MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, SimRandom, componentParams,
-  dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, buildEconomyModule, detectLoops, attributeChange, encodeGIF,
+  dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF,
 } = API;
 
 // A fresh Diagram built by one of the app's demo builders (e.g. '_demoCiv').
@@ -4011,6 +4011,34 @@ test('parseAssertion understands every quantifier form', () => {
   let threw = false;
   try { parseAssertion('always +++'); } catch { threw = true; }
   assert(threw, 'rejects an unparseable expression');
+});
+
+test('on average: checks a batch mean against an exact value at 99.9%', () => {
+  const a = parseAssertion('on average: K = 3');
+  eq(`${a.quant} ${a.expr} ${a.target}`, 'average K 3', 'parses the expression and the exact value');
+  let threw = false;
+  try { parseAssertion('on average: K'); } catch { threw = true; }
+  assert(threw, 'an average check needs "= value"');
+
+  const batch = (src, runs) => {
+    const { d, e } = setup();
+    const k = node(d, NodeType.REGISTER); k.label = 'K'; k.formula = 'binomial(10, 0.3)';
+    const parsed = [parseAssertion(src)];
+    const checkers = new Map(), perRun = [];
+    e.runMonteCarlo(runs, 1, { seed: 'avg',
+      perStep: (eng, r) => { if (!checkers.has(r)) checkers.set(r, new AssertionChecker(parsed)); checkers.get(r).check(eng); },
+      onTrialEnd: (eng, r) => { perRun[r] = checkers.get(r).finish(eng); } });
+    return summarizeAverages(parsed, perRun)[0];
+  };
+  const ok = batch('on average: K = 3', 2000);
+  assert(ok.pass && ok.lo < 3 && ok.hi > 3 && ok.n === 2000, `mean of binomial(10, 0.3) holds 3: ${JSON.stringify(ok)}`);
+  eq(batch('on average: K = 3.3', 2000).pass, false, 'a wrong exact value fails');
+  const share = batch('on average: K >= 5 = 0.1502683', 2000);
+  assert(share.pass && share.wilson, `a 0/1 expression uses the Wilson interval: ${JSON.stringify(share)}`);
+
+  const [single] = runChecked(setup().e, ['on average: 1 = 1'], 3);
+  eq(single.pass, null, 'one run cannot judge an average');
+  assert(/batch/.test(single.detail), 'and says a batch is needed');
 });
 
 test('parseAssertion edge cases (#49)', () => {

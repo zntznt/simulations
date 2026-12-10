@@ -695,6 +695,7 @@ class AppAnalysis {
     for (let r = 0; r < perRun.length; r++) {
       let clean = true;
       (perRun[r] || []).forEach((res, i) => {
+        if (res.pass === null) return;
         if (!res.pass) {
           clean = false;
           agg[i].fails++;
@@ -703,7 +704,8 @@ class AppAnalysis {
       });
       if (clean) cleanRuns++;
     }
-    return { mode: 'mc', runs, steps, cleanRuns, results: agg, invalid };
+    const averages = summarizeAverages(valid, perRun);
+    return { mode: 'mc', runs, steps, cleanRuns, results: agg.filter((_, i) => valid[i].quant !== 'average'), averages, invalid };
   }
 
   // ── Feedback loops panel ────────────────────────────────────────────────────
@@ -917,7 +919,10 @@ class AppAnalysis {
     const row = (pass, label, sub) => {
       const r = document.createElement('div');
       r.style.cssText = 'display:flex;align-items:baseline;gap:6px;margin:3px 0;';
-      r.appendChild(chip(pass, pass ? 'PASS' : 'FAIL'));
+      // pass === null: an average check, which one run cannot judge.
+      const c = chip(pass, pass === null ? 'SKIP' : (pass ? 'PASS' : 'FAIL'));
+      if (pass === null) c.style.background = '#546e7a';
+      r.appendChild(c);
       const t = document.createElement('span');
       t.style.cssText = 'font-family:var(--mono);font-size:11px;word-break:break-word;';
       t.textContent = label;
@@ -940,10 +945,11 @@ class AppAnalysis {
     } else {
       head.textContent = `${data.cleanRuns} of ${data.runs} runs passed every check (${data.steps} steps each):`;
       container.appendChild(head);
-      if (!data.results.length && !data.invalid.length) { head.textContent = 'No checks to run yet.'; return; }
+      if (!data.results.length && !(data.averages || []).length && !data.invalid.length) { head.textContent = 'No checks to run yet.'; return; }
       for (const a of data.results) {
         row(a.fails === 0, a.src, a.fails === 0 ? '' : `failed in ${a.fails}/${data.runs} runs (first: ${a.first})`);
       }
+      for (const a of data.averages || []) row(a.pass, a.src, a.detail);
       for (const r of data.invalid) row(false, r.src, r.detail);
     }
   }
