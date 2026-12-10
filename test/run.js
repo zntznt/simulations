@@ -34,7 +34,7 @@ function loadEngine() {
     'let demos; const App = { _mixin(c) { demos = c.prototype; } };\n' +
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
-    ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, SimRandom, componentParams,' +
+    ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, SimRandom, componentParams, parseTableSpec, tableSpecText,' +
     ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
@@ -43,7 +43,7 @@ function loadEngine() {
 const API = loadEngine();
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
-  MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, SimRandom, componentParams,
+  MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, SimRandom, componentParams, parseTableSpec, tableSpecText,
   dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF,
 } = API;
 
@@ -476,6 +476,38 @@ test('prev(x) does not order registers, so a pair can read each other a step lat
   const seen = [];
   for (let i = 0; i < 3; i++) { e.doStep(); seen.push(`${a.value}/${b.value}`); }
   eq(seen.join(','), '5/10,11/22,23/46', 'b uses this step\'s a; a uses last step\'s b');
+});
+
+test('a table variable draws one weighted row per step and publishes its columns', () => {
+  // A model that drew from a list of records packed each record into one
+  // number (attr*100000 + skill*1000 + ...) and decoded it with registers.
+  const spec = parseTableSpec('attr skill d; 6 4 2 x3; 4 0 1');
+  eq(JSON.stringify(spec), '{"columns":["attr","skill","d"],"rows":[[6,4,2],[4,0,1]],"weights":[3,1]}', 'parses columns, rows and weights');
+  eq(tableSpecText(spec), 'attr skill d; 6 4 2 x3; 4 0 1', 'and writes the same text back');
+  for (const bad of ['', 'a b', 'a b; 1', 'a b; 1 x', 'a 1b; 1 2', 'a b; 1 2 x0']) {
+    let threw = false;
+    try { parseTableSpec(bad); } catch { threw = true; }
+    assert(threw, `rejects "${bad}"`);
+  }
+  const { d, e } = setup();
+  d.seed = 'table';
+  d.customVars = [{ name: 'test', kind: 'table', ...spec, update: 'step', value: 1 }];
+  const sum = node(d, NodeType.REGISTER); sum.label = 'sum'; sum.formula = 'test_attr + test_skill + test_d';
+  e.reset();
+  let first = 0, mixed = 0;
+  for (let i = 0; i < 4000; i++) {
+    e.doStep();
+    if (d.variables.test === 1) first++;
+    if (sum.value !== 12 && sum.value !== 5) mixed++;
+  }
+  eq(mixed, 0, 'every column comes from the same row');
+  assert(Math.abs(first / 4000 - 0.75) < 0.03, `weight 3 against 1 picks the first row 75% of the time: ${first / 4000}`);
+  const back = new Diagram(); back.loadJSON(JSON.parse(JSON.stringify(d.toJSON())));
+  d.customVars[0].rows[0][0] = 99;
+  eq(back.customVars[0].rows[0][0], 6, 'rows are copied, not shared');
+  const text = dslSerialize(back.toJSON());
+  assert(text.includes('var test = table(attr skill d; 6 4 2 x3; 4 0 1)'), `serializes: ${text}`);
+  eq(JSON.stringify(dslParse(text).customVars[0].rows), '[[6,4,2],[4,0,1]]', 'and parses back');
 });
 
 test('a self-referencing register advances once per step beside other registers', () => {

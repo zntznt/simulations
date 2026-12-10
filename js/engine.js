@@ -551,6 +551,7 @@ class SimEngine {
       if (which !== 'all' && (rv.update || 'step') !== which) continue;
       rv.value = sampleCustomVar(rv, d.variables);
       if (rv.name && VALID_IDENT.test(rv.name)) d.variables[rv.name] = rv.value;
+      if (rv.kind === 'table' && rv.name) for (const [k, v] of tableFields(rv)) d.variables[k] = v;
     }
   }
 
@@ -578,6 +579,7 @@ class SimEngine {
       if (!rv.name || !VALID_IDENT.test(rv.name)) continue;
       owned.add(rv.name);
       if (isFinite(rv.value)) d.variables[rv.name] = rv.value;
+      if (rv.kind === 'table') for (const [k, v] of tableFields(rv)) { owned.add(k); d.variables[k] = v; }
     }
     for (const conn of d.connections.values()) {
       if (conn.type !== ConnectionType.STATE) continue;
