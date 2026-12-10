@@ -78,7 +78,8 @@ Warehouse ~> Score name=warehouse
 ### Nodes
 
 `<kind> <Name> @ x,y …` where kind is `pool`, `source`, `drain`, `gate`,
-`converter`, `register`, `delay`, `queue` or `trader`.
+`converter`, `register`, `delay`, `queue` or `trader`. `@ x,y` is optional:
+see [Automatic layout](#automatic-layout).
 
 Sugar, all optional:
 
@@ -125,6 +126,31 @@ rate clause, then attributes:
 group "Economy Core" @ 50,50 400x300 color=#7cb342
 note @ 620,50 160x80 "Balance this before shipping"
 chart "Gold over time" @ 620,160 240x150 type=area tracks=Gold,Score
+```
+
+### Automatic layout
+
+A file can leave out coordinates, which suits a model written by a script.
+
+- A node without `@ x,y` is placed for you. Each node sits to the right of
+  what feeds it (connections and the names its formula reads), in columns
+  200 apart, right of any node that does have a position.
+- `group "Mining" fit=Mine,Ore` lays out its unplaced members together as one
+  block and wraps itself around them, with room for its title. Each block
+  sits to the right of the previous one; unplaced nodes outside any `fit=`
+  group come last.
+- A note or chart without `@` goes in a row below everything else.
+
+Serializing writes the computed positions, so
+`node cli.js generated.econ --to-dsl > placed.econ` turns a file without
+coordinates into an ordinary one you can adjust by hand.
+
+```econ
+source Mine
+pool Ore
+Mine -> Ore : 2
+group "Mining" fit=Mine,Ore
+chart "Ore" tracks=Ore
 ```
 
 ### Round-trip guarantees

@@ -153,7 +153,8 @@ top bar for run/zoom/file controls.
 ### Economy as code
 - **`.econ` text format** — save/open the diagram as readable, diff‑friendly text
   that lives happily in git (one line per node/connection; full round‑trip with
-  the canvas). See **[docs/ECONOMY_AS_CODE.md](docs/ECONOMY_AS_CODE.md)**.
+  the canvas). Coordinates are optional: nodes without them are laid out by
+  flow, and `fit=` groups wrap their members. See **[docs/ECONOMY_AS_CODE.md](docs/ECONOMY_AS_CODE.md)**.
 - **Design tests (assertions)** — checks like `always gold < 500` or
   `eventually score >= 100`, run per step (and across Monte Carlo trials),
   plus `on average: K = 3`, which checks a batch mean against an exact value

@@ -3846,6 +3846,17 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
       const r = window.__layoutLint();
       return { name: t.name, scale: r.scale, problems: r.problems };
     }));
+    // An .econ written without coordinates must lay itself out just as cleanly.
+    res.push(await lp.evaluate(() => {
+      const src = ['source Mine', 'pool Ore = 5', 'converter Smelt', 'pool Bars', 'register score = "bars * 2"', 'pool Waste',
+        'Mine -> Ore : 2', 'Ore -> Smelt : 1', 'Smelt -> Bars : 1', 'Smelt -> Waste : 1 50%', 'Bars ~> score name=bars',
+        'group "Mining" fit=Mine,Ore', 'group "Making" fit=Smelt,Bars,score,Waste',
+        'note "Generated without coordinates."', 'chart "Bars" tracks=Bars,score'].join('\n');
+      app._installTemplate({ name: 'auto layout', desc: '', load: () => app.diagram.loadJSON(dslParse(src)) });
+      app.renderer.render();
+      const r = window.__layoutLint();
+      return { name: 'auto-laid-out .econ', scale: r.scale, problems: r.problems };
+    }));
     await ctx.close();
     return res;
   })();
