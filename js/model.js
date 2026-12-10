@@ -123,6 +123,18 @@ function _formulaRandomScope() {
       if (!Array.isArray(a) || !a.length) return 0;
       return a[Math.floor(SimRandom.random() * a.length)];
     },
+    // binomial(n, p) → successes among n trials of chance p: a dice pool,
+    // e.g. binomial(n, s/6) counts faces at or below s on n d6.
+    binomial: (n, p) => {
+      n = Math.floor(Number(n));
+      p = Number(p);
+      if (!(n > 0) || !(p > 0)) return 0;
+      if (p >= 1) return n;
+      if (n > EXACT_SAMPLE_LIMIT) return sampleBinomial(n, p);
+      let k = 0;
+      for (let i = 0; i < n; i++) if (SimRandom.random() < p) k++;
+      return k;
+    },
   };
 }
 
@@ -172,7 +184,7 @@ const _FORMULA_FUNCTIONS = new Set(`
   acos acosh asin asinh atan atan2 atanh cos cosh sin sinh tan tanh
   add divide multiply subtract unaryMinus
   and not or xor equal larger largerEq smaller smallerEq unequal
-  pickRandom random randomInt
+  pickRandom random randomInt binomial
 `.trim().split(/\s+/));
 
 function _isForbiddenNode(n) {
