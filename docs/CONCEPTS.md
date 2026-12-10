@@ -22,8 +22,9 @@ shared **variable store**. A **discrete‑time engine** advances the model one
 4. **Commits all movements atomically.**
 5. Applies in‑place modifiers, then refreshes variables and registers.
 
-Because the commit is atomic and allocation is order‑independent, the result of a
-step does **not** depend on the order nodes happen to be stored in.
+Because the commit is atomic, conditions read a start‑of‑step snapshot, and pool and
+source contention is fair‑allocated, the result of a step mostly does **not** depend on
+the order nodes happen to be stored in. The few exceptions are listed in §14.
 
 ---
 
@@ -39,14 +40,14 @@ optional **end/goal condition**. Resource‑holding nodes track a `colorMap`
 | **Source** | Emits resources. Infinite by default; toggle **Limited** for a finite stock that runs dry. | `resourceColor`, `limited`, `produced` |
 | **Drain** | Consumes resources; tallies `drained`. | `flowMode`, `pullPolicy` |
 | **Gate** | Routes incoming resources across outputs by weight. | `gateMode` (`deterministic` / `probabilistic` / `all`) |
-| **Converter** | Consumes `inputAmount` held resources per conversion, emits an output. | `inputAmount`, `outputColor`, `capacity` |
+| **Converter** | Consumes `inputAmount` held resources (or a multi‑colour `inputRecipe`) per conversion, emits an output. | `inputAmount`, `inputRecipe`, `outputColor`, `capacity` |
 | **Register** | Computed value from a formula over variables. | `formula`, `value` |
 | **Delay** | Holds a batch for `delay` steps, then releases it together. | `delay` |
 | **Queue** | FIFO line feeding `servers` parallel servers; each unit takes `processTime` steps, so throughput is `servers ÷ processTime`. Optional `maxLine` (balk) and `patience` (renege) model lost demand. Tracks live metrics (throughput, waiting time, peak line, balked/reneged losses). | `processTime`, `servers`, `maxLine`, `patience` |
 | **Trader** | Atomic exchange between two partners: `A → T → B` means A pays the in‑rate to B and B pays the out‑rate back to A — all or nothing. Extra in/out pairs trade in wiring order. | `trades` |
 
 **Display vs. chart value.** A node's `chartValue` (used by history, charts, and
-goals) is its resource count for pools/converters/queues/delays, `drained` for
+goals) is its resource count for pools/gates/converters/queues/delays, `drained` for
 drains, `value` for registers, the remaining stock for a limited source (0 for
 an infinite one), and the completed-exchange count for a trader.
 
@@ -98,7 +99,8 @@ Additional per‑connection controls:
 - **Chance %** — fire with probability `chance/100` each time.
 - **Colour / type filter** — only move resources of a given colour (type).
 - **Condition** — compare the **source value** *or* a **named variable** against a
-  threshold with `> >= < <= == !=`; skip the connection when false.
+  threshold with `> >= < <= == !=` or `between` (two thresholds, inclusive); skip the
+  connection when false.
 
 A resource connection **out of a gate** carries a **weight** (its share of the
 split) instead of a rate. A weight can be a fixed number *or* a **formula** over
@@ -117,11 +119,13 @@ State connections carry **information**, not resources. One connection can play 
 combination of these roles:
 
 - **Variable** — each step, publish the source's value under a name into the shared
-  store (pool count, source `produced`, drain `drained`, or register `value`). Use
+  store (pool count, source `produced`, drain `drained`, register `value`, or trader
+  trade count). Use
   it in register or rate formulas.
 - **Trigger (`✷`)** — when the source fires, immediately fire the target. Drives
-  cascades and on‑demand passive nodes. The cascade is loop‑guarded (bounded at
-  5000 fire events per tick) so cycles can't hang the engine.
+  cascades and on‑demand passive nodes. The cascade is loop‑guarded (a node fires at
+  most once per tick, and each fire queue stops after 5000 entries) so cycles can't
+  hang the engine.
 - **Fail / reverse trigger** — fire the target when the source **fails** to act this
   step (e.g. an empty pool, a dry limited source). The opposite of a trigger.
 - **Activator (`⊢`)** — the target may only fire while the source value satisfies a
@@ -169,9 +173,10 @@ From `SimEngine._tick()`:
 
 1. **Seed the fire queue.** Automatic nodes (subject to the time mode) and, on step
    1, starting nodes. Triggers cascade as nodes fire (loop‑guarded).
-2. **Fire each node.** Pull nodes draw first; then gates/converters/sources/pools
-   propose outgoing movements. Proposals are accumulated into a per‑tick context —
-   nothing is committed yet.
+2. **Fire each node.** A pull node draws its inputs before it pushes. Gates,
+   converters and pull draws claim target room as they fire; pools and sources queue
+   push proposals. Arrivals accumulate in a per‑tick context, so no target is
+   credited yet.
 3. **Reverse triggers.** Automatic nodes that *didn't* fire pulse their fail‑trigger
    targets.
 4. **Artificial player.** Scheduled/conditional interactive nodes fire as if clicked
@@ -193,7 +198,10 @@ reads that snapshot. A pull node that empties a pool mid‑step therefore can't 
 condition another node was about to test, so results never depend on the order nodes
 happen to be stored in. **Trigger cascades are the exception.** A node fired by a
 trigger or reverse trigger sees the current mid‑step state, because a cascade is a
-causal reaction within the step and its order comes from the graph, not from storage.
+causal reaction within the step and its order comes from the graph, not from storage:
+its activators read live state. Any forced fire (a trigger, a reverse trigger, a click,
+or the artificial player) also skips its outgoing connections' interval, chance and
+condition checks entirely.
 
 ### Fair allocation under contention
 
@@ -217,25 +225,29 @@ share that still can't be placed stays in the source and is retried next step �
 ## 8. Variables & registers
 
 The shared store is rebuilt each tick: first seeded from the diagram's **parameters**
-(user‑defined constants), then overwritten by every state connection's published
-**variable**, then by every **register** value (published under the register's label
-if it's a valid identifier).
+(user‑defined constants), then its **custom (random) variables**, then overwritten by
+every state connection's published **variable**, then by every **register** value
+(published under the register's label if it's a valid identifier).
 
 Registers are evaluated to a **fixpoint** (bounded by the register count) so a
 register that references another register's label resolves correctly in a single
 tick, regardless of creation order.
 
 **One‑step lag.** Variables are committed at the *end* of a tick, so a **rate
-formula** — and any **condition that references a named variable** — reads the value
-from the **previous** step. This is by design and is consistent across the model (the
-unit tests encode it explicitly). A condition that tests a **source node's value**
-instead reads that node's **tick‑start snapshot** (§7, "Conditions are synchronous"):
-the same start‑of‑step value every check sees, which is what keeps the result
-independent of node storage order rather than lagged a full step behind.
+formula**, and any **condition that references a named variable**, reads the value
+as of the end of the **previous** step: it never sees flows from the step being
+computed. This is by design and is consistent across the model (the unit tests encode
+it explicitly). A condition that tests a **source node's value** reads that node's
+**tick‑start snapshot** (§7, "Conditions are synchronous"), which is the same moment,
+so `if="self >= 3"` and `if="p >= 3"` (with `p` published from that same node) switch
+on the same step.
 
 **Computing vs. accumulating.** A register is **recomputed from its formula every
-tick** — it holds an *instantaneous* value, not a running total, and cannot read its
-own previous result. To **accumulate or compound** a value over time (a cumulative
+tick** — it holds an *instantaneous* value, not a running total. Don't reference a
+register's own label in its formula: the label does resolve to the last value, but
+the register is re‑evaluated on every fixpoint pass, so `R + 1` grows by a different
+amount per step depending on how many registers the diagram has. To **accumulate or
+compound** a value over time (a cumulative
 total, an inflation index, a savings balance), use a **pool with a self‑modifier**
 instead: the pool carries the value forward and the self‑modifier grows or decays it
 each step. Rule of thumb: *a register computes, a pool remembers.*
@@ -308,8 +320,9 @@ three ways to pin it: the diagram's **run seed** (`Diagram.seed`, edited in the
 Simulation panel) is applied by `SimEngine.reset()`, so a seeded live run replays
 identically; the **Monte Carlo** modal seeds a whole batch (each trial gets an
 independent sub‑stream `seed#n`); and the **CLI** `--seed` flag does the same from the
-terminal. A batch always restores the RNG afterwards, so it never leaks a seed into a
-later live run — and `reset()` re‑applies (or clears) the diagram seed regardless.
+terminal. Each engine (the live one and every trial's) keeps its own RNG stream, so a
+batch never leaks a seed into a later live run, and `reset()` re‑applies (or clears)
+the diagram seed regardless.
 
 ---
 
@@ -323,8 +336,12 @@ later live run — and `reset()` re‑applies (or clears) the diagram seed regar
   model downside with a drain or a negative modifier rather than a negative rate.
 - **Goals are terminal on Run.** Reaching a goal stops the engine; Run clears and
   resumes.
-- **Place tool stays active** after placing (for rapid placement) unless auto‑revert
-  is on.
+- **Place tool reverts to Select** after one placement while the auto‑revert toggle
+  is on (the default); turn it off to keep placing.
+- **Immediate claimers beat fair allocation.** Gates, converters and pull draws
+  claim target capacity in the order they fire, ahead of the fair‑allocated pool and
+  source pushes. When two of them compete for the same
+  capacity‑limited target, the earlier‑stored node fills it first.
 - **Sub‑unit remainder** is handed out round‑robin in connection order; only matters
   when a pool can't give every output one unit.
 - **Capacity‑blocked shares aren't re‑routed mid‑tick** when two connections target
@@ -370,4 +387,5 @@ whole rabbits, so growth stalls cleanly at the cap rather than wobbling on fract
 count as `f`, then: a modifier on `Rabbits` of `round(-0.01 * r * f)` (foxes eat
 rabbits) and a modifier on `Foxes` of `round(0.005 * r * f - 0.1 * f)` (foxes grow by
 eating, starve otherwise). Two coupled loops with a lag produce the boom‑and‑bust
-oscillation of a real ecosystem.
+swings of a real ecosystem; with whole‑unit rounding the swings damp out and the two
+counts settle at a steady state.

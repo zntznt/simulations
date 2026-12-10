@@ -1259,6 +1259,18 @@ test('detectLoops finds a ring economy longer than ten nodes', () => {
   eq(big.truncated, true, 'and reports that the search was truncated');
 });
 
+test('detectLoops sees through round() in a self-modifier formula', () => {
+  // Logistic growth, rounded: the probe's ~7% nudge never moved round(...),
+  // so the formula looked inert and the CONCEPTS logistic example reported
+  // "No feedback loops found."
+  const d = new Diagram();
+  d.loadJSON(dslParse('pool Rabbits @ 0,0 = 10\nRabbits ~> Rabbits name=r\n'
+    + 'Rabbits ~> Rabbits mod="step (round(0.3 * r * (1 - r / 100)))"\n'));
+  const { loops } = detectLoops(d);
+  eq(loops.length, 1, 'the self-loop is found');
+  eq(loops[0].nodes.length, 1, 'a one-node loop');
+});
+
 test('a delay or queue releases its authored starting stock without a Reset first', () => {
   // _queue/_fifo were only ever built in reset(), but the app's Run and Step
   // buttons do not reset: they bootstrap at step 0 with saveInitial() alone. So

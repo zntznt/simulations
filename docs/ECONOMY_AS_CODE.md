@@ -21,7 +21,7 @@ Everything here is implemented in three DOM-free files — `js/dsl.js`,
 **File → Save as text (.econ)** writes it; **File → Open file** reads it back
 (any file that doesn't start with `{`/`[` is treated as `.econ`). On the CLI,
 `--to-dsl` and `--to-json` convert in both directions, and any input file
-ending in `.econ` is parsed as text.
+ending in `.econ` (or that isn't valid JSON) is parsed as text.
 
 ```econ
 economy v1
@@ -83,7 +83,9 @@ Warehouse ~> Score name=warehouse
 Sugar, all optional:
 
 - `= 50` / `= 50 of Wood` — starting amount (with color/type). On a register:
-  `= "formula"` or `= 7` (a fixed value).
+  `= "formula"`. A register's `= 7` only sets its stored `value`; the run
+  recomputes it (without a formula, a register mirrors its first incoming state
+  connection's source, or reads 0).
 - `cap=100` — capacity.
 - `goal >= 400` — end condition (any comparison operator).
 - `passive` / `interactive` / `starting` — activation mode (default automatic).
@@ -101,8 +103,9 @@ Sugar, all optional:
 rate clause, then attributes:
 
 - `: 3` — fixed rate; `: 2d6` — dice; `: (gold * 0.1)` — formula;
-  `: ~poisson(3, 2)` — distribution (`normal`, `uniform`, `exponential`,
-  `poisson` with their two parameters).
+  `: ~normal(10, 2)` — distribution: `normal(mean, std)`, `uniform(min, max)`,
+  `exponential(mean)` or `poisson(mean)`. The last two ignore a second
+  parameter, but the serializer always writes one (`~poisson(3, 2)`).
 - `every=3` — fire interval; `40%` — chance per firing.
 - `color=Wood` — color filter (also the converter's per-output mint color).
 - `if="self > 5"` / `if="gold >= 2"` / `if="self between 2 8"` — condition on
@@ -166,7 +169,8 @@ assert "eventually score >= 100"
 | `at step N: E` | E is true at exactly step N (fails if the run ends sooner) |
 
 The expression language is the same one rates and registers use (math.js
-syntax with a plain-JS fallback): comparisons, arithmetic, `and`/`or`,
+syntax; older JS-style spellings like `Math.round(x)` still work): comparisons,
+arithmetic, `and`/`or`,
 ternaries, `round/floor/min/max/…`.
 
 **Scope**: every node's label (sanitized to an identifier — `Gold Mine` becomes
@@ -198,7 +202,7 @@ first failing run. `--assert-file checks.txt` loads one assertion per line
 node cli.js economy.econ --emit economy.module.js
 ```
 
-The output is one UMD file (~100 KB, no dependencies) containing the model,
+The output is one UMD file (~130 KB, no dependencies) containing the model,
 the engine, the diagram, and this API:
 
 ```js
@@ -228,8 +232,9 @@ Notes:
 - Names are checked: an unknown param in `createEconomy({ params })`, or an
   unknown name in `get()`, `set()` or `fire()`, throws instead of being ignored.
   Economies with no formulas need nothing.
-- The RNG (`SimRandom`) is module-level state, exactly like the app: run one
-  seeded economy at a time per process for bit-exact reproducibility.
+- Each economy's engine keeps its own seeded RNG stream, so several seeded
+  economies can step interleaved in one process and each still reproduces
+  bit-exactly.
 - `createEconomy()` parses a fresh copy of the embedded diagram each call, so
   instances never share mutable state.
 - `set()` keeps the node's own resource type: topping a pool up adds units of
@@ -237,3 +242,32 @@ Notes:
   so colour-filtered connections and converter recipes still accept them.
 - The module also exports `Diagram`, `SimEngine`, `SimRandom` and `NodeType`
   for power users who want to go under the hood.
+
+## 4. Loops and change attribution
+
+Two more CLI reports read a diagram without writing anything.
+
+`--loops` lists every feedback loop (up to 32 nodes long) and classifies it:
+**R** reinforcing, **B** balancing, **F** a pure resource circulation, **?**
+when a link's sign cannot be determined. Each link shows how it carries
+influence (`flow`, `formula`, `modifier`, `trigger`, `activator` ...). The
+logistic rabbits from CONCEPTS §15:
+
+```bash
+$ node cli.js rabbits.econ --loops
+R  Rabbits -> Rabbits  [+formula]
+```
+
+`--why "Node@step"` runs once and breaks down a node's change at that step
+into inflows, outflows, modifiers and internal changes. `"Node"` alone means
+the final step, and the flag repeats:
+
+```bash
+$ node cli.js rabbits.econ --why "Rabbits@5"
+why Rabbits: step 4 -> 5, 25 -> 31 (delta +6)
+        +6  Rabbits modifier (modifier)
+```
+
+The trace CSV is printed first, as for a plain run. Both live in DOM-free
+files (`js/loops.js`, `js/attribution.js`) and drive the app's Loops panel and the
+popover that opens when you click a point on the timeline.
