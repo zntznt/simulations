@@ -339,7 +339,7 @@ const KB_ARTICLES = [
   },
   {
     id: 'formulas', category: 'Values and formulas', title: 'Formulas',
-    keywords: 'formula expression math function round min max variable register rate binomial dice pool successes',
+    keywords: 'formula expression math function round min max variable register rate binomial dice pool successes step time clock tick',
     body: 'Formulas let you compute values from the rest of the model using '
       + 'ordinary math. Write expressions with the usual operators and functions '
       + '(addition, multiplication, round, min, max, sqrt, log, trig and '
@@ -351,7 +351,9 @@ const KB_ARTICLES = [
       + 'before running. Only a fixed set of numeric functions is allowed, and a '
       + 'formula that cannot be evaluated counts as 0. For dice pools, '
       + 'binomial(n, p) counts successes among n tries of chance p: binomial(5, 3/6) '
-      + 'rolls five d6 and counts the faces of 3 or less.',
+      + 'rolls five d6 and counts the faces of 3 or less. The name step reads the '
+      + 'step being run: 0 at reset, 1 on the first step, unless the model defines '
+      + 'its own step.',
   },
   {
     id: 'params', category: 'Values and formulas', title: 'Diagram parameters',

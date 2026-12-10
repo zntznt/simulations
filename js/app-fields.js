@@ -279,7 +279,8 @@ class AppFields {
     unknown.id = this._uid();
     const check = v => {
       inp.classList.toggle('invalid', isBad(v));
-      const names = unknownFormulaNames(v, vars);
+      // step is built in: never undefined, but not listed as a model name.
+      const names = unknownFormulaNames(v, ['step', ...vars]);
       // The red outline and the message were visual only.
       if (isBad(v) || names.length) inp.setAttribute('aria-invalid', 'true');
       else inp.removeAttribute('aria-invalid');

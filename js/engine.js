@@ -281,8 +281,10 @@ class SimEngine {
     }
     // Per-step random variables get a fresh value visible to this step's
     // rate formulas; per-play ones keep the value sampled when Run started.
-    this._sampleCustomVars('step');
+    // The step being run is published first, so per-step variables read it.
     this.step++;
+    if (this._stepBuiltin) this._setStepVar();
+    this._sampleCustomVars('step');
     // Snapshot every node's state value before the fire phase. Activator and
     // connection-condition checks read this snapshot (via _condValueOf), so a
     // decision reflects the state at the START of the step and cannot depend
@@ -558,6 +560,9 @@ class SimEngine {
     // the Watch panel kept listing it. A rename was the worst of it, since both
     // the old and the new name stayed live at once.
     const owned = new Set();
+    // Drop the hidden built-in first, so a model's own step is stored plainly.
+    const hidden = Object.getOwnPropertyDescriptor(d.variables, 'step');
+    if (hidden && !hidden.enumerable) delete d.variables.step;
 
     // Seed from user-defined params first, then random variables; state
     // connections override both.
@@ -589,9 +594,19 @@ class SimEngine {
       if (n.type === NodeType.REGISTER && n.label && VALID_IDENT.test(n.label)) owned.add(n.label);
     }
 
+    // `step` is the built-in clock unless the model defines that name itself.
+    this._stepBuiltin = !owned.has('step');
+    if (this._stepBuiltin) { owned.add('step'); this._setStepVar(); }
+
     for (const k of Object.keys(d.variables)) {
       if (!owned.has(k)) delete d.variables[k];
     }
+  }
+
+  // Non-enumerable, so formulas resolve it while saved files, the Watch panel
+  // and recorded traces never carry it (assertions already expose step).
+  _setStepVar() {
+    Object.defineProperty(this.diagram.variables, 'step', { value: this.step, writable: true, configurable: true, enumerable: false });
   }
 
   _evalRegisters() {

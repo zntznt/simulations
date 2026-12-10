@@ -90,7 +90,7 @@ evaluated each time they fire:
 | --- | --- |
 | **fixed** | A constant number. |
 | **dice** | `XdY` notation, e.g. `2d6` → 2–12. |
-| **formula** | A [math.js](https://mathjs.org/) expression over the shared variables, e.g. `treasury * 0.1`, `round(gold ^ 1.5)`, `a > 5 ? 10 : 0`, `randomInt(1, 7)`, `binomial(n, s / 6)` (successes among n d6 that roll s or under). Older JavaScript‑style spellings like `Math.round(x)` still work. Formulas may only call numeric functions (the list is `_FORMULA_FUNCTIONS` in `js/model.js`) and can't build ranges or matrices, assign variables or define functions, because a diagram is untrusted input. Anything else, including invalid names, safely evaluates to 0. |
+| **formula** | A [math.js](https://mathjs.org/) expression over the shared variables, e.g. `treasury * 0.1`, `round(gold ^ 1.5)`, `a > 5 ? 10 : 0`, `randomInt(1, 7)`, `binomial(n, s / 6)` (successes among n d6 that roll s or under), `step >= 1 ? x : 0` (the built-in `step` is the step being run: 0 at reset, 1 on the first step; a param, variable, state connection or register named `step` takes its place). Older JavaScript‑style spellings like `Math.round(x)` still work. Formulas may only call numeric functions (the list is `_FORMULA_FUNCTIONS` in `js/model.js`) and can't build ranges or matrices, assign variables or define functions, because a diagram is untrusted input. Anything else, including invalid names, safely evaluates to 0. |
 | **distribution** | A sample from `normal` (mean, std), `uniform` (min, max), `exponential` (mean), or `poisson` (λ). Always a non‑negative integer. |
 
 Additional per‑connection controls:
