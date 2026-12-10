@@ -184,7 +184,7 @@ const _FORMULA_FUNCTIONS = new Set(`
   acos acosh asin asinh atan atan2 atanh cos cosh sin sinh tan tanh
   add divide multiply subtract unaryMinus
   and not or xor equal larger largerEq smaller smallerEq unequal
-  pickRandom random randomInt binomial
+  pickRandom random randomInt binomial prev
 `.trim().split(/\s+/));
 
 function _isForbiddenNode(n) {
@@ -208,8 +208,23 @@ function _parseFormula(expr) {
   try {
     let node;
     try { node = math.parse(expr); } catch { node = math.parse(_repairLegacyOps(expr)); }
-    return node.filter(_isForbiddenNode).length ? null : node;
+    if (node.filter(_isForbiddenNode).length) return null;
+    // math.js hands a function its evaluated arguments, so prev(x) could not
+    // learn the name x at run time: it becomes _prev("x", default) here.
+    let bad = false;
+    node = node.transform(n => {
+      if (n.type !== 'FunctionNode' || n.fn.type !== 'SymbolNode' || n.fn.name !== 'prev') return n;
+      const [name, def] = n.args;
+      if (!name || name.type !== 'SymbolNode' || n.args.length > 2) { bad = true; return n; }
+      return new math.FunctionNode(new math.SymbolNode('_prev'), [new math.ConstantNode(name.name), def || new math.ConstantNode(0)]);
+    });
+    return bad ? null : node;
   } catch { return null; }
+}
+
+// The name a _prev call reads (see _parseFormula), or null for any other node.
+function _prevName(n) {
+  return n.type === 'FunctionNode' && n.fn.type === 'SymbolNode' && n.fn.name === '_prev' ? n.args[0].value : null;
 }
 
 // The math.js scope a formula evaluates in. math.js accepts any Map-like object,
@@ -230,11 +245,16 @@ class _FormulaScope {
   get(k) {
     if (this.local && this.local.has(k)) return this.local.get(k);
     if (k === 'Math') return _MATH_SCOPE;
+    // Last step's values: a snapshot the engine keeps on the store, hidden.
+    if (k === '_prev') {
+      const last = this.vars.__prev;
+      return (name, def) => (last && _hasOwn(last, name) && isFinite(last[name]) ? last[name] : def);
+    }
     if (_hasOwn(_FORMULA_RANDOM_SCOPE, k)) return _FORMULA_RANDOM_SCOPE[k];
     return this._var(k);
   }
   has(k) {
-    return (this.local !== null && this.local.has(k)) || k === 'Math' ||
+    return (this.local !== null && this.local.has(k)) || k === 'Math' || k === '_prev' ||
       _hasOwn(_FORMULA_RANDOM_SCOPE, k) || this._var(k) !== undefined;
   }
   set(k, v) { (this.local || (this.local = new Map())).set(k, v); return this; }
@@ -298,12 +318,16 @@ function validateFormula(expr) {
 // formula, so `income + Leve` silently yields 0. Function names, math.js
 // constants (pi, e) and the legacy Math object are not variables. Returns []
 // for an unparseable formula; validateFormula reports those.
-function unknownFormulaNames(expr, known) {
+// With { prev: false } the names read through prev(x) are left out: they read
+// last step, so they are not dependencies within a step.
+function unknownFormulaNames(expr, known, { prev = true } = {}) {
   const node = typeof expr === 'string' && expr.trim() ? _parseFormula(expr.trim()) : null;
   if (!node) return [];
   const have = new Set(known);
   const out = new Set();
   node.traverse((n, path, parent) => {
+    const last = _prevName(n);
+    if (last !== null && prev && !have.has(last)) out.add(last);
     if (n.type !== 'SymbolNode' || have.has(n.name) || n.name === 'Math') return;
     if (parent && parent.type === 'FunctionNode' && path === 'fn') return;
     // Constants only: a bare `size` resolves to math.size, a function, and

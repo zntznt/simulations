@@ -281,6 +281,9 @@ class SimEngine {
     }
     // Per-step random variables get a fresh value visible to this step's
     // rate formulas; per-play ones keep the value sampled when Run started.
+    // What prev(x) reads this step: every variable as the last step left it.
+    // Hidden like step, so saves and traces never carry it.
+    Object.defineProperty(this.diagram.variables, '__prev', { value: { ...this.diagram.variables, step: this.step }, writable: true, configurable: true, enumerable: false });
     // The step being run is published first, so per-step variables read it.
     this.step++;
     if (this._stepBuiltin) this._setStepVar();
@@ -642,7 +645,7 @@ class SimEngine {
     for (const n of regs) if (n.label) byLabel.set(n.label, [...(byLabel.get(n.label) || []), n]);
     const deps = new Map(regs.map(n => {
       const f = n.formula && n.formula.trim();
-      const names = f ? unknownFormulaNames(f, []) : [];
+      const names = f ? unknownFormulaNames(f, [], { prev: false }) : [];
       return [n, names.flatMap(x => byLabel.get(x) || []).filter(m => m !== n)];
     }));
     const index = new Map(), low = new Map(), onStack = new Set(), stack = [], out = [];
