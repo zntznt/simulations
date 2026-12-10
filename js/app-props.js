@@ -972,8 +972,8 @@ class AppProps {
     this._info(panel, 'Named values usable in any formula, either random (interval, array, dice) or computed (math). Re-evaluated every step, or once each time Run is pressed.');
 
     const vars = this.diagram.customVars;
-    const KINDS = ['interval', 'array', 'dice', 'math'];
-    const KIND_LABELS = { interval: 'Interval', array: 'Array', dice: 'Dice', math: 'Math ƒ' };
+    const KINDS = ['interval', 'array', 'dice', 'table', 'math'];
+    const KIND_LABELS = { interval: 'Interval', array: 'Array', dice: 'Dice', table: 'Table', math: 'Math ƒ' };
     const fmtVal = v => isFinite(v) ? (Number.isInteger(v) ? String(v) : parseFloat(v.toFixed(4)).toString()) : 'n/a';
 
     const mkChipGroup = (choices, current, onChange) => {
@@ -1041,6 +1041,7 @@ class AppProps {
         tab.addEventListener('click', () => {
           if (rv.kind === k) return;
           rv.kind = k;
+          if (k === 'table' && !Array.isArray(rv.rows)) Object.assign(rv, parseTableSpec('a b; 1 2; 3 4'));
           rv.value = sampleCustomVar(rv, this.diagram.variables);
           this._renderProps(); this._commit();
         });
@@ -1065,6 +1066,25 @@ class AppProps {
           if (valid) { rv.formula = f.value.trim(); resample(); }
         });
         body.appendChild(lbl); body.appendChild(f);
+      } else if (rv.kind === 'table') {
+        // One row is drawn per update, weighted, and each column is published
+        // as name_column; the variable itself holds the row number.
+        const lbl = document.createElement('div');
+        lbl.className = 'var-field-label';
+        lbl.textContent = `Columns; rows (xN weights). Formulas read ${rv.name || 'name'}_column`;
+        const tbl = document.createElement('textarea');
+        tbl.className = 'var-wide-input'; tbl.rows = 4;
+        tbl.setAttribute('aria-label', 'Table');
+        tbl.value = tableSpecText(rv);
+        tbl.placeholder = 'attr skill d; 6 4 2 x3; 4 0 1';
+        tbl.addEventListener('input', () => {
+          let spec = null;
+          try { spec = parseTableSpec(tbl.value); } catch { /* shown as invalid */ }
+          tbl.classList.toggle('invalid', !spec);
+          if (spec) { Object.assign(rv, spec); resample(); }
+        });
+        tbl.addEventListener('change', () => this._commit());
+        body.appendChild(lbl); body.appendChild(tbl);
       } else if (rv.kind === 'array') {
         const lbl = document.createElement('div');
         lbl.className = 'var-field-label'; lbl.textContent = 'Values (comma-separated)';

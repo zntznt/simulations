@@ -229,6 +229,7 @@ function dslSerialize(json) {
     if (rv.kind === 'math') kind = `math(${rv.formula || ''})`;
     else if (rv.kind === 'dice') kind = `dice(${rv.dice || '1d6'})`;
     else if (rv.kind === 'array') kind = `array(${(rv.values || []).join(', ')})`;
+    else if (rv.kind === 'table') kind = `table(${tableSpecText(rv)})`;
     else kind = `interval(${_econNum(rv.min ?? 0)}, ${_econNum(rv.max ?? 0)})`;
     const parts = [`var ${_econName(rv.name || '')} = ${kind}`];
     if (rv.dist === 'gaussian') parts.push('gaussian');
@@ -520,13 +521,16 @@ function dslParse(text) {
 
     if (head === 'var') {
       const joined = tokens.slice(1).join(' ');
-      const m = joined.match(/^(.+?)\s*=\s*(interval|array|dice|math)\((.*)\)\s*(.*)$/);
+      const m = joined.match(/^(.+?)\s*=\s*(interval|array|dice|math|table)\((.*)\)\s*(.*)$/);
       if (!m) throw _econErr(`var expects name = kind(args)`, lineNo);
       const name = m[1].startsWith('"') ? _econUnescape(m[1].slice(1, -1)) : m[1];
       const rv = { name, kind: m[2] === 'interval' ? 'interval' : m[2], dist: 'uniform', update: 'step' };
       if (m[2] === 'math') rv.formula = m[3].trim();
       else if (m[2] === 'dice') rv.dice = m[3].trim();
       else if (m[2] === 'array') rv.values = _econSplitList(m[3]).map(Number).filter(isFinite);
+      else if (m[2] === 'table') {
+        try { Object.assign(rv, parseTableSpec(m[3])); } catch (err) { throw _econErr(`table: ${err.message}`, lineNo); }
+      }
       else {
         const args = _econSplitList(m[3]).map(Number);
         rv.min = isFinite(args[0]) ? args[0] : 0;

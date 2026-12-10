@@ -430,6 +430,40 @@ function _gauss01() {
   return Math.min(1, Math.max(0, 0.5 + z / 6));
 }
 
+// Table variables, as text: "attr skill d; 6 4 2 x3; 4 0 1". The first
+// segment names the columns; each row is one number per column and an
+// optional weight xN (default 1). Throws on anything else.
+function parseTableSpec(text) {
+  const segs = String(text || '').split(';').map(t => t.trim()).filter(Boolean);
+  if (segs.length < 2) throw new Error('a table needs column names and at least one row');
+  const columns = segs[0].split(/\s+/);
+  for (const c of columns) if (!VALID_IDENT.test(c)) throw new Error(`"${c}" is not a column name`);
+  const rows = [], weights = [];
+  for (const seg of segs.slice(1)) {
+    const toks = seg.split(/\s+/);
+    let w = 1;
+    if (/^x/i.test(toks[toks.length - 1])) {
+      w = Number(toks.pop().slice(1));
+      if (!(w > 0) || !isFinite(w)) throw new Error(`"${seg}": a weight is xN with N above 0`);
+    }
+    const nums = toks.map(Number);
+    if (nums.length !== columns.length || !nums.every(isFinite)) throw new Error(`"${seg}" needs ${columns.length} numbers`);
+    rows.push(nums); weights.push(w);
+  }
+  return { columns, rows, weights };
+}
+
+function tableSpecText(t) {
+  return [(t.columns || []).join(' '), ...(t.rows || []).map((r, i) =>
+    r.join(' ') + ((t.weights || [])[i] !== undefined && t.weights[i] !== 1 ? ` x${t.weights[i]}` : ''))].join('; ');
+}
+
+// The columns a table variable publishes, as [name, value] for its drawn row.
+function tableFields(rv) {
+  const row = (rv.rows || [])[Math.round(rv.value) - 1];
+  return (rv.columns || []).map((c, i) => [`${rv.name}_${c}`, row ? row[i] : 0]);
+}
+
 function sampleCustomVar(rv, vars = {}) {
   if (!rv) return 0;
   const gaussian = rv.dist === 'gaussian';
@@ -437,6 +471,15 @@ function sampleCustomVar(rv, vars = {}) {
   switch (rv.kind) {
     case 'math':
       return evalFormula(rv.formula, vars);
+    case 'table': {
+      // A weighted row, as its 1-based index; the engine publishes the columns.
+      const ws = (rv.rows || []).map((_, i) => Number((rv.weights || [])[i] ?? 1));
+      const total = ws.reduce((a, w) => a + (w > 0 ? w : 0), 0);
+      if (!(total > 0)) return 0;
+      let t = SimRandom.random() * total;
+      for (let i = 0; i < ws.length; i++) { if (ws[i] > 0 && (t -= ws[i]) < 0) return i + 1; }
+      return ws.length;
+    }
     case 'array': {
       const vals = (rv.values || []).filter(v => isFinite(v));
       if (!vals.length) return 0;
@@ -1140,7 +1183,8 @@ class Diagram {
       variables: { ...this.variables },
       params: Object.keys(this.params).length ? { ...this.params } : undefined,
       customVars: this.customVars.length
-        ? this.customVars.map(r => ({ ...r, values: Array.isArray(r.values) ? [...r.values] : undefined }))
+        ? this.customVars.map(r => ({ ...r, values: Array.isArray(r.values) ? [...r.values] : undefined,
+            rows: Array.isArray(r.rows) ? r.rows.map(x => [...x]) : undefined }))
         : undefined,
       timeMode: this.timeMode !== 'sync' ? this.timeMode : undefined,
       seed: this.seed ? this.seed : undefined,
@@ -1168,7 +1212,8 @@ class Diagram {
     this.variables = { ...(data.variables || {}) };
     this.params = { ...(data.params || {}) };
     // `randomVars` is the pre-rename key for what is now `customVars`.
-    this.customVars = (data.customVars || data.randomVars || []).map(r => ({ ...r, values: Array.isArray(r.values) ? [...r.values] : [] }));
+    this.customVars = (data.customVars || data.randomVars || []).map(r => ({ ...r, values: Array.isArray(r.values) ? [...r.values] : [],
+      ...(Array.isArray(r.rows) ? { rows: r.rows.map(x => [...x]), columns: [...(r.columns || [])], weights: [...(r.weights || [])] } : {}) }));
     this.timeMode = data.timeMode || 'sync';
     this.seed = data.seed || '';
     this.aiPlayer = data.aiPlayer

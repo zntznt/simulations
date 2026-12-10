@@ -371,12 +371,16 @@ const KB_ARTICLES = [
   },
   {
     id: 'custom-vars', category: 'Values and formulas', title: 'Custom variables',
-    keywords: 'custom variable list array interval dice math random gaussian uniform values',
+    keywords: 'custom variable list array interval dice math random gaussian uniform values table row record column weight',
     body: 'Custom variables are named values that any formula can read, defined in '
       + 'the Custom variables panel of the diagram settings rail. Each one is one of '
-      + 'four kinds. Interval picks a random number between a min and a max. Array '
+      + 'five kinds. Interval picks a random number between a min and a max. Array '
       + 'picks one entry at random from a list of numbers you supply, such as a '
-      + 'set of loot values. Dice rolls notation such as 2d6. Math computes its value '
+      + 'set of loot values. Dice rolls notation such as 2d6. Table draws one row '
+      + 'of a table you write as text, such as attr d; 6 2 x3; 4 1 (column names, '
+      + 'then rows, each with an optional weight xN), and publishes every column '
+      + 'of that row as name_column, so test_attr and test_d always come from the '
+      + 'same row. Math computes its value '
       + 'from a formula over the other variables. The random kinds can draw '
       + 'uniformly or cluster around the middle (gaussian), and every variable '
       + 'updates either every step or once each time you press Run. Reference a '

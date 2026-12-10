@@ -4876,6 +4876,26 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   });
   if (condUi.formula && condUi.opHidden) ok('conditions: a formula condition edits its formula and hides the operator row');
   else fail('formula condition panel: ' + JSON.stringify(condUi));
+  // A table variable is edited as text and publishes its columns.
+  const tableUi = await page.evaluate(() => {
+    const app = window.app, d = app.diagram;
+    app._clearAll(); app._resetHistory(); app._closeFeature();
+    d.customVars.push({ name: 'test', kind: 'interval', min: 0, max: 1, dist: 'uniform', update: 'step', value: 0 });
+    app._toggleFeature('vars');
+    const panel = document.getElementById('props-content');
+    const tab = [...panel.querySelectorAll('.var-kind-tab')].find(t => t.textContent === 'Table');
+    if (tab) tab.click();
+    const ta = document.querySelector('#props-content textarea');
+    if (ta) { ta.value = 'attr d; 6 2 x3; 4 1'; ta.dispatchEvent(new Event('input')); }
+    const rv = d.customVars[0];
+    const res = { tab: !!tab, textarea: !!ta, columns: (rv.columns || []).join(), weights: (rv.weights || []).join(),
+      inScope: app._availableVars().includes('test_attr') };
+    app._closeFeature(); app._clearAll(); app._resetHistory();
+    return res;
+  });
+  if (tableUi.tab && tableUi.textarea && tableUi.columns === 'attr,d' && tableUi.weights === '3,1' && tableUi.inScope)
+    ok('variables: a table variable is edited as text and its columns are in scope');
+  else fail('table variable: ' + JSON.stringify(tableUi));
 
   // A long formula or a list of in-scope names must wrap inside the panel. The
   // name chips had no break between them, so the panel scrolled sideways.
