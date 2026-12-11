@@ -163,7 +163,7 @@ function _econParseValue(raw, lineNo) {
 // label is at risk. `name`, `desc`, `seed` and `timeMode` are absent because
 // their handler requires a literal colon, which a connection line never has.
 const ECON_RESERVED_HEADS = new Set([
-  'economy', 'meta', 'param', 'type', 'var', 'assert', 'player',
+  'economy', 'meta', 'param', 'type', 'var', 'assert', 'player', 'repeat',
   'group', 'note', 'chart',
   ...ECON_NODE_KINDS,
 ]);
@@ -439,6 +439,37 @@ function _econSplitList(s) {
   return parts;
 }
 
+// `repeat a b: x1 y1; x2 y2` ... `end` writes its body once per row, with
+// every {a} and {b} in it (quotes included) replaced by that row's values.
+// Expanded before parsing, so a saved file holds the expanded model; each
+// line keeps the number it was written on, for error messages.
+function _econExpandRepeats(src) {
+  const lines = [], lineNos = [];
+  for (let i = 0; i < src.length; i++) {
+    // Names then a colon: anything else (a node labelled repeat, say) is an ordinary line.
+    const head = src[i].trim().match(/^repeat\s+([A-Za-z_][A-Za-z0-9_]*(?:\s+[A-Za-z_][A-Za-z0-9_]*)*)\s*:(.*)$/);
+    if (!head) { lines.push(src[i]); lineNos.push(i + 1); continue; }
+    const names = head[1].split(/\s+/);
+    const rows = head[2].split(';').map(r => r.trim().split(/\s+/).filter(Boolean));
+    rows.forEach((r, k) => {
+      if (r.length !== names.length) throw _econErr(`repeat row ${k + 1} has ${r.length} value${r.length === 1 ? '' : 's'} for ${names.length} names`, i + 1);
+    });
+    let end = i + 1;
+    for (; end < src.length && src[end].trim() !== 'end'; end++) {
+      if (/^repeat\s+[A-Za-z_][A-Za-z0-9_\s]*:/.test(src[end].trim())) throw _econErr('a repeat cannot sit inside another repeat', end + 1);
+    }
+    if (end >= src.length) throw _econErr('repeat has no matching end', i + 1);
+    for (const row of rows) {
+      for (let b = i + 1; b < end; b++) {
+        lines.push(names.reduce((t, n, k) => t.split(`{${n}}`).join(row[k]), src[b]));
+        lineNos.push(b + 1);
+      }
+    }
+    i = end;
+  }
+  return { lines, lineNos };
+}
+
 function dslParse(text) {
   const json = {
     version: 1,
@@ -465,11 +496,11 @@ function dslParse(text) {
     return t ? t.color : v;
   };
 
-  const lines = String(text).split(/\r?\n/);
+  const { lines, lineNos } = _econExpandRepeats(String(text).split(/\r?\n/));
   let sawAny = false;
 
   for (let li = 0; li < lines.length; li++) {
-    const lineNo = li + 1;
+    const lineNo = lineNos[li];
     const rawLine = lines[li];
     // Rest-of-line directives are handled before tokenizing (their payload is
     // free text, not tokens).
