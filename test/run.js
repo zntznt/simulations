@@ -34,7 +34,7 @@ function loadEngine() {
     'let demos; const App = { _mixin(c) { demos = c.prototype; } };\n' +
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
-    ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, SimRandom, componentParams, parseTableSpec, tableSpecText,' +
+    ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,' +
     ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
@@ -43,7 +43,7 @@ function loadEngine() {
 const API = loadEngine();
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
-  MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, SimRandom, componentParams, parseTableSpec, tableSpecText,
+  MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,
   dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF,
 } = API;
 
@@ -4994,6 +4994,52 @@ test("unknownFormulaNames flags only names the formula cannot resolve", () => {
   assert(unknownFormulaNames("max(income, rate) * pi + Math.round(e)", known).length === 0, "functions and constants are fine");
   assert(unknownFormulaNames("random() < 0.5 and income > 0", known).length === 0, "operators and calls");
   assert(unknownFormulaNames("income +", known).length === 0, "unparseable formulas are left to validateFormula");
+});
+
+test("formulaProblem says what is wrong with a formula", () => {
+  const known = ["x", "step"];
+  eq(formulaProblem("x + step + prev(x)", known), null, "a good formula has no problem");
+  eq(formulaProblem("pick(1, x)", known), "unknown function pick", "an unknown function is named");
+  eq(formulaProblem("1 +", known), "does not parse", "a syntax error");
+  eq(formulaProblem("y * 2 + z", known), "not defined: y, z", "undefined names are listed");
+  eq(formulaProblem("[x, 2, 3][2]", known), null, "a list lookup is allowed");
+});
+
+test("diagramFormulaProblems lists every formula a run would evaluate", () => {
+  const d = new Diagram();
+  d.loadJSON(dslParse([
+    'economy v1', 'name: t', 'param a = 1',
+    'var r = math(a + typo)',
+    'register ok = "a + r"',
+    'register bad = "pick(a, 2)"',
+    'source S', 'pool P',
+    'S -> P : 1 if="a + nope >= 1"',
+  ].join('\n')));
+  const e = new SimEngine(d); e.reset();
+  const got = diagramFormulaProblems(d, ['step', ...Object.keys(d.variables)]);
+  eq(got.map(p => `${p.where}: ${p.problem}`).sort().join(' | '),
+    ['register bad: unknown function pick', 'S -> P condition: not defined: nope', 'variable r: not defined: typo'].sort().join(' | '));
+});
+
+test("no built-in demo has a broken formula", () => {
+  const names = Object.getOwnPropertyNames(API.demos).filter(k => /^_demo[A-Z]/.test(k));
+  assert(names.length > 5, `found the demos (${names.length})`);
+  for (const name of names) {
+    const d = buildDemo(name);
+    new SimEngine(d).reset();
+    const got = diagramFormulaProblems(d, ['step', ...Object.keys(d.variables)]);
+    eq(got.map(p => `${p.where}: ${p.problem}`).join(' | '), '', name);
+  }
+});
+
+test("a formula that throws while running is recorded, not only zeroed", () => {
+  formulaRuntimeErrors.clear();
+  eq(evalFormula("[1, 2][5]", {}), 0, "still evaluates to 0");
+  eq(evalFormula("[1, 2][5]", {}), 0);
+  const r = formulaRuntimeErrors.get("[1, 2][5]");
+  assert(r && r.count === 2 && /index/i.test(r.message), `recorded with its message (${JSON.stringify(r)})`);
+  evalFormula("1 + 1", {});
+  eq(formulaRuntimeErrors.size, 1, "a good formula records nothing");
 });
 
 // ── Large-diagram performance guards ───────────────────────────────────────

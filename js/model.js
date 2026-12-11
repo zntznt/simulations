@@ -287,8 +287,18 @@ function _evalMathJS(expr, vars) {
     if (typeof r === 'boolean') r = r ? 1 : 0;
     r = Number(r);
     return isFinite(r) ? r : 0;
-  } catch { return undefined; }
+  } catch (err) {
+    // Still 0, but recorded so a headless run can say which formula failed.
+    const seen = formulaRuntimeErrors.get(expr);
+    if (seen) seen.count++;
+    else if (formulaRuntimeErrors.size < 500) formulaRuntimeErrors.set(expr, { count: 1, message: String(err && err.message || err) });
+    return undefined;
+  }
 }
+
+// Formulas that threw while evaluating (and so counted as 0): expr → { count,
+// message }. The CLI clears it before a run and reports it after.
+const formulaRuntimeErrors = new Map();
 
 function evalFormula(expr, vars = {}) {
   if (!expr || typeof expr !== 'string' || !expr.trim()) return 0;
@@ -336,6 +346,41 @@ function unknownFormulaNames(expr, known, { prev = true } = {}) {
     out.add(n.name);
   });
   return [...out];
+}
+
+// Why a formula would evaluate to 0 as a whole, or null if it is fine:
+// "unknown function f", "does not parse" or "not defined: a, b".
+function formulaProblem(expr, known) {
+  if (!expr || typeof expr !== 'string' || !expr.trim()) return null;
+  if (!validateFormula(expr)) {
+    let node = null;
+    try { node = math.parse(expr.trim()); } catch { try { node = math.parse(_repairLegacyOps(expr.trim())); } catch { /* unparseable */ } }
+    const fn = node && node.filter(n => n.type === 'FunctionNode' && n.fn.type === 'SymbolNode' && !_FORMULA_FUNCTIONS.has(n.fn.name))[0];
+    return fn ? `unknown function ${fn.fn.name}` : 'does not parse';
+  }
+  const names = unknownFormulaNames(expr, known);
+  return names.length ? `not defined: ${names.join(', ')}` : null;
+}
+
+// Every formula a run of `diagram` evaluates, checked against the variable
+// names in `known`: [{ where, formula, problem }].
+function diagramFormulaProblems(diagram, known) {
+  const out = [];
+  const add = (where, f) => {
+    const problem = formulaProblem(f, known);
+    if (problem) out.push({ where, formula: f, problem });
+  };
+  for (const rv of diagram.customVars || []) if (rv.kind === 'math') add(`variable ${rv.name}`, rv.formula);
+  for (const n of diagram.nodes.values()) if (n.type === NodeType.REGISTER) add(`register ${n.label}`, n.formula);
+  for (const c of diagram.connections.values()) {
+    const name = id => (diagram.nodes.get(id) || {}).label || id;
+    const at = `${name(c.sourceId)} -> ${name(c.targetId)}`;
+    if (c.rateMode === RateMode.FORMULA) add(`${at} rate`, c.formula);
+    if (c.condEnabled && c.condRefMode === 'formula') add(`${at} condition`, c.condFormula);
+    add(`${at} weight`, c.weightFormula);
+    add(`${at} modifier`, c.modFormula);
+  }
+  return out;
 }
 
 // Sample from a named statistical distribution. Returns a non-negative integer.

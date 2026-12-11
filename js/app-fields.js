@@ -284,15 +284,19 @@ class AppFields {
       inp.classList.toggle('invalid', isBad(v));
       // step is built in: never undefined, but not listed as a model name.
       const names = unknownFormulaNames(v, ['step', ...vars]);
+      // An invalid formula says why: a typo'd function is the common case.
+      const problem = isBad(v) ? formulaProblem(v, ['step', ...vars]) : null;
+      const fn = problem && problem.startsWith('unknown function ') ? problem.slice(17) : null;
+      const said = fn ? `Unknown function: ${fn}. This formula evaluates to 0.`
+        : names.length ? `Not defined: ${names.join(', ')}. This formula evaluates to 0 until ${names.length > 1 ? 'they exist' : 'it exists'}.`
+        : '';
       // The red outline and the message were visual only.
       if (isBad(v) || names.length) inp.setAttribute('aria-invalid', 'true');
       else inp.removeAttribute('aria-invalid');
-      if (names.length) inp.setAttribute('aria-describedby', unknown.id);
+      if (said) inp.setAttribute('aria-describedby', unknown.id);
       else inp.removeAttribute('aria-describedby');
-      unknown.hidden = !names.length;
-      unknown.textContent = names.length
-        ? `Not defined: ${names.join(', ')}. This formula evaluates to 0 until ${names.length > 1 ? 'they exist' : 'it exists'}.`
-        : '';
+      unknown.hidden = !said;
+      unknown.textContent = said;
     };
     const inp = this._field(panel, opts.label || 'Formula', 'text', value || '', v => {
       onChange(v);

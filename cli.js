@@ -38,7 +38,8 @@
 //
 // Input files ending in .econ (or that fail JSON.parse) are parsed as the
 // .econ text format. Single run prints CSV to stdout: step,<node>,… per step.
-// Exit codes: 0 ok, 1 usage or file error, 2 assertion failure.
+// Exit codes: 0 ok, 1 usage or file error, 2 assertion failure (or, when
+// assertions are given, a formula that is broken or fails while running).
 //
 // Examples:
 //   node cli.js examples/economy.json --steps 500 > trace.csv
@@ -70,7 +71,8 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'loops.js'), 'utf8') + '\n' +
     fs.readFileSync(path.join(base, 'attribution.js'), 'utf8') + '\n' +
     'return { NodeType, Diagram, SimEngine, SimRandom, dslSerialize, dslParse,' +
-    ' parseAssertion, AssertionChecker, summarizeAverages, buildEconomyModule, detectLoops, attributeChange };';
+    ' parseAssertion, AssertionChecker, summarizeAverages, buildEconomyModule, detectLoops, attributeChange,' +
+    ' diagramFormulaProblems, formulaRuntimeErrors };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
@@ -156,6 +158,7 @@ const opts = parseArgs(process.argv.slice(2));
 const {
   NodeType, Diagram, SimEngine, SimRandom,
   dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, buildEconomyModule, detectLoops, attributeChange,
+  diagramFormulaProblems, formulaRuntimeErrors,
 } = loadEngine();
 
 // ── Load the diagram: JSON, or .econ text ───────────────────────────────────
@@ -250,6 +253,20 @@ function reportAssertions(results) {
 }
 
 const engine = new SimEngine(diagram);
+
+// A formula that does not parse, calls an unknown function or reads an
+// undefined name evaluates to 0 as a whole, so a typo would quietly skew every
+// number. Say so before running, and fail --check / --assert runs on it.
+engine.reset();
+const formulaProblems = diagramFormulaProblems(diagram, ['step', ...Object.keys(diagram.variables)]);
+for (const p of formulaProblems) process.stderr.write(`formula ${p.where}: ${p.problem} (${p.formula}); it evaluates to 0\n`);
+formulaRuntimeErrors.clear();
+// Formulas that threw during the run, also counted as 0. Returns how many.
+function reportRuntimeErrors() {
+  const known = new Set(formulaProblems.map(p => p.formula.trim()));
+  for (const [f, e] of formulaRuntimeErrors) if (!known.has(f)) process.stderr.write(`formula failed ${e.count} time${e.count === 1 ? '' : 's'} and counted as 0: ${f} (${e.message})\n`);
+  return [...formulaRuntimeErrors.keys()].filter(f => !known.has(f)).length;
+}
 const tracked = [...diagram.nodes.values()].filter(n => n.type !== NodeType.SOURCE || n.limited);
 
 // --why "Node@step": resolve specs up front so typos fail before a long run.
@@ -312,9 +329,10 @@ if (opts.runs === 1) {
     process.stderr.write(`Goal reached: ${engine.ended.label} at step ${engine.ended.step}\n`);
   }
   if (whySpecs.length) reportWhy();
+  const broken = reportRuntimeErrors() + formulaProblems.length;
   if (checker) {
     const failed = reportAssertions(checker.finish(engine));
-    if (failed > 0) process.exit(2);
+    if (failed > 0 || broken > 0) process.exit(2);
   }
 } else {
   // Monte Carlo → stats table (or raw per-run CSV with --csv), with
@@ -355,6 +373,7 @@ if (opts.runs === 1) {
         + pad(n.p10, 8) + pad(n.p50, 8) + pad(n.p90, 8) + pad(n.max, 8) + '\n');
     }
   }
+  const broken = reportRuntimeErrors() + formulaProblems.length;
   if (parsedAsserts.length) {
     // Per-assertion tally across every run, then the all-assertions pass rate.
     let cleanRuns = 0;
@@ -387,6 +406,6 @@ if (opts.runs === 1) {
     if (parsedAsserts.some(a => a.quant !== 'average')) {
       process.stderr.write(`${cleanRuns}/${opts.runs} runs passed every assertion (${rate.toFixed(1)}%, required ${opts.passRate}%)\n`);
     }
-    if (!ok) process.exit(2);
+    if (!ok || broken > 0) process.exit(2);
   }
 }

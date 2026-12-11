@@ -3733,7 +3733,13 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
       app._onSelect(r.id, 'node');
       const msg = document.querySelector('#props-content .formula-unknown');
       const inp = [...document.querySelectorAll('#props-content input')].find(i => i.value === 'nothing_here + 1');
-      return { invalid: inp.getAttribute('aria-invalid'), tied: !!msg.id && (inp.getAttribute('aria-describedby') || '').includes(msg.id) };
+      const out = { invalid: inp.getAttribute('aria-invalid'), tied: !!msg.id && (inp.getAttribute('aria-describedby') || '').includes(msg.id) };
+      // An unknown function is named, not only outlined in red.
+      r.formula = 'pick(1, 2)';
+      app._onSelect(null, null); app._onSelect(r.id, 'node');
+      const fn = document.querySelector('#props-content .formula-unknown');
+      out.fn = !fn.hidden && fn.textContent.includes('Unknown function: pick');
+      return out;
     });
     // 7. Contrast of the faint text token and placeholders.
     out.contrast = await kp.evaluate(() => {
@@ -3816,7 +3822,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
         && /Checkpoint now/.test(k.cpFocus) && /^Fork from/.test(k.forkFocus) && k.welcome === 'canvas' && k.tourEnd !== 'BODY',
       mc: k.mc.focus && /runs/.test(k.mc.status),
       timeline: !/Tip: drag/.test(k.tipToast) && k.tlCanvas.role === 'img' && !!k.tlCanvas.label && /^Step \d+/.test(k.valuetext || ''),
-      fields: !k.unlabeled.length && k.formula.invalid === 'true' && k.formula.tied,
+      fields: !k.unlabeled.length && k.formula.invalid === 'true' && k.formula.tied && k.formula.fn,
       contrast: k.contrast.panel >= 4.5 && k.contrast.canvas >= 4.5 && k.contrast.dimmer && k.contrast.placeholder >= 4.5,
       lib: k.loads.length === 11 && new Set(k.loads).size === 11 && k.loads.includes('Load F2P Mobile Economy')
         && k.tabs.focus === 'lib-tab-components' && k.tabs.selected === 'true' && k.tabs.roving === '-1,0,-1',

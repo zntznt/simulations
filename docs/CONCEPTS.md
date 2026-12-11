@@ -255,11 +255,17 @@ total, an inflation index, a savings balance), use a **pool with a self‑modifi
 instead: the pool carries the value forward and the self‑modifier grows or decays it
 each step. Rule of thumb: *a register computes, a pool remembers.*
 
-**There is no built‑in time variable.** A formula can't read the current step number
-directly. When you need time — a countdown, an age, a seasonal cycle — build a
-**clock**: a pool with a `step`‑mode self‑modifier of `+1`, published as a variable
-(say `t`). Any formula can then use `t`; for example a seasonal multiplier
-`1 + 0.5 * sin(2 * pi * t / 52)` rises and falls on a 52‑step year.
+**Time.** Every formula can read `step`, the current step number (0 at reset,
+1 on the first step); a model's own variable named `step` wins. A seasonal
+multiplier is `1 + 0.5 * sin(2 * pi * step / 52)`. `prev(x, d)` reads `x` as it
+was at the end of the previous step (`d` before there was one).
+
+**A broken formula counts as 0.** A formula that does not parse, calls a function
+that is not allowed, or reads a name that is not defined evaluates to 0 as a whole,
+so the run goes on. The editor marks such a formula and says why, and the CLI lists
+every one before running (`formula register x: not defined: y`), plus any formula
+that threw while running (an index out of range, say). With assertions, either makes
+the run exit with code 2.
 
 ---
 
