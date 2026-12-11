@@ -128,6 +128,26 @@ note @ 620,50 160x80 "Balance this before shipping"
 chart "Gold over time" @ 620,160 240x150 type=area tracks=Gold,Score
 ```
 
+### Repeat
+
+A block written once for several things (one register per faction, say)
+can be a `repeat`: names, a colon, then one row of values per copy,
+separated by `;` like a table. The body runs to a line that is just `end`,
+and is written out once per row with every `{name}` replaced, inside quotes
+too:
+
+```econ
+repeat F rival k: S W 1; C P 2; P C 3; W S 4
+  register gain{F} = "f == {k} ? net : 0"
+  register {F} = "prev({F}, 0) + gain{F} - (f == {k} ? 0 : gain{rival})"
+end
+```
+
+Repeats are expanded when the file is read, so the model (and a file saved
+from the app, or printed with `--to-dsl`) holds the expanded copies. A repeat
+cannot sit inside another, and an error inside one reports the line it was
+written on.
+
 ### Automatic layout
 
 A file can leave out coordinates, which suits a model written by a script.

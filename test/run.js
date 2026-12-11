@@ -1441,7 +1441,7 @@ test('.econ round-trip survives a node labelled with a DSL head keyword', () => 
   // labelled `pool` that is the SOURCE of a connection emitted `pool -> Gold`
   // and was read back as a declaration. Most heads threw on reload; `economy`
   // and `assert` matched their handlers and dropped the connection silently.
-  const HEADS = ['economy', 'meta', 'param', 'type', 'var', 'assert', 'player',
+  const HEADS = ['economy', 'meta', 'param', 'type', 'var', 'assert', 'player', 'repeat',
     'group', 'note', 'chart', 'pool', 'source', 'drain', 'gate', 'converter',
     'register', 'delay', 'queue', 'trader'];
   for (const kw of HEADS) {
@@ -1499,6 +1499,35 @@ test('attribution reports trader swaps between the partners, not through the tra
 
   const rt = attributeChange(d, e.history, T.id, last);
   eq(rt.entries.length, 0, 'the trader holds nothing, so it gets no flow rows');
+});
+
+test('.econ repeat writes one block per row', () => {
+  const j = dslParse([
+    'param base = 2',
+    'repeat F rival k: S W 1; C P 2',
+    '  // a comment inside',
+    '  register raw{F} = "base * {k} + prev(raw{rival}, 0)"',
+    '  pool {F}Pool = {k}',
+    'end',
+    'register total = "rawS + rawC"',
+  ].join('\n'));
+  const regs = j.nodes.filter(n => n.type === 'register');
+  eq(regs.map(n => n.label).join(), 'rawS,rawC,total', 'one register per row, in row order, then the rest');
+  eq(regs[0].formula, 'base * 1 + prev(rawW, 0)', 'names are replaced inside quotes');
+  eq(regs[1].formula, 'base * 2 + prev(rawP, 0)');
+  eq(j.nodes.filter(n => n.type === 'pool').map(n => `${n.label}=${n.resources}`).join(), 'SPool=1,CPool=2', 'and in labels and values');
+  const d = new Diagram(); d.loadJSON(j);
+  const e = new SimEngine(d); e.reset(); e.doStep();
+  eq(d.variables.total, 6, 'the expanded model runs');
+});
+
+test('.econ repeat reports mistakes at the line written', () => {
+  const err = (src) => { try { dslParse(src); return 'no error'; } catch (e) { return e.message; } };
+  assert(/line 1: repeat .*no matching end/.test(err('repeat F: S; C\nregister r{F} = "1"')), err('repeat F: S; C\nregister r{F} = "1"'));
+  assert(/line 1: .*row 2 has 1 value.*2 names/.test(err('repeat F k: S 1; C\nend')), err('repeat F k: S 1; C\nend'));
+  assert(/line 2: .*inside another repeat/.test(err('repeat F: S\nrepeat G: x\nend\nend')), err('repeat F: S\nrepeat G: x\nend\nend'));
+  assert(/line 3: register needs/.test(err('repeat F: S\n\nregister\nend')) || /line 3:/.test(err('repeat F: S\n\nregister\nend')), `body errors keep their own line (${err('repeat F: S\n\nregister\nend')})`);
+  assert(/line 1: /.test(err('repeat : S\nend')), 'a repeat with no names');
 });
 
 test('.econ round-trip keeps a limited source colored stock', () => {
