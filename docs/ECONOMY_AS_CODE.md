@@ -272,6 +272,21 @@ these counts as 0, so with assertions either one exits with code 2.
 **Lookups**: a list literal indexes from 1, so `[body, mind, soul, aura][i]`
 picks the i-th attribute without a chain of `?:`.
 
+**Markov chains**: `pickRandom(list, weights)` draws one element by weight
+(math.js's `pickRandom(list, 1, weights)` works too), and `M[i, :]` takes
+row i of a matrix, so a chain's step is one register over its transition
+matrix, with rows as from-states:
+
+```econ
+register s = "step < 1 ? 1 : pickRandom([1, 2, 3], [[0.5, 0.3, 0.2], [0.1, 0.8, 0.1], [0.3, 0.3, 0.4]][prev(s, 1), :])"
+assert "on average: s == 2 = 0.6"
+```
+
+Run it long (`--steps 2000`) and the share of runs ending in each state
+approaches the chain's stationary distribution (here 0.225, 0.6, 0.175).
+Weights must match the list's length, be finite and not negative, and not
+all be 0; otherwise the formula fails and the CLI reports it.
+
 ---
 
 ## 3. Generated JS modules

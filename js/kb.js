@@ -341,7 +341,7 @@ const KB_ARTICLES = [
   },
   {
     id: 'formulas', category: 'Values and formulas', title: 'Formulas',
-    keywords: 'formula expression math function round min max variable register rate binomial dice pool successes step time clock tick prev previous last lag',
+    keywords: 'formula expression math function round min max variable register rate binomial dice pool successes step time clock tick prev previous last lag markov chain transition matrix weights pickRandom',
     body: 'Formulas let you compute values from the rest of the model using '
       + 'ordinary math. Write expressions with the usual operators and functions '
       + '(addition, multiplication, round, min, max, sqrt, log, trig and '
@@ -356,7 +356,10 @@ const KB_ARTICLES = [
       + 'rolls five d6 and counts the faces of 3 or less. The name step reads the '
       + 'step being run: 0 at reset, 1 on the first step, unless the model defines '
       + 'its own step. prev(x, d) reads the value x had at the end of the last '
-      + 'step, or d (default 0) before the first.',
+      + 'step, or d (default 0) before the first. pickRandom(list, weights) draws '
+      + 'one element by weight, and M[i, :] takes row i of a matrix, so a Markov '
+      + 'chain step is pickRandom([1, 2, 3], P[prev(s, 1), :]) with the transition '
+      + 'matrix written in place of P.',
   },
   {
     id: 'params', category: 'Values and formulas', title: 'Diagram parameters',

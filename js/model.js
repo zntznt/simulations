@@ -117,11 +117,34 @@ function _formulaRandomScope() {
       if (max === undefined) { max = min; min = 0; }
       return Math.floor(min + SimRandom.random() * (max - min));
     },
-    // pickRandom([…]) → one element (math.js matrices unwrap to arrays)
-    pickRandom: (arr) => {
-      const a = arr && typeof arr.toArray === 'function' ? arr.toArray() : arr;
-      if (!Array.isArray(a) || !a.length) return 0;
-      return a[Math.floor(SimRandom.random() * a.length)];
+    // pickRandom([…]) → one element; pickRandom([…], weights) or math.js's
+    // pickRandom([…], 1, weights) → one element drawn by weight (a matrix row
+    // such as P[s, :] works as the weights, so a Markov step is one call).
+    // Weights that don't fit throw, so the run reports them instead of
+    // quietly drawing uniformly.
+    pickRandom: (arr, a, b) => {
+      const flat = (x) => {
+        const v = x && typeof x.toArray === 'function' ? x.toArray() : x;
+        return Array.isArray(v) ? v.flat(Infinity) : v;
+      };
+      const items = flat(arr);
+      if (!Array.isArray(items) || !items.length) return 0;
+      let weights;
+      if (b !== undefined) {
+        if (a !== 1) throw new Error('pickRandom draws one element: pickRandom(list, 1, weights)');
+        weights = flat(b);
+      } else if (a !== undefined) {
+        weights = flat(a);
+        if (!Array.isArray(weights)) throw new Error('pickRandom draws one element: pickRandom(list) or pickRandom(list, weights)');
+      }
+      if (!weights) return items[Math.floor(SimRandom.random() * items.length)];
+      if (weights.length !== items.length) throw new Error(`pickRandom has ${items.length} elements but ${weights.length} weights`);
+      if (weights.some(w => !(Number(w) >= 0) || !isFinite(w))) throw new Error('pickRandom weights must be finite and not negative');
+      const total = weights.reduce((t, w) => t + Number(w), 0);
+      if (!(total > 0)) throw new Error('pickRandom weights must not all be 0');
+      let t = SimRandom.random() * total;
+      for (let i = 0; i < items.length; i++) if (weights[i] > 0 && (t -= weights[i]) < 0) return items[i];
+      for (let i = items.length - 1; i >= 0; i--) if (weights[i] > 0) return items[i];
     },
     // binomial(n, p) → successes among n trials of chance p: a dice pool,
     // e.g. binomial(n, s/6) counts faces at or below s on n d6.
@@ -187,12 +210,19 @@ const _FORMULA_FUNCTIONS = new Set(`
   pickRandom random randomInt binomial prev
 `.trim().split(/\s+/));
 
-function _isForbiddenNode(n) {
+// A whole row or column, M[i, :] (math.js reads the bare colon as 1:end), only
+// selects elements that already exist, so it is the one range allowed.
+const _isWholeRange = (n, parent) => parent && parent.type === 'IndexNode' && !n.step &&
+  n.start && n.start.type === 'ConstantNode' && n.start.value === 1 &&
+  n.end && n.end.type === 'SymbolNode' && n.end.name === 'end';
+
+function _isForbiddenNode(n, path, parent) {
   switch (n.type) {
     case 'AssignmentNode':
     case 'FunctionAssignmentNode':
-    case 'RangeNode':
       return true;
+    case 'RangeNode':
+      return !_isWholeRange(n, parent);
     case 'FunctionNode':
       if (n.fn.type === 'SymbolNode') return !_FORMULA_FUNCTIONS.has(n.fn.name);
       // Math.round(x) from older formulas resolves to _seededMathScope.
@@ -339,6 +369,8 @@ function unknownFormulaNames(expr, known, { prev = true } = {}) {
     const last = _prevName(n);
     if (last !== null && prev && !have.has(last)) out.add(last);
     if (n.type !== 'SymbolNode' || have.has(n.name) || n.name === 'Math') return;
+    // The end of a whole-row range, M[i, :], is math.js's, not a variable.
+    if (n.name === 'end' && parent && parent.type === 'RangeNode') return;
     if (parent && parent.type === 'FunctionNode' && path === 'fn') return;
     // Constants only: a bare `size` resolves to math.size, a function, and
     // the formula still evaluates to 0.
