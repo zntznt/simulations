@@ -5071,6 +5071,50 @@ test("a formula that throws while running is recorded, not only zeroed", () => {
   eq(formulaRuntimeErrors.size, 1, "a good formula records nothing");
 });
 
+test("a formula can take a whole row or column of a matrix, and no other range", () => {
+  assert(validateFormula("[[1, 2], [3, 4]][i, :]"), "a row");
+  assert(validateFormula("[[1, 2], [3, 4]][:, i]"), "a column");
+  assert(!validateFormula("[1, 2][1:3]"), "an explicit range stays forbidden");
+  assert(!validateFormula("1:1e9"), "a bare range stays forbidden");
+  assert(!validateFormula("[[1, 2]][1, 2:end]"), "a partial range stays forbidden");
+  eq(unknownFormulaNames("[[1, 2], [3, 4]][i, :]", ["i"]).join(), "", "the range's end is not a variable");
+  eq(evalFormula("sum([[1, 2], [3, 4]][i, :])", { i: 2 }), 7, "the second row");
+});
+
+test("pickRandom honours weights, given alone or after a count of 1", () => {
+  SimRandom.seed('weights');
+  const freq = (f) => {
+    const c = { 1: 0, 2: 0, 3: 0 };
+    for (let i = 0; i < 20000; i++) c[evalFormula(f, { i: 2 })]++;
+    return [1, 2, 3].map(k => c[k] / 20000);
+  };
+  const near = (got, want, what) => got.forEach((g, k) => assert(Math.abs(g - want[k]) < 0.015, `${what}: ${got.map(x => x.toFixed(3))} vs ${want}`));
+  near(freq("pickRandom([1, 2, 3], [0.2, 0.5, 0.3])"), [0.2, 0.5, 0.3], "weights");
+  near(freq("pickRandom([1, 2, 3], 1, [2, 5, 3])"), [0.2, 0.5, 0.3], "math.js order, unnormalised");
+  near(freq("pickRandom([1, 2, 3], [[0.5, 0.5, 0], [0.1, 0.8, 0.1]][i, :])"), [0.1, 0.8, 0.1], "a matrix row");
+  near(freq("pickRandom([1, 2, 3])"), [1 / 3, 1 / 3, 1 / 3], "no weights is uniform");
+  eq(freq("pickRandom([1, 2, 3], [0, 1, 0])")[1], 1, "a zero weight is never drawn");
+  SimRandom.seed(null);
+  formulaRuntimeErrors.clear();
+  for (const bad of ["pickRandom([1, 2], [1, 2, 3])", "pickRandom([1, 2], [1, -1])", "pickRandom([1, 2], [0, 0])", "pickRandom([1, 2], 2)"]) {
+    eq(evalFormula(bad, {}), 0, bad);
+    assert(formulaRuntimeErrors.has(bad), `${bad} is reported, not silently uniform`);
+  }
+});
+
+test("a Markov chain written as a matrix reaches its stationary shares", () => {
+  const d = new Diagram();
+  d.loadJSON(dslParse([
+    'seed: 7',
+    'register s = "step < 1 ? 1 : pickRandom([1, 2, 3], [[0.5, 0.3, 0.2], [0.1, 0.8, 0.1], [0.3, 0.3, 0.4]][prev(s, 1), :])"',
+  ].join('\n')));
+  const e = new SimEngine(d); e.reset();
+  const c = { 1: 0, 2: 0, 3: 0 }, N = 30000;
+  for (let i = 0; i < N; i++) { e.doStep(); c[d.variables.s]++; }
+  const got = [1, 2, 3].map(k => c[k] / N);
+  [0.225, 0.6, 0.175].forEach((w, k) => assert(Math.abs(got[k] - w) < 0.02, `shares ${got.map(x => x.toFixed(3))} vs 0.225, 0.6, 0.175`));
+});
+
 // ── Large-diagram performance guards ───────────────────────────────────────
 console.log('\nLarge-diagram performance');
 
