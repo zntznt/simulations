@@ -230,6 +230,28 @@ believing it, and size `--runs` so the interval is tighter than the error you
 care about. These checks do not count toward `--pass-rate`; a failing one
 exits with code 2.
 
+**Time to an event**: give the event a `goal` and average `step`. The run
+stops when the goal is met, so `step` at the end is the step it happened:
+
+```econ
+var up = math(random() < 0.5 ? 1 : -1)
+register m = "step < 1 ? 3 : prev(m, 3) + up"
+register tipped = "m >= 6 or m <= 0 ? 1 : 0" goal >= 1
+assert "on average: step = 9"
+```
+
+Size `--steps` well past the event, since a run that never meets its goal
+ends at `--steps` and pulls the mean down.
+
+**Broken formulas**: before running, the CLI lists every formula that does
+not parse, calls a function that is not allowed or reads an undefined name
+(`formula register x: not defined: y (y + 1); it evaluates to 0`), and after
+the run any formula that threw, such as a list index out of range. Each of
+these counts as 0, so with assertions either one exits with code 2.
+
+**Lookups**: a list literal indexes from 1, so `[body, mind, soul, aura][i]`
+picks the i-th attribute without a chain of `?:`.
+
 ---
 
 ## 3. Generated JS modules

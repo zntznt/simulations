@@ -389,15 +389,13 @@ const KB_ARTICLES = [
   {
     id: 'time-clocks', category: 'Values and formulas', title: 'Time, clocks and seasons',
     keywords: 'time step tick clock counter age countdown season seasonal cycle periodic sine wave when current',
-    body: 'Formulas cannot read the current step number on their own, so there is no '
-      + 'built-in time variable. When a model needs a sense of time, build a clock: '
-      + 'a pool with a step-mode self-modifier of plus one, published through a '
-      + 'state connection as a variable such as t. The pool counts up by one each '
-      + 'step, and any formula can then read t to drive an age, a countdown or a '
-      + 'schedule. For a repeating seasonal signal, feed the clock into a periodic '
-      + 'formula: 1 + 0.5 * sin(2 * pi * t / 52) rises and falls over a 52-step '
-      + 'year, which you can multiply into a growth rate so production waxes and '
-      + 'wanes with the seasons.',
+    body: 'Every formula can read step, the current step number: 0 at reset and 1 '
+      + 'on the first step. Use it to drive an age, a countdown or a schedule, for '
+      + 'example step >= 10 to switch something on after ten steps. For a repeating '
+      + 'seasonal signal, use a periodic formula: 1 + 0.5 * sin(2 * pi * step / 52) '
+      + 'rises and falls over a 52-step year, which you can multiply into a growth '
+      + 'rate so production waxes and wanes with the seasons. A variable of your own '
+      + 'named step takes its place.',
   },
   {
     id: 'compute-accumulate', category: 'Values and formulas', title: 'Computing vs. accumulating',
