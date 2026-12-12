@@ -1847,9 +1847,12 @@ class AppProps {
     if (node.type === NodeType.QUEUE) {
       this._field(panel, 'Process time', 'number', node.processTime,
         v => { node.processTime = Math.max(1, parseInt(v) || 1); }, 'steps per unit, per server');
+      this._formulaField(panel, node.processFormula || '',
+        v => { node.processFormula = v.trim(); this.renderer.render(); },
+        { showTip: false, placeholder: 'optional, e.g. randomInt(1, 6)', label: 'Process time formula' });
       this._field(panel, 'Servers', 'number', node.servers || 1,
         v => { node.servers = Math.max(1, parseInt(v) || 1); this.renderer.render(); }, 'units served at once');
-      this._info(panel, 'A single FIFO line feeding one or more servers. Each server takes "Process time" steps per unit, so throughput is servers ÷ process-time. One server is the classic single-lane bottleneck; add servers for parallel lanes that share the one line.');
+      this._info(panel, 'A single FIFO line feeding one or more servers. Each server takes "Process time" steps per unit, so throughput is servers ÷ process-time. A process time formula, if set, draws each unit's own time instead (for example randomInt(1, 6)). One server is the classic single-lane bottleneck; add servers for parallel lanes that share the one line.');
       this._field(panel, 'Max line', 'number', node.maxLine || 0,
         v => { node.maxLine = Math.max(0, parseInt(v) || 0); this.renderer.render(); }, '0 = unlimited; arrivals balk when full');
       this._field(panel, 'Patience', 'number', node.patience || 0,

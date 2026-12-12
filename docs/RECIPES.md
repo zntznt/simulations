@@ -2,7 +2,8 @@
 
 Short `.econ` models for questions that come up in game design beyond
 economies: dice and card odds, pity timers, risk of ruin, Markov chains,
-streaks, and how strategies spread through a population. Each one checks
+streaks, queues, curves, delays, and how strategies spread through a
+population. Each one checks
 itself against an exact value, and the test suite runs every block on this
 page, so they stay correct.
 
@@ -25,6 +26,10 @@ assertions are covered in [ECONOMY_AS_CODE.md](ECONOMY_AS_CODE.md).
 - **Rare events need many runs.** A check that passes with too few runs to
   tell says so and suggests a run count. The batch table's "95% interval"
   column shows how sure each mean is.
+- **Compare and watch over time.** `--sweep p=a:b:n` runs a batch at each of n
+  values of a param on one seed and prints every mean with its interval;
+  `--bands` prints each value's mean, p10, p50 and p90 at every step, for
+  the spread over a season rather than only at its end.
 - **Read the exact values from elsewhere.** Simulations samples; it does not
   solve. Work the exact value out by hand, in a spreadsheet or in a script,
   and assert it here.
@@ -104,6 +109,57 @@ register longest = "max(prev(longest, 0), dry)"
 assert "always dry <= longest"
 ```
 
+## Queues, curves and delays
+
+**Matchmaking queue.** Players arrive 0.8 a step; two servers each take 2 to
+4 steps (`processFormula` draws each player's own time); the line holds 20 and
+turns the rest away. A queue publishes `<Label>_waiting`, `_served`,
+`_avgWait`, `_maxWait`, `_peak`, `_balked` and `_reneged` for formulas and
+checks. Capacity is 2 / 3 a step, under the arrival rate, so the line fills
+and about 13% of players leave:
+
+```econ
+// run: --runs 200 --steps 500
+seed: 1
+source Players
+queue Lobby processFormula="randomInt(2, 5)" servers=2 maxLine=20
+drain Matched
+Players -> Lobby : 0.8
+Lobby -> Matched : 9
+register lostShare = "Lobby_served + Lobby_balked > 0 ? Lobby_balked / (Lobby_served + Lobby_balked) : 0"
+assert "always Lobby_waiting <= 20"
+```
+
+Steps are whole, so textbook queue formulas (M/M/1, Erlang C) are for
+continuous time and come out a little higher than a stepped queue; a unit
+also takes a step to enter. Compare against a discrete-time result, or
+treat the textbook value as a rough guide.
+
+**A curve from a table.** `lookup(x, xs, ys)` draws straight lines between
+points and holds the ends: a retention curve from D1, D7 and D30 values.
+Day 4 is halfway from D1 (0.4) to D7 (0.2):
+
+```econ
+// run: --steps 30
+seed: 1
+param installs = 1000
+register retained = "installs * lookup(step, [0, 1, 7, 30], [1, 0.4, 0.2, 0.08])"
+assert "at step 4: abs(retained - 300) < 0.001"
+```
+
+**Smoothing (a first-order delay).** A value that catches up a fraction
+1/tau of the gap each step: how players "feel" a short event. Chain three
+of these for a third-order delay:
+
+```econ
+// run: --steps 40
+param tau = 5
+register spike = "step >= 10 and step < 12 ? 100 : 0"
+register felt = "step < 1 ? 0 : prev(felt, 0) + (spike - prev(felt, 0)) / tau"
+assert "always felt <= 100"
+assert "at step 11: felt > 0 and felt < 40"
+```
+
 ## Game theory
 
 These need no randomness: one run is the answer.
@@ -167,3 +223,6 @@ for exact answers with no time in them: full dice distributions (AnyDice),
 Nash equilibria of a payoff matrix (Gambit, nashpy), or Markov stationary
 shares (a few lines of numpy). Models that need state per player, such as a
 ladder of many players or the order of a shuffled deck, are also outside it.
+For those, `--emit` writes the model as a standalone JS module: a short
+script can run one copy per player and combine them (1000 copies for 100
+steps take under a second).

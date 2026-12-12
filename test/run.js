@@ -3954,7 +3954,7 @@ function kitchenSink() {
   const reg = mk(NodeType.REGISTER, 500, 100, 'Score'); reg.formula = 'gold * 2 + luck';
   const reg2 = mk(NodeType.REGISTER, 500, 150, 'Manual'); reg2.value = 7;
   const delay = mk(NodeType.DELAY, 500, 200, 'Ship'); delay.delay = 4;
-  const q = mk(NodeType.QUEUE, 500, 300, 'Desk'); q.processTime = 3; q.servers = 2; q.maxLine = 10; q.patience = 5;
+  const q = mk(NodeType.QUEUE, 500, 300, 'Desk'); q.processTime = 3; q.servers = 2; q.maxLine = 10; q.patience = 5; q.processFormula = 'randomInt(1, 6)';
   const trader = mk(NodeType.TRADER, 700, 100, 'Swap'); trader.activation = 'interactive';
 
   const c = (a, b, t) => d.addConnection(new MConnection(a.id, b.id, t));
@@ -5259,6 +5259,90 @@ test(".econ rejects a word or formula in a number field", () => {
   dslParse('queue Q processTime=3 servers=2');
 });
 
+test("a queue publishes its metrics for formulas and assertions", () => {
+  const d = new Diagram();
+  d.loadJSON(dslParse([
+    'source In', 'queue Desk processTime=3 servers=1 maxLine=2', 'drain Out',
+    'In -> Desk : 1', 'Desk -> Out : 1',
+    'register lost = "Desk_balked"',
+  ].join('\n')));
+  const e = new SimEngine(d); e.reset();
+  for (let i = 0; i < 30; i++) e.doStep();
+  const v = d.variables;
+  assert(v.Desk_served >= 8 && v.Desk_served <= 10, `about 1 served per 3 steps (${v.Desk_served})`);
+  assert(v.Desk_balked > 0 && v.Desk_peak === 2, `a full line turns arrivals away (${v.Desk_balked}, peak ${v.Desk_peak})`);
+  assert(v.Desk_avgWait > 0 && v.Desk_maxWait >= v.Desk_avgWait, 'waits are tracked');
+  assert(v.lost > 0, 'a register reads them');
+  eq(diagramFormulaProblems(d, ['step', ...Object.keys(d.variables)]).length, 0, 'no unknown-name warning');
+  const [r] = runChecked(e, ['at end: Desk_balked > 0'], 30);
+  eq(r.pass, true, 'an assertion reads them');
+});
+
+test("lookup(x, xs, ys) interpolates a curve and holds its ends", () => {
+  const f = (x) => evalFormula("lookup(x, [1, 7, 30], [0.4, 0.2, 0.05])", { x });
+  eq(f(1), 0.4, "a listed point");
+  assert(Math.abs(f(4) - 0.3) < 1e-12, `halfway between points (${f(4)})`);
+  eq(f(0), 0.4, "held below the first point");
+  eq(f(90), 0.05, "held past the last");
+  formulaRuntimeErrors.clear();
+  for (const bad of ["lookup(2, [1, 2], [1])", "lookup(2, [3, 1], [1, 2])", "lookup(2, [], [])"]) {
+    eq(evalFormula(bad, {}), 0, bad);
+    assert(formulaRuntimeErrors.has(bad), `${bad} is reported`);
+  }
+  formulaRuntimeErrors.clear();
+});
+
+test("a queue's process formula draws each unit's service time", () => {
+  const d = new Diagram();
+  d.seed = 'svc';
+  d.loadJSON(dslParse([
+    'source In', 'queue Desk processFormula="randomInt(1, 6)" servers=1', 'drain Out',
+    'In -> Desk : 1', 'Desk -> Out : 9',
+  ].join('\n')));
+  d.seed = 'svc';
+  const e = new SimEngine(d); e.reset();
+  for (let i = 0; i < 3000; i++) e.doStep();
+  // randomInt(1, 6) is 1..5, mean 3: one server serves about 1/3 a step.
+  const served = d.variables.Desk_served;
+  assert(served > 900 && served < 1100, `about 1000 served in 3000 steps (${served})`);
+  assert(JSON.stringify(d.toJSON()).includes('"processFormula":"randomInt(1, 6)"'), 'saved with the diagram');
+});
+
+test("cli --sweep runs a batch per value with one seed and prints means", () => {
+  const { spawnSync } = require('child_process');
+  const os = require('os');
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sweep-')), 'm.econ');
+  fs.writeFileSync(f, 'param p = 0.5\nregister hit = "random() < p ? 1 : 0"\n');
+  const cli = (...a) => spawnSync(process.execPath, [path.join(__dirname, '..', 'cli.js'), f, ...a], { encoding: 'utf8' });
+  const res = cli('--sweep', 'p=0:1:3', '--runs', '400', '--steps', '1', '--csv', '--seed', 's');
+  eq(res.status, 0, res.stderr);
+  const lines = res.stdout.trim().split('\n');
+  eq(lines[0], 'p,hit_mean,hit_lo,hit_hi', 'CSV header');
+  eq(lines.length, 4, 'one row per value');
+  const means = lines.slice(1).map(l => Number(l.split(',')[1]));
+  eq(means[0], 0, 'p = 0 never hits'); eq(means[2], 1, 'p = 1 always hits');
+  assert(means[1] > 0.4 && means[1] < 0.6, `p = 0.5 about half (${means[1]})`);
+  eq(cli('--sweep', 'p=0:1:3', '--runs', '400', '--steps', '1', '--csv', '--seed', 's').stdout, res.stdout, 'same seed, same table');
+  assert(/unknown param/.test(cli('--sweep', 'q=0:1:3').stderr), 'an unknown param is refused');
+  assert(/--sweep/.test(cli('--sweep', 'p=0:1').stderr), 'a malformed range is refused');
+});
+
+test("cli --bands prints each node's spread across runs at every step", () => {
+  const { spawnSync } = require('child_process');
+  const os = require('os');
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bands-')), 'm.econ');
+  // A coin-flip walk: its spread widens with time.
+  fs.writeFileSync(f, 'register m = "step < 1 ? 0 : prev(m, 0) + (random() < 0.5 ? 1 : -1)"\nregister done = "step >= 5 ? 1 : 0" goal >= 1\n');
+  const res = spawnSync(process.execPath, [path.join(__dirname, '..', 'cli.js'), f, '--runs', '500', '--steps', '50', '--bands', '--seed', 'b'], { encoding: 'utf8' });
+  eq(res.status, 0, res.stderr);
+  const lines = res.stdout.trim().split('\n');
+  eq(lines[0], 'step,m_mean,m_p10,m_p50,m_p90,done_mean,done_p10,done_p50,done_p90', 'header');
+  eq(lines.length, 7, 'steps 0..5: the goal ends every run at step 5');
+  const row = k => lines[k + 1].split(',').map(Number);
+  eq(row(0)[2], 0, 'no spread at step 0');
+  assert(row(5)[4] - row(5)[2] >= 4, `spread grows (${lines[6]})`);
+});
+
 // ── Large-diagram performance guards ───────────────────────────────────────
 console.log('\nLarge-diagram performance');
 
@@ -5268,9 +5352,9 @@ console.log('\nLarge-diagram performance');
 test('seeded template traces are bit-identical to the recorded baseline', () => {
   const crypto = require('crypto');
   const want = {
-    _demoF2P: '4e73acac659e4276', _demoCiv: '9507e333e40e2858', _demoFactory: 'da61bd6ae6922877',
+    _demoF2P: '4e73acac659e4276', _demoCiv: '9507e333e40e2858', _demoFactory: 'b928de58aa3dc88c',
     _demoBusinessCycle: '00559c209b4cb54b', _demoFoodWeb: '82f8598f04ee2f0f',
-    _demoAuction: '9ddfe3c9f5081672', _demoQueue: '9011255c686cdd53',
+    _demoAuction: '96989aad4ed934f3', _demoQueue: 'f4599a9e3cf35a8a',
   };
   for (const [name, digest] of Object.entries(want)) {
     const d = buildDemo(name);

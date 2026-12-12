@@ -158,6 +158,20 @@ function _formulaRandomScope() {
       for (let i = 0; i < n; i++) if (SimRandom.random() < p) k++;
       return k;
     },
+    // lookup(x, xs, ys) → the curve through points (xs[i], ys[i]) at x, by
+    // straight lines between points and held flat past either end: a
+    // retention, XP or price curve given as a table.
+    lookup: (x, xs, ys) => {
+      const arr = v => { const a = v && typeof v.toArray === 'function' ? v.toArray() : v; return Array.isArray(a) ? a.flat(Infinity).map(Number) : []; };
+      xs = arr(xs); ys = arr(ys); x = Number(x);
+      if (!xs.length || xs.length !== ys.length) throw new Error('lookup needs as many ys as xs, at least one');
+      for (let i = 1; i < xs.length; i++) if (!(xs[i] > xs[i - 1])) throw new Error('lookup xs must increase');
+      if (!(x > xs[0])) return ys[0];
+      for (let i = 1; i < xs.length; i++) {
+        if (x <= xs[i]) return ys[i - 1] + (ys[i] - ys[i - 1]) * (x - xs[i - 1]) / (xs[i] - xs[i - 1]);
+      }
+      return ys[ys.length - 1];
+    },
     // hypergeometric(N, K, n) → successes among n cards drawn without
     // replacement from N holding K: copies of a card in an opening hand.
     hypergeometric: (N, K, n) => {
@@ -217,7 +231,7 @@ const _FORMULA_FUNCTIONS = new Set(`
   acos acosh asin asinh atan atan2 atanh cos cosh sin sinh tan tanh
   add divide multiply subtract unaryMinus
   and not or xor equal larger largerEq smaller smallerEq unequal
-  pickRandom random randomInt binomial hypergeometric prev
+  pickRandom random randomInt binomial hypergeometric lookup prev
 `.trim().split(/\s+/));
 
 // A whole row or column, M[i, :] (math.js reads the bare colon as 1:end), only
@@ -423,6 +437,7 @@ function diagramFormulaProblems(diagram, known) {
   };
   for (const rv of diagram.customVars || []) if (rv.kind === 'math') add(`variable ${rv.name}`, rv.formula);
   for (const n of diagram.nodes.values()) if (n.type === NodeType.REGISTER) add(`register ${n.label}`, n.formula);
+  for (const n of diagram.nodes.values()) if (n.type === NodeType.QUEUE && n.processFormula) add(`queue ${n.label} process time`, n.processFormula);
   for (const c of diagram.connections.values()) {
     const name = id => (diagram.nodes.get(id) || {}).label || id;
     const at = `${name(c.sourceId)} -> ${name(c.targetId)}`;
@@ -707,6 +722,7 @@ class MNode {
       this.servers = 1;         // parallel servers (units processed concurrently)
       this.maxLine = 0;         // waiting-line cap; arrivals balk when full (0 = off)
       this.patience = 0;        // steps a unit waits before it reneges (0 = infinite)
+      this.processFormula = ''; // when set, each unit's service time is drawn from it
       this._fifo = [];          // [{amount, color, enq}] waiting, in arrival order
       this._procs = [];         // [{color, stepsLeft}] units currently in service
       // Live run metrics (not serialized; reset each run): throughput, the
@@ -866,6 +882,7 @@ class MNode {
       if (this.servers !== 1) d.servers = this.servers;
       if (this.maxLine) d.maxLine = this.maxLine;
       if (this.patience) d.patience = this.patience;
+      if (this.processFormula) d.processFormula = this.processFormula;
     }
     return d;
   }
