@@ -98,7 +98,7 @@ thousands of Monte‑Carlo trials, and share the whole diagram in a URL.
 - **Pull mode** — pools/drains can draw along incoming connections from pool/source providers (`any` = partial, `all` = atomic). Each connection is driven by exactly one endpoint, so there's no double flow.
 - **Coloured resources** tracked end‑to‑end, with optional **named resource types** layered over the colours (with per‑type readouts).
 - **Shared variable store** + register formulas (chaining, fixpoint evaluation).
-- **math.js formula language** — every formula (rates, registers, math variables) is evaluated with [math.js](https://mathjs.org/): `^` power, ternaries, comparisons, `round`/`floor`/`ceil`/`abs`/`min`/`max`/`sqrt`/`log`/`exp`/`mod`, trig, constants (`pi`, `e`), `random()`, `randomInt(a,b)`, `pickRandom([…])` (or `pickRandom([…], weights)`, by weight: with a matrix row `P[s, :]` as the weights, a Markov chain step is one formula), `binomial(n,p)` (successes in a dice pool, e.g. `binomial(5, 3/6)`), `hypergeometric(N,K,n)` (copies of a card in a hand drawn from a deck), and other numeric functions. Every formula can read `step`, the step being run (0 at reset), unless the model defines that name itself, and `prev(x, d)`, the value `x` had at the end of the last step (`d`, default 0, before the first). Older JavaScript-style spellings (e.g. `Math.round(x)`) still work. Since diagrams are untrusted input, formulas can't build ranges or matrices, assign variables or define functions.
+- **math.js formula language** — every formula (rates, registers, math variables) is evaluated with [math.js](https://mathjs.org/): `^` power, ternaries, comparisons, `round`/`floor`/`ceil`/`abs`/`min`/`max`/`sqrt`/`log`/`exp`/`mod`, trig, constants (`pi`, `e`), `random()`, `randomInt(a,b)`, `pickRandom([…])` (or `pickRandom([…], weights)`, by weight: with a matrix row `P[s, :]` as the weights, a Markov chain step is one formula), `binomial(n,p)` (successes in a dice pool, e.g. `binomial(5, 3/6)`), `hypergeometric(N,K,n)` (copies of a card in a hand drawn from a deck), `lookup(x, xs, ys)` (a curve through points, e.g. retention by day), and other numeric functions. Every formula can read `step`, the step being run (0 at reset), unless the model defines that name itself, and `prev(x, d)`, the value `x` had at the end of the last step (`d`, default 0, before the first). Older JavaScript-style spellings (e.g. `Math.round(x)`) still work. Since diagrams are untrusted input, formulas can't build ranges or matrices, assign variables or define functions.
 - **Custom variables** — named values usable in any formula. Random kinds: **interval** (any number between min and max), **array** (one of a validated number list), **dice** (`XdY`), or **table** (one weighted row of named columns, each published as `name_column`), each with a **uniform or gaussian** distribution. Computed kind: **math**, a formula over the other variables. All re-evaluate **every step** or **once per Run press**.
 - **Goals / end conditions** on any node halt the run when met.
 - **Plugin hooks** — `SimEngine.use({ onNodeFire(node, engine), onTransfer(transfer, engine), onStepEnd(engine) })` adds custom behaviour without forking the engine (load it from a `<script>` after `js/engine.js`, or the console); it returns a function that unregisters the plugin.
@@ -188,6 +188,12 @@ node cli.js my-diagram.json --runs 1000 --steps 200 --seed 42
 
 # raw per-run final values as CSV, with a parameter override
 node cli.js my-diagram.json --runs 500 --csv --param mine_rate=3 > samples.csv
+
+# one batch per value of a parameter, all on one seed
+node cli.js my-diagram.json --runs 500 --sweep mine_rate=1:5:5
+
+# each node's mean, p10, p50 and p90 at every step, across runs
+node cli.js my-diagram.json --runs 500 --bands > bands.csv
 ```
 
 `--param name=value` (repeatable) overrides diagram parameters without editing

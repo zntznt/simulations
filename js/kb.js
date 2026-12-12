@@ -114,7 +114,7 @@ const KB_ARTICLES = [
   },
   {
     id: 'node-queue', category: 'Nodes', title: 'Queue',
-    keywords: 'fifo line server servers parallel process time bottleneck wait waiting throughput metrics contention lane balk renege patience lost demand abandon',
+    keywords: 'fifo line server servers parallel process time bottleneck wait waiting throughput metrics contention lane balk renege patience lost demand abandon matchmaking login avgWait random service',
     body: 'A queue is a single waiting line that feeds one or more servers, first '
       + 'in, first out. Its process time sets how long each server takes per item '
       + 'and the server count sets how many it works at once, so throughput is '
@@ -132,8 +132,11 @@ const KB_ARTICLES = [
       + 'and try again. As the run unfolds the properties panel reports live '
       + 'metrics: how many items are in service, how many wait in line, total '
       + 'throughput, the average and longest wait before service, the peak line '
-      + 'length, and any balked or reneged losses. It is the difference between a '
-      + 'crowd and an orderly line.',
+      + 'length, and any balked or reneged losses. Formulas and checks read them '
+      + 'too, as the label followed by _waiting, _served, _avgWait, _maxWait, '
+      + '_peak, _balked or _reneged (Desk_avgWait). A process time formula such '
+      + 'as randomInt(1, 6) draws each unit its own service time. It is the '
+      + 'difference between a crowd and an orderly line.',
   },
   {
     id: 'node-trader', category: 'Nodes', title: 'Trader',
@@ -341,7 +344,7 @@ const KB_ARTICLES = [
   },
   {
     id: 'formulas', category: 'Values and formulas', title: 'Formulas',
-    keywords: 'formula expression math function round min max variable register rate binomial hypergeometric card deck hand draw dice pool successes step time clock tick prev previous last lag markov chain transition matrix weights pickRandom',
+    keywords: 'formula expression math function round min max variable register rate binomial hypergeometric lookup curve table interpolate card deck hand draw dice pool successes step time clock tick prev previous last lag markov chain transition matrix weights pickRandom',
     body: 'Formulas let you compute values from the rest of the model using '
       + 'ordinary math. Write expressions with the usual operators and functions '
       + '(addition, multiplication, round, min, max, sqrt, log, trig and '
@@ -353,7 +356,10 @@ const KB_ARTICLES = [
       + 'before running. Only a fixed set of numeric functions is allowed, and a '
       + 'formula that cannot be evaluated counts as 0. For dice pools, '
       + 'binomial(n, p) counts successes among n tries of chance p: binomial(5, 3/6) '
-      + 'rolls five d6 and counts the faces of 3 or less. hypergeometric(N, K, n) '
+      + 'rolls five d6 and counts the faces of 3 or less. lookup(x, xs, ys) '
+      + 'reads a curve given as points, straight between them and flat past the '
+      + 'ends: lookup(day, [1, 7, 30], [0.4, 0.2, 0.08]) is a retention curve. '
+      + 'hypergeometric(N, K, n) '
       + 'counts successes among n cards drawn without replacement from N holding K: '
       + 'hypergeometric(40, 4, 7) is the copies of a 4-of card in a 7-card hand. The name step reads the '
       + 'step being run: 0 at reset, 1 on the first step, unless the model defines '
@@ -689,7 +695,9 @@ const KB_ARTICLES = [
       + 'The --steps flag sets how many ticks to run (default 200). For Monte Carlo '
       + 'analysis, --runs N executes N isolated trials and prints a summary table '
       + 'with mean, its 95% interval, sd, min, max and percentiles; add --csv to get raw per-run final '
-      + 'values as a CSV instead. --seed S makes any run or batch bit-for-bit '
+      + 'values as a CSV instead, or --bands for each node\'s mean, p10, p50 and p90 '
+      + 'at every step. --sweep p=0:1:5 runs a batch at five values of param p on '
+      + 'one seed and prints each mean with its interval. --seed S makes any run or batch bit-for-bit '
       + 'reproducible. --param name=value overrides a diagram parameter without '
       + 'editing the file and can be repeated for multiple parameters. Pass --help '
       + 'for a full usage summary. The CLI is useful for scripted balance tests, '

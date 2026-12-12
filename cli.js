@@ -9,7 +9,13 @@
 //                      stats instead of a single-run trace (default 1)
 //   --seed S           seed the RNG (same seed, same results)
 //   --param name=val   override a diagram parameter (repeatable)
+//   --sweep p=a:b:n    run a --runs batch at n evenly spaced values of param p
+//                      from a to b, all on one seed, and print each node's
+//                      mean with its 95% interval (CSV with --csv)
 //   --csv              with --runs>1: print raw per-run final values as CSV
+//   --bands            with --runs>1: print every node's mean, p10, p50 and
+//                      p90 across runs at each step as CSV (a run that ended
+//                      early holds its last value)
 //                      (one row per run) instead of the stats table
 //
 // Economy-as-code:
@@ -106,6 +112,7 @@ function parseArgs(argv) {
     else if (a === '--runs') opts.runs = num(argv[++i], '--runs');
     else if (a === '--seed') opts.seed = argv[++i];
     else if (a === '--csv') opts.csv = true;
+    else if (a === '--bands') opts.bands = true;
     else if (a === '--assert') opts.asserts.push(argv[++i]);
     else if (a === '--assert-file') {
       const f = argv[++i];
@@ -124,6 +131,12 @@ function parseArgs(argv) {
     else if (a === '--to-json') opts.toJson = true;
     else if (a === '--loops') opts.loops = true;
     else if (a === '--why') opts.whys.push(argv[++i]);
+    else if (a === '--sweep') {
+      const m = String(argv[++i] || '').match(/^([A-Za-z_$][A-Za-z0-9_$]*)=([^:]+):([^:]+):(\d+)$/);
+      if (!m || Number(m[4]) < 2) fail(`--sweep expects name=from:to:count with count >= 2, got "${argv[i]}"`);
+      const from = num(m[2], '--sweep from'), to = num(m[3], '--sweep to'), n = Number(m[4]);
+      opts.sweep = { name: m[1], values: Array.from({ length: n }, (_, k) => from + (to - from) * k / (n - 1)) };
+    }
     else if (a === '--param') {
       const m = String(argv[++i] || '').match(/^([^=]+)=(.+)$/);
       if (!m) fail(`--param expects name=value, got "${argv[i]}"`);
@@ -177,6 +190,9 @@ for (const k of Object.keys(opts.params)) {
   if (!Object.hasOwn(json.params || {}, k)) {
     fail(`--param: unknown param "${k}". Params: ${Object.keys(json.params || {}).join(', ') || 'none'}`);
   }
+}
+if (opts.sweep && !Object.hasOwn(json.params || {}, opts.sweep.name)) {
+  fail(`--sweep: unknown param "${opts.sweep.name}". Params: ${Object.keys(json.params || {}).join(', ') || 'none'}`);
 }
 json.params = { ...(json.params || {}), ...opts.params };
 if (opts.seed != null) json.seed = String(opts.seed);
@@ -310,6 +326,28 @@ function reportWhy() {
   }
 }
 
+if (opts.sweep) {
+  // One seed for every value (common random numbers), so a difference between
+  // two rows comes from the parameter, not from different luck.
+  if (parsedAsserts.length) fail('--sweep does not check assertions; check one value with --param instead');
+  const { name, values } = opts.sweep;
+  const seed = opts.seed != null ? String(opts.seed) : Math.random().toString(36).slice(2, 10);
+  const rows = values.map(v => ({ v: Number(v.toPrecision(12)), res: engine.runMonteCarlo(opts.runs, opts.steps,
+    { seed, baseJSON: { ...json, params: { ...json.params, [name]: v } } }) }));
+  const nodes = rows[0].res.nodes;
+  if (opts.csv) {
+    const header = [csvCell(name), ...nodes.flatMap(n => ['mean', 'lo', 'hi'].map(k => csvCell(`${n.label || n.type}_${k}`)))];
+    process.stdout.write(header.join(',') + '\n');
+    for (const { v, res } of rows) process.stdout.write([v, ...res.nodes.flatMap(n => [n.mean, n.lo, n.hi])].join(',') + '\n');
+  } else {
+    process.stdout.write(`${opts.runs} runs x ${opts.steps} steps per value (seed ${seed}); mean and 95% interval\n\n`);
+    const table = [[name, ...nodes.map(n => n.label || n.type)],
+      ...rows.map(({ v, res }) => [String(v), ...res.nodes.map(n => `${fmtStat(n.mean)} (${fmtStat(n.lo)}..${fmtStat(n.hi)})`)])];
+    const w = table[0].map((_, c) => Math.max(...table.map(r => r[c].length)));
+    process.stdout.write(table.map(r => r.map((x, c) => c ? x.padStart(w[c] + 2) : x.padEnd(w[c])).join('')).join('\n') + '\n');
+  }
+  process.exit(reportRuntimeErrors() > 0 ? 2 : 0);
+}
 if (opts.runs === 1) {
   // Single run → per-step CSV trace on stdout. reset() seeds SimRandom from
   // diagram.seed (set from --seed above, or carried in the saved file).
@@ -350,8 +388,33 @@ if (opts.runs === 1) {
       checkers.delete(r);
     };
   }
+  // --bands: every tracked value at every step of every run, for the spread
+  // over time rather than only at the end.
+  const bands = [];
+  if (opts.bands) {
+    const ids = tracked.map(n => n.id);
+    const check = mcOpts.perStep;
+    mcOpts.perStep = (eng, r) => {
+      if (check) check(eng, r);
+      const at = bands[eng.step] || (bands[eng.step] = ids.map(() => []));
+      ids.forEach((id, i) => { const n = eng.diagram.nodes.get(id); at[i][r] = n ? n.chartValue : 0; });
+    };
+  }
   const res = engine.runMonteCarlo(opts.runs, opts.steps, mcOpts);
-  if (opts.csv) {
+  if (opts.bands) {
+    const names = tracked.map(n => n.label || n.type);
+    process.stdout.write(['step', ...names.flatMap(l => ['mean', 'p10', 'p50', 'p90'].map(k => csvCell(`${l}_${k}`)))].join(',') + '\n');
+    const last = tracked.map(() => []);
+    bands.forEach((at, step) => {
+      const cells = at.map((vals, i) => {
+        for (let r = 0; r < res.runs; r++) if (vals[r] === undefined) vals[r] = last[i][r]; else last[i][r] = vals[r];
+        const s = vals.filter(v => v !== undefined).sort((a, b) => a - b);
+        const pct = p => s[Math.min(s.length - 1, Math.round(p * (s.length - 1)))];
+        return [s.reduce((t, v) => t + v, 0) / s.length, pct(0.1), pct(0.5), pct(0.9)];
+      });
+      process.stdout.write([step, ...cells.flat()].join(',') + '\n');
+    });
+  } else if (opts.csv) {
     const header = ['run', ...res.nodes.map(n => csvCell(n.label || n.type))];
     process.stdout.write(header.join(',') + '\n');
     for (let r = 0; r < res.runs; r++) {

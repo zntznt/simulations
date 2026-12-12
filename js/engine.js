@@ -623,6 +623,26 @@ class SimEngine {
       d.variables[name] = isFinite(val) ? val : 0;
       owned.add(name);
     }
+    // A queue publishes its live metrics as <Label>_waiting, _served, _avgWait,
+    // _maxWait, _peak, _balked and _reneged, so formulas, assertions and a
+    // Monte Carlo register can read what only the properties panel showed.
+    // A name the model defines itself wins.
+    for (const n of d.nodes.values()) {
+      if (n.type !== NodeType.QUEUE) continue;
+      const base = String(n.label || '').trim().replace(/[^A-Za-z0-9_$]+/g, '_').replace(/^_+|_+$/g, '');
+      if (!VALID_IDENT.test(base)) continue;
+      const served = n.processed || 0;
+      const m = {
+        waiting: (n._fifo || []).reduce((t, it) => t + (it.amount || 0), 0),
+        served, avgWait: served > 0 ? (n.totalWait || 0) / served : 0, maxWait: n.maxWait || 0,
+        peak: n.maxLen || 0, balked: n.balked || 0, reneged: n.reneged || 0,
+      };
+      for (const [k, v] of Object.entries(m)) {
+        const name = `${base}_${k}`;
+        if (owned.has(name)) continue;
+        d.variables[name] = v; owned.add(name);
+      }
+    }
     // Registers publish under their own label from _evalRegisters, which runs
     // immediately after this everywhere it is called. Counting them as owned
     // keeps a live register's value from being dropped and re-added each step,
@@ -1393,7 +1413,10 @@ class SimEngine {
         const wait = Math.max(0, this.step - (unit.enq ?? this.step));
         n.totalWait = (n.totalWait || 0) + wait;
         if (wait > (n.maxWait || 0)) n.maxWait = wait;
-        n._procs.push({ color: unit.color, stepsLeft: pt });
+        // A process formula draws this unit's own service time (whole steps,
+        // at least 1); without one every unit takes processTime.
+        const own = n.processFormula ? Math.max(1, Math.round(evalFormula(n.processFormula, d.variables))) : pt;
+        n._procs.push({ color: unit.color, stepsLeft: own });
       }
 
       // Reneging: units that have now waited their patience without reaching a
