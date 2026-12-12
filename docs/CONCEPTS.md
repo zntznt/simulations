@@ -306,7 +306,12 @@ colours they move; filters can restrict a connection to one colour.
 `{ name, color }`. The colour stays the underlying tracking key, so the engine is
 unchanged — types just let the UI show readable names ("Gold", "Wood") and per‑type
 holdings/totals. `Diagram.resourceTypeName(color)` resolves a colour to its type
-name (case‑insensitive).
+name (case‑insensitive). A type may add an `icon`: a built‑in name from
+`RESOURCE_ICONS` (`coin`, `gem`, `log`, …) or the user's own SVG as a base64
+data URL (16,000 characters at most). Resources of that type travel along
+connections as the icon, and pools and sources show it. The canvas draws a custom
+SVG as an `<image>`, where the browser runs no script and loads nothing external;
+`resourceIconProblem` checks the rest, and loading drops an icon that fails it.
 
 ---
 

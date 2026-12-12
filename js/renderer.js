@@ -11,6 +11,25 @@ function svgEl(tag, attrs = {}) {
   return el;
 }
 
+// A resource type's icon as SVG content centred on (0,0), `size` px across:
+// a built-in path filled in the resource's color, or the user's own SVG as an
+// <image> (no script runs and nothing external loads in that context).
+function resourceIconEl(icon, color, size) {
+  const h = size / 2;
+  if (Object.prototype.hasOwnProperty.call(RESOURCE_ICONS, icon)) {
+    return svgEl('path', { d: RESOURCE_ICONS[icon], fill: color, 'fill-rule': 'evenodd',
+      transform: `translate(${-h},${-h}) scale(${size / 24})` });
+  }
+  return svgEl('image', { href: icon, x: -h, y: -h, width: size, height: size });
+}
+// The same icon as a standalone inline <svg>, for HTML panels.
+function resourceIconSvg(icon, color, size) {
+  const svg = svgEl('svg', { class: 'res-icon', width: size, height: size,
+    viewBox: `${-size / 2} ${-size / 2} ${size} ${size}`, 'aria-hidden': 'true' });
+  svg.appendChild(resourceIconEl(icon, color, size));
+  return svg;
+}
+
 const NODE_R = { pool: 32, source: 32, drain: 32, gate: 34, converter: 36, register: 32, delay: 32, queue: 32, trader: 32 };
 
 function nodeBoundaryPoint(node, tx, ty) {
@@ -285,7 +304,7 @@ class BallSystem {
   static get MAX_LIVE() { return 240; }
 
   // `pts` is the connection's polyline (Renderer.connPolyline).
-  spawn(pts, amount, color, durationMs) {
+  spawn(pts, amount, color, durationMs, icon = null) {
     if (!pts || pts.length < 2) return;
     // Respect the user's motion preference: transfers still happen, the
     // travelling-ball animation is simply skipped.
@@ -314,12 +333,21 @@ class BallSystem {
     if (color === '#ffa726' || color === '#9e9e9e') color = '#ffd27a';
 
     for (let i = 0; i < capped; i++) {
-      const el = svgEl('circle', { r: '3.5', fill: color, opacity: '0', 'pointer-events': 'none' });
-      // Darker stroke so balls are visible against light backgrounds
-      el.setAttribute('stroke', this._darken(color));
-      el.setAttribute('stroke-width', '1');
+      let el;
+      if (icon) {
+        // A typed resource with an icon travels as a small token: the icon on
+        // a dark disc ringed in its color, so it reads on any line.
+        el = svgEl('g', { opacity: '0', 'pointer-events': 'none' });
+        el.appendChild(svgEl('circle', { r: '7', fill: '#14151a', stroke: color, 'stroke-width': '1.2' }));
+        el.appendChild(resourceIconEl(icon, color, 10));
+      } else {
+        el = svgEl('circle', { r: '3.5', fill: color, opacity: '0', 'pointer-events': 'none' });
+        // Darker stroke so balls are visible against light backgrounds
+        el.setAttribute('stroke', this._darken(color));
+        el.setAttribute('stroke-width', '1');
+      }
       this.layer.appendChild(el);
-      this._balls.push({ el, pts, pathLen, start: now + i * stagger, dur: durationMs });
+      this._balls.push({ el, icon: !!icon, pts, pathLen, start: now + i * stagger, dur: durationMs });
     }
 
     if (!this._running) this._loop();
@@ -338,8 +366,8 @@ class BallSystem {
         if (t < 0) { return true; }  // not started yet
         if (t >= 1) { b.el.remove(); return false; }
         const pt = polyPointAt(b.pts, t * b.pathLen);
-        b.el.setAttribute('cx', pt.x);
-        b.el.setAttribute('cy', pt.y);
+        if (b.icon) b.el.setAttribute('transform', `translate(${pt.x},${pt.y})`);
+        else { b.el.setAttribute('cx', pt.x); b.el.setAttribute('cy', pt.y); }
         b.el.setAttribute('opacity', String(0.9 - Math.pow(t - 0.5, 2) * 0.4));
         return true;
       });
@@ -1904,6 +1932,9 @@ class Renderer {
     g.appendChild(orbit);
 
     g.appendChild(svgEl('text', { class: 'n-count', 'text-anchor': 'middle', 'dominant-baseline': 'central', 'pointer-events': 'none' }));
+    // Slot for the held (pool) or produced (source) resource type's icon.
+    if (node.type === NodeType.POOL || node.type === NodeType.SOURCE)
+      g.appendChild(svgEl('g', { class: 'n-icon', 'pointer-events': 'none' }));
     g.appendChild(svgEl('text', { class: 'n-label', 'text-anchor': 'middle', y: '50', 'pointer-events': 'none' }));
     g.appendChild(svgEl('text', { class: 'n-badge', 'text-anchor': 'middle', y: '-42', 'pointer-events': 'none' }));
     return g;
@@ -2003,6 +2034,19 @@ class Renderer {
     }
     if (glyphEl) setAttr(glyphEl, 'opacity', countTxt ? '0' : '1');
     setText(countEl, countTxt);
+
+    const iconEl = el.querySelector('.n-icon');
+    if (iconEl) {
+      const color = node.type === NodeType.POOL ? node.displayColor : node.resourceColor;
+      const icon = color ? this.diagram.resourceTypeIcon(color) : null;
+      const key = icon ? `${icon.length > 64 ? icon.length + icon.slice(-32) : icon}|${color}` : '';
+      if (iconEl.getAttribute('data-key') !== key) {
+        iconEl.setAttribute('data-key', key);
+        iconEl.replaceChildren();
+        if (icon) iconEl.appendChild(resourceIconEl(icon, color, 15));
+      }
+      setAttr(iconEl, 'transform', node.type === NodeType.POOL ? 'translate(0,-17)' : 'translate(0,-6)');
+    }
 
     const lbl = el.querySelector('.n-label');
     setText(lbl, node.label);

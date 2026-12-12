@@ -35,7 +35,7 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
     ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,' +
-    ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames };';
+    ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
@@ -2913,6 +2913,45 @@ test('default diagram omits resourceTypes from JSON', () => {
   assert(d.toJSON().resourceTypes === undefined, 'resourceTypes omitted when empty');
 });
 
+const TINY_SVG = 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMCAxMCI+PGNpcmNsZSBjeD0iNSIgY3k9IjUiIHI9IjQiLz48L3N2Zz4=';
+
+test('resource type icons: built-in names and SVG data URLs are valid, anything else is not', () => {
+  assert(Object.keys(API.RESOURCE_ICONS).length >= 12, 'a built-in set ships');
+  eq(API.resourceIconProblem('coin'), null, 'built-in name');
+  eq(API.resourceIconProblem(TINY_SVG), null, 'SVG data URL');
+  assert(API.resourceIconProblem('nope'), 'unknown built-in');
+  assert(API.resourceIconProblem('https://example.com/a.svg'), 'remote URL refused (would leak a request)');
+  assert(API.resourceIconProblem('data:image/png;base64,AAAA'), 'not an SVG');
+  assert(API.resourceIconProblem('data:image/svg+xml;base64,' + 'A'.repeat(20000)), 'too large');
+});
+
+test('resource type icons survive JSON round-trip, are omitted when unset, and bad ones are dropped on load', () => {
+  const { d } = setup();
+  d.resourceTypes = [{ name: 'Gold', color: '#ffd700', icon: 'coin' }, { name: 'Mana', color: '#42a5f5', icon: TINY_SVG }, { name: 'Wood', color: '#8d6e63' }];
+  const j = JSON.parse(JSON.stringify(d.toJSON()));
+  assert(!('icon' in j.resourceTypes[2]), 'no icon key when unset');
+  const d2 = new Diagram(); d2.loadJSON(j);
+  eq(d2.resourceTypeIcon('#FFD700'), 'coin', 'built-in kept, case-insensitive lookup');
+  eq(d2.resourceTypeIcon('#42a5f5'), TINY_SVG, 'custom kept');
+  eq(d2.resourceTypeIcon('#8d6e63'), null, 'none');
+  j.resourceTypes[0].icon = 'javascript:alert(1)';
+  const d3 = new Diagram(); d3.loadJSON(j);
+  eq(d3.resourceTypeIcon('#ffd700'), null, 'invalid icon dropped');
+});
+
+test('resource type icons round-trip through .econ', () => {
+  const { d } = setup();
+  node(d, NodeType.POOL);
+  d.resourceTypes = [{ name: 'Gold', color: '#ffd700', icon: 'coin' }, { name: 'Mana', color: '#42a5f5', icon: TINY_SVG }, { name: 'Wood', color: '#8d6e63' }];
+  const text = dslSerialize(d.toJSON());
+  assert(/type Gold = #ffd700 icon=coin/.test(text), text);
+  const back = dslParse(text);
+  eq(JSON.stringify(back.resourceTypes), JSON.stringify(d.toJSON().resourceTypes), 'same types');
+  let err = '';
+  try { dslParse('type Gold = #ffd700 icon=nope\n'); } catch (e) { err = e.message; }
+  assert(/icon/.test(err), 'bad icon reported: ' + err);
+});
+
 test('named-type resources still flow as colors through the engine', () => {
   const { d, e } = setup();
   d.resourceTypes = [{ name: 'Gold', color: '#ffd700' }];
@@ -3933,7 +3972,7 @@ function kitchenSink() {
   d.seed = 'abc';
   d.timeMode = 'async';
   d.params = { mine_rate: 3, tax: 0.25 };
-  d.resourceTypes = [{ name: 'Wood', color: '#8d6e63' }, { name: 'Iron Ore', color: '#b0bec5' }];
+  d.resourceTypes = [{ name: 'Wood', color: '#8d6e63', icon: 'log' }, { name: 'Iron Ore', color: '#b0bec5' }];
   d.customVars = [
     { name: 'luck', kind: 'dice', dice: '2d6', dist: 'gaussian', update: 'step', value: 0 },
     { name: 'span', kind: 'interval', min: 1, max: 10, dist: 'uniform', update: 'play', value: 0 },

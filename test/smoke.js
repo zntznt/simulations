@@ -4967,6 +4967,35 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ok('formula scope: queue metrics are listed and not flagged as undefined');
   else fail('queue scope: ' + JSON.stringify(queueScope));
 
+  // Resource type icons: a typed pool shows its icon, a transfer travels as an
+  // icon token, and the Types editor's picker sets an icon (and none removes it).
+  const resIcons = await page.evaluate(() => {
+    const app = window.app;
+    app._installTemplate(app._templates.find(t => t.name === 'Supply Chain'));
+    const ore = [...app.diagram.nodes.values()].find(n => n.label === 'Ore');
+    ore.colorMap = { '#90a4ae': 3 }; ore.resources = 3;
+    app.renderer.render();
+    const poolIcon = !!document.querySelector(`[data-id="${ore.id}"] .n-icon path`);
+    const conn = [...app.diagram.connections.values()][0];
+    const before = app.renderer.balls._balls.length;
+    app.renderer.balls.spawn(app.renderer.connPolyline(conn.id), 1, '#90a4ae', 400, app.diagram.resourceTypeIcon('#90a4ae'));
+    const ball = app.renderer.balls._balls[before];
+    const token = !!(ball && ball.icon && ball.el.querySelector('path'));
+    app.renderer.balls.clear();
+    app._toggleFeature('resources');
+    const sel = document.querySelector('.res-icon-row select');
+    sel.value = 'gem'; sel.dispatchEvent(new Event('change'));
+    const picked = app.diagram.resourceTypes[0].icon;
+    const sel2 = document.querySelector('.res-icon-row select');
+    sel2.value = ''; sel2.dispatchEvent(new Event('change'));
+    const cleared = !('icon' in app.diagram.resourceTypes[0]);
+    app._closeFeature(); app._clearAll(); app._resetHistory();
+    return { poolIcon, token, picked, cleared };
+  });
+  if (resIcons.poolIcon && resIcons.token && resIcons.picked === 'gem' && resIcons.cleared)
+    ok('resource icons: pool shows its icon, transfers travel as icons, picker sets and clears');
+  else fail('resource icons: ' + JSON.stringify(resIcons));
+
   if (errors.length) {
     console.log(`\n  \x1b[31mConsole/page errors:\x1b[0m`);
     for (const e of errors) console.log('   - ' + e);

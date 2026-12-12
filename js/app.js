@@ -101,7 +101,7 @@ class App {
       const ballDur = Math.max(150, Math.min(1200, 700 / this.engine.speed));
       for (const { connId, color, amount } of transfers) {
         const pts = this.renderer.connPolyline(connId);
-        if (pts) this.renderer.balls.spawn(pts, amount, color, ballDur);
+        if (pts) this.renderer.balls.spawn(pts, amount, color, ballDur, this.diagram.resourceTypeIcon(color));
       }
 
       // Live flow readout: a transient "+N" badge per connection showing the

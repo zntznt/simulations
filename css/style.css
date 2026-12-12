@@ -1359,6 +1359,10 @@ input[type="range"] {
   flex: 0 0 11px; width: 11px; height: 11px; border-radius: 3px;
   border: 1px solid var(--border);
 }
+.type-swatch-icon { flex: 0 0 13px; }
+.res-icon-row { margin-top: -4px; }
+.res-icon-row select { flex: 1; }
+.res-icon-preview { flex: 0 0 18px; display: inline-flex; align-items: center; justify-content: center; }
 .type-name {
   flex: 1; font-size: 12px; color: var(--text);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
