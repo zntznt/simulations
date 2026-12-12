@@ -35,7 +35,7 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
     ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,' +
-    ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF };';
+    ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
@@ -108,6 +108,16 @@ function steps(e, n) { e.reset(); for (let i = 0; i < n; i++) e.doStep(); }
 
 // ── Regression: core flows ──────────────────────────────────────────────────
 console.log('\nCore flows');
+
+test('queueVarNames gives the names a queue publishes, matching the engine', () => {
+  const names = API.queueVarNames('Service Desk');
+  assert(names.join() === 'Service_Desk_waiting,Service_Desk_served,Service_Desk_avgWait,Service_Desk_maxWait,Service_Desk_peak,Service_Desk_balked,Service_Desk_reneged', names.join());
+  assert(API.queueVarNames('!!').length === 0, 'no identifier, no names');
+  const d = new Diagram();
+  const q = d.addNode(new MNode(NodeType.QUEUE, 0, 0)); q.label = 'Line 2';
+  const e = new SimEngine(d); e.reset();
+  for (const n of API.queueVarNames('Line 2')) assert(n in d.variables, 'engine publishes ' + n);
+});
 
 test('source pushes a fixed rate into a pool', () => {
   const { d, e } = setup();

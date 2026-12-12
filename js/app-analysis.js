@@ -197,7 +197,7 @@ class AppAnalysis {
         const hist = `<div class="mc-hist" role="img" aria-label="distribution of final values">${bars}</div>`;
         html += `<tr><td>${this._esc(n.label || n.type)}</td>`
           + `<td class="mc-hist-cell">${hist}</td>`
-          + `<td>${fmtStat(n.mean)}</td><td>${fmtStat(n.lo)} to ${fmtStat(n.hi)}</td><td>${fmtStat(n.sd)}</td>`
+          + `<td>${fmtStat(n.mean)}</td><td class="mc-ci">${fmtStat(n.lo)} to ${fmtStat(n.hi)}</td><td>${fmtStat(n.sd)}</td>`
           + ['min', 'p10', 'p50', 'p90', 'max'].map(k => `<td>${fmtStat(n[k])}</td>`).join('') + '</tr>';
       }
       html += '</tbody></table></div>';

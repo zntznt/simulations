@@ -632,16 +632,16 @@ class SimEngine {
     // A name the model defines itself wins.
     for (const n of d.nodes.values()) {
       if (n.type !== NodeType.QUEUE) continue;
-      const base = String(n.label || '').trim().replace(/[^A-Za-z0-9_$]+/g, '_').replace(/^_+|_+$/g, '');
-      if (!VALID_IDENT.test(base)) continue;
+      const names = queueVarNames(n.label);
+      if (!names.length) continue;
       const served = n.processed || 0;
-      const m = {
-        waiting: (n._fifo || []).reduce((t, it) => t + (it.amount || 0), 0),
-        served, avgWait: served > 0 ? (n.totalWait || 0) / served : 0, maxWait: n.maxWait || 0,
-        peak: n.maxLen || 0, balked: n.balked || 0, reneged: n.reneged || 0,
-      };
-      for (const [k, v] of Object.entries(m)) {
-        const name = `${base}_${k}`;
+      const vals = [
+        (n._fifo || []).reduce((t, it) => t + (it.amount || 0), 0),
+        served, served > 0 ? (n.totalWait || 0) / served : 0, n.maxWait || 0,
+        n.maxLen || 0, n.balked || 0, n.reneged || 0,
+      ]; // same order as QUEUE_METRICS
+      for (let i = 0; i < names.length; i++) {
+        const name = names[i], v = vals[i];
         if (owned.has(name)) continue;
         d.variables[name] = v; owned.add(name);
       }
