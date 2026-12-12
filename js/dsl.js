@@ -863,6 +863,12 @@ function _econParseNodeLine(kind, tokens, lineNo, colorOf) {
     }
     let val = _econParseValue(a.raw, lineNo);
     if (key === 'resourceColor' || key === 'outputColor') val = colorOf(a.raw, lineNo);
+    // A number field given a formula or a word loaded fine and then ran as
+    // something else: processTime="randomInt(1,6)" served every unit in 1 step.
+    const def = (known || (known = new MNode(kind, 0, 0)))[key];
+    if (typeof def === 'number' && typeof val !== 'number') {
+      throw _econErr(`${kind} attribute ${a.key} must be a number, not ${a.raw}`, lineNo);
+    }
     nd[key] = val;
     i++;
   }

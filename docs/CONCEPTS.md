@@ -110,7 +110,11 @@ split itself can shift as the run unfolds (e.g. send more flow down the hard
 branch as `difficulty` climbs). An invalid or negative formula weight routes
 nothing down that output.
 
-Rates are rounded to integers; the engine works in whole resources.
+The engine works in whole resources. A fractional rate is rounded up with chance
+equal to its fraction (0.3 moves 1 unit 30% of the time), so its average is exact:
+2% churn from a small pool still drains it, where rounding to the nearest unit
+would stall it once 2% of the pool fell under half a unit. A whole rate draws no
+random number.
 
 ---
 
@@ -144,8 +148,8 @@ combination of these roles:
   The amount can be a **formula** (over the shared variables) instead of a constant.
   Modifiers target only **pools and converters**, respect capacity, never push a
   target below 0, and read the **committed, post‑flow** state. The per‑step delta is
-  **rounded to an integer** (§14), so a tiny percentage of a small pool can round to 0
-  and appear "stuck" — scale the numbers up if a slow drift isn't moving.
+  **rounded to a whole unit by chance** (§14): a delta of 0.3 adds 1 unit 30% of the
+  time, so a small percentage of a small pool still moves at the right average rate.
   Self‑connections are allowed: a node modifying itself is how you do in‑place
   interest, decay, or a homemade **clock** (`step` mode, `+1` per step).
 
@@ -339,7 +343,8 @@ the diagram seed regardless.
 ## 14. Known limitations & intentional choices
 
 - **Integer granularity & non‑negative values.** Time advances in whole steps;
-  connection rates *and* modifier deltas round to integers, and resource counts never
+  connection rates *and* modifier deltas become whole units (a fraction rounds up with
+  chance equal to the fraction, so averages stay exact), and resource counts never
   fall below 0. There is no concept of debt or a negative balance: model a loss by
   **draining** resources out or applying a **negative‑`factor` modifier** (which stops
   at 0), not a negative quantity. Random draws on a *rate* are non‑negative too, so
@@ -396,6 +401,9 @@ whole rabbits, so growth stalls cleanly at the cap rather than wobbling on fract
 **Make it a predator‑prey loop** by adding a second pool, `Foxes`, publishing its
 count as `f`, then: a modifier on `Rabbits` of `round(-0.01 * r * f)` (foxes eat
 rabbits) and a modifier on `Foxes` of `round(0.005 * r * f - 0.1 * f)` (foxes grow by
-eating, starve otherwise). Two coupled loops with a lag produce the boom‑and‑bust
-swings of a real ecosystem; with whole‑unit rounding the swings damp out and the two
-counts settle at a steady state.
+eating, starve otherwise). Two coupled loops with a lag produce boom‑and‑bust
+swings. Here they damp out and the two counts settle at a steady state, but that is
+the `round()` in each formula dropping small changes, not ecology: the textbook
+continuous model cycles forever. Treat the settling as a property of this
+whole‑unit model, and check it against the continuous model before reading it as
+a prediction.

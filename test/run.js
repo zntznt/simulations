@@ -1380,6 +1380,18 @@ test('detectLoops sees through round() in a self-modifier formula', () => {
   eq(loops[0].nodes.length, 1, 'a one-node loop');
 });
 
+test('a flow whose rate reads its own source is a balancing loop', () => {
+  // "Drain 10% of the stock": the rate formula drains G, so G feeds back on
+  // itself negatively. Only the edge into the drain was drawn, so --loops
+  // reported none for the most common economy loop.
+  const d = new Diagram();
+  d.loadJSON(dslParse('source S\npool G\ndrain D\nS -> G : 100\nG -> D : (round(g * 0.1))\nG ~> D name=g\n'));
+  const { loops } = detectLoops(d);
+  const self = loops.find(l => l.nodes.length === 1 && l.labels[0] === 'G');
+  assert(self, `G's self-loop is found: ${JSON.stringify(loops.map(l => l.type + ':' + l.labels.join('>')))}`);
+  eq(self.type, 'B', 'and it balances');
+});
+
 test('a delay or queue releases its authored starting stock without a Reset first', () => {
   // _queue/_fifo were only ever built in reset(), but the app's Run and Step
   // buttons do not reset: they bootstrap at step 0 with saveInitial() alone. So
@@ -5185,6 +5197,68 @@ test("every recipe in docs/RECIPES.md runs and passes its checks", () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test("a fractional flow is rounded by chance, so its average is right", () => {
+  // Rounding each step's flow to the nearest unit stalled 2% churn at 24
+  // players (0.48 rounds to 0) and made a 0.3 flow move nothing at all.
+  const { d, e } = setup();
+  d.seed = 'frac';
+  const s = node(d, NodeType.SOURCE), p = node(d, NodeType.POOL);
+  conn(d, s, p).rate = 0.3;
+  e.reset(); steps(e, 10000);
+  assert(Math.abs(p.resources - 3000) < 150, `0.3 a step for 10000 steps ≈ 3000 (got ${p.resources})`);
+});
+
+test("percentage churn drains a small pool to 0 instead of stalling", () => {
+  const { d, e } = setup();
+  d.seed = 'churn';
+  const p = node(d, NodeType.POOL), g = node(d, NodeType.DRAIN);
+  p.setCount(100);
+  const out = conn(d, p, g); out.rateMode = RateMode.FORMULA; out.formula = '0.02 * a';
+  const v = conn(d, p, g, ConnectionType.STATE); v.variableName = 'a';
+  e.reset(); steps(e, 1000);
+  eq(p.resources, 0, 'everyone churns eventually');
+});
+
+test("a fractional modifier decays a pool to 0 and keeps its sign", () => {
+  const { d, e } = setup();
+  d.seed = 'decay';
+  const p = node(d, NodeType.POOL); p.setCount(100);
+  const c = conn(d, p, p, ConnectionType.STATE); c.modifier = true; c.modFactor = -0.02;
+  e.reset(); steps(e, 1000);
+  eq(p.resources, 0, 'decays all the way');
+});
+
+test("an overflow or 0/0 is reported, not read as 0", () => {
+  formulaRuntimeErrors.clear();
+  for (const f of ["1e200 * 1e200", "0 / 0", "log(-1) * 0 + 1 / 0"]) {
+    eq(evalFormula(f, {}), 0, f);
+    assert(formulaRuntimeErrors.has(f), `${f} is recorded as broken`);
+  }
+  formulaRuntimeErrors.clear();
+});
+
+test("no built-in example has a formula that breaks while running", () => {
+  const names = Object.getOwnPropertyNames(API.demos).filter(n => n.startsWith('_demo') && typeof API.demos[n] === 'function');
+  assert(names.length >= 10, `found ${names.length} examples`);
+  for (const name of names) {
+    let d;
+    try { d = buildDemo(name); } catch { continue; }   // helpers that are not whole examples
+    formulaRuntimeErrors.clear();
+    d.seed = 'broken';
+    const e = new SimEngine(d); e.reset();
+    for (let i = 0; i < 200 && !e.ended; i++) e.doStep();
+    eq([...formulaRuntimeErrors].map(([f, v]) => `${f}: ${v.message}`).join('; '), '', name);
+  }
+  formulaRuntimeErrors.clear();
+});
+
+test(".econ rejects a word or formula in a number field", () => {
+  let msg = '';
+  try { dslParse('queue Q processTime="randomInt(1,6)" servers=2'); } catch (e) { msg = e.message; }
+  assert(/processTime must be a number/.test(msg), `rejected with a reason (got "${msg}")`);
+  dslParse('queue Q processTime=3 servers=2');
+});
+
 // ── Large-diagram performance guards ───────────────────────────────────────
 console.log('\nLarge-diagram performance');
 
@@ -5195,7 +5269,7 @@ test('seeded template traces are bit-identical to the recorded baseline', () => 
   const crypto = require('crypto');
   const want = {
     _demoF2P: '4e73acac659e4276', _demoCiv: '9507e333e40e2858', _demoFactory: 'da61bd6ae6922877',
-    _demoBusinessCycle: '959a50f3e41fc7ea', _demoFoodWeb: '2ea2f9208f0a8988',
+    _demoBusinessCycle: '00559c209b4cb54b', _demoFoodWeb: '82f8598f04ee2f0f',
     _demoAuction: '9ddfe3c9f5081672', _demoQueue: '9011255c686cdd53',
   };
   for (const [name, digest] of Object.entries(want)) {
