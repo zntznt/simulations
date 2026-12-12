@@ -174,23 +174,20 @@ function summarizeAverages(parsed, perRun) {
     const xs = perRun.map(res => res && res[i] && res[i].value).filter(v => typeof v === 'number' && isFinite(v));
     const n = xs.length;
     if (!n) { out.push({ src: a.src, target: a.target, n, pass: false, detail: 'no run produced a value' }); return; }
-    const mean = xs.reduce((t, v) => t + v, 0) / n;
-    const wilson = xs.every(v => v === 0 || v === 1);
-    let lo, hi;
-    if (wilson) {
-      const z2 = AVERAGE_Z * AVERAGE_Z, mid = (mean + z2 / (2 * n)) / (1 + z2 / n);
-      const half = (AVERAGE_Z / (1 + z2 / n)) * Math.sqrt(mean * (1 - mean) / n + z2 / (4 * n * n));
-      lo = mid - half; hi = mid + half;
-    } else {
-      const sd = n > 1 ? Math.sqrt(xs.reduce((t, v) => t + (v - mean) ** 2, 0) / (n - 1)) : 0;
-      lo = mean - AVERAGE_Z * sd / Math.sqrt(n); hi = mean + AVERAGE_Z * sd / Math.sqrt(n);
-    }
+    const { mean, lo, hi, wilson } = meanInterval(xs, AVERAGE_Z);
     // A tiny tolerance keeps a constant expression equal to its value.
     const eps = 1e-9 * Math.max(1, Math.abs(a.target));
     const pass = a.target >= lo - eps && a.target <= hi + eps;
     const r = (v) => Number(v.toPrecision(6));
-    out.push({ src: a.src, target: a.target, n, mean: r(mean), lo: r(lo), hi: r(hi), wilson, pass,
-      detail: `mean ${r(mean)}, 99.9% interval [${r(lo)}, ${r(hi)}] over ${n} runs` });
+    // A pass only means the value fits a wide interval when the batch is small:
+    // a 1% drop "passes" = 0.03 at 100 runs. Flag intervals wider than ±25% of
+    // the value, with the runs that would narrow them (width shrinks as 1/√n).
+    const half = (hi - lo) / 2, want = 0.25 * Math.abs(a.target);
+    const weak = pass && want > 0 && half > want;
+    const suggestRuns = weak ? Number(Math.ceil(n * (half / want) ** 2).toPrecision(2)) : undefined;
+    out.push({ src: a.src, target: a.target, n, mean: r(mean), lo: r(lo), hi: r(hi), wilson, pass, weak, suggestRuns,
+      detail: `mean ${r(mean)}, 99.9% interval [${r(lo)}, ${r(hi)}] over ${n} runs`
+        + (weak ? `; too few runs to tell, about ${suggestRuns} would narrow it to ±25%` : '') });
   });
   return out;
 }

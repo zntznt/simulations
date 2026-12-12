@@ -1,0 +1,169 @@
+# Probability and game theory recipes
+
+Short `.econ` models for questions that come up in game design beyond
+economies: dice and card odds, pity timers, risk of ruin, Markov chains,
+streaks, and how strategies spread through a population. Each one checks
+itself against an exact value, and the test suite runs every block on this
+page, so they stay correct.
+
+Run one with the flags on its first line, for example
+`node cli.js dice.econ --runs 4000 --steps 1 --check`. The format and
+assertions are covered in [ECONOMY_AS_CODE.md](ECONOMY_AS_CODE.md).
+
+## Ground rules
+
+- **A run is a trial.** For "how often" questions, run a batch (`--runs`) and
+  check the share with `on average: <condition> = <exact value>`. The check
+  passes when the exact value lies in the batch's 99.9% interval.
+- **Step 0 counts.** Registers also evaluate at reset (step 0), so a model
+  that draws once per step draws `--steps + 1` times. Guard draws with
+  `step >= 1` when the count matters, and start a running value with
+  `step < 1 ? start : prev(x, start) + ...`.
+- **Time to an event** is a `goal` plus `on average: step = V`. Size
+  `--steps` well past the event: a run that never reaches its goal ends at
+  `--steps` and pulls the mean down.
+- **Rare events need many runs.** A check that passes with too few runs to
+  tell says so and suggests a run count. The batch table's "95% interval"
+  column shows how sure each mean is.
+- **Read the exact values from elsewhere.** Simulations samples; it does not
+  solve. Work the exact value out by hand, in a spreadsheet or in a script,
+  and assert it here.
+
+## Probability
+
+**Dice pool.** Successes on 5d6 where a 1 or 2 succeeds; P(at least 2):
+
+```econ
+// run: --runs 4000 --steps 1
+seed: 1
+register K = "binomial(5, 2 / 6)"
+assert "on average: K >= 2 = 0.5390947"
+```
+
+**Card draw.** Copies of a card in a 7-card hand from a 40-card deck holding
+4: `hypergeometric(N, K, n)` draws without replacement. P(at least one):
+
+```econ
+// run: --runs 4000 --steps 1
+seed: 1
+register copies = "hypergeometric(40, 4, 7)"
+assert "on average: copies >= 1 = 0.5522486"
+```
+
+**Pity timer.** A 2% drop, guaranteed on the 50th pull. Expected pulls to
+the first drop, (1 - 0.98^50) / 0.02:
+
+```econ
+// run: --runs 4000 --steps 300
+seed: 1
+param chance = 0.02
+param hard = 50
+register got = "step >= 1 and (step >= hard or random() < chance) ? 1 : 0" goal >= 1
+assert "on average: step = 31.79152"
+```
+
+**Risk of ruin.** Start with 3, win 1 with chance 0.4 or lose 1, stop at 0
+or 6. P(reach 6) = (1 - 1.5^3) / (1 - 1.5^6):
+
+```econ
+// run: --runs 4000 --steps 300
+seed: 1
+param p = 0.4
+register m = "step < 1 ? 3 : prev(m, 3) + (random() < p ? 1 : -1)"
+register won = "m >= 6 ? 1 : 0"
+register done = "m >= 6 or m <= 0 ? 1 : 0" goal >= 1
+assert "on average: won = 0.2285714"
+```
+
+**Markov chain absorption.** Rows are from-states. State 3 never leaves, so
+the run ends there; the mean end step is the expected time to absorption
+(solve t1 = 1 + 0.5 t1 + 0.4 t2, t2 = 1 + 0.2 t1 + 0.5 t2):
+
+```econ
+// run: --runs 4000 --steps 300
+seed: 1
+register s = "step < 1 ? 1 : pickRandom([1, 2, 3], [[0.5, 0.4, 0.1], [0.2, 0.5, 0.3], [0, 0, 1]][prev(s, 1), :])"
+register absorbed = "s == 3 ? 1 : 0" goal >= 1
+assert "on average: step = 5.294118"
+```
+
+For long-run shares instead, leave out the goal and average `s == k` over a
+long run (see "Markov chains" in ECONOMY_AS_CODE.md).
+
+**Longest dry streak.** The current streak resets on a drop; the longest is
+a running maximum. Average `longest >= 60` over a batch for the chance of a
+painful streak:
+
+```econ
+// run: --runs 1000 --steps 300
+seed: 1
+param chance = 0.05
+register miss = "step >= 1 and random() >= chance ? 1 : 0"
+register dry = "miss ? prev(dry, 0) + 1 : 0"
+register longest = "max(prev(longest, 0), dry)"
+assert "always dry <= longest"
+```
+
+## Game theory
+
+These need no randomness: one run is the answer.
+
+**Hawk and dove.** Replicator dynamics: a strategy's share grows with how
+much better than average it scores against the current population. With
+prize V and fight cost C, hawks settle at V / C:
+
+```econ
+// run: --steps 300
+param V = 2
+param C = 4
+register fHawk = "prev(h, 0.1) * (V - C) / 2 + (1 - prev(h, 0.1)) * V"
+register fDove = "(1 - prev(h, 0.1)) * V / 2"
+register h = "step < 1 ? 0.1 : prev(h, 0.1) + 0.1 * prev(h, 0.1) * (1 - prev(h, 0.1)) * (fHawk - fDove)"
+assert "at end: abs(h - V / C) < 0.01"
+```
+
+**Matchup meta.** Each row is a faction's win chance against every faction,
+written once with `repeat`. A faction's fitness is its row times the
+current shares; shares grow by how far fitness beats the average. Knight
+wins less than half its games against the field and drops out:
+
+```econ
+// run: --steps 300
+param dt = 0.5
+repeat F row x0: Arch [0.5,0.6,0.35,0.55] 0.25; Cav [0.4,0.5,0.65,0.6] 0.25; Pike [0.65,0.35,0.5,0.5] 0.25; Knight [0.45,0.4,0.5,0.45] 0.25
+  register f{F} = "multiply({row}, [prev(Arch, 0.25), prev(Cav, 0.25), prev(Pike, 0.25), prev(Knight, 0.25)])"
+  register {F} = "step < 1 ? {x0} : prev({F}, {x0}) * (1 + dt * (f{F} - avg))"
+end
+register avg = "prev(Arch, 0.25) * fArch + prev(Cav, 0.25) * fCav + prev(Pike, 0.25) * fPike + prev(Knight, 0.25) * fKnight"
+register total = "Arch + Cav + Pike + Knight"
+assert "at end: Knight < 0.01"
+assert "always abs(total - 1) < 0.001"
+```
+
+When the matchups are a pure counter cycle (rock, paper, scissors), shares
+circle instead of settling; read the meta from a running average of each
+share.
+
+**Iterated prisoner's dilemma.** A strategy is a register that reads the
+other's last move (1 cooperates, 0 defects). Tit-for-tat with 5% noise
+against grim trigger, with running payoffs; batch it to compare payoff
+spreads:
+
+```econ
+// run: --runs 500 --steps 50
+param noise = 0.05
+register a = "step < 1 ? 1 : (random() < noise ? 1 - prev(b, 1) : prev(b, 1))"
+register b = "step < 1 ? 1 : (prev(a, 1) == 1 and prev(grim, 0) == 0 ? 1 : 0)"
+register grim = "prev(grim, 0) == 1 or (step >= 1 and prev(a, 1) == 0) ? 1 : 0"
+register payA = "prev(payA, 0) + (a == 1 and b == 1 ? 3 : a == 1 ? 0 : b == 1 ? 5 : 1)"
+register payB = "prev(payB, 0) + (a == 1 and b == 1 ? 3 : b == 1 ? 0 : a == 1 ? 5 : 1)"
+assert "always payA + payB <= 6 * (step + 1)"
+```
+
+## Out of scope
+
+Simulations steps a model through time and samples it. Use a dedicated tool
+for exact answers with no time in them: full dice distributions (AnyDice),
+Nash equilibria of a payoff matrix (Gambit, nashpy), or Markov stationary
+shares (a few lines of numpy). Models that need state per player, such as a
+ladder of many players or the order of a shuffled deck, are also outside it.

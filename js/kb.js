@@ -341,7 +341,7 @@ const KB_ARTICLES = [
   },
   {
     id: 'formulas', category: 'Values and formulas', title: 'Formulas',
-    keywords: 'formula expression math function round min max variable register rate binomial dice pool successes step time clock tick prev previous last lag markov chain transition matrix weights pickRandom',
+    keywords: 'formula expression math function round min max variable register rate binomial hypergeometric card deck hand draw dice pool successes step time clock tick prev previous last lag markov chain transition matrix weights pickRandom',
     body: 'Formulas let you compute values from the rest of the model using '
       + 'ordinary math. Write expressions with the usual operators and functions '
       + '(addition, multiplication, round, min, max, sqrt, log, trig and '
@@ -353,7 +353,9 @@ const KB_ARTICLES = [
       + 'before running. Only a fixed set of numeric functions is allowed, and a '
       + 'formula that cannot be evaluated counts as 0. For dice pools, '
       + 'binomial(n, p) counts successes among n tries of chance p: binomial(5, 3/6) '
-      + 'rolls five d6 and counts the faces of 3 or less. The name step reads the '
+      + 'rolls five d6 and counts the faces of 3 or less. hypergeometric(N, K, n) '
+      + 'counts successes among n cards drawn without replacement from N holding K: '
+      + 'hypergeometric(40, 4, 7) is the copies of a 4-of card in a 7-card hand. The name step reads the '
       + 'step being run: 0 at reset, 1 on the first step, unless the model defines '
       + 'its own step. prev(x, d) reads the value x had at the end of the last '
       + 'step, or d (default 0) before the first. pickRandom(list, weights) draws '
@@ -459,7 +461,8 @@ const KB_ARTICLES = [
     keywords: 'monte carlo batch random runs mean min max histogram seed sweep sensitivity statistics cancel',
     body: 'The Monte Carlo modal offers three analyses, all sharing the Runs, Steps '
       + 'and Seed settings at the top. Batch run executes every trial and '
-      + 'summarizes where each tracked node lands: mean, min, max and a histogram. '
+      + 'summarizes where each tracked node lands: mean, the 95% interval of the mean '
+      + '(more runs narrow it), sd, min, max and a histogram. '
       + 'Parameter sweep varies one diagram parameter across a range and runs a '
       + 'batch for each value, showing the results side by side so you can find '
       + 'the inflection point where the model tips. Sensitivity analysis nudges '
@@ -685,7 +688,7 @@ const KB_ARTICLES = [
       + 'per step) which you can pipe to a file or directly into another tool. '
       + 'The --steps flag sets how many ticks to run (default 200). For Monte Carlo '
       + 'analysis, --runs N executes N isolated trials and prints a summary table '
-      + 'with mean, min, max and percentiles; add --csv to get raw per-run final '
+      + 'with mean, its 95% interval, sd, min, max and percentiles; add --csv to get raw per-run final '
       + 'values as a CSV instead. --seed S makes any run or batch bit-for-bit '
       + 'reproducible. --param name=value overrides a diagram parameter without '
       + 'editing the file and can be repeated for multiple parameters. Pass --help '
@@ -810,6 +813,7 @@ const KB_ARTICLES = [
       + 'pin down a moment. "on average: K = 3" is judged over a batch: it '
       + 'passes when 3 lies inside the 99.9% interval of K\'s mean at the end '
       + 'of each run, so a model can be checked against an exact value. '
+      + 'A pass with too few runs to tell says so and suggests a run count. '
       + 'Node labels are the identifiers, with spaces turned '
       + 'into underscores, and diagram variables and step are in scope too. '
       + 'Edit them in the Checks rail panel, where Check once runs them against '

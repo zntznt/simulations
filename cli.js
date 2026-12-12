@@ -72,7 +72,7 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'attribution.js'), 'utf8') + '\n' +
     'return { NodeType, Diagram, SimEngine, SimRandom, dslSerialize, dslParse,' +
     ' parseAssertion, AssertionChecker, summarizeAverages, buildEconomyModule, detectLoops, attributeChange,' +
-    ' diagramFormulaProblems, formulaRuntimeErrors };';
+    ' diagramFormulaProblems, formulaRuntimeErrors, fmtStat };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
@@ -157,7 +157,7 @@ function csvCell(s) {
 const opts = parseArgs(process.argv.slice(2));
 const {
   NodeType, Diagram, SimEngine, SimRandom,
-  dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, buildEconomyModule, detectLoops, attributeChange,
+  dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, fmtStat, buildEconomyModule, detectLoops, attributeChange,
   diagramFormulaProblems, formulaRuntimeErrors,
 } = loadEngine();
 
@@ -358,20 +358,18 @@ if (opts.runs === 1) {
       process.stdout.write([r + 1, ...res.nodes.map(n => n.samples[r] ?? '')].join(',') + '\n');
     }
   } else {
-    const pad = (s, w) => String(s).padStart(w);
     process.stdout.write(`${res.runs} runs x ${res.maxSteps} steps`
       + (res.seed ? ` (seed ${res.seed})` : '') + '\n');
     if (res.endStep) {
       process.stdout.write(`Goal reached in ${Math.round(res.endedRate * 100)}% of runs.`
-        + ` End step mean ${res.endStep.mean} (min ${res.endStep.min}, max ${res.endStep.max})\n`);
+        + ` End step mean ${fmtStat(res.endStep.mean)} (min ${res.endStep.min}, max ${res.endStep.max})\n`);
     }
-    const w = Math.max(8, ...res.nodes.map(n => (n.label || n.type).length));
-    process.stdout.write('\n' + 'node'.padEnd(w) + pad('mean', 10) + pad('min', 8)
-      + pad('p10', 8) + pad('p50', 8) + pad('p90', 8) + pad('max', 8) + '\n');
-    for (const n of res.nodes) {
-      process.stdout.write((n.label || n.type).padEnd(w) + pad(n.mean, 10) + pad(n.min, 8)
-        + pad(n.p10, 8) + pad(n.p50, 8) + pad(n.p90, 8) + pad(n.max, 8) + '\n');
-    }
+    // 95% interval: where the true mean lies; more runs narrow it.
+    const rows = [['node', 'mean', '95% interval', 'sd', 'min', 'p10', 'p50', 'p90', 'max'],
+      ...res.nodes.map(n => [n.label || n.type, fmtStat(n.mean), `${fmtStat(n.lo)}..${fmtStat(n.hi)}`,
+        ...['sd', 'min', 'p10', 'p50', 'p90', 'max'].map(k => fmtStat(n[k]))])];
+    const w = rows[0].map((_, c) => Math.max(...rows.map(r => r[c].length)));
+    process.stdout.write('\n' + rows.map(r => r.map((v, c) => c ? v.padStart(w[c] + 2) : v.padEnd(w[c])).join('')).join('\n') + '\n');
   }
   const broken = reportRuntimeErrors() + formulaProblems.length;
   if (parsedAsserts.length) {

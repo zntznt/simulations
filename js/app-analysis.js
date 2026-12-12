@@ -168,7 +168,7 @@ class AppAnalysis {
         + ` <span style="color:var(--text-dim)">(${ms} ms)</span>`;
       if (res.endStep) {
         html += `<br>Goal reached in <b>${Math.round(res.endedRate * 100)}%</b> of runs`
-          + `, with an end-step mean of <b>${res.endStep.mean}</b> (min ${res.endStep.min}, max ${res.endStep.max}).`;
+          + `, with an end-step mean of <b>${fmtStat(res.endStep.mean)}</b> (min ${fmtStat(res.endStep.min)}, max ${fmtStat(res.endStep.max)}).`;
       }
       html += '</p>';
 
@@ -181,7 +181,9 @@ class AppAnalysis {
           + 'a probabilistic gate, or a random variable to see a distribution.</p>';
       }
 
-      html += '<div class="mc-table-wrap"><table><thead><tr><th>Node</th><th>distribution</th><th>mean</th><th>min</th>'
+      html += '<div class="mc-table-wrap"><table><thead><tr><th>Node</th><th>distribution</th><th>mean</th>'
+        + '<th title="Where the true mean lies, 95% of the time. More runs narrow it.">95% interval</th>'
+        + '<th title="Standard deviation: the typical distance of one run from the mean">sd</th><th>min</th>'
         + '<th>p10</th><th>p50</th><th>p90</th><th>max</th></tr></thead><tbody>';
       for (const n of res.nodes) {
         // Mini histogram of final values across all runs: where did this node
@@ -195,8 +197,8 @@ class AppAnalysis {
         const hist = `<div class="mc-hist" role="img" aria-label="distribution of final values">${bars}</div>`;
         html += `<tr><td>${this._esc(n.label || n.type)}</td>`
           + `<td class="mc-hist-cell">${hist}</td>`
-          + `<td>${n.mean}</td><td>${n.min}</td><td>${n.p10}</td>`
-          + `<td>${n.p50}</td><td>${n.p90}</td><td>${n.max}</td></tr>`;
+          + `<td>${fmtStat(n.mean)}</td><td>${fmtStat(n.lo)} to ${fmtStat(n.hi)}</td><td>${fmtStat(n.sd)}</td>`
+          + ['min', 'p10', 'p50', 'p90', 'max'].map(k => `<td>${fmtStat(n[k])}</td>`).join('') + '</tr>';
       }
       html += '</tbody></table></div>';
       html += '<p class="mc-actions"><button class="btn" id="mc-export-raw">'
@@ -307,7 +309,7 @@ class AppAnalysis {
         + values.map(v => `<th>${this._esc(name)}=${v}</th>`).join('') + '</tr></thead><tbody>';
       for (let n = 0; n < results[0].nodes.length; n++) {
         html += `<tr><td>${this._esc(results[0].nodes[n].label || results[0].nodes[n].type)}</td>`
-          + results.map(r => `<td>${r.nodes[n].mean}</td>`).join('') + '</tr>';
+          + results.map(r => `<td title="95% interval ${fmtStat(r.nodes[n].lo)} to ${fmtStat(r.nodes[n].hi)}">${fmtStat(r.nodes[n].mean)}</td>`).join('') + '</tr>';
       }
       if (results.some(r => r.endStep)) {
         html += '<tr><td>Goal reached</td>'
@@ -482,7 +484,7 @@ class AppAnalysis {
       + '</tr></thead><tbody>';
     for (const i of moved) {
       const label = esc(nodes[i].label || nodes[i].type);
-      html += `<tr><td title="baseline mean ${baseline[i]}">${label}</td>`;
+      html += `<tr><td title="baseline mean ${fmtStat(baseline[i])}">${label}</td>`;
       for (let p = 0; p < params.length; p++) {
         const e = matrix[p][i];
         if (e == null || !isFinite(e)) {
