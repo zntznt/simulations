@@ -86,6 +86,15 @@ const NODE_STROKE = {
 
 const VALID_IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 
+// The metric names a queue publishes as variables (<Label>_waiting, ...). The
+// engine publishes them and the editor lists them in formula scope; both use
+// this so they cannot drift apart. A label with no identifier publishes none.
+const QUEUE_METRICS = ['waiting', 'served', 'avgWait', 'maxWait', 'peak', 'balked', 'reneged'];
+function queueVarNames(label) {
+  const base = String(label || '').trim().replace(/[^A-Za-z0-9_$]+/g, '_').replace(/^_+|_+$/g, '');
+  return VALID_IDENT.test(base) ? QUEUE_METRICS.map(k => `${base}_${k}`) : [];
+}
+
 // Safely evaluate a math expression against a set of variables.
 //
 // Formulas are evaluated with math.js when its bundle is loaded (the normal

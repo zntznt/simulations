@@ -4949,6 +4949,24 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   if (/_toast/.test(mixinClash)) ok('mixins: a duplicate App method name throws at load');
   else fail('mixin clash: ' + mixinClash);
 
+  // A queue's published metrics count as in scope in the formula editor, so
+  // the hint lists them and a formula naming one gets no "Not defined" warning.
+  const queueScope = await page.evaluate(() => {
+    const app = window.app;
+    app._installTemplate(app._templates.find(t => t.name === 'Service Desk'));
+    const q = [...app.diagram.nodes.values()].find(n => n.type === NodeType.QUEUE);
+    app.editor._select(q.id, 'node');
+    const scope = app._availableVars();
+    const hint = [...document.querySelectorAll('#props-panel .formula-hint')].map(h => h.textContent).join(' ');
+    const r = { scope: scope.join(), hint, unknown: unknownFormulaNames('Service_Desk_waiting + 1', scope) };
+    app.editor._select(null, null); app._clearAll(); app._resetHistory();
+    return r;
+  });
+  if (/Service_Desk_waiting/.test(queueScope.scope) && /In scope:.*Service_Desk_avgWait/.test(queueScope.hint)
+      && !queueScope.unknown.length)
+    ok('formula scope: queue metrics are listed and not flagged as undefined');
+  else fail('queue scope: ' + JSON.stringify(queueScope));
+
   if (errors.length) {
     console.log(`\n  \x1b[31mConsole/page errors:\x1b[0m`);
     for (const e of errors) console.log('   - ' + e);

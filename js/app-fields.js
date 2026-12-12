@@ -265,6 +265,7 @@ class AppFields {
       if (c.type === ConnectionType.STATE && c.variableName) names.add(c.variableName);
     for (const n of this.diagram.nodes.values())
       if (n.type === NodeType.REGISTER && VALID_IDENT.test(n.label || '')) names.add(n.label);
+      else if (n.type === NodeType.QUEUE) for (const q of queueVarNames(n.label)) names.add(q);
     return [...names].sort();
   }
 
