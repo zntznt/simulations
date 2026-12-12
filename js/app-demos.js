@@ -119,7 +119,7 @@ class AppDemos {
   // the pipeline fills — visible latency, then steady throughput.
   _demoSupplyChain() {
     const b = this._demo();
-    b.d.resourceTypes = [{ name: 'Ore', color: '#90a4ae' }, { name: 'Ingot', color: '#ffa726' }];
+    b.d.resourceTypes = [{ name: 'Ore', color: '#90a4ae', icon: 'ore' }, { name: 'Ingot', color: '#ffa726', icon: 'crate' }];
     b.group(170, 200, 1010, 220, 'Factory Supply Chain', '#ffa726');
 
     const mine = b.node(NodeType.SOURCE, 250, 310, 'Mine', n => { n.resourceColor = '#90a4ae'; });
@@ -151,7 +151,7 @@ class AppDemos {
   // ends up holding BOTH colours — the barter made visible.
   _demoTradeNetwork() {
     const b = this._demo();
-    b.d.resourceTypes = [{ name: 'Grain', color: '#fdd835' }, { name: 'Timber', color: '#8d6e63' }];
+    b.d.resourceTypes = [{ name: 'Grain', color: '#fdd835', icon: 'leaf' }, { name: 'Timber', color: '#8d6e63', icon: 'log' }];
     b.group(220, 120, 770, 540, 'Barter Economy', '#8d6e63');
 
     const farm = b.node(NodeType.SOURCE, 300, 250, 'Farmland', n => { n.resourceColor = '#fdd835'; });
@@ -184,7 +184,7 @@ class AppDemos {
   // clears — the M/D/1 queue behind every checkout and call centre.
   _demoQueue() {
     const b = this._demo();
-    b.d.resourceTypes = [{ name: 'Customers', color: '#7c83ff' }];
+    b.d.resourceTypes = [{ name: 'Customers', color: '#7c83ff', icon: 'person' }];
     b.group(260, 180, 600, 230, 'Single-Server Queue', '#7c83ff');
 
     const arrivals = b.node(NodeType.SOURCE, 360, 290, 'Arrivals', n => { n.resourceColor = '#7c83ff'; });
@@ -227,10 +227,10 @@ class AppDemos {
     const C_COMMON='#90a4ae', C_RARE='#29b6f6', C_EPIC='#ba68c8', C_LEG='#ffa726';
     const C_WIN='#66bb6a', C_GEAR='#7e57c2', C_PLAYER='#26a69a', C_PASS='#ec407a';
     b.d.resourceTypes = [
-      {name:'Energy',color:C_ENERGY},{name:'Gold',color:C_GOLD},{name:'Gems',color:C_GEM},
-      {name:'XP',color:C_XP},{name:'Common',color:C_COMMON},{name:'Rare',color:C_RARE},
-      {name:'Epic',color:C_EPIC},{name:'Legendary',color:C_LEG},{name:'Players',color:C_PLAYER},
-      {name:'Wins',color:C_WIN},{name:'Gear',color:C_GEAR},{name:'Pass XP',color:C_PASS},
+      {name:'Energy',color:C_ENERGY,icon:'bolt'},{name:'Gold',color:C_GOLD,icon:'coin'},{name:'Gems',color:C_GEM,icon:'gem'},
+      {name:'XP',color:C_XP,icon:'star'},{name:'Common',color:C_COMMON},{name:'Rare',color:C_RARE},
+      {name:'Epic',color:C_EPIC},{name:'Legendary',color:C_LEG},{name:'Players',color:C_PLAYER,icon:'person'},
+      {name:'Wins',color:C_WIN},{name:'Gear',color:C_GEAR,icon:'sword'},{name:'Pass XP',color:C_PASS},
     ];
 
     // ── GROUPS ────────────────────────────────────────────────────────────────
@@ -393,9 +393,9 @@ class AppDemos {
     // ───────────────────────── COLOURS & RESOURCE TYPES ─────────────────────────
     const C = { food:'#7cb342', prod:'#ff8a3d', gold:'#fdd835', sci:'#42a5f5', cult:'#ab47bc', pop:'#e0e0e0' };
     b.d.resourceTypes = [
-      { name:'Food', color:C.food }, { name:'Production', color:C.prod },
-      { name:'Gold', color:C.gold }, { name:'Science', color:C.sci },
-      { name:'Culture', color:C.cult }, { name:'Citizens', color:C.pop },
+      { name:'Food', color:C.food, icon:'leaf' }, { name:'Production', color:C.prod, icon:'crate' },
+      { name:'Gold', color:C.gold, icon:'coin' }, { name:'Science', color:C.sci, icon:'potion' },
+      { name:'Culture', color:C.cult, icon:'star' }, { name:'Citizens', color:C.pop, icon:'person' },
     ];
     // Tunable empire constants (edit live in the Parameters panel).
     b.d.params = {
@@ -1172,10 +1172,10 @@ class AppDemos {
     const ORE='#90a4ae', BAR='#ffa726', WOOD='#8d6e63', PLANK='#d7a86e',
           HERB='#66bb6a', POTION='#ab47bc', GOLD='#fdd835', TOOL='#26c6da';
     b.d.resourceTypes = [
-      { name: 'Ore', color: ORE }, { name: 'Bar', color: BAR },
-      { name: 'Wood', color: WOOD }, { name: 'Plank', color: PLANK },
-      { name: 'Herb', color: HERB }, { name: 'Potion', color: POTION },
-      { name: 'Tool', color: TOOL }, { name: 'Gold', color: GOLD },
+      { name: 'Ore', color: ORE, icon: 'ore' }, { name: 'Bar', color: BAR, icon: 'crate' },
+      { name: 'Wood', color: WOOD, icon: 'log' }, { name: 'Plank', color: PLANK },
+      { name: 'Herb', color: HERB, icon: 'leaf' }, { name: 'Potion', color: POTION, icon: 'potion' },
+      { name: 'Tool', color: TOOL, icon: 'sword' }, { name: 'Gold', color: GOLD, icon: 'coin' },
     ];
     b.d.params = { baseBar: 5, basePlank: 4, basePotion: 8, baseTool: 10, gquest: 18 };
 

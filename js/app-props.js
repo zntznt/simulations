@@ -1204,6 +1204,7 @@ class AppProps {
       del.addEventListener('click', () => { types.splice(i, 1); this._renderProps(); this._commit(); });
       row.appendChild(ni); row.appendChild(ci); row.appendChild(del);
       panel.appendChild(row);
+      panel.appendChild(this._resourceIconRow(t));
     });
 
     const add = document.createElement('button');
@@ -1226,13 +1227,69 @@ class AppProps {
     this._fillTotals(tot);
   }
 
+  // Icon picker under a resource type's row: none, a built-in, or the user's
+  // own SVG file (stored as a data URL, see resourceIconProblem).
+  _resourceIconRow(t) {
+    const row = document.createElement('div');
+    row.className = 'prop-row inline-row res-icon-row';
+    const preview = document.createElement('span');
+    preview.className = 'res-icon-preview';
+    if (t.icon) preview.appendChild(resourceIconSvg(t.icon, t.color || DEFAULT_COLOR, 16));
+    const sel = document.createElement('select');
+    sel.setAttribute('aria-label', `Icon of ${t.name || 'this resource type'}`);
+    const opt = (v, label) => { const o = document.createElement('option'); o.value = v; o.textContent = label; sel.appendChild(o); };
+    opt('', 'No icon');
+    for (const k of Object.keys(RESOURCE_ICONS)) opt(k, k[0].toUpperCase() + k.slice(1));
+    const builtin = t.icon && Object.prototype.hasOwnProperty.call(RESOURCE_ICONS, t.icon);
+    if (t.icon && !builtin) opt('custom', 'Your SVG');
+    opt('upload', 'Upload SVG…');
+    const current = t.icon ? (builtin ? t.icon : 'custom') : '';
+    sel.value = current;
+    sel.addEventListener('change', () => {
+      const v = sel.value;
+      sel.value = current;
+      if (v === 'upload') { this._uploadResourceIcon(t); return; }
+      if (v === 'custom') return;
+      if (v) t.icon = v; else delete t.icon;
+      this._renderProps(); this.renderer.render(); this._commit();
+    });
+    row.appendChild(preview); row.appendChild(sel);
+    return row;
+  }
+
+  _uploadResourceIcon(t) {
+    const input = document.createElement('input');
+    input.type = 'file'; input.accept = '.svg,image/svg+xml';
+    input.addEventListener('change', async () => {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      const text = await file.text();
+      if (!/<svg[\s>]/i.test(text)) { this._toast('That file is not an SVG.'); return; }
+      let bin = '';
+      for (const b of new TextEncoder().encode(text)) bin += String.fromCharCode(b);
+      const icon = 'data:image/svg+xml;base64,' + btoa(bin);
+      const bad = resourceIconProblem(icon);
+      if (bad) { this._toast(bad[0].toUpperCase() + bad.slice(1) + '.'); return; }
+      t.icon = icon;
+      this._renderProps(); this.renderer.render(); this._commit();
+    });
+    input.click();
+  }
+
   // One swatch + name + count row inside a per-type readout container.
   _typeRow(container, color, name, count) {
     const row = document.createElement('div');
     row.className = 'type-row';
-    const sw = document.createElement('span');
-    sw.className = 'type-swatch';
-    sw.style.background = color || 'transparent';
+    const icon = this.diagram.resourceTypeIcon(color);
+    let sw;
+    if (icon) {
+      sw = resourceIconSvg(icon, color, 13);
+      sw.classList.add('type-swatch-icon');
+    } else {
+      sw = document.createElement('span');
+      sw.className = 'type-swatch';
+      sw.style.background = color || 'transparent';
+    }
     const nm = document.createElement('span');
     nm.className = 'type-name';
     nm.textContent = name;

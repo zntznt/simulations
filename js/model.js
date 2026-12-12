@@ -90,6 +90,43 @@ const VALID_IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 // engine publishes them and the editor lists them in formula scope; both use
 // this so they cannot drift apart. A label with no identifier publishes none.
 const QUEUE_METRICS = ['waiting', 'served', 'avgWait', 'maxWait', 'peak', 'balked', 'reneged'];
+// Built-in resource icons: one filled path each on a 24x24 grid (even-odd
+// fill), drawn in the resource's color. A type's `icon` is either one of these
+// names or a user's own SVG as a base64 data URL. The canvas draws a custom
+// SVG through <image>, where the browser runs no script and loads nothing
+// external, so an uploaded file cannot act; only the size and the type are
+// checked here.
+const RESOURCE_ICONS = {
+  coin:   'M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20zm0 2.5a7.5 7.5 0 1 1 0 15a7.5 7.5 0 1 1 0-15zM12 7a5 5 0 1 0 0 10a5 5 0 1 0 0-10z',
+  gem:    'M7 3h10l4 6-9 12L3 9z',
+  heart:  'M12 21s-9-5.5-9-11.5A4.8 4.8 0 0 1 12 6.6a4.8 4.8 0 0 1 9 2.9C21 15.5 12 21 12 21z',
+  star:   'M12 2l3 6.6 7.2.8-5.4 4.9 1.5 7.1L12 17.8 5.7 21.4l1.5-7.1L1.8 9.4 9 8.6z',
+  bolt:   'M13 2L4 14h7l-1 8 9-12h-7z',
+  drop:   'M12 2s7 7.6 7 12.5a7 7 0 0 1-14 0C5 9.6 12 2 12 2z',
+  flame:  'M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 1.5-5 3-6 0 2.2 1 3.5 2.5 3.5C11.5 8 10.5 5 12 2z',
+  leaf:   'M4 20C4 10 10 4 20 4c0 10-6 16-16 16z',
+  person: 'M12 3a4 4 0 1 1 0 8a4 4 0 1 1 0-8zM4 21c0-4.4 3.6-8 8-8s8 3.6 8 8z',
+  sword:  'M20 2h2v2L10.5 15.5l-2-2zM6 12.5l5.5 5.5-1.5 1.5-1.5-1.5L5 21.5 2.5 19 6 15.5 4.5 14z',
+  shield: 'M12 2l8 3v6c0 5-3.4 9.4-8 11-4.6-1.6-8-6-8-11V5z',
+  crate:  'M3 7l9-4 9 4v10l-9 4-9-4z',
+  ore:    'M4 17l3-8 5-4 6 3 2 9-6 3z',
+  log:    'M3 8.5A3.5 3.5 0 0 1 6.5 5h11a3.5 3.5 0 0 1 0 7h-11A3.5 3.5 0 0 1 3 8.5zM3 16.5A3.5 3.5 0 0 1 6.5 13h11a3.5 3.5 0 0 1 0 7h-11A3.5 3.5 0 0 1 3 16.5z',
+  key:    'M8 4a5 5 0 1 0 4.6 7H15v2h2v-2h1v3h2v-5h-7.4A5 5 0 0 0 8 4zm0 3a2 2 0 1 1 0 4a2 2 0 1 1 0-4z',
+  potion: 'M9 2h6v2h-1v4.3l5 7.7A3.5 3.5 0 0 1 16 21H8a3.5 3.5 0 0 1-3-5l5-7.7V4H9z',
+};
+const RESOURCE_ICON_MAX = 16000; // characters of data URL; keeps share links short
+// Why an icon value is unusable, or null when it is fine.
+function resourceIconProblem(icon) {
+  if (typeof icon !== 'string' || !icon) return 'icon is empty';
+  if (Object.prototype.hasOwnProperty.call(RESOURCE_ICONS, icon)) return null;
+  if (!icon.startsWith('data:image/svg+xml;base64,')) {
+    return /^[a-z]+$/.test(icon) ? `no built-in icon named ${icon}` : 'icon must be a built-in name or an SVG file';
+  }
+  if (icon.length > RESOURCE_ICON_MAX) return `icon SVG is too large (over ${Math.round(RESOURCE_ICON_MAX * 0.75 / 1000)} KB)`;
+  if (!/^[A-Za-z0-9+/]+=*$/.test(icon.slice(26))) return 'icon SVG data is damaged';
+  return null;
+}
+
 function queueVarNames(label) {
   const base = String(label || '').trim().replace(/[^A-Za-z0-9_$]+/g, '_').replace(/^_+|_+$/g, '');
   return VALID_IDENT.test(base) ? QUEUE_METRICS.map(k => `${base}_${k}`) : [];
@@ -1264,6 +1301,14 @@ class Diagram {
     return t ? t.name : null;
   }
 
+  // Icon of the resource type whose color matches (built-in name or SVG data URL), or null.
+  resourceTypeIcon(color) {
+    if (!color) return null;
+    const target = String(color).toLowerCase();
+    const t = this.resourceTypes.find(rt => rt.color && rt.color.toLowerCase() === target);
+    return (t && t.icon) || null;
+  }
+
   // Connections leaving / entering a node, in connection order. Served from an
   // adjacency index: scanning every connection per call made a 1000-node step
   // quadratic. The arrays are shared and frozen, so callers must copy to edit.
@@ -1301,7 +1346,7 @@ class Diagram {
       notes: this.notes.size ? [...this.notes.values()].map(n => n.toJSON()) : undefined,
       charts: this.charts.size ? [...this.charts.values()].map(c => c.toJSON()) : undefined,
       resourceTypes: this.resourceTypes.length
-        ? this.resourceTypes.map(t => ({ name: t.name, color: t.color })) : undefined,
+        ? this.resourceTypes.map(t => (t.icon ? { name: t.name, color: t.color, icon: t.icon } : { name: t.name, color: t.color })) : undefined,
       variables: { ...this.variables },
       params: Object.keys(this.params).length ? { ...this.params } : undefined,
       customVars: this.customVars.length
@@ -1330,7 +1375,8 @@ class Diagram {
     this.notes.clear();
     this.charts.clear();
     _idSeq = Math.max(_idSeq, data._idSeq || 0);
-    this.resourceTypes = (data.resourceTypes || []).map(t => ({ name: t.name, color: t.color }));
+    this.resourceTypes = (data.resourceTypes || []).map(t => (t.icon && !resourceIconProblem(t.icon)
+      ? { name: t.name, color: t.color, icon: t.icon } : { name: t.name, color: t.color }));
     this.variables = { ...(data.variables || {}) };
     this.params = { ...(data.params || {}) };
     // `randomVars` is the pre-rename key for what is now `customVars`.

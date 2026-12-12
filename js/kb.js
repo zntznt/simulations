@@ -632,7 +632,10 @@ const KB_ARTICLES = [
       + 'color and appears as a row in any node’s property panel, live-updating as '
       + 'the simulation runs. Types do not change how the engine moves or routes '
       + 'resources (that still works by color), but they make the diagram easier '
-      + 'to read and give you a clear breakdown of what each pool holds.',
+      + 'to read and give you a clear breakdown of what each pool holds. A type '
+      + 'can also carry an icon: pick a built-in one (coin, gem, heart, bolt and '
+      + 'more) or upload your own SVG file under its row. Its resources then travel '
+      + 'along connections as that icon, and pools and sources holding it show it.',
   },
 
   // ── Running and analysis (additions) ──────────────────────────────────────

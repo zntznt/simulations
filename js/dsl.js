@@ -21,7 +21,7 @@
 //   timeMode: async
 //   meta scheme=ocean bgColor=#101318
 //   param mine_rate = 3
-//   type Wood = #8d6e63             // named resource types
+//   type Wood = #8d6e63 icon=log    // named resource types (icon optional)
 //   var luck = dice(2d6) gaussian   // custom variables
 //   var boost = math(gold * 0.1) per=play
 //   player enabled rules=[{...}]    // artificial player (rules as JSON)
@@ -224,7 +224,7 @@ function dslSerialize(json) {
     if (extras.length) out.push(`meta ${extras.join(' ')}`);
   }
   for (const [k, v] of Object.entries(json.params || {})) out.push(`param ${k} = ${_econNum(v)}`);
-  for (const t of types) out.push(`type ${_econName(t.name || '')} = ${t.color}`);
+  for (const t of types) out.push(`type ${_econName(t.name || '')} = ${t.color}${t.icon ? ` icon=${t.icon}` : ''}`);
   for (const rv of json.customVars || []) {
     let kind;
     if (rv.kind === 'math') kind = `math(${rv.formula || ''})`;
@@ -544,10 +544,16 @@ function dslParse(text) {
     }
 
     if (head === 'type') {
-      const m = tokens.slice(1).join(' ').match(/^(.+?)\s*=\s*(\S+)$/);
-      if (!m) throw _econErr(`type expects Name = #color`, lineNo);
+      const m = tokens.slice(1).join(' ').match(/^(.+?)\s*=\s*(\S+)(?:\s+icon=(\S+))?$/);
+      if (!m) throw _econErr(`type expects Name = #color [icon=name]`, lineNo);
       const name = m[1].startsWith('"') ? _econUnescape(m[1].slice(1, -1)) : m[1];
-      types.push({ name, color: m[2] });
+      const t = { name, color: m[2] };
+      if (m[3]) {
+        const bad = resourceIconProblem(m[3]);
+        if (bad) throw _econErr(`type ${name}: ${bad}`, lineNo);
+        t.icon = m[3];
+      }
+      types.push(t);
       continue;
     }
 
