@@ -5343,6 +5343,16 @@ test("cli --bands prints each node's spread across runs at every step", () => {
   assert(row(5)[4] - row(5)[2] >= 4, `spread grows (${lines[6]})`);
 });
 
+test("a math variable can read step at reset", () => {
+  const d = new Diagram();
+  d.loadJSON(dslParse('var spike = math(step >= 2 ? 5 : 0)\nregister r = "spike"'));
+  formulaRuntimeErrors.clear();
+  const e = new SimEngine(d); e.reset();
+  eq(formulaRuntimeErrors.size, 0, [...formulaRuntimeErrors.keys()].join());
+  e.doStep(); e.doStep();
+  eq(d.variables.r, 5, 'reads step once running');
+});
+
 // ── Large-diagram performance guards ───────────────────────────────────────
 console.log('\nLarge-diagram performance');
 

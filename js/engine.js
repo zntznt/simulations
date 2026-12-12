@@ -576,6 +576,9 @@ class SimEngine {
   _sampleCustomVars(which) {
     const d = this.diagram;
     if (!(d.customVars || []).length) return;
+    // At reset this runs before _updateVariables publishes the built-in step,
+    // so a math variable reading step failed once and counted as 0.
+    if (!('step' in d.variables)) this._setStepVar();
     for (const [k, v] of Object.entries(d.params || {})) {
       if (VALID_IDENT.test(k) && typeof v === 'number' && isFinite(v) && !(k in d.variables)) d.variables[k] = v;
     }
