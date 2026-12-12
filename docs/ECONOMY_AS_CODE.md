@@ -247,8 +247,10 @@ share of runs. When E is 0 or 1 in every run the interval is Wilson's,
 otherwise the mean ± 3.29 standard errors. A correct value still fails about
 once in 1000 checks, so rerun a single failure with another seed before
 believing it, and size `--runs` so the interval is tighter than the error you
-care about. These checks do not count toward `--pass-rate`; a failing one
-exits with code 2.
+care about. A pass whose interval is wider than ±25% of V is too weak to
+mean much (a 1% drop "passes" `= 0.03` at 100 runs), so the report says so and
+suggests a run count. These checks do not count toward `--pass-rate`; a
+failing one exits with code 2.
 
 **Time to an event**: give the event a `goal` and average `step`. The run
 stops when the goal is met, so `step` at the end is the step it happened:
@@ -286,6 +288,10 @@ Run it long (`--steps 2000`) and the share of runs ending in each state
 approaches the chain's stationary distribution (here 0.225, 0.6, 0.175).
 Weights must match the list's length, be finite and not negative, and not
 all be 0; otherwise the formula fails and the CLI reports it.
+
+More tested models (dice pools, card draws with `hypergeometric`, pity timers,
+risk of ruin, absorption times, streaks, replicator dynamics and iterated
+games) are in [RECIPES.md](RECIPES.md).
 
 ---
 

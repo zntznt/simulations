@@ -5115,6 +5115,76 @@ test("a Markov chain written as a matrix reaches its stationary shares", () => {
   [0.225, 0.6, 0.175].forEach((w, k) => assert(Math.abs(got[k] - w) < 0.02, `shares ${got.map(x => x.toFixed(3))} vs 0.225, 0.6, 0.175`));
 });
 
+test("a formula that gives a list is reported, not read as 0", () => {
+  formulaRuntimeErrors.clear();
+  eq(evalFormula("[0.5, 0.3, 0.2]", {}), 0, "still 0");
+  assert(formulaRuntimeErrors.has("[0.5, 0.3, 0.2]"), "but recorded as broken");
+  assert(/list/.test(formulaRuntimeErrors.get("[0.5, 0.3, 0.2]").message), "and says why");
+  eq(evalFormula("[0.5, 0.3, 0.2][2]", {}), 0.3, "one element of a list is a number");
+  formulaRuntimeErrors.clear();
+});
+
+test("hypergeometric(N, K, n) draws without replacement", () => {
+  eq(validateFormula("hypergeometric(40, 4, 7)"), true, "an allowed function");
+  eq(evalFormula("hypergeometric(10, 10, 3)"), 3, "every card a success");
+  eq(evalFormula("hypergeometric(10, 0, 3)"), 0, "no successes in the deck");
+  eq(evalFormula("hypergeometric(10, 4, 10)"), 4, "drawing the whole deck finds them all");
+  eq(evalFormula("hypergeometric(10, 4, 0)"), 0, "drawing nothing");
+  SimRandom.seed('deck');
+  // 40-card deck, 4 copies, 7-card hand: P(at least one) = 1 - C(36,7)/C(40,7) = 0.5522.
+  let hit = 0, sum = 0;
+  for (let i = 0; i < 20000; i++) { const k = evalFormula("hypergeometric(40, 4, 7)"); sum += k; if (k >= 1) hit++; }
+  SimRandom.seed(null);
+  assert(Math.abs(hit / 20000 - 0.5522) < 0.015, `P(at least one) ≈ 0.5522 (got ${hit / 20000})`);
+  assert(Math.abs(sum / 20000 - 0.7) < 0.03, `mean n·K/N = 0.7 (got ${sum / 20000})`);
+  formulaRuntimeErrors.clear();
+  for (const bad of ["hypergeometric(10, 11, 3)", "hypergeometric(10, 4, 11)", "hypergeometric(-1, 0, 0)", "hypergeometric(1e9, 5, 1e8)"]) {
+    eq(evalFormula(bad, {}), 0, bad);
+    assert(formulaRuntimeErrors.has(bad), `${bad} is reported`);
+  }
+});
+
+test("batch stats keep full precision and give a 95% interval and spread", () => {
+  const e = new SimEngine(new Diagram());
+  const rare = e._stats([...Array(996).fill(0), 1, 1, 1, 1]);
+  eq(rare.mean, 0.004, "a 0.4% rate is not rounded to 0");
+  assert(rare.lo > 0 && rare.lo < 0.004 && rare.hi > 0.004 && rare.hi < 0.011, `Wilson interval ${rare.lo}..${rare.hi}`);
+  const none = e._stats(Array(100).fill(0));
+  assert(none.lo === 0 && none.hi > 0.02, `no hits still leaves room above 0 (${none.hi})`);
+  const s = e._stats([1, 2, 3, 4]);
+  assert(Math.abs(s.sd - 1.2909944) < 1e-6, `sample sd (${s.sd})`);
+  assert(s.lo < 2.5 && s.hi > 2.5 && Math.abs((s.hi - s.lo) / 2 - 1.96 * s.sd / 2) < 1e-4, "mean ± 1.96·sd/√n");
+});
+
+test("a passing average check warns when the batch is too small to tell", () => {
+  const parsed = [parseAssertion("on average: d = 0.03")];
+  const perRun = (n, hits) => Array.from({ length: n }, (_, r) => [{ value: r < hits ? 1 : 0 }]);
+  const weak = summarizeAverages(parsed, perRun(100, 1))[0];
+  assert(weak.pass && weak.weak, `passes, but flagged: ${JSON.stringify(weak)}`);
+  assert(/runs/.test(weak.detail) && weak.suggestRuns > 1000, `suggests a run count (${weak.suggestRuns})`);
+  const sure = summarizeAverages(parsed, perRun(40000, 1200))[0];
+  assert(sure.pass && !sure.weak, `a big batch is not flagged: ${JSON.stringify(sure)}`);
+});
+
+test("every recipe in docs/RECIPES.md runs and passes its checks", () => {
+  const { spawnSync } = require('child_process');
+  const os = require('os');
+  const md = fs.readFileSync(path.join(__dirname, '..', 'docs', 'RECIPES.md'), 'utf8');
+  const blocks = [...md.matchAll(/```econ\n([\s\S]*?)```/g)].map(m => m[1]);
+  assert(blocks.length >= 9, `found ${blocks.length} recipes`);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'recipes-'));
+  blocks.forEach((src, i) => {
+    const flags = (src.match(/^\/\/ run: (.*)$/m) || [])[1];
+    assert(flags, `recipe ${i + 1} names its flags`);
+    const f = path.join(dir, `r${i}.econ`);
+    fs.writeFileSync(f, src);
+    const res = spawnSync(process.execPath, [path.join(__dirname, '..', 'cli.js'), f, ...flags.split(/\s+/), '--check'], { encoding: 'utf8' });
+    eq(res.status, 0, `recipe ${i + 1} (${src.split('\n')[1]}): ${res.stderr.slice(-400)}`);
+    assert(!/too few runs|failed \d+ times/.test(res.stderr), `recipe ${i + 1} is clean: ${res.stderr.slice(-400)}`);
+  });
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 // ── Large-diagram performance guards ───────────────────────────────────────
 console.log('\nLarge-diagram performance');
 

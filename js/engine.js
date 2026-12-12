@@ -1,3 +1,24 @@
+// The interval of a batch mean at z standard errors: Wilson when every value
+// is 0 or 1 (a share of runs; mean ± z·sd collapses to nothing at 0 hits),
+// else mean ± z·sd/√n. Used by the batch table (95%) and 'on average' (99.9%).
+// A batch statistic for display: 4 significant figures, so a 0.4% rate shows
+// as 0.004 instead of 0, and whole numbers once they are that large.
+function fmtStat(v) {
+  if (!isFinite(v)) return String(v);
+  return Math.abs(v) >= 1e4 ? String(Math.round(v)) : String(Number(v.toPrecision(4)));
+}
+
+function meanInterval(xs, z) {
+  const n = xs.length;
+  const mean = xs.reduce((t, v) => t + v, 0) / n;
+  const sd = n > 1 ? Math.sqrt(xs.reduce((t, v) => t + (v - mean) ** 2, 0) / (n - 1)) : 0;
+  const wilson = xs.every(v => v === 0 || v === 1);
+  if (!wilson) return { mean, sd, lo: mean - z * sd / Math.sqrt(n), hi: mean + z * sd / Math.sqrt(n), wilson };
+  const z2 = z * z, mid = (mean + z2 / (2 * n)) / (1 + z2 / n);
+  const half = (z / (1 + z2 / n)) * Math.sqrt(mean * (1 - mean) / n + z2 / (4 * n * n));
+  return { mean, sd, lo: Math.max(0, mid - half), hi: Math.min(1, mid + half), wilson };
+}
+
 class SimEngine {
   // Optional off-thread runner for runMonteCarloAsync, set by js/mc-pool.js.
   static mcPool = null;
@@ -1843,12 +1864,13 @@ class SimEngine {
   }
 
   _stats(arr) {
-    if (!arr || !arr.length) return { mean: 0, min: 0, max: 0, p10: 0, p50: 0, p90: 0 };
+    if (!arr || !arr.length) return { mean: 0, sd: 0, lo: 0, hi: 0, min: 0, max: 0, p10: 0, p50: 0, p90: 0 };
     const s = [...arr].sort((a, b) => a - b);
     const pct = p => s[Math.min(s.length - 1, Math.round(p * (s.length - 1)))];
-    const mean = arr.reduce((a, b) => a + b, 0) / arr.length;
+    // Full precision: rounding here showed a 0.4% rate as 0. Displays round.
+    const { mean, sd, lo, hi } = meanInterval(arr, 1.959964);
     return {
-      mean: Math.round(mean * 100) / 100,
+      mean, sd, lo, hi,
       min: s[0], max: s[s.length - 1],
       p10: pct(0.10), p50: pct(0.50), p90: pct(0.90),
     };

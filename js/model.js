@@ -158,6 +158,16 @@ function _formulaRandomScope() {
       for (let i = 0; i < n; i++) if (SimRandom.random() < p) k++;
       return k;
     },
+    // hypergeometric(N, K, n) → successes among n cards drawn without
+    // replacement from N holding K: copies of a card in an opening hand.
+    hypergeometric: (N, K, n) => {
+      [N, K, n] = [N, K, n].map(v => Math.floor(Number(v)));
+      if (!(N >= 0 && K >= 0 && n >= 0 && K <= N && n <= N)) throw new Error('hypergeometric needs 0 <= K <= N and 0 <= n <= N');
+      if (n > EXACT_SAMPLE_LIMIT) throw new Error(`hypergeometric draws at most ${EXACT_SAMPLE_LIMIT} cards`);
+      let k = 0;
+      for (let left = N, good = K, i = 0; i < n; i++, left--) if (SimRandom.random() * left < good) { k++; good--; }
+      return k;
+    },
   };
 }
 
@@ -207,7 +217,7 @@ const _FORMULA_FUNCTIONS = new Set(`
   acos acosh asin asinh atan atan2 atanh cos cosh sin sinh tan tanh
   add divide multiply subtract unaryMinus
   and not or xor equal larger largerEq smaller smallerEq unequal
-  pickRandom random randomInt binomial prev
+  pickRandom random randomInt binomial hypergeometric prev
 `.trim().split(/\s+/));
 
 // A whole row or column, M[i, :] (math.js reads the bare colon as 1:end), only
@@ -315,6 +325,9 @@ function _evalMathJS(expr, vars) {
     let r = code.evaluate(new _FormulaScope(vars));
     if (r && typeof r === 'object' && typeof r.toNumber === 'function') r = r.toNumber();
     if (typeof r === 'boolean') r = r ? 1 : 0;
+    // A list or matrix has no single value; Number() would make it NaN and so
+    // a silent 0. Throwing records it below like any other broken formula.
+    if (r !== null && typeof r === 'object') throw new Error('gives a list, not a number');
     r = Number(r);
     return isFinite(r) ? r : 0;
   } catch (err) {
