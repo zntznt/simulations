@@ -1,3 +1,14 @@
+// Whole units from a fractional amount, rounded up with chance equal to the
+// fraction: 0.48 moves 1 unit 48% of the time. Plain rounding moved nothing
+// for every amount under 0.5, so 2% churn stalled at 24 players and a 0.3
+// flow never ran. A whole amount draws no random number, so integer models
+// keep their exact traces. Sign-aware, for negative modifier deltas.
+function roundUnits(x) {
+  const a = Math.abs(x), f = Math.floor(a), frac = a - f;
+  const n = frac < 1e-9 ? f : frac > 1 - 1e-9 ? f + 1 : f + (SimRandom.random() < frac ? 1 : 0);
+  return x < 0 ? -n : n;
+}
+
 // The interval of a batch mean at z standard errors: Wilson when every value
 // is 0 or 1 (a share of runs; mean ± z·sd collapses to nothing at 0 hits),
 // else mean ± z·sd/√n. Used by the batch table (95%) and 'on average' (99.9%).
@@ -769,7 +780,7 @@ class SimEngine {
     for (const conn of ins) {
       const src = d.nodes.get(conn.sourceId);
       if (!interactive && !this._connFires(conn, src)) continue;
-      const want = Math.max(0, Math.round(this._connRate(conn)));
+      const want = Math.max(0, roundUnits(this._connRate(conn)));
       if (want > 0) reqs.push({ conn, src, want });
     }
     if (!reqs.length) return false;
@@ -824,7 +835,7 @@ class SimEngine {
   // runs cross-node fair allocation across all competing pushers after all
   // nodes have declared their wants.
   _pushSource(node, conn, ctx) {
-    const rate = Math.max(0, Math.round(this._connRate(conn)));
+    const rate = Math.max(0, roundUnits(this._connRate(conn)));
     if (rate <= 0) return false;
     const color = node.resourceColor || DEFAULT_COLOR;
     if (conn.colorFilter && color !== conn.colorFilter) return false;
@@ -862,7 +873,7 @@ class SimEngine {
     for (const conn of outs) {
       if (this._targetDriven(conn)) continue;
       if (!interactive && !this._connFires(conn, node)) continue;
-      let want = Math.max(0, Math.round(this._connRate(conn)));
+      let want = Math.max(0, roundUnits(this._connRate(conn)));
       if (want <= 0) continue;
       const tgt = this.diagram.nodes.get(conn.targetId);
       if (!tgt) continue;
@@ -1053,7 +1064,7 @@ class SimEngine {
       // connections to the same target can't jointly exceed its capacity.
       const grants = [];
       for (const c of outs) {
-        const want = Math.max(0, Math.round(this._connRate(c)));
+        const want = Math.max(0, roundUnits(this._connRate(c)));
         const amt = this._acceptable(c.targetId, want, ctx);
         if (amt > 0) { this._reserve(c.targetId, amt, ctx); grants.push({ c, amt }); }
       }
@@ -1134,7 +1145,7 @@ class SimEngine {
       // All-outputs: each output gets its full weight amount (work-conserving).
       for (const conn of outs) {
         if (node.resources <= 0) break;
-        const want = Math.max(0, Math.round(this._connWeight(conn)));
+        const want = Math.max(0, roundUnits(this._connWeight(conn)));
         if (want <= 0) continue;
         const amt = Math.min(want, node.resources);
         const accept = this._acceptable(conn.targetId, amt, ctx);
@@ -1271,8 +1282,8 @@ class SimEngine {
       if (!A || !B || A.id === B.id) continue;
       if (!interactive && (!this._connFires(cin, A) || !this._connFires(cout, B))) continue;
 
-      const x = Math.max(0, Math.round(this._connRate(cin)));   // A pays x
-      const y = Math.max(0, Math.round(this._connRate(cout)));  // B pays y
+      const x = Math.max(0, roundUnits(this._connRate(cin)));   // A pays x
+      const y = Math.max(0, roundUnits(this._connRate(cout)));  // B pays y
       if (x <= 0 && y <= 0) continue;
 
       // Atomicity: both sides must be able to pay AND receive in full. The
@@ -1454,16 +1465,16 @@ class SimEngine {
       let delta;
       if (mode === 'pulse') {
         if (!firedSet.has(src.id)) continue;
-        delta = Math.round(factor);
+        delta = roundUnits(factor);
       } else if (mode === 'step') {
-        delta = Math.round(factor); // flat amount every step
+        delta = roundUnits(factor); // flat amount every step
       } else if (mode === 'delta') {
         const v = this._stateValueOf(src); // pre-apply snapshot
         const prev = this._prevStateVals.has(conn.id) ? this._prevStateVals.get(conn.id) : v;
         this._prevStateVals.set(conn.id, v);
-        delta = Math.round(factor * (v - prev));
+        delta = roundUnits(factor * (v - prev));
       } else {
-        delta = Math.round(factor * this._stateValueOf(src)); // pre-apply snapshot
+        delta = roundUnits(factor * this._stateValueOf(src)); // pre-apply snapshot
       }
       if (!isFinite(delta) || delta === 0) continue;
       mods.push({ conn, src, tgt, delta });

@@ -317,7 +317,10 @@ function _evalMathJS(expr, vars) {
   let code = _mathCompileCache.get(expr);
   if (code === undefined) {
     try { code = _parseFormula(expr)?.compile() || null; } catch { code = null; }
-    if (_mathCompileCache.size > 500) _mathCompileCache.clear();
+    // Evict the oldest entry, not the whole cache: clearing at 500 made a
+    // model with more distinct formulas than that recompile every formula on
+    // every evaluation (200 steps went from 0.8 s to 17 s past ~250 agents).
+    if (_mathCompileCache.size >= 5000) _mathCompileCache.delete(_mathCompileCache.keys().next().value);
     _mathCompileCache.set(expr, code);
   }
   if (!code) return undefined;
@@ -329,7 +332,10 @@ function _evalMathJS(expr, vars) {
     // a silent 0. Throwing records it below like any other broken formula.
     if (r !== null && typeof r === 'object') throw new Error('gives a list, not a number');
     r = Number(r);
-    return isFinite(r) ? r : 0;
+    // An overflow or 0/0 is a broken formula too: as a silent 0 a diverging
+    // model read like an extinction and its checks still passed.
+    if (!isFinite(r)) throw new Error(isNaN(r) ? 'gives no number (NaN)' : 'overflows to infinity');
+    return r;
   } catch (err) {
     // Still 0, but recorded so a headless run can say which formula failed.
     const seen = formulaRuntimeErrors.get(expr);

@@ -16,7 +16,9 @@
 //     modifier formula, or a variable condition consumes a published variable
 //     (state-connection names, register labels) — an edge from the publishing
 //     node to the affected node, signed by numerically probing the formula
-//     (seeded, so stochastic formulas probe deterministically)
+//     (seeded, so stochastic formulas probe deterministically). A rate formula
+//     also reaches the flow's source with the opposite sign, unless the
+//     source is an unlimited Source.
 //
 // Parallel edges between the same pair collapse into one link (mixed signs
 // become unknown). Enumeration is a bounded Johnson-style DFS, deepened by
@@ -120,7 +122,7 @@ function detectLoops(diagram, opts = {}) {
   // Raw directed edges: {from, to, sign, kind, connId, via}.
   // sign: +1 | -1 | 0 (unknown). Edges with no influence are skipped.
   const raw = [];
-  const addFormulaEdges = (expr, toId, via) => {
+  const addFormulaEdges = (expr, toId, via, flip = 1) => {
     const idents = _loopIdents(expr);
     if (!idents.size) return;
     const vars = { ...baseVars };
@@ -130,7 +132,7 @@ function detectLoops(diagram, opts = {}) {
       if (!from || !d.nodes.has(toId)) continue;
       const sign = _loopProbeSign(expr, id, vars);
       if (sign === null) continue;
-      raw.push({ from, to: toId, sign, kind: 'formula', connId: null, via });
+      raw.push({ from, to: toId, sign: sign * flip || 0, kind: 'formula', connId: null, via });
     }
   };
 
@@ -138,7 +140,12 @@ function detectLoops(diagram, opts = {}) {
     if (!d.nodes.has(c.sourceId) || !d.nodes.has(c.targetId)) continue;
     if (c.type === ConnectionType.RESOURCE) {
       raw.push({ from: c.sourceId, to: c.targetId, sign: 1, kind: 'flow', connId: c.id });
-      if (c.rateMode === RateMode.FORMULA && c.formula) addFormulaEdges(c.formula, c.targetId, 'rate');
+      if (c.rateMode === RateMode.FORMULA && c.formula) {
+        addFormulaEdges(c.formula, c.targetId, 'rate');
+        // The same rate drains its source: a stock-holding source falls as the
+        // formula rises, so "drain 10% of G" is a balancing loop on G.
+        if (d.nodes.get(c.sourceId).type !== NodeType.SOURCE) addFormulaEdges(c.formula, c.sourceId, 'rate', -1);
+      }
       if (c.weightFormula) addFormulaEdges(c.weightFormula, c.targetId, 'weight');
       if (c.condEnabled && c.condRefMode === 'formula' && c.condFormula) addFormulaEdges(c.condFormula, c.targetId, 'condition');
       if (c.condEnabled && c.condRefMode === 'variable' && c.condVariable) {
