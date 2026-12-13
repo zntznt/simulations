@@ -22,7 +22,9 @@ function goalSummary(res) {
   const pct = Math.round(res.endedRate * 100), by = res.endBy, e = res.endStep;
   const at = (share, st) => st != null ? `${share} reach it by step ${st}` : `${share} do not within ${res.maxSteps} steps`;
   return `Goal reached in ${pct}% of runs. ${at('Half of all runs', by.p50)}; ${at('90%', by.p90)}.`
-    + ` Among those that reached it: mean step ${fmtStat(e.mean)}, min ${e.min}, max ${e.max}.`;
+    + ` Among those that reached it: mean step ${fmtStat(e.mean)}, min ${e.min}, max ${e.max}.`
+    + (res.goals && res.goals.length > 1 ? ' By goal: ' + res.goals.map(g => `${g.label} ${Math.round(g.rate * 100)}%`
+      + (g.p50 != null ? ` (median step ${g.p50})` : '')).join(', ') + `, none ${Math.round((1 - res.endedRate) * 100)}%.` : '');
 }
 
 // The interval of a batch mean at z standard errors: Wilson when every value
@@ -36,7 +38,8 @@ function meanInterval(xs, z) {
   if (!wilson) return { mean, sd, lo: mean - z * sd / Math.sqrt(n), hi: mean + z * sd / Math.sqrt(n), wilson };
   const z2 = z * z, mid = (mean + z2 / (2 * n)) / (1 + z2 / n);
   const half = (z / (1 + z2 / n)) * Math.sqrt(mean * (1 - mean) / n + z2 / (4 * n * n));
-  return { mean, sd, lo: Math.max(0, mid - half), hi: Math.min(1, mid + half), wilson };
+  // At 0 or all hits the bound is exactly the edge; the formula leaves float noise there.
+  return { mean, sd, lo: mean === 0 ? 0 : Math.max(0, mid - half), hi: mean === 1 ? 1 : Math.min(1, mid + half), wilson };
 }
 
 class SimEngine {
@@ -1848,7 +1851,9 @@ class SimEngine {
       Math.floor((opts.bandBudget || 3e6) / (runs * Math.max(1, tracked.length))));
     const bandSteps = pts >= Math.min(11, maxSteps + 1)
       ? Array.from({ length: pts }, (_, i) => Math.round(i * maxSteps / (pts - 1))) : [];
-    return { runs, maxSteps, base, seed: seeded ? String(opts.seed) : null, tracked, bandSteps };
+    // Nodes with an end condition: the batch reports which one ended each run.
+    const goals = [...proto.nodes.values()].filter(n => n.endEnabled).map(n => ({ id: n.id, label: n.label || n.type }));
+    return { runs, maxSteps, base, seed: seeded ? String(opts.seed) : null, tracked, bandSteps, goals };
   }
 
   // Trial r of the batch, on its own clone and engine. Returns the tracked
@@ -1894,6 +1899,7 @@ class SimEngine {
     return {
       vals: job.tracked.map(t => { const n = dg.nodes.get(t.id); return n ? n.chartValue : 0; }),
       end: eng.ended ? eng.ended.step : null,
+      endNode: eng.ended ? eng.ended.nodeId : null,
       series,
     };
   }
@@ -1918,6 +1924,11 @@ class SimEngine {
       endStep: ends.length ? this._stats(ends) : null,
       endBy: ends.length ? { p50: by(0.5), p90: by(0.9) } : null,
       endSteps: ends,
+      // Each goal's share of runs and median end step among the runs it ended.
+      goals: (job.goals || []).map(g => {
+        const own = trials.filter(t => t.endNode === g.id).map(t => t.end);
+        return { ...g, rate: own.length / job.runs, p50: own.length ? this._stats(own).p50 : null };
+      }),
     };
   }
 

@@ -2189,6 +2189,31 @@ test('Monte Carlo time to goal counts every run, not only those that reached it'
     + ' 90% do not within 50 steps. Among those that reached it: mean step 3.5, min 1, max 6.', 'summary text');
 });
 
+test('Monte Carlo splits runs by the goal that ended them', () => {
+  const { d, e } = setup();
+  const job = { runs: 10, maxSteps: 50, seed: null, tracked: [], bandSteps: [],
+    goals: [{ id: 'w', label: 'Win' }, { id: 'l', label: 'Lose' }] };
+  const t = (end, endNode) => ({ vals: [], end, endNode, series: null });
+  const res = e._mcSummary(job, [t(4, 'w'), t(9, 'w'), t(6, 'w'), t(2, 'l'), t(3, 'l'),
+    t(null, null), t(5, 'w'), t(7, 'w'), t(8, 'w'), t(1, 'l')]);
+  eq(res.goals.map(g => `${g.label} ${g.rate} ${g.p50}`).join('; '), 'Win 0.6 7; Lose 0.3 2', 'rate and median step per goal');
+  eq(goalSummary(res), 'Goal reached in 90% of runs. Half of all runs reach it by step 5; 90% reach it by step 9.'
+    + ' Among those that reached it: mean step 5, min 1, max 9. By goal: Win 60% (median step 7), Lose 30% (median step 2), none 10%.', 'summary names each goal');
+  // A real run records which node ended it.
+  const s = node(d, NodeType.SOURCE), w = node(d, NodeType.POOL), l = node(d, NodeType.POOL);
+  w.label = 'Win'; l.label = 'Lose';
+  conn(d, s, w).rate = 1; conn(d, s, l).rate = 2;
+  w.endEnabled = l.endEnabled = true; w.endOperator = l.endOperator = '>='; w.endValue = 10; l.endValue = 4;
+  const real = e.runMonteCarlo(5, 50);
+  eq(real.goals.map(g => `${g.label} ${g.rate}`).join('; '), 'Win 0; Lose 1', 'Lose always comes first');
+});
+
+test('a share interval is exactly 0 or 1 at the edges, not float noise', () => {
+  const { e } = setup();
+  const none = e._stats(new Array(200).fill(0)), all = e._stats(new Array(200).fill(1));
+  eq(none.lo, 0, 'no hits: low end is 0'); eq(all.hi, 1, 'all hits: high end is 1');
+});
+
 test('Monte Carlo returns raw samples for distribution charts', () => {
   const { d, e } = setup();
   const s = node(d, NodeType.SOURCE);
@@ -5470,6 +5495,21 @@ test("cli --sweep adds the median goal step when the model has a goal", () => {
   eq(lines[2].split(',').pop(), '1', 'p = 1 reaches it at step 1');
   const txt = cli('--sweep', 'p=0:1:2', '--runs', '50', '--steps', '20', '--seed', 's').stdout;
   assert(/goal median/.test(txt) && /\s>20\s*$/m.test(txt), `text table shows the goal median (${txt})`);
+});
+
+test("cli --sweep splits runs by goal when there are several", () => {
+  const { spawnSync } = require('child_process');
+  const os = require('os');
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sweep-split-')), 'm.econ');
+  fs.writeFileSync(f, ['param p = 0',
+    'register win = "step >= 1 and random() < p ? 1 : 0" goal >= 1',
+    'register lose = "step >= 2 ? 1 : 0" goal >= 1'].join('\n'));
+  const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'cli.js'), f, '--sweep', 'p=0:1:2', '--runs', '20', '--steps', '9', '--csv', '--seed', 's'], { encoding: 'utf8' });
+  eq(r.status, 0, r.stderr);
+  const lines = r.stdout.trim().split('\n');
+  assert(lines[0].endsWith(',win_rate,lose_rate'), `goal columns (${lines[0]})`);
+  eq(lines[1].split(',').slice(-2).join(','), '0,1', 'p = 0: lose ends every run');
+  eq(lines[2].split(',').slice(-2).join(','), '1,0', 'p = 1: win ends every run at step 1');
 });
 
 test("cli --bands prints each node's spread across runs at every step", () => {
