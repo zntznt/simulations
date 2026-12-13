@@ -725,10 +725,12 @@ class SimEngine {
   }
 
   // Registers grouped into strongly connected components (Tarjan), dependencies
-  // first. Cached on the registers' labels and formulas, which is all it reads.
+  // first. Cached on the registers' labels and formulas, which is all it reads,
+  // and only while it holds the live nodes: a reload (undo, a checkpoint) makes
+  // new nodes with the same ids, and the cached old ones would be evaluated instead.
   _registerOrder(regs) {
     const key = regs.map(n => n.id + '\u0001' + n.label + '\u0001' + (n.formula || '')).join('\u0002');
-    if (this._regOrderKey === key) return this._regOrder;
+    if (this._regOrderKey === key && this._regOrder.every(g => g.every(n => this.diagram.nodes.get(n.id) === n))) return this._regOrder;
     const byLabel = new Map();
     for (const n of regs) if (n.label) byLabel.set(n.label, [...(byLabel.get(n.label) || []), n]);
     const deps = new Map(regs.map(n => {
@@ -1624,7 +1626,16 @@ class SimEngine {
       if (pulseOnly && mode !== 'pulse') continue;
       const src = d.nodes.get(conn.sourceId);
       const tgt = d.nodes.get(conn.targetId);
-      if (!src || !tgt || !this._canModify(tgt)) continue;
+      if (!src) continue;
+      // A delta modifier tracks its source every step, applied or not: a step
+      // with a factor of 0 (or a target it cannot change) is off, not deferred.
+      let change = 0;
+      if (mode === 'delta') {
+        const v = this._stateValueOf(src); // pre-apply snapshot
+        change = v - (this._prevStateVals.has(conn.id) ? this._prevStateVals.get(conn.id) : v);
+        this._prevStateVals.set(conn.id, v);
+      }
+      if (!tgt || !this._canModify(tgt)) continue;
       // The amount/factor may be a live formula over diagram variables
       // (params, custom vars, published state values) instead of a number.
       const factor = conn.modFormula
@@ -1638,10 +1649,7 @@ class SimEngine {
       } else if (mode === 'step') {
         delta = roundUnits(factor); // flat amount every step
       } else if (mode === 'delta') {
-        const v = this._stateValueOf(src); // pre-apply snapshot
-        const prev = this._prevStateVals.has(conn.id) ? this._prevStateVals.get(conn.id) : v;
-        this._prevStateVals.set(conn.id, v);
-        delta = roundUnits(factor * (v - prev));
+        delta = roundUnits(factor * change);
       } else {
         delta = roundUnits(factor * this._stateValueOf(src)); // pre-apply snapshot
       }
