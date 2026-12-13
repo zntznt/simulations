@@ -464,7 +464,7 @@ const KB_ARTICLES = [
   },
   {
     id: 'monte-carlo', category: 'Running and analysis', title: 'Monte Carlo batch',
-    keywords: 'monte carlo batch random runs mean min max histogram seed sweep sensitivity statistics cancel spread over time fan chart bands percentile',
+    keywords: 'monte carlo batch random runs mean min max histogram seed sweep sensitivity statistics cancel spread over time fan chart bands percentile time to goal median steps until',
     body: 'The Monte Carlo modal offers three analyses, all sharing the Runs, Steps '
       + 'and Seed settings at the top. Batch run executes every trial and '
       + 'summarizes where each tracked node lands: mean, the 95% interval of the mean '
@@ -472,6 +472,9 @@ const KB_ARTICLES = [
       + 'Spread over time charts one node across the run: the band holds the middle '
       + '80% of runs (p10 to p90) at each step, with the median and the mean drawn '
       + 'through it, so you can see when outcomes split apart, not only where they end. '
+      + 'When a node has an end condition, Time to goal reports the step by which half '
+      + 'and 90% of all runs reached it (runs that never did count against it) and draws '
+      + 'the share of runs that had reached it by each step. '
       + 'Parameter sweep varies one diagram parameter across a range and runs a '
       + 'batch for each value, showing the results side by side so you can find '
       + 'the inflection point where the model tips. Sensitivity analysis nudges '

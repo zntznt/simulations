@@ -35,12 +35,13 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
     ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,' +
-    ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS };';
+    ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
 
 const API = loadEngine();
+const { goalSummary } = API;
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
   MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,
@@ -2174,6 +2175,18 @@ test('Monte Carlo reports goal reach rate and end-step stats', () => {
   const res = e.runMonteCarlo(10, 50);
   eq(res.endedRate, 1, 'always reaches the goal');
   assert(res.endStep && res.endStep.min === 3 && res.endStep.max === 3, 'ends at step 3 each run');
+});
+
+test('Monte Carlo time to goal counts every run, not only those that reached it', () => {
+  const { e } = setup();
+  const job = { runs: 10, maxSteps: 50, seed: null, tracked: [], bandSteps: [] };
+  const ends = [6, 1, null, 3, 5, null, 2, 4, null, null];
+  const res = e._mcSummary(job, ends.map(end => ({ vals: [], end, series: null })));
+  eq(res.endBy.p50, 5, 'half of all 10 runs reached it by step 5');
+  eq(res.endBy.p90, null, 'only 6 of 10 reached it, so no 90% step');
+  eq(res.endSteps.join(','), '1,2,3,4,5,6', 'sorted end steps of the runs that reached it');
+  eq(goalSummary(res), 'Goal reached in 60% of runs. Half of all runs reach it by step 5;'
+    + ' 90% do not within 50 steps. Among those that reached it: mean step 3.5, min 1, max 6.', 'summary text');
 });
 
 test('Monte Carlo returns raw samples for distribution charts', () => {

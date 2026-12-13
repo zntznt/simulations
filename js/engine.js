@@ -19,6 +19,15 @@ function fmtStat(v) {
   return Math.abs(v) >= 1e4 ? String(Math.round(v)) : String(Number(v.toPrecision(4)));
 }
 
+// One line on a batch's goal: how often runs reached it, the steps by which
+// half and 90% of ALL runs had, and the end step among those that did.
+function goalSummary(res) {
+  const pct = Math.round(res.endedRate * 100), by = res.endBy, e = res.endStep;
+  const at = (share, st) => st != null ? `${share} reach it by step ${st}` : `${share} do not within ${res.maxSteps} steps`;
+  return `Goal reached in ${pct}% of runs. ${at('Half of all runs', by.p50)}; ${at('90%', by.p90)}.`
+    + ` Among those that reached it: mean step ${fmtStat(e.mean)}, min ${e.min}, max ${e.max}.`;
+}
+
 function meanInterval(xs, z) {
   const n = xs.length;
   const mean = xs.reduce((t, v) => t + v, 0) / n;
@@ -1891,7 +1900,11 @@ class SimEngine {
 
   // The batch result from every trial's outcome, in trial order.
   _mcSummary(job, trials) {
-    const ends = trials.filter(t => t.end != null).map(t => t.end);
+    const ends = trials.filter(t => t.end != null).map(t => t.end).sort((a, b) => a - b);
+    // Step by which a share p of ALL runs reached the goal; null when fewer
+    // did within the batch's steps. Counting the runs that never got there
+    // keeps a rare goal from looking quick.
+    const by = p => { const k = Math.ceil(p * job.runs) - 1; return k < ends.length ? ends[Math.max(0, k)] : null; };
     return {
       runs: job.runs, maxSteps: job.maxSteps, seed: job.seed,
       nodes: job.tracked.map((t, i) => {
@@ -1903,6 +1916,8 @@ class SimEngine {
       }),
       endedRate: ends.length / job.runs,
       endStep: ends.length ? this._stats(ends) : null,
+      endBy: ends.length ? { p50: by(0.5), p90: by(0.9) } : null,
+      endSteps: ends,
     };
   }
 

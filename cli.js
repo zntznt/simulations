@@ -78,7 +78,7 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'attribution.js'), 'utf8') + '\n' +
     'return { NodeType, Diagram, SimEngine, SimRandom, dslSerialize, dslParse,' +
     ' parseAssertion, AssertionChecker, summarizeAverages, buildEconomyModule, detectLoops, attributeChange,' +
-    ' diagramFormulaProblems, formulaRuntimeErrors, fmtStat };';
+    ' diagramFormulaProblems, formulaRuntimeErrors, fmtStat, goalSummary };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
@@ -170,7 +170,7 @@ function csvCell(s) {
 const opts = parseArgs(process.argv.slice(2));
 const {
   NodeType, Diagram, SimEngine, SimRandom,
-  dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, fmtStat, buildEconomyModule, detectLoops, attributeChange,
+  dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, fmtStat, goalSummary, buildEconomyModule, detectLoops, attributeChange,
   diagramFormulaProblems, formulaRuntimeErrors,
 } = loadEngine();
 
@@ -424,8 +424,7 @@ if (opts.runs === 1) {
     process.stdout.write(`${res.runs} runs x ${res.maxSteps} steps`
       + (res.seed ? ` (seed ${res.seed})` : '') + '\n');
     if (res.endStep) {
-      process.stdout.write(`Goal reached in ${Math.round(res.endedRate * 100)}% of runs.`
-        + ` End step mean ${fmtStat(res.endStep.mean)} (min ${res.endStep.min}, max ${res.endStep.max})\n`);
+      process.stdout.write(goalSummary(res) + '\n');
     }
     // 95% interval: where the true mean lies; more runs narrow it.
     const rows = [['node', 'mean', '95% interval', 'sd', 'min', 'p10', 'p50', 'p90', 'max'],
