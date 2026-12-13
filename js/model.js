@@ -535,6 +535,10 @@ function sampleDist(type, p1 = 1, p2 = 0) {
 // How many units get an individual random draw. Above this, sample the total in one
 // step: the cost stays flat, and seeded runs at or below it keep their exact stream.
 const EXACT_SAMPLE_LIMIT = 10000;
+// Connection weights above this count as this. Two weights near the float limit
+// summed to Infinity and turned every share into NaN; a 1e12 to 1 ratio is
+// already past anything a split can show.
+const MAX_WEIGHT = 1e12;
 
 // How many of n units land on an outcome of probability p, for n above the exact
 // limit: Poisson when the rarer outcome is expected fewer than 30 times, else normal.
