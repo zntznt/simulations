@@ -166,11 +166,12 @@ class AppAnalysis {
         + ` for <b>${this._esc(mcName)}</b>`
         + (res.seed ? `, seed <b>${this._esc(res.seed)}</b>` : '')
         + ` <span style="color:var(--text-dim)">(${ms} ms)</span>`;
-      if (res.endStep) {
-        html += `<br>Goal reached in <b>${Math.round(res.endedRate * 100)}%</b> of runs`
-          + `, with an end-step mean of <b>${fmtStat(res.endStep.mean)}</b> (min ${fmtStat(res.endStep.min)}, max ${fmtStat(res.endStep.max)}).`;
-      }
+      if (res.endStep) html += '<br>' + this._esc(goalSummary(res));
       html += '</p>';
+      if (res.endSteps && res.endSteps.length) {
+        html += '<div class="mc-bands"><div class="mc-bands-head"><b>Time to goal</b></div>'
+          + this._goalCurve(res) + '</div>';
+      }
 
       // Deterministic model → every run is identical → no distribution. Say so,
       // rather than leaving the user puzzling over min==max across the board.
@@ -229,6 +230,29 @@ class AppAnalysis {
       this._mcBusy = false;
       this._mcSetRunning(false);
     }
+  }
+
+  // Share of all runs that had reached the goal by each step: a rising
+  // staircase that stops below 100% when some runs never got there.
+  _goalCurve(res) {
+    const W = 520, H = 120, L = 44, R = 8, T = 8, B = 20, last = res.maxSteps;
+    const x = st => L + (st / last) * (W - L - R);
+    const y = f => T + (1 - f) * (H - T - B);
+    let d = `M${x(0).toFixed(1)},${y(0).toFixed(1)}`;
+    res.endSteps.forEach((st, i) => {
+      d += ` L${x(st).toFixed(1)},${y(i / res.runs).toFixed(1)} L${x(st).toFixed(1)},${y((i + 1) / res.runs).toFixed(1)}`;
+    });
+    d += ` L${x(last).toFixed(1)},${y(res.endSteps.length / res.runs).toFixed(1)}`;
+    const label = `Share of runs that reached the goal by each step, up to ${Math.round(res.endedRate * 100)}% at step ${last}.`;
+    return `<svg class="mc-bands-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${this._esc(label)}">`
+      + `<title>${this._esc(label)}</title>`
+      + `<line class="mc-band-axis" x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}"/>`
+      + `<path class="mc-band-median" d="${d}"/>`
+      + `<text class="mc-band-tick" x="${L - 6}" y="${T + 8}" text-anchor="end">100%</text>`
+      + `<text class="mc-band-tick" x="${L - 6}" y="${H - B}" text-anchor="end">0%</text>`
+      + `<text class="mc-band-tick" x="${L}" y="${H - 5}">step 0</text>`
+      + `<text class="mc-band-tick" x="${W - R}" y="${H - 5}" text-anchor="end">${last}</text>`
+      + '</svg>';
   }
 
   // A fan chart of one node's batch bands: the p10 to p90 band, the median

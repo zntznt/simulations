@@ -5035,6 +5035,30 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ok('batch: spread over time draws a fan chart per node, none for a deterministic model');
   else fail('batch bands: ' + JSON.stringify(bandsUI));
 
+  // Batch "Time to goal": a 3% drop that ends the run reports the step by
+  // which half of all runs got it and draws the share reached by each step.
+  const goalUI = await page.evaluate(async () => {
+    const app = window.app;
+    app._clearAll();
+    const d = app.diagram;
+    const s = d.addNode(new MNode(NodeType.SOURCE, 200, 200)), p = d.addNode(new MNode(NodeType.POOL, 400, 200));
+    const c = d.addConnection(new MConnection(s.id, p.id)); c.rate = 1; c.chance = 3;
+    p.endEnabled = true; p.endOperator = '>='; p.endValue = 1;
+    document.getElementById('btn-batch').click();
+    document.getElementById('mc-runs').value = '400';
+    document.getElementById('mc-steps').value = '150';
+    document.getElementById('mc-run').click();
+    for (let i = 0; i < 200 && !document.querySelector('#mc-results table'); i++) await new Promise(r => setTimeout(r, 50));
+    const summary = document.querySelector('.mc-summary')?.textContent || '';
+    const curve = [...document.querySelectorAll('.mc-bands-svg')].map(e => e.getAttribute('aria-label')).find(l => /reached the goal/.test(l)) || '';
+    document.getElementById('mc-close')?.click();
+    app._clearAll(); app._resetHistory();
+    return { summary, curve };
+  });
+  if (/Half of all runs reach it by step \d+/.test(goalUI.summary) && /up to \d+% at step 150/.test(goalUI.curve))
+    ok('batch: time to goal reports the median step over all runs and draws the reached-by-step curve');
+  else fail('batch time to goal: ' + JSON.stringify(goalUI));
+
   if (errors.length) {
     console.log(`\n  \x1b[31mConsole/page errors:\x1b[0m`);
     for (const e of errors) console.log('   - ' + e);
