@@ -4999,6 +4999,42 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ok('resource icons: pool shows its icon, transfers travel as icons, picker sets and clears');
   else fail('resource icons: ' + JSON.stringify(resIcons));
 
+  // Batch "Spread over time": a random model gets a fan chart for a chosen
+  // node, switching nodes redraws it, and a deterministic model gets none.
+  const bandsUI = await page.evaluate(async () => {
+    const app = window.app;
+    const runBatch = async () => {
+      document.getElementById('btn-batch').click();
+      document.getElementById('mc-runs').value = '60';
+      document.getElementById('mc-steps').value = '80';
+      document.getElementById('mc-run').click();
+      for (let i = 0; i < 100 && !document.querySelector('#mc-results table'); i++) await new Promise(r => setTimeout(r, 50));
+    };
+    app._installTemplate(app._templates.find(t => t.name === 'Service Desk'));
+    await runBatch();
+    const sel = document.getElementById('mc-bands-node');
+    const before = document.querySelector('.mc-bands-svg')?.getAttribute('aria-label') || '';
+    const other = sel && [...sel.options].find(o => !o.selected);
+    if (other) { sel.value = other.value; sel.dispatchEvent(new Event('change')); }
+    const after = document.querySelector('.mc-bands-svg')?.getAttribute('aria-label') || '';
+    const area = !!document.querySelector('.mc-band-area')?.getAttribute('d');
+    document.getElementById('mc-close')?.click();
+    app._clearAll();
+    const d = app.diagram;
+    const s = d.addNode(new MNode(NodeType.SOURCE, 200, 200)), p = d.addNode(new MNode(NodeType.POOL, 400, 200));
+    d.addConnection(new MConnection(s.id, p.id)).rate = 2;
+    document.querySelectorAll('#mc-results table').forEach(t => t.remove());
+    await runBatch();
+    const flat = !document.querySelector('.mc-bands');
+    document.getElementById('mc-close')?.click();
+    app._clearAll(); app._resetHistory();
+    return { before, after, area, flat };
+  });
+  if (/at step 80 the middle 80% of runs lie between/.test(bandsUI.before) && bandsUI.after && bandsUI.after !== bandsUI.before
+      && bandsUI.area && bandsUI.flat)
+    ok('batch: spread over time draws a fan chart per node, none for a deterministic model');
+  else fail('batch bands: ' + JSON.stringify(bandsUI));
+
   if (errors.length) {
     console.log(`\n  \x1b[31mConsole/page errors:\x1b[0m`);
     for (const e of errors) console.log('   - ' + e);

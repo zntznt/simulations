@@ -1826,15 +1826,20 @@ class SimEngine {
     const proto = new Diagram();
     proto.loadJSON(structuredClone(base));
     const seeded = opts.seed != null && opts.seed !== '';
-    return {
-      runs: Math.max(1, Math.round(runs)),
-      maxSteps: Math.max(1, Math.round(maxSteps)),
-      base,
-      seed: seeded ? String(opts.seed) : null,
-      tracked: [...proto.nodes.values()]
-        .filter(n => n.type !== NodeType.SOURCE || n.limited)
-        .map(n => ({ id: n.id, label: n.label, type: n.type })),
-    };
+    runs = Math.max(1, Math.round(runs));
+    maxSteps = Math.max(1, Math.round(maxSteps));
+    const tracked = [...proto.nodes.values()]
+      .filter(n => n.type !== NodeType.SOURCE || n.limited)
+      .map(n => ({ id: n.id, label: n.label, type: n.type }));
+    // Steps at which every trial records each tracked value, for the spread
+    // over time (bands). Up to 61 evenly spaced points; fewer when runs x
+    // nodes x points would pass the budget, and none below 11 points.
+    // ponytail: a fixed value budget, raise it if big batches lose their bands.
+    const pts = Math.min(maxSteps + 1, 61,
+      Math.floor((opts.bandBudget || 3e6) / (runs * Math.max(1, tracked.length))));
+    const bandSteps = pts >= Math.min(11, maxSteps + 1)
+      ? Array.from({ length: pts }, (_, i) => Math.round(i * maxSteps / (pts - 1))) : [];
+    return { runs, maxSteps, base, seed: seeded ? String(opts.seed) : null, tracked, bandSteps };
   }
 
   // Trial r of the batch, on its own clone and engine. Returns the tracked
@@ -1853,9 +1858,18 @@ class SimEngine {
     const eng = new SimEngine(dg);
     eng.reset();
     if (opts.perStep) opts.perStep(eng, r);
+    const bs = job.bandSteps || [];
+    const series = bs.length ? job.tracked.map(() => []) : null;
+    let bi = 0;
+    const record = () => {
+      job.tracked.forEach((t, i) => { const n = dg.nodes.get(t.id); series[i].push(n ? n.chartValue : 0); });
+      bi++;
+    };
+    if (series && bs[0] === 0) record();
     let s = 0;
     while (s < job.maxSteps && !eng.ended) {
       eng.doStep(); s++;
+      if (series && bs[bi] === s) record();
       if (opts.perStep) opts.perStep(eng, r);
       // Breathe inside the trial too. One trial of a large model can take
       // most of a second by itself, and yielding only between whole trials
@@ -1864,10 +1878,14 @@ class SimEngine {
       // trial finished. Marked partial so it does not report progress.
       yield { done: r, total: job.runs, partial: true };
     }
+    // Ended between two sampled steps: record the end value at the next one,
+    // so the band holds the true final value rather than the last sample.
+    if (series && bi < bs.length) record();
     if (opts.onTrialEnd) opts.onTrialEnd(eng, r);
     return {
       vals: job.tracked.map(t => { const n = dg.nodes.get(t.id); return n ? n.chartValue : 0; }),
       end: eng.ended ? eng.ended.step : null,
+      series,
     };
   }
 
@@ -1879,11 +1897,26 @@ class SimEngine {
       nodes: job.tracked.map((t, i) => {
         const samples = trials.map(x => x.vals[i]);
         // Raw final values, one per run — lets the UI draw distributions.
-        return { id: t.id, label: t.label, type: t.type, ...this._stats(samples), samples };
+        const out = { id: t.id, label: t.label, type: t.type, ...this._stats(samples), samples };
+        if (job.bandSteps && job.bandSteps.length && trials.every(x => x.series)) out.bands = this._bands(job.bandSteps, trials, i);
+        return out;
       }),
       endedRate: ends.length / job.runs,
       endStep: ends.length ? this._stats(ends) : null,
     };
+  }
+
+  // Node i's mean, p10, p50 and p90 across trials at each sampled step. A
+  // trial that ended early holds its last value, as the CLI's --bands does.
+  _bands(steps, trials, i) {
+    const b = { steps, mean: [], p10: [], p50: [], p90: [] };
+    steps.forEach((_, k) => {
+      const v = trials.map(t => { const ser = t.series[i]; return ser[Math.min(k, ser.length - 1)]; }).sort((x, y) => x - y);
+      const pct = p => v[Math.min(v.length - 1, Math.round(p * (v.length - 1)))];
+      b.mean.push(v.reduce((t, x) => t + x, 0) / v.length);
+      b.p10.push(pct(0.1)); b.p50.push(pct(0.5)); b.p90.push(pct(0.9));
+    });
+    return b;
   }
 
   // Bucket samples into `bins` counts between min and max (for histograms).
