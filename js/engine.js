@@ -1243,9 +1243,14 @@ class SimEngine {
       // Done in bulk by water-filling: the lowest outputs rise together to the
       // next level, which gives the same counts as one unit at a time without
       // looping over every unit of a huge stock.
-      const level = outs.map(c => { const t = this.diagram.nodes.get(c.targetId); return t ? this._stateValueOf(t) : 0; });
+      // Levels kept finite: a NaN or infinite value counts as fullest, so a
+      // broken target can neither stall the loop nor win every unit.
+      const level = outs.map(c => {
+        const t = this.diagram.nodes.get(c.targetId), v = t ? this._stateValueOf(t) : 0;
+        return Number.isNaN(v) ? Number.MAX_VALUE : Math.max(-Number.MAX_VALUE, Math.min(Number.MAX_VALUE, v));
+      });
       let open = ranked.filter(i => this._acceptable(outs[i].targetId, 1, ctx) >= 1);
-      while (node.resources > 0 && isFinite(node.resources) && open.length) {
+      for (let pass = 0; pass < EXACT_SAMPLE_LIMIT && node.resources > 0 && isFinite(node.resources) && open.length; pass++) {
         const low = Math.min(...open.map(i => level[i]));
         const group = open.filter(i => level[i] === low);        // tie order: ranked
         const next = Math.min(...open.map(i => level[i]).filter(v => v > low));
@@ -1255,11 +1260,13 @@ class SimEngine {
           break;
         }
         const step = Math.max(1, Math.min(Math.floor(n / group.length), Math.ceil(next - low)));
+        let movedPass = 0;
         for (const i of group) {
           const moved = send(outs[i], step);
-          level[i] += moved;
+          level[i] += moved; movedPass += moved;
           if (moved < step) open = open.filter(j => j !== i);
         }
+        if (!movedPass) break;                                   // no progress: stop
       }
       return movedAny;
     }
