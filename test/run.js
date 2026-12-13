@@ -818,6 +818,65 @@ test('least-filled gate still routes when a target value is not a number', () =>
   eq(a.resources + b.resources, 10, 'every unit routed');
 });
 
+test('a deterministic gate or delay holding a huge stock finishes its step', () => {
+  // Float rounding left a remainder above 2^53, where rem-- does nothing, so the
+  // payout loop never ended.
+  for (const kind of [NodeType.GATE, NodeType.DELAY]) {
+    const { d, e } = setup();
+    const g = node(d, kind); g.setCount(1e25);
+    if (kind === NodeType.DELAY) g.delay = 1;
+    for (const w of [0.1, 0.2, 0.3]) { const c = conn(d, g, node(d, NodeType.POOL)); c.weight = w; c.rate = w; }
+    e.reset();
+    const t = Date.now();
+    e.doStep(); e.doStep();
+    assert(Date.now() - t < 2000, `${kind} step took ${Date.now() - t} ms`);
+  }
+});
+
+test('gate weights near the float limit split instead of turning stock into NaN', () => {
+  for (const mode of ['deterministic', 'probabilistic']) {
+    const { d, e } = setup();
+    d.seed = 'big';
+    const g = node(d, NodeType.GATE); g.setCount(1000); g.gateMode = mode;
+    const a = node(d, NodeType.POOL), b = node(d, NodeType.POOL);
+    conn(d, g, a).weight = 1e308; conn(d, g, b).weight = 1e308;
+    e.reset(); e.doStep();
+    eq(a.resources + b.resources, 1000, `${mode}: every unit routed`);
+    assert(a.resources > 300 && b.resources > 300, `${mode}: split ${a.resources}/${b.resources}`);
+  }
+});
+
+test('a queue with a huge server count finishes its step', () => {
+  const { d, e } = setup();
+  const q = node(d, NodeType.QUEUE); q.servers = 1e9; q.setCount(1e12);
+  conn(d, q, node(d, NodeType.POOL));
+  e.reset();
+  const t = Date.now();
+  e.doStep();
+  assert(Date.now() - t < 2000, `step took ${Date.now() - t} ms`);
+});
+
+test('a random gate never sends more than a fractional stock holds', () => {
+  const { d, e } = setup();
+  d.seed = 'frac';
+  const g = node(d, NodeType.GATE); g.setCount(2.5); g.gateMode = 'probabilistic';
+  const a = node(d, NodeType.POOL);
+  conn(d, g, a);
+  e.reset(); e.doStep();
+  eq(a.resources, 2, 'two whole units moved');
+  eq(g.resources, 0.5, 'the half unit stays');
+});
+
+test('a fractional connection interval rounds like every other interval', () => {
+  for (const [interval, fires] of [[1.5, 15], [2.5, 10]]) {
+    const { d, e } = setup();
+    const s = node(d, NodeType.SOURCE), p = node(d, NodeType.POOL);
+    const c = conn(d, s, p); c.rate = 1; c.interval = interval;
+    steps(e, 30);
+    eq(p.resources, fires, `interval ${interval}`);
+  }
+});
+
 test('a checkpoint restores a bag gate mid-cycle, and reset refills it', () => {
   const { d, e } = setup();
   d.seed = 'bag2';

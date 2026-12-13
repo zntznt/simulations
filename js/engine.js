@@ -1076,7 +1076,10 @@ class SimEngine {
     let rem = total - shares.reduce((a, b) => a + b, 0);
     const order = weights.map((_, i) => i).filter(i => weights[i] > 0)
       .sort((i, j) => (exact[j] - shares[j]) - (exact[i] - shares[i]) || i - j);
-    for (let k = 0; rem > 0 && order.length; k++, rem--) shares[order[k % order.length]]++;
+    // rem is below twice the output count (each floor loses under one unit and
+    // each carry is within one), so the bound only matters when float rounding of
+    // a huge total leaves a rem past 2^53, where rem-- no longer changes it.
+    for (let k = 0; rem > 0 && k < 2 * order.length; k++, rem--) shares[order[k % order.length]]++;
     // What each output is still owed stays within one unit either way, so an
     // output that was full does not bank a flood for when it opens.
     const settle = taken => this._splitCredit.set(key, exact.map((x, i) => Math.max(-1, Math.min(1, x - taken[i]))));
@@ -1147,10 +1150,10 @@ class SimEngine {
   _connWeight(conn) {
     if (conn.weightFormula) {
       const w = evalFormula(conn.weightFormula, this.diagram.variables);
-      return isFinite(w) && w >= 0 ? w : 0;
+      return isFinite(w) && w >= 0 ? Math.min(w, MAX_WEIGHT) : 0;
     }
     const w = Number(conn.weight);
-    return isFinite(w) && w >= 0 ? w : 1;
+    return isFinite(w) && w >= 0 ? Math.min(w, MAX_WEIGHT) : 1;
   }
 
   // The same outcome as the per-unit loop in _fireGate, for a stock too large to loop
@@ -1313,8 +1316,9 @@ class SimEngine {
         if (node.colorMap[color] > EXACT_SAMPLE_LIMIT) {
           movedAny = this._routeGateBatch(node, color, outs, weights, ctx) || movedAny;
         }
-        // Whatever the batch left has nowhere to go, so this exits at once.
-        while (node.colorMap[color] > 0) {
+        // Whatever the batch left has nowhere to go, so this exits at once. Only
+        // whole units move: a 2.5 stock sends 2 and keeps the half, as other modes do.
+        while (node.colorMap[color] >= 1) {
           let pool = 0;
           const cand = outs.map((c, i) => {
             const w = this._acceptable(c.targetId, 1, ctx) >= 1 ? weights[i] : 0;
@@ -1507,7 +1511,8 @@ class SimEngine {
     for (const n of d.nodes.values()) {
       if (n.type !== NodeType.QUEUE) continue;
       const pt = Math.max(1, Math.round(n.processTime || 1));
-      const servers = Math.max(1, Math.round(n.servers || 1));
+      // Each busy server is an object, so the count is capped like other per-unit work.
+      const servers = Math.min(EXACT_SAMPLE_LIMIT, Math.max(1, Math.round(n.servers || 1)));
       const outs = d.outgoing(n.id).filter(c => c.type === ConnectionType.RESOURCE);
       n._procs = n._procs || [];
 
@@ -1756,7 +1761,8 @@ class SimEngine {
   }
 
   _connFires(conn, sourceNode) {
-    if (conn.interval > 1 && (this.step - 1) % conn.interval !== 0) return false;
+    const interval = Math.round(conn.interval);
+    if (interval > 1 && (this.step - 1) % interval !== 0) return false;
     if (conn.chance < 100 && SimRandom.random() * 100 >= conn.chance) return false;
     if (conn.condEnabled && conn.condRefMode === 'formula') {
       if (evalFormula(conn.condFormula, this.diagram.variables) === 0) return false;
