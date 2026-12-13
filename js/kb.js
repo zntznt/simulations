@@ -60,6 +60,8 @@ const KB_ARTICLES = [
       + 'mode the weights are normalized against their sum, so weights of three '
       + 'and one send three-quarters of the flow one way and one-quarter the '
       + 'other, and weights of 70, 22, 7 and 1 split it into 70%, 22%, 7% and 1%. '
+      + 'Units are whole, so a share that rounds to nothing this step is carried '
+      + 'to the next: one unit a step split 1:1 alternates between the outputs. '
       + 'In random mode the gate sends each whole unit to a single output chosen '
       + 'at random, higher weights more likely to win and a weight of zero never '
       + 'chosen; over many units the shares converge on the same percentages. In '
