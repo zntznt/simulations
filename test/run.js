@@ -787,6 +787,23 @@ test('bag gate deals exact shares per cycle in a shuffled order', () => {
   assert(new Set([0, 4, 8, 12, 16, 20, 24, 28, 32, 36].map(k => order.slice(k, k + 4).indexOf('a'))).size > 1, 'the a moves around within cycles');
 });
 
+test('least-filled and bag gates handle a huge stock in bulk, not one unit at a time', () => {
+  // A shared link can hold any amount; a per-unit loop over 1e12 froze the tab.
+  for (const mode of ['least', 'bag']) {
+    const { d, e } = setup();
+    d.seed = 'huge';
+    const g = node(d, NodeType.GATE); g.setCount(1e12); g.gateMode = mode;
+    const a = node(d, NodeType.POOL), b = node(d, NodeType.POOL);
+    a.setCount(mode === 'least' ? 1000 : 0);
+    conn(d, g, a).weight = 1; conn(d, g, b).weight = 3;
+    const t0 = Date.now();
+    steps(e, 1);
+    assert(Date.now() - t0 < 1000, `${mode}: one step in under a second (${Date.now() - t0} ms)`);
+    if (mode === 'least') eq(`${a.resources},${b.resources}`, '500000000500,500000000500', 'least: levelled');
+    else eq(`${a.resources},${b.resources}`, '250000000000,750000000000', 'bag: whole cycles at 1:3');
+  }
+});
+
 test('a checkpoint restores a bag gate mid-cycle, and reset refills it', () => {
   const { d, e } = setup();
   d.seed = 'bag2';
