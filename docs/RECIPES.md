@@ -10,6 +10,8 @@ page, so they stay correct.
 Run one with the flags on its first line, for example
 `node cli.js dice.econ --runs 4000 --steps 1 --check`. The format and
 assertions are covered in [ECONOMY_AS_CODE.md](ECONOMY_AS_CODE.md).
+Five of them (dice pool, pity timer, Markov chain, hawk and dove, matchup
+meta) also ship as ready-to-load templates in the app's Library.
 
 ## Ground rules
 

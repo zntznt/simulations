@@ -286,6 +286,18 @@ produce rich, non-degenerate dynamics. Open the **Timeline** and press **Run**.
 - **Food Web** (29 nodes) — a four-trophic ecosystem: seasonal sunlight and recycled nutrients feed logistic producers; three grazers, two carnivores and an apex predator couple through Lotka-Volterra predation; a decomposer loop closes the nutrient cycle. Prey and predators cycle against each other, and the foxes boom, crash and stay scarce for hundreds of steps; with the apex predator hunting less they rebound twice before fading.
 - **Auction Economy** (37 nodes) — a player-driven MMO virtual economy: three gathering→refining chains (with a Forge delay and a Brew queue), a tier-2 toolsmith, an auction house built on Traders, and scarcity-driven price registers feeding price-elastic demand. Stocks and prices oscillate around a balanced gold faucet/sink loop. Exercises all nine node types.
 
+### Probability and game theory: small register models with exact answers
+
+Each saves a check that pins the exact value, and a unit test runs them all.
+Most are read from a batch run (**Analysis → Monte Carlo**). The `.econ`
+versions, and more, are in [docs/RECIPES.md](docs/RECIPES.md).
+
+- **Dice Pool**: successes on 5d6 where a 1 or 2 succeeds. A batch draws the histogram; P(2 or more) is 53.9%.
+- **Pity Timer**: a 2% drop guaranteed on pull 50. The batch mean of pulls is the expected wait, 31.8.
+- **Markov Chain**: three states with one absorbing. The average end step is the expected time to absorption, 5.29.
+- **Hawk and Dove**: replicator dynamics; hawks settle at V / C. No randomness, so one run is the answer.
+- **Matchup Meta**: four factions and a win chance table; the faction that loses to the field (Knight) drops out.
+
 ---
 
 ## Architecture

@@ -1373,6 +1373,108 @@ class AppDemos {
       'limits what players buy.');
     this.renderer.render();
   }
+
+  // ── PROBABILITY AND GAME THEORY ─────────────────────────────────────────────
+  // Small register models from docs/RECIPES.md, each with a saved check that
+  // pins the exact answer (a unit test runs every check through the CLI).
+  // A register's label is its variable name, so they read each other directly.
+  _reg(b, x, y, name, formula, f) {
+    return b.node(NodeType.REGISTER, x, y, name, n => { n.formula = formula; if (f) f(n); });
+  }
+
+  _demoDicePool() {
+    const b = this._demo();
+    b.d.params = { dice: 5, sides: 6, hits: 2 };
+    b.group(260, 180, 460, 200, 'Dice Pool: 5d6, a 1 or 2 succeeds', '#ffb74d');
+    const k = this._reg(b, 380, 290, 'successes', 'binomial(dice, hits / sides)');
+    this._reg(b, 600, 290, 'twoPlus', 'successes >= 2 ? 1 : 0');
+    b.chart(260, 420, 460, 170, 'Successes, rerolled every step', [k.id]).chartType = 'step';
+    b.d.assertions = ['on average: successes >= 2 = 0.5390947'];
+    b.note(760, 180, 280, 0,
+      'Each step rolls the pool again: successes counts the dice that came up 1 or 2.\n\n' +
+      'Open Analysis, then Monte Carlo, and run a batch. The distribution column is the ' +
+      'pool\'s histogram, and the mean of twoPlus is the chance of 2 or more successes ' +
+      '(exactly 53.9%). Change dice, sides or hits in Params to try another pool.');
+    this.renderer.render();
+  }
+
+  _demoPity() {
+    const b = this._demo();
+    b.d.params = { chance: 0.02, hard: 50 };
+    b.group(260, 180, 460, 200, 'Pity Timer: 2% drop, guaranteed by pull 50', '#ab47bc');
+    this._reg(b, 380, 290, 'pulls', 'step');
+    this._reg(b, 600, 290, 'drop', 'step >= 1 and (step >= hard or random() < chance) ? 1 : 0',
+      n => { n.endEnabled = true; n.endOperator = '>='; n.endValue = 1; });
+    b.d.assertions = ['on average: step = 31.79152'];
+    b.note(760, 180, 280, 0,
+      'One pull per step. The run stops on the first drop, so pulls at the end is how long ' +
+      'that player waited.\n\nRun a batch: the mean of pulls is the expected wait, ' +
+      '(1 - 0.98^50) / 0.02 = 31.8, and p90 shows the unlucky tail the pity cap cuts off. ' +
+      'Raise hard in Params and watch the tail grow.');
+    this.renderer.render();
+  }
+
+  _demoMarkov() {
+    const b = this._demo();
+    b.group(260, 180, 460, 200, 'Markov Chain: three states, one absorbing', '#26c6da');
+    const s = this._reg(b, 380, 290, 'state',
+      'step < 1 ? 1 : pickRandom([1, 2, 3], [[0.5, 0.4, 0.1], [0.2, 0.5, 0.3], [0, 0, 1]][prev(state, 1), :])');
+    this._reg(b, 600, 290, 'absorbed', 'state == 3 ? 1 : 0',
+      n => { n.endEnabled = true; n.endOperator = '>='; n.endValue = 1; });
+    b.chart(260, 420, 460, 170, 'State over time, until it reaches 3', [s.id]).chartType = 'step';
+    b.d.assertions = ['on average: step = 5.294118'];
+    b.note(760, 180, 280, 0,
+      'Each row of the matrix in state\'s formula is one state\'s odds of moving to 1, 2 ' +
+      'or 3. State 3 never leaves, so the run ends there.\n\nRun a batch: the average end ' +
+      'step is the expected time to absorption (5.29). Think of it as a player drifting ' +
+      'between engaged, lapsing and churned.');
+    this.renderer.render();
+  }
+
+  _demoHawkDove() {
+    const b = this._demo();
+    b.d.params = { V: 2, C: 4 };
+    b.group(260, 180, 680, 200, 'Hawk and Dove: prize V, fight cost C', '#ef5350');
+    this._reg(b, 380, 290, 'fHawk', 'prev(hawks, 0.1) * (V - C) / 2 + (1 - prev(hawks, 0.1)) * V');
+    this._reg(b, 600, 290, 'fDove', '(1 - prev(hawks, 0.1)) * V / 2');
+    const h = this._reg(b, 820, 290, 'hawks',
+      'step < 1 ? 0.1 : prev(hawks, 0.1) + 0.1 * prev(hawks, 0.1) * (1 - prev(hawks, 0.1)) * (fHawk - fDove)');
+    b.chart(260, 420, 680, 170, 'Share of hawks: settles at V / C', [h.id]);
+    b.d.assertions = ['at end: abs(hawks - V / C) < 0.01'];
+    b.note(980, 180, 260, 0,
+      'Hawks always fight, doves share. A strategy\'s share grows with how much better ' +
+      'than average it scores against the current mix (replicator dynamics).\n\nHawks ' +
+      'settle at V / C, here half. Make fights costlier (raise C) and the population ' +
+      'turns peaceful. No randomness: one run is the answer.');
+    this.renderer.render();
+  }
+
+  _demoMeta() {
+    const b = this._demo();
+    b.d.params = { dt: 0.5 };
+    b.group(260, 150, 900, 320, 'Matchup Meta: four factions, one win chance table', '#66bb6a');
+    const rows = {
+      Arch: [0.5, 0.6, 0.35, 0.55], Cav: [0.4, 0.5, 0.65, 0.6],
+      Pike: [0.65, 0.35, 0.5, 0.5], Knight: [0.45, 0.4, 0.5, 0.45],
+    };
+    const mix = '[prev(Arch, 0.25), prev(Cav, 0.25), prev(Pike, 0.25), prev(Knight, 0.25)]';
+    const shares = [];
+    Object.entries(rows).forEach(([f, row], i) => {
+      const x = 380 + i * 160;
+      this._reg(b, x, 250, 'f' + f, `multiply([${row.join(', ')}], ${mix})`);
+      shares.push(this._reg(b, x, 380, f, `step < 1 ? 0.25 : prev(${f}, 0.25) * (1 + dt * (f${f} - avg))`));
+    });
+    this._reg(b, 1040, 315, 'avg',
+      'prev(Arch, 0.25) * fArch + prev(Cav, 0.25) * fCav + prev(Pike, 0.25) * fPike + prev(Knight, 0.25) * fKnight');
+    b.chart(260, 510, 900, 190, 'Faction shares of the field', shares.map(n => n.id));
+    b.d.assertions = ['at end: Knight < 0.01'];
+    b.note(1200, 150, 270, 0,
+      'Top row: each faction\'s win chance against the current field (its row of the ' +
+      'matchup table times everyone\'s share). Bottom row: shares grow by how far that ' +
+      'beats the average.\n\nKnight wins under half its games against every mix, so it ' +
+      'drops out of the meta. Edit a row in fKnight to buff it and see if it survives.');
+    this.renderer.render();
+  }
 }
 
 App._mixin(AppDemos);

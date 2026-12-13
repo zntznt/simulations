@@ -27,6 +27,11 @@ class AppLibrary {
       { tier: 'full', name: 'Business Cycle', desc: 'Households, firms, banks and a central bank drive a boom and bust.', shows: 'Circular flow, policy lag', load: () => this._demoBusinessCycle() },
       { tier: 'full', name: 'Food Web', desc: 'Four levels of predators and prey, with nutrients recycled to the plants.', shows: 'Interlocking cycles, collapse', load: () => this._demoFoodWeb() },
       { tier: 'full', name: 'Auction Economy', desc: 'An MMO auction house where prices and stocks swing as supply meets demand.', shows: 'Price formulas, crafting chain', load: () => this._demoAuction() },
+      { tier: 'prob', name: 'Dice Pool', desc: 'Roll 5d6 and count the 1s and 2s. A batch draws the whole distribution.', shows: 'Registers, binomial, batch histogram', load: () => this._demoDicePool() },
+      { tier: 'prob', name: 'Pity Timer', desc: 'A 2% drop guaranteed by pull 50. How long do players wait?', shows: 'End condition, batch mean and tail', load: () => this._demoPity() },
+      { tier: 'prob', name: 'Markov Chain', desc: 'A player drifts between three states until one traps them.', shows: 'Transition matrix, time to absorption', load: () => this._demoMarkov() },
+      { tier: 'prob', name: 'Hawk and Dove', desc: 'Fighters and sharers settle into a stable mix set by the prize and the cost.', shows: 'Replicator dynamics, equilibrium', load: () => this._demoHawkDove() },
+      { tier: 'prob', name: 'Matchup Meta', desc: 'Four factions and a win chance table. Which ones survive the meta?', shows: 'Payoff matrix, evolving shares', load: () => this._demoMeta() },
     ];
 
     document.getElementById('btn-library').addEventListener('click', () => this._openLibrary());
@@ -291,7 +296,7 @@ class AppLibrary {
   _renderTemplates() {
     const el = document.getElementById('lib-templates');
     el.innerHTML = '';
-    const tiers = [['start', 'Start here: one idea each'], ['full', 'Full economies']];
+    const tiers = [['start', 'Start here: one idea each'], ['full', 'Full economies'], ['prob', 'Probability and game theory']];
     for (const [tier, title] of tiers) {
     const head = document.createElement('div');
     head.className = 'lib-subhead';

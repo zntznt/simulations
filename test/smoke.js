@@ -3758,6 +3758,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     await kp.evaluate(() => { window.app._openLibrary(); window.app._setLibraryTab('templates'); });
     out.loads = await kp.evaluate(() => [...document.querySelectorAll('#lib-templates button')]
       .map(b => b.getAttribute('aria-label') || b.textContent));
+    out.templateCount = await kp.evaluate(() => window.app._templates.length);
     await kp.focus('#lib-tab-templates');
     await kp.keyboard.press('ArrowLeft');
     out.tabs = await kp.evaluate(() => ({
@@ -3824,7 +3825,8 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
       timeline: !/Tip: drag/.test(k.tipToast) && k.tlCanvas.role === 'img' && !!k.tlCanvas.label && /^Step \d+/.test(k.valuetext || ''),
       fields: !k.unlabeled.length && k.formula.invalid === 'true' && k.formula.tied && k.formula.fn,
       contrast: k.contrast.panel >= 4.5 && k.contrast.canvas >= 4.5 && k.contrast.dimmer && k.contrast.placeholder >= 4.5,
-      lib: k.loads.length === 11 && new Set(k.loads).size === 11 && k.loads.includes('Load F2P Mobile Economy')
+      lib: k.loads.length === k.templateCount && new Set(k.loads).size === k.templateCount && k.loads.includes('Load F2P Mobile Economy')
+        && k.loads.includes('Load Matchup Meta')
         && k.tabs.focus === 'lib-tab-components' && k.tabs.selected === 'true' && k.tabs.roving === '-1,0,-1',
       menus: k.fileMenu === 'false' && k.popover === false,
       help: /F6/.test(k.help) && /Shift\+F10/.test(k.help.replace(/\s+/g, '')) && /Enter/.test(k.tour.text) && k.tour.coach,

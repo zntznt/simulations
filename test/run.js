@@ -5246,6 +5246,27 @@ test("every recipe in docs/RECIPES.md runs and passes its checks", () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test("the probability and game theory templates pass their saved checks", () => {
+  const { spawnSync } = require('child_process');
+  const os = require('os');
+  const runs = {
+    _demoDicePool: '--runs 4000 --steps 1', _demoPity: '--runs 4000 --steps 300',
+    _demoMarkov: '--runs 4000 --steps 300', _demoHawkDove: '--steps 300', _demoMeta: '--steps 300',
+  };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'probtpl-'));
+  for (const [name, flags] of Object.entries(runs)) {
+    assert(typeof API.demos[name] === 'function', `${name} exists`);
+    const d = buildDemo(name);
+    assert(d.assertions.length >= 1, `${name} saves a check`);
+    const f = path.join(dir, name + '.json');
+    fs.writeFileSync(f, JSON.stringify(d.toJSON()));
+    const res = spawnSync(process.execPath, [path.join(__dirname, '..', 'cli.js'), f, ...flags.split(' '), '--seed', '1', '--check'], { encoding: 'utf8' });
+    eq(res.status, 0, `${name}: ${res.stderr.slice(-400)}`);
+    assert(!/too few runs|failed \d+ times/.test(res.stderr), `${name} is clean: ${res.stderr.slice(-400)}`);
+  }
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test("a fractional flow is rounded by chance, so its average is right", () => {
   // Rounding each step's flow to the nearest unit stalled 2% churn at 24
   // players (0.48 rounds to 0) and made a 0.3 flow move nothing at all.
