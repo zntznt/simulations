@@ -1275,7 +1275,7 @@ class SimEngine {
     }
 
     if (mode === 'bag') {
-      // A bag of tickets, round(weight) per output, drawn without replacement
+      // A bag of tickets in the weight ratio, drawn without replacement
       // and refilled when empty: exact shares per cycle, shuffled order. A
       // drawn output that is full is skipped for one with room; when only full
       // outputs have tickets left, the gate holds its units.
@@ -1284,9 +1284,11 @@ class SimEngine {
       // ponytail: a cycle larger than that (huge weights) trickles out over steps.
       if (!this._gateBags) this._gateBags = new Map();
       const key = node.id + '|' + outs.map(c => c.id).join(',');
-      const fill = () => weights.map(w => Math.max(0, Math.round(w)));
+      const fill = () => bagTickets(weights);
       const full = fill(), cycle = full.reduce((a, b) => a + b, 0);
-      let bag = this._gateBags.get(key) || fill(), draws = 0;
+      // A weight edited mid-cycle takes effect at once: tickets left never exceed
+      // what the current weights deal, so an output set to 0 gets nothing more.
+      let bag = (this._gateBags.get(key) || fill()).map((t, i) => Math.min(t, full[i])), draws = 0;
       while (node.resources > 0 && isFinite(node.resources) && draws < EXACT_SAMPLE_LIMIT) {
         if (bag.every(t => t === 0)) { bag = fill(); if (bag.every(t => t === 0)) break; }
         if (cycle > 0 && node.resources >= cycle && bag.every((t, i) => t === full[i])) {

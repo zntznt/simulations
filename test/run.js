@@ -35,7 +35,7 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
     ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,' +
-    ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary };';
+    ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
@@ -875,6 +875,34 @@ test('a fractional connection interval rounds like every other interval', () => 
     steps(e, 30);
     eq(p.resources, fires, `interval ${interval}`);
   }
+});
+
+test('a bag gate deals fractional weights in their exact ratio', () => {
+  for (const [wa, wb, want] of [[0.25, 0.75, 2000], [0.4, 0.4, 4000], [1.5, 2.5, 3000]]) {
+    const { d, e } = setup();
+    d.seed = 'fracbag';
+    const g = node(d, NodeType.GATE); g.setCount(8000); g.gateMode = 'bag';
+    const a = node(d, NodeType.POOL), b = node(d, NodeType.POOL);
+    conn(d, g, a).weight = wa; conn(d, g, b).weight = wb;
+    e.reset(); e.doStep();
+    eq(a.resources, want, `${wa}:${wb} first output`);
+    eq(a.resources + b.resources, 8000, `${wa}:${wb} all routed`);
+  }
+});
+
+test('a bag gate stops dealing to an output switched off mid-cycle', () => {
+  const { d, e } = setup();
+  d.seed = 'bagoff';
+  const s = node(d, NodeType.SOURCE);
+  const g = node(d, NodeType.GATE); g.gateMode = 'bag';
+  const a = node(d, NodeType.POOL), b = node(d, NodeType.POOL);
+  conn(d, s, g).rate = 1;
+  const ca = conn(d, g, a); ca.weight = 10; conn(d, g, b).weight = 1;
+  steps(e, 3);
+  ca.weight = 0;
+  const before = a.resources;
+  for (let i = 0; i < 10; i++) e.doStep();
+  eq(a.resources, before, 'weight 0 means off at once');
 });
 
 test('a checkpoint restores a bag gate mid-cycle, and reset refills it', () => {
@@ -2698,6 +2726,29 @@ test('uniform distribution stays in [min,max]', () => {
     const v = sampleDist('uniform', 3, 8);
     assert(v >= 3 && v <= 8, `uniform in range (got ${v})`);
   });
+});
+
+test('uniform over whole bounds gives every value the same chance', () => {
+  // Rounding a continuous draw gave the two ends half the weight of the rest.
+  SimRandom.seed('uni');
+  const n = 60000, counts = [0, 0, 0, 0, 0, 0, 0];
+  for (let i = 0; i < n; i++) counts[sampleDist('uniform', 1, 6)]++;
+  SimRandom.seed(null);
+  eq(counts[0], 0, 'never below min');
+  for (let f = 1; f <= 6; f++) assert(Math.abs(counts[f] / n - 1 / 6) < 0.01, `face ${f}: ${(counts[f] / n).toFixed(4)}`);
+});
+
+test('distribution draws keep their mean when it is fractional', () => {
+  // Rounding each draw to a whole number pulled small means toward 0.
+  SimRandom.seed('dist');
+  const mean = (type, a, b) => { let s = 0; for (let i = 0; i < 40000; i++) s += sampleDist(type, a, b); return s / 40000; };
+  const cases = [['uniform', 0, 0.4, 0.2], ['exponential', 0.3, 0, 0.3], ['exponential', 1, 0, 1], ['normal', 0.3, 0.1, 0.3]];
+  for (const [type, a, b, want] of cases) {
+    const got = mean(type, a, b);
+    assert(Math.abs(got - want) < 0.03, `${type}(${a}, ${b}) mean ${got.toFixed(3)}, want ${want}`);
+  }
+  for (let i = 0; i < 100; i++) assert(Number.isInteger(sampleDist('exponential', 0.3)), 'whole units');
+  SimRandom.seed(null);
 });
 
 test('exponential distribution produces non-negative integers', () => {

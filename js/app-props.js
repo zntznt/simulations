@@ -1932,7 +1932,7 @@ class AppProps {
       this._info(panel, {
         deterministic: 'Split: each output gets a share proportional to its Weight. A share too small for a whole unit is carried to the next step.',
         probabilistic: 'Random: each unit goes to one output by weighted chance.',
-        bag: 'Bag: each output puts round(Weight) tickets in a bag, drawn without replacement and refilled when empty. Exact shares every cycle, in a shuffled order.',
+        bag: 'Bag: each output puts tickets in a bag in its Weight ratio, drawn without replacement and refilled when empty. Exact shares every cycle, in a shuffled order.',
         priority: 'Priority: each unit goes to the highest-Weight output with room, overflowing to the next. A weight formula such as "rare == 1 ? 2 : 0" makes the order a criterion.',
         least: 'Least filled: each unit goes to the output whose target holds the least, so targets level up. Weight only switches an output on (> 0) or off (0) and breaks ties.',
         all: 'All: every output takes its own Weight in units each step.',
@@ -1966,12 +1966,13 @@ class AppProps {
           // wrong number and read as a promise the gate never made.
           const w = getW(c);
           const rank = outs.filter(o => getW(o) > w || (getW(o) === w && outs.indexOf(o) < outs.indexOf(c))).length + 1;
-          const tickets = outs.reduce((t, o) => t + Math.max(0, Math.round(getW(o))), 0);
+          const deal = bagTickets(outs.map(getW));
+          const tickets = deal.reduce((a, b) => a + b, 0);
           pct.textContent = w <= 0 ? 'off'
             : node.gateMode === 'all' ? `${Math.round(w)}/step`
               : node.gateMode === 'priority' ? `#${rank}`
                 : node.gateMode === 'least' ? 'on'
-                  : node.gateMode === 'bag' ? `${Math.round(w)} of ${tickets}`
+                  : node.gateMode === 'bag' ? `${deal[outs.indexOf(c)]} of ${tickets}`
                     : (totalW > 0 ? `${Math.round(w / totalW * 100)}%` : '0%');
           head.appendChild(name); head.appendChild(pct);
           card.appendChild(head);

@@ -502,10 +502,19 @@ function sampleDist(type, p1 = 1, p2 = 0) {
   // would silently poison a node's resource count downstream).
   if (!isFinite(p1)) p1 = 0;
   if (!isFinite(p2)) p2 = 0;
-  const fl0 = n => (isFinite(n) ? Math.max(0, Math.round(n)) : 0);
+  // Random rounding keeps the mean: Math.round turned exponential(0.3) into 0.2
+  // and uniform(0, 0.4) into 0.
+  const fl0 = n => (isFinite(n) ? roundUnits(Math.max(0, n)) : 0);
   switch (type) {
-    case 'uniform':
-      return fl0((isFinite(p1) ? p1 : 0) + SimRandom.random() * (Math.max(p2, p1) - (isFinite(p1) ? p1 : 0)));
+    case 'uniform': {
+      const lo = p1, hi = Math.max(p2, p1);
+      // Whole bounds: every whole value from min to max equally likely (rounding a
+      // continuous draw gave the two ends half a share each).
+      if (Number.isInteger(lo) && Number.isInteger(hi)) {
+        return Math.max(0, Math.min(hi, lo + Math.floor(SimRandom.random() * (hi - lo + 1))));
+      }
+      return fl0(lo + SimRandom.random() * (hi - lo));
+    }
     case 'exponential': {
       const mean = Math.max(0.001, isFinite(p1) ? p1 : 1);
       const r = Math.max(1e-10, SimRandom.random());
@@ -530,6 +539,19 @@ function sampleDist(type, p1 = 1, p2 = 0) {
       return fl0(mean + z * std);
     }
   }
+}
+
+// Bag gate tickets per output: the weights scaled by the smallest whole factor
+// that makes them all whole, so 0.25:0.75 deals 1:3 and 0.4:0.4 deals 1:1
+// (rounding each weight dealt 0:1 and 0:0). Weight 0 or less gets none.
+// ponytail: weights with no such factor up to 1000 are rounded at 1000x.
+function bagTickets(weights) {
+  const pos = weights.filter(w => w > 0);
+  let scale = 1000;
+  for (let k = 1; k <= 1000; k++) {
+    if (pos.every(w => Math.abs(w * k - Math.round(w * k)) < 1e-6 * Math.max(1, w * k))) { scale = k; break; }
+  }
+  return weights.map(w => (w > 0 ? Math.max(1, Math.round(w * scale)) : 0));
 }
 
 // How many units get an individual random draw. Above this, sample the total in one
