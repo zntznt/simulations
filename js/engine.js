@@ -245,6 +245,7 @@ class SimEngine {
     // Gates and delays: each output's carried fraction of a unit, so a split
     // that rounds to nothing this step is paid out on a later one.
     this._splitCredit = new Map();
+    this._gateBags = new Map();    // bag gates: tickets left per output this cycle
     // Previous-step source snapshots for delta-mode modifiers (seeded with the
     // initial values so the first step sees no spurious change).
     this._prevStateVals = new Map();
@@ -288,6 +289,7 @@ class SimEngine {
       vars: this.diagram.variables,
       trigCounts: [...(this._trigCounts || new Map())],
       splitCredit: [...(this._splitCredit || new Map())],
+      gateBags: [...(this._gateBags || new Map())],
       prevStateVals: [...(this._prevStateVals || new Map())],
       json: this.diagram.toJSON(),
       nodes,
@@ -312,6 +314,7 @@ class SimEngine {
     this.ended = s.ended;
     this._trigCounts = new Map(s.trigCounts);
     this._splitCredit = new Map(s.splitCredit || []);
+    this._gateBags = new Map(s.gateBags || []);
     this._prevStateVals = new Map(s.prevStateVals);
     this._rng = s.rng ?? null;
   }
@@ -1206,6 +1209,75 @@ class SimEngine {
         }
         if (moved > 0) { this._reserve(conn.targetId, moved, ctx); movedAny = true; }
       }
+      return movedAny;
+    }
+
+    // Move up to `amt` units down one output; returns how many it took.
+    const send = (conn, amt) => {
+      const accept = this._acceptable(conn.targetId, amt, ctx);
+      if (accept <= 0) return 0;
+      let moved = 0;
+      for (const { amount, color } of node.takeResources(accept)) {
+        this._give(conn.targetId, color, amount, conn.id, ctx);
+        moved += amount;
+      }
+      if (moved > 0) { this._reserve(conn.targetId, moved, ctx); movedAny = true; }
+      return moved;
+    };
+    // Outputs that are on (weight > 0), highest weight first, ties in wiring order.
+    const ranked = outs.map((c, i) => i).filter(i => weights[i] > 0).sort((i, j) => weights[j] - weights[i] || i - j);
+
+    if (mode === 'priority') {
+      // Each unit goes to the highest-weight output with room: fill the first,
+      // overflow to the next. A weight formula makes the order a live criterion.
+      for (const i of ranked) {
+        if (node.resources <= 0) break;
+        send(outs[i], node.resources);
+      }
+      return movedAny;
+    }
+
+    if (mode === 'least') {
+      // Each unit goes to the output whose target holds the least right now,
+      // counting what this step already sent (deliveries land at step end).
+      // ponytail: one unit at a time, water-fill in bulk if huge stocks get slow.
+      const sent = outs.map(() => 0), base = outs.map(c => {
+        const t = this.diagram.nodes.get(c.targetId);
+        return t ? this._stateValueOf(t) : 0;
+      });
+      while (node.resources > 0 && isFinite(node.resources)) {
+        let pick = -1;
+        for (const i of ranked) {
+          if (this._acceptable(outs[i].targetId, 1, ctx) < 1) continue;
+          if (pick < 0 || base[i] + sent[i] < base[pick] + sent[pick]) pick = i;
+        }
+        if (pick < 0 || !send(outs[pick], 1)) break;
+        sent[pick]++;
+      }
+      return movedAny;
+    }
+
+    if (mode === 'bag') {
+      // A bag of tickets, round(weight) per output, drawn without replacement
+      // and refilled when empty: exact shares per cycle, shuffled order. A
+      // drawn output that is full is skipped for one with room; when only full
+      // outputs have tickets left, the gate holds its units.
+      // ponytail: one unit at a time, deal whole cycles in bulk if huge stocks get slow.
+      if (!this._gateBags) this._gateBags = new Map();
+      const key = node.id + '|' + outs.map(c => c.id).join(',');
+      const fill = () => weights.map(w => Math.max(0, Math.round(w)));
+      let bag = this._gateBags.get(key) || fill();
+      while (node.resources > 0 && isFinite(node.resources)) {
+        if (bag.every(t => t === 0)) { bag = fill(); if (bag.every(t => t === 0)) break; }
+        const open = bag.map((t, i) => (t > 0 && this._acceptable(outs[i].targetId, 1, ctx) >= 1 ? t : 0));
+        const total = open.reduce((a, b) => a + b, 0);
+        if (total <= 0) break;
+        let r = SimRandom.random() * total, pick = open.findIndex(t => (r -= t) < 0);
+        if (pick < 0) pick = open.map((t, i) => (t > 0 ? i : -1)).filter(i => i >= 0).pop();
+        if (!send(outs[pick], 1)) break;
+        bag[pick]--;
+      }
+      this._gateBags.set(key, bag);
       return movedAny;
     }
 

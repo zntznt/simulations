@@ -68,7 +68,7 @@ thousands of Monte‑Carlo trials, and share the whole diagram in a URL.
 - **Pool** — accumulates resources (optional capacity).
 - **Source** — emits resources; **infinite** by default or a **limited** finite stock that can run dry.
 - **Drain** — consumes resources and tallies throughput.
-- **Gate** — routes incoming resources across outputs by weight: **deterministic** (proportional), **probabilistic** (weighted random per unit), or **all** (each output gets its full weight).
+- **Gate** — routes incoming resources across outputs by weight: **deterministic** (proportional, carrying fractions), **probabilistic** (weighted random per unit), **bag** (exact shares per cycle in a shuffled order), **priority** (highest weight first, overflowing down; a weight formula makes it a criterion), **least** (each unit to the emptiest target), or **all** (each output gets its full weight).
 - **Converter** — consumes N held resources per conversion and emits an output (in its own colour/type).
 - **Register** — a computed value from a **formula** over shared variables (chains across registers, resolved to a fixpoint each tick).
 - **Delay** — holds a batch of resources for N steps, then releases them together.

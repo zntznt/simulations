@@ -742,6 +742,79 @@ test('a checkpoint restores the gate remainder, so the run replays the same', ()
   eq(`${d.nodes.get(a.id).resources},${d.nodes.get(b.id).resources}`, '1,0', 'reset starts the turn over');
 });
 
+test('priority gate fills the highest-weight output first and overflows down', () => {
+  const { d, e } = setup();
+  const g = node(d, NodeType.GATE); g.setCount(10); g.gateMode = 'priority';
+  const a = node(d, NodeType.POOL), b = node(d, NodeType.POOL), c = node(d, NodeType.POOL);
+  a.capacity = 4;
+  conn(d, g, c).weight = 0;          // off
+  conn(d, g, b).weight = 2;
+  conn(d, g, a).weight = 3;          // tried first, though wired last
+  steps(e, 1);
+  eq(`${a.resources},${b.resources},${c.resources}`, '4,6,0', 'a to capacity, the rest to b, none to the off output');
+});
+
+test('priority gate follows a weight formula, so a criterion picks the output', () => {
+  const { d, e } = setup();
+  d.params = { rare: 0 };
+  const g = node(d, NodeType.GATE); g.setCount(3); g.gateMode = 'priority';
+  const inv = node(d, NodeType.POOL), sell = node(d, NodeType.POOL);
+  conn(d, g, inv).weightFormula = 'rare == 1 ? 2 : 0';
+  conn(d, g, sell).weight = 1;
+  steps(e, 1);
+  eq(`${inv.resources},${sell.resources}`, '0,3', 'not rare: sold');
+  d.params = { rare: 1 };
+  steps(e, 1);
+  eq(`${inv.resources},${sell.resources}`, '3,0', 'rare: kept');
+});
+
+test('bag gate deals exact shares per cycle in a shuffled order', () => {
+  const { d, e } = setup();
+  d.seed = 'bag';
+  const s = node(d, NodeType.SOURCE);
+  const g = node(d, NodeType.GATE); g.gateMode = 'bag';
+  const a = node(d, NodeType.POOL), b = node(d, NodeType.POOL);
+  conn(d, s, g).rate = 1;
+  conn(d, g, a).weight = 1; conn(d, g, b).weight = 3;
+  e.reset();
+  const order = [];
+  for (let i = 0; i < 41; i++) {
+    const before = a.resources;
+    e.doStep();
+    if (i > 0) order.push(a.resources > before ? 'a' : 'b');
+  }
+  for (let k = 0; k < 40; k += 4) eq(order.slice(k, k + 4).filter(x => x === 'a').length, 1, `one a in units ${k + 1}..${k + 4}`);
+  assert(new Set([0, 4, 8, 12, 16, 20, 24, 28, 32, 36].map(k => order.slice(k, k + 4).indexOf('a'))).size > 1, 'the a moves around within cycles');
+});
+
+test('a checkpoint restores a bag gate mid-cycle, and reset refills it', () => {
+  const { d, e } = setup();
+  d.seed = 'bag2';
+  const s = node(d, NodeType.SOURCE);
+  const g = node(d, NodeType.GATE); g.gateMode = 'bag';
+  const a = node(d, NodeType.POOL), b = node(d, NodeType.POOL);
+  conn(d, s, g).rate = 1;
+  conn(d, g, a).weight = 1; conn(d, g, b).weight = 4;
+  steps(e, 3);
+  const cp = e.captureState();
+  const run = () => { const out = []; for (let i = 0; i < 7; i++) { e.doStep(); out.push(d.nodes.get(a.id).resources); } return out.join(','); };
+  const first = run();
+  e.restoreState(cp);
+  eq(run(), first, 'same draws after restore');
+  e.reset();
+  eq(e._gateBags.size, 0, 'reset empties the bags');
+});
+
+test('least-filled gate sends each unit to the emptiest target', () => {
+  const { d, e } = setup();
+  const g = node(d, NodeType.GATE); g.setCount(7); g.gateMode = 'least';
+  const a = node(d, NodeType.POOL), b = node(d, NodeType.POOL), c = node(d, NodeType.POOL), off = node(d, NodeType.POOL);
+  a.setCount(5);
+  conn(d, g, a).weight = 1; conn(d, g, b).weight = 1; conn(d, g, c).weight = 1; conn(d, g, off).weight = 0;
+  steps(e, 1);
+  eq(`${a.resources},${b.resources},${c.resources},${off.resources}`, '5,4,3,0', 'b and c level up; ties go in wiring order; weight 0 is off');
+});
+
 test('deterministic gate remainder never lands on a zero-weight output', () => {
   const { d, e } = setup();
   const g = node(d, NodeType.GATE); g.setCount(4); g.gateMode = 'deterministic';
@@ -1183,7 +1256,7 @@ test('a gate whose output weights are all zero routes nothing, in every mode', (
   // ran through a shared splitter whose zero-total fallback spread evenly
   // (right for a delay releasing a matured batch, the opposite of what a gate's
   // weights mean), so Split emptied the gate while Random and All held it.
-  for (const mode of ['split', 'random', 'all']) {
+  for (const mode of ['split', 'random', 'all', 'priority', 'bag', 'least']) {
     const d = new Diagram();
     const g = new MNode(NodeType.GATE, 0, 0); g.label = 'G'; g.setCount(30); g.gateMode = mode;
     const p1 = new MNode(NodeType.POOL, 200, -50); p1.label = 'P1';

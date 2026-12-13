@@ -1926,9 +1926,17 @@ class AppProps {
       if (node.gateMode === 'random') node.gateMode = 'probabilistic';
       this._section(panel, 'Routing');
       this._chipRow(panel, [
-        ['deterministic', 'Split'], ['probabilistic', 'Random'], ['all', 'All'],
+        ['deterministic', 'Split'], ['probabilistic', 'Random'], ['bag', 'Bag'],
+        ['priority', 'Priority'], ['least', 'Least'], ['all', 'All'],
       ], node.gateMode, v => { node.gateMode = v; this._renderProps(); this.renderer.render(); }, 'Gate mode');
-      this._info(panel, 'Outputs split by each connection\'s Weight. Split gives a proportional share; random is weighted chance per unit; all gives each output its full weight per firing.');
+      this._info(panel, {
+        deterministic: 'Split: each output gets a share proportional to its Weight. A share too small for a whole unit is carried to the next step.',
+        probabilistic: 'Random: each unit goes to one output by weighted chance.',
+        bag: 'Bag: each output puts round(Weight) tickets in a bag, drawn without replacement and refilled when empty. Exact shares every cycle, in a shuffled order.',
+        priority: 'Priority: each unit goes to the highest-Weight output with room, overflowing to the next. A weight formula such as "rare == 1 ? 2 : 0" makes the order a criterion.',
+        least: 'Least filled: each unit goes to the output whose target holds the least, so targets level up. Weight only switches an output on (> 0) or off (0) and breaks ties.',
+        all: 'All: every output takes its own Weight in units each step.',
+      }[node.gateMode] || '');
 
       // Per-output weight cards (18a): slider + mono value + the computed
       // share each output currently gets.
@@ -1956,9 +1964,15 @@ class AppProps {
           // All mode is not a split: every output takes its full weight in units
           // each step (engine _fireGate), so a share of the total is simply the
           // wrong number and read as a promise the gate never made.
-          pct.textContent = node.gateMode === 'all'
-            ? `${Math.round(getW(c))}/step`
-            : (totalW > 0 ? `${Math.round(getW(c) / totalW * 100)}%` : '0%');
+          const w = getW(c);
+          const rank = outs.filter(o => getW(o) > w || (getW(o) === w && outs.indexOf(o) < outs.indexOf(c))).length + 1;
+          const tickets = outs.reduce((t, o) => t + Math.max(0, Math.round(getW(o))), 0);
+          pct.textContent = w <= 0 ? 'off'
+            : node.gateMode === 'all' ? `${Math.round(w)}/step`
+              : node.gateMode === 'priority' ? `#${rank}`
+                : node.gateMode === 'least' ? 'on'
+                  : node.gateMode === 'bag' ? `${Math.round(w)} of ${tickets}`
+                    : (totalW > 0 ? `${Math.round(w / totalW * 100)}%` : '0%');
           head.appendChild(name); head.appendChild(pct);
           card.appendChild(head);
 
@@ -2164,7 +2178,13 @@ class AppProps {
         // share of anything, it is the number of units this output takes.
         this._info(panel, src.gateMode === 'all'
           ? 'Units routed down this output each step. In All mode every output takes its own weight independently, so these do not add up to a share. A formula is re-evaluated each step, so it can track variables (e.g. difficulty, gold).'
-          : 'Share of the gate\'s resources routed down this output (Split proportion or Random weighted chance). A formula is re-evaluated each step, so the split can track variables (e.g. difficulty, gold).');
+          : src.gateMode === 'priority'
+            ? 'Rank of this output: the gate fills the highest weight first. 0 is off. A formula is re-evaluated each step, so it can act as a criterion (e.g. rare == 1 ? 2 : 0).'
+            : src.gateMode === 'least'
+              ? 'Any weight above 0 switches this output on; the gate sends each unit to the emptiest target. Ties go to the higher weight.'
+              : src.gateMode === 'bag'
+                ? 'Tickets this output puts in the gate\'s bag each cycle (rounded). A formula is read each time the bag refills.'
+                : 'Share of the gate\'s resources routed down this output (Split proportion or Random weighted chance). A formula is re-evaluated each step, so the split can track variables (e.g. difficulty, gold).');
       } else if (fromDelay) {
         // Delays release matured resources, split across outputs by rate.
         rateField();

@@ -208,7 +208,7 @@ class App {
     }
     for (const n of this.diagram.nodes.values())
       // 'random' is the older name for 'probabilistic', which the panel labels Random.
-      if (n.type === NodeType.GATE && (n.gateMode === 'random' || n.gateMode === 'probabilistic')) return true;
+      if (n.type === NodeType.GATE && (n.gateMode === 'random' || n.gateMode === 'probabilistic' || n.gateMode === 'bag')) return true;
     for (const v of (this.diagram.customVars || []))
       if (v && v.kind && v.kind !== 'math') return true;
     return false;
