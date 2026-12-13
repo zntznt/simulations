@@ -313,6 +313,7 @@ class AppAnalysis {
     }
     if (s.results.some(r => r.endStep)) {
       lines.push([this._csvCell('Goal reached %'), ...s.results.map(r => Math.round(r.endedRate * 100))].join(','));
+      lines.push([this._csvCell('Goal step, median of all runs'), ...s.results.map(r => (r.endBy && r.endBy.p50 != null ? r.endBy.p50 : ''))].join(','));
     }
     const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
     const a = Object.assign(document.createElement('a'), {
@@ -385,6 +386,8 @@ class AppAnalysis {
       if (results.some(r => r.endStep)) {
         html += '<tr><td>Goal reached</td>'
           + results.map(r => `<td>${Math.round(r.endedRate * 100)}%</td>`).join('') + '</tr>';
+        html += '<tr><td title="The step by which half of all runs reached the goal">Goal step (median)</td>'
+          + results.map(r => `<td>${r.endBy && r.endBy.p50 != null ? r.endBy.p50 : `not by ${r.maxSteps}`}</td>`).join('') + '</tr>';
       }
       html += '</tbody></table></div>';
       html += '<p class="mc-actions"><button class="btn" id="mc-export-sweep">'
