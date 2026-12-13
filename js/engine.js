@@ -1240,19 +1240,26 @@ class SimEngine {
     if (mode === 'least') {
       // Each unit goes to the output whose target holds the least right now,
       // counting what this step already sent (deliveries land at step end).
-      // ponytail: one unit at a time, water-fill in bulk if huge stocks get slow.
-      const sent = outs.map(() => 0), base = outs.map(c => {
-        const t = this.diagram.nodes.get(c.targetId);
-        return t ? this._stateValueOf(t) : 0;
-      });
-      while (node.resources > 0 && isFinite(node.resources)) {
-        let pick = -1;
-        for (const i of ranked) {
-          if (this._acceptable(outs[i].targetId, 1, ctx) < 1) continue;
-          if (pick < 0 || base[i] + sent[i] < base[pick] + sent[pick]) pick = i;
+      // Done in bulk by water-filling: the lowest outputs rise together to the
+      // next level, which gives the same counts as one unit at a time without
+      // looping over every unit of a huge stock.
+      const level = outs.map(c => { const t = this.diagram.nodes.get(c.targetId); return t ? this._stateValueOf(t) : 0; });
+      let open = ranked.filter(i => this._acceptable(outs[i].targetId, 1, ctx) >= 1);
+      while (node.resources > 0 && isFinite(node.resources) && open.length) {
+        const low = Math.min(...open.map(i => level[i]));
+        const group = open.filter(i => level[i] === low);        // tie order: ranked
+        const next = Math.min(...open.map(i => level[i]).filter(v => v > low));
+        const n = node.resources;
+        if (n < group.length) {
+          for (const i of group.slice(0, n)) level[i] += send(outs[i], 1);
+          break;
         }
-        if (pick < 0 || !send(outs[pick], 1)) break;
-        sent[pick]++;
+        const step = Math.max(1, Math.min(Math.floor(n / group.length), Math.ceil(next - low)));
+        for (const i of group) {
+          const moved = send(outs[i], step);
+          level[i] += moved;
+          if (moved < step) open = open.filter(j => j !== i);
+        }
       }
       return movedAny;
     }
@@ -1262,13 +1269,22 @@ class SimEngine {
       // and refilled when empty: exact shares per cycle, shuffled order. A
       // drawn output that is full is skipped for one with room; when only full
       // outputs have tickets left, the gate holds its units.
-      // ponytail: one unit at a time, deal whole cycles in bulk if huge stocks get slow.
+      // Whole cycles go out in bulk (their order cannot matter); only a partial
+      // cycle is drawn unit by unit, at most EXACT_SAMPLE_LIMIT draws a step.
+      // ponytail: a cycle larger than that (huge weights) trickles out over steps.
       if (!this._gateBags) this._gateBags = new Map();
       const key = node.id + '|' + outs.map(c => c.id).join(',');
       const fill = () => weights.map(w => Math.max(0, Math.round(w)));
-      let bag = this._gateBags.get(key) || fill();
-      while (node.resources > 0 && isFinite(node.resources)) {
+      const full = fill(), cycle = full.reduce((a, b) => a + b, 0);
+      let bag = this._gateBags.get(key) || fill(), draws = 0;
+      while (node.resources > 0 && isFinite(node.resources) && draws < EXACT_SAMPLE_LIMIT) {
         if (bag.every(t => t === 0)) { bag = fill(); if (bag.every(t => t === 0)) break; }
+        if (cycle > 0 && node.resources >= cycle && bag.every((t, i) => t === full[i])) {
+          let c = Math.floor(node.resources / cycle);
+          full.forEach((t, i) => { if (t > 0) c = Math.min(c, Math.floor(this._acceptable(outs[i].targetId, c * t, ctx) / t)); });
+          if (c > 0) { full.forEach((t, i) => { if (t > 0) send(outs[i], c * t); }); continue; }
+        }
+        draws++;
         const open = bag.map((t, i) => (t > 0 && this._acceptable(outs[i].targetId, 1, ctx) >= 1 ? t : 0));
         const total = open.reduce((a, b) => a + b, 0);
         if (total <= 0) break;
