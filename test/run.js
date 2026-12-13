@@ -2437,9 +2437,9 @@ test('Monte Carlo splits runs by the goal that ended them', () => {
   const t = (end, endNode) => ({ vals: [], end, endNode, series: null });
   const res = e._mcSummary(job, [t(4, 'w'), t(9, 'w'), t(6, 'w'), t(2, 'l'), t(3, 'l'),
     t(null, null), t(5, 'w'), t(7, 'w'), t(8, 'w'), t(1, 'l')]);
-  eq(res.goals.map(g => `${g.label} ${g.rate} ${g.p50}`).join('; '), 'Win 0.6 7; Lose 0.3 2', 'rate and median step per goal');
+  eq(res.goals.map(g => `${g.label} ${g.rate} ${g.p50}`).join('; '), 'Win 0.6 6; Lose 0.3 2', 'rate and median step per goal');
   eq(goalSummary(res), 'Goal reached in 90% of runs. Half of all runs reach it by step 5; 90% reach it by step 9.'
-    + ' Among those that reached it: mean step 5, min 1, max 9. By goal: Win 60% (median step 7), Lose 30% (median step 2), none 10%.', 'summary names each goal');
+    + ' Among those that reached it: mean step 5, min 1, max 9. By goal: Win 60% (median step 6), Lose 30% (median step 2), none 10%.', 'summary names each goal');
   // A real run records which node ended it.
   const s = node(d, NodeType.SOURCE), w = node(d, NodeType.POOL), l = node(d, NodeType.POOL);
   w.label = 'Win'; l.label = 'Lose';
@@ -2447,6 +2447,48 @@ test('Monte Carlo splits runs by the goal that ended them', () => {
   w.endEnabled = l.endEnabled = true; w.endOperator = l.endOperator = '>='; w.endValue = 10; l.endValue = 4;
   const real = e.runMonteCarlo(5, 50);
   eq(real.goals.map(g => `${g.label} ${g.rate}`).join('; '), 'Win 0; Lose 1', 'Lose always comes first');
+});
+
+test('a goal reached on the same step as another counts as a tie, not as the first one created', () => {
+  // _checkEnd stopped at the first node in creation order, so a symmetric race
+  // read about 60:40 for whichever goal was made first.
+  const { d, e } = setup();
+  const s = node(d, NodeType.SOURCE), w = node(d, NodeType.POOL), l = node(d, NodeType.POOL);
+  w.label = 'Win'; l.label = 'Lose';
+  conn(d, s, w).rate = 1; conn(d, s, l).rate = 1;
+  for (const g of [w, l]) { g.endEnabled = true; g.endOperator = '>='; g.endValue = 3; }
+  e.reset(); for (let i = 0; i < 5 && !e.ended; i++) e.doStep();
+  eq(e.ended && e.ended.tied && e.ended.tied.map(t => t.label).join(','), 'Win,Lose', 'both goals named');
+  const res = e.runMonteCarlo(4, 10);
+  eq(res.goals.map(g => g.rate).join(','), '0,0', 'neither goal wins a tie');
+  eq(res.tieRate, 1, 'every run tied');
+  assert(goalSummary(res).includes('tie 100%'), goalSummary(res));
+});
+
+test('a goal already met at step 0 ends a batch run at step 0', () => {
+  const { d, e } = setup();
+  const p = node(d, NodeType.POOL);
+  p.endEnabled = true; p.endOperator = '<='; p.endValue = 0;
+  const res = e.runMonteCarlo(5, 10);
+  eq(res.endedRate, 1, 'every run counts as reaching it');
+  eq(res.endStep.max, 0, 'at step 0');
+});
+
+test('goal shares below one percent are not shown as 0%', () => {
+  const { e } = setup();
+  const job = { runs: 1000, maxSteps: 50, seed: null, tracked: [], bandSteps: [] };
+  const trials = Array.from({ length: 1000 }, (_, i) => ({ vals: [], end: i < 4 ? 7 : null, series: null }));
+  assert(goalSummary(e._mcSummary(job, trials)).startsWith('Goal reached in 0.4% of runs.'), goalSummary(e._mcSummary(job, trials)));
+});
+
+test('medians and percentiles use one convention everywhere', () => {
+  // Nearest rank: the p-th percentile is the smallest value with at least p of
+  // the samples at or below it, the same rule as "half of all runs by step".
+  const { e } = setup();
+  const xs = Array.from({ length: 100 }, (_, i) => i + 1);
+  const st = e._stats(xs);
+  eq(`${st.p10} ${st.p50} ${st.p90}`, '10 50 90', '1..100');
+  eq(e._stats([0, 100]).p50, 0, 'median of two is the lower');
 });
 
 test('a share interval is exactly 0 or 1 at the edges, not float noise', () => {

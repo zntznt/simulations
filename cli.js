@@ -340,19 +340,21 @@ if (opts.sweep) {
   const goalP50 = res => (res.endBy ? res.endBy.p50 : null);
   // Several goals: one share-of-runs column each.
   const split = rows[0].res.goals.length > 1 ? rows[0].res.goals : [];
+  const tie = split.length && rows.some(r => r.res.tieRate);
   if (opts.csv) {
     const header = [csvCell(name), ...nodes.flatMap(n => ['mean', 'lo', 'hi'].map(k => csvCell(`${n.label || n.type}_${k}`))),
-      ...(goal ? ['goal_p50'] : []), ...split.map(g => csvCell(`${g.label}_rate`))];
+      ...(goal ? ['goal_p50'] : []), ...split.map(g => csvCell(`${g.label}_rate`)), ...(tie ? ['tie_rate'] : [])];
     process.stdout.write(header.join(',') + '\n');
     for (const { v, res } of rows) {
-      process.stdout.write([v, ...res.nodes.flatMap(n => [n.mean, n.lo, n.hi]), ...(goal ? [goalP50(res) ?? ''] : []), ...res.goals.slice(0, split.length).map(g => g.rate)].join(',') + '\n');
+      process.stdout.write([v, ...res.nodes.flatMap(n => [n.mean, n.lo, n.hi]), ...(goal ? [goalP50(res) ?? ''] : []), ...res.goals.slice(0, split.length).map(g => g.rate), ...(tie ? [res.tieRate] : [])].join(',') + '\n');
     }
   } else {
     process.stdout.write(`${opts.runs} runs x ${opts.steps} steps per value (seed ${seed}); mean and 95% interval\n\n`);
-    const table = [[name, ...nodes.map(n => n.label || n.type), ...(goal ? ['goal median'] : []), ...split.map(g => `${g.label} %`)],
+    const table = [[name, ...nodes.map(n => n.label || n.type), ...(goal ? ['goal median'] : []), ...split.map(g => `${g.label} %`), ...(tie ? ['tie %'] : [])],
       ...rows.map(({ v, res }) => [String(v), ...res.nodes.map(n => `${fmtStat(n.mean)} (${fmtStat(n.lo)}..${fmtStat(n.hi)})`),
         ...(goal ? [goalP50(res) != null ? String(goalP50(res)) : `>${res.maxSteps}`] : []),
-        ...res.goals.slice(0, split.length).map(g => `${Math.round(g.rate * 100)}%`)])];
+        ...res.goals.slice(0, split.length).map(g => `${fmtStat(g.rate * 100)}%`),
+        ...(tie ? [`${fmtStat(res.tieRate * 100)}%`] : [])])];
     const w = table[0].map((_, c) => Math.max(...table.map(r => r[c].length)));
     process.stdout.write(table.map(r => r.map((x, c) => c ? x.padStart(w[c] + 2) : x.padEnd(w[c])).join('')).join('\n') + '\n');
   }
@@ -374,7 +376,9 @@ if (opts.runs === 1) {
   }
   SimRandom.seed(null);
   if (engine.ended) {
-    process.stderr.write(`Goal reached: ${engine.ended.label} at step ${engine.ended.step}\n`);
+    process.stderr.write(engine.ended.tied
+      ? `Goals tied at step ${engine.ended.step}: ${engine.ended.tied.map(t => t.label).join(', ')}\n`
+      : `Goal reached: ${engine.ended.label} at step ${engine.ended.step}\n`);
   }
   if (whySpecs.length) reportWhy();
   const broken = reportRuntimeErrors() + formulaProblems.length;

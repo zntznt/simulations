@@ -243,7 +243,7 @@ class AppAnalysis {
       d += ` L${x(st).toFixed(1)},${y(i / res.runs).toFixed(1)} L${x(st).toFixed(1)},${y((i + 1) / res.runs).toFixed(1)}`;
     });
     d += ` L${x(last).toFixed(1)},${y(res.endSteps.length / res.runs).toFixed(1)}`;
-    const label = `Share of runs that reached the goal by each step, up to ${Math.round(res.endedRate * 100)}% at step ${last}.`;
+    const label = `Share of runs that reached the goal by each step, up to ${fmtStat(res.endedRate * 100)}% at step ${last}.`;
     return `<svg class="mc-bands-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${this._esc(label)}">`
       + `<title>${this._esc(label)}</title>`
       + `<line class="mc-band-axis" x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}"/>`
@@ -312,10 +312,11 @@ class AppAnalysis {
       lines.push([this._csvCell(label), ...s.results.map(r => r.nodes[n].mean)].join(','));
     }
     if (s.results.some(r => r.endStep)) {
-      lines.push([this._csvCell('Goal reached %'), ...s.results.map(r => Math.round(r.endedRate * 100))].join(','));
+      lines.push([this._csvCell('Goal reached %'), ...s.results.map(r => fmtStat(r.endedRate * 100))].join(','));
       lines.push([this._csvCell('Goal step, median of all runs'), ...s.results.map(r => (r.endBy && r.endBy.p50 != null ? r.endBy.p50 : ''))].join(','));
       if (s.results[0].goals.length > 1) {
-        s.results[0].goals.forEach((g, gi) => lines.push([this._csvCell(`Ended by ${g.label} %`), ...s.results.map(r => Math.round(r.goals[gi].rate * 100))].join(',')));
+        s.results[0].goals.forEach((g, gi) => lines.push([this._csvCell(`Ended by ${g.label} %`), ...s.results.map(r => fmtStat(r.goals[gi].rate * 100))].join(',')));
+        if (s.results.some(r => r.tieRate)) lines.push([this._csvCell('Ended in a tie %'), ...s.results.map(r => fmtStat((r.tieRate || 0) * 100))].join(','));
       }
     }
     const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
@@ -388,15 +389,19 @@ class AppAnalysis {
       }
       if (results.some(r => r.endStep)) {
         html += '<tr><td>Goal reached</td>'
-          + results.map(r => `<td>${Math.round(r.endedRate * 100)}%</td>`).join('') + '</tr>';
+          + results.map(r => `<td>${fmtStat(r.endedRate * 100)}%</td>`).join('') + '</tr>';
         html += '<tr><td title="The step by which half of all runs reached the goal">Goal step (median)</td>'
           + results.map(r => `<td>${r.endBy && r.endBy.p50 != null ? r.endBy.p50 : `not by ${r.maxSteps}`}</td>`).join('') + '</tr>';
         // Several goals: which one ended the runs, per value (win vs lose).
         if (results[0].goals.length > 1) {
           results[0].goals.forEach((g, gi) => {
             html += `<tr><td title="Share of runs this goal ended">Ended by ${this._esc(g.label)}</td>`
-              + results.map(r => `<td>${Math.round(r.goals[gi].rate * 100)}%</td>`).join('') + '</tr>';
+              + results.map(r => `<td>${fmtStat(r.goals[gi].rate * 100)}%</td>`).join('') + '</tr>';
           });
+          if (results.some(r => r.tieRate)) {
+            html += '<tr><td title="Share of runs where several goals were met on the same step">Ended in a tie</td>'
+              + results.map(r => `<td>${fmtStat((r.tieRate || 0) * 100)}%</td>`).join('') + '</tr>';
+          }
         }
       }
       html += '</tbody></table></div>';

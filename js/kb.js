@@ -294,7 +294,8 @@ const KB_ARTICLES = [
       + 'and a value, and the run stops as soon as the test passes, for instance when '
       + 'a score reaches 100 or a health pool hits zero. End conditions define '
       + 'what winning, losing or finishing means for your model, and the status '
-      + 'bar reports which node ended the run and on what step. In a Monte Carlo '
+      + 'bar reports which node ended the run and on what step (or a tie, when '
+      + 'several goals are met on the same step). In a Monte Carlo '
       + 'batch, the engine also tracks how often and how quickly the goal is '
       + 'reached.',
   },
@@ -489,7 +490,8 @@ const KB_ARTICLES = [
       + 'and 90% of all runs reached it (runs that never did count against it) and draws '
       + 'the share of runs that had reached it by each step. '
       + 'With several goals (a win and a loss, say) it also splits the runs by the '
-      + 'goal that ended them. Goals met on the same step go to the one added first. '
+      + 'goal that ended them. Goals met on the same step count as a tie, reported '
+      + 'separately, and a goal that already holds at the start ends the run at step 0. '
       + 'Parameter sweep varies one diagram parameter across a range and runs a '
       + 'batch for each value, showing the results side by side so you can find '
       + 'the inflection point where the model tips. Sensitivity analysis nudges '
