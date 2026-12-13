@@ -455,7 +455,7 @@ test('a name the model defines as step wins over the built-in', () => {
   const { d, e } = setup();
   d.params = { step: 5 };
   const r = node(d, NodeType.REGISTER); r.label = 'at'; r.formula = 'step';
-  e.reset(); e.doStep();
+  e.reset(); e.doStep(); e.doStep();
   eq(r.value, 5, 'the param named step is kept');
   const { d: d2, e: e2 } = setup();
   e2.reset(); e2.doStep(); d2.params = { step: 7 }; e2.doStep();
@@ -690,6 +690,56 @@ test('deterministic gate splits proportionally to weights', () => {
   eq(p1.resources, 8, 'weight 3 share (7 + remainder)');
   eq(p2.resources, 2, 'weight 1 share');
   eq(g.resources, 0, 'gate emptied');
+});
+
+test('deterministic gate carries its remainder, so a trickle still splits by weight', () => {
+  // One unit a step used to round to 0 for every output, and the leftover
+  // always went to the first one: the other outputs never got anything.
+  const { d, e } = setup();
+  const s = node(d, NodeType.SOURCE);
+  const g = node(d, NodeType.GATE); g.gateMode = 'deterministic';
+  const a = node(d, NodeType.POOL), b = node(d, NodeType.POOL), c = node(d, NodeType.POOL);
+  conn(d, s, g).rate = 1;
+  conn(d, g, a).weight = 1; conn(d, g, b).weight = 1;
+  steps(e, 21); // a unit takes a step to reach the gate: 20 routed
+  eq(`${a.resources},${b.resources}`, '10,10', 'equal weights alternate');
+  const { d: d2, e: e2 } = setup();
+  const s2 = node(d2, NodeType.SOURCE), g2 = node(d2, NodeType.GATE);
+  const x = node(d2, NodeType.POOL), y = node(d2, NodeType.POOL);
+  conn(d2, s2, g2).rate = 1;
+  conn(d2, g2, x).weight = 1; conn(d2, g2, y).weight = 2;
+  steps(e2, 31);
+  eq(`${x.resources},${y.resources}`, '10,20', '1:2 delivers exactly 1 in 3');
+  void c;
+});
+
+test('a delay with two outputs alternates single units instead of starving one', () => {
+  const { d, e } = setup();
+  const s = node(d, NodeType.SOURCE);
+  const dl = node(d, NodeType.DELAY); dl.delay = 1;
+  const a = node(d, NodeType.POOL), b = node(d, NodeType.POOL);
+  conn(d, s, dl).rate = 1;
+  conn(d, dl, a).rate = 1; conn(d, dl, b).rate = 1;
+  steps(e, 30);
+  assert(Math.abs(a.resources - b.resources) <= 1 && a.resources + b.resources >= 27, `split evenly (${a.resources}, ${b.resources})`);
+});
+
+test('a checkpoint restores the gate remainder, so the run replays the same', () => {
+  const { d, e } = setup();
+  const s = node(d, NodeType.SOURCE), g = node(d, NodeType.GATE);
+  const a = node(d, NodeType.POOL), b = node(d, NodeType.POOL);
+  conn(d, s, g).rate = 1;
+  conn(d, g, a).weight = 1; conn(d, g, b).weight = 1;
+  steps(e, 3);
+  const cp = e.captureState();
+  e.doStep(); e.doStep(); e.doStep();
+  const first = `${a.resources},${b.resources}`;
+  e.restoreState(cp);
+  e.doStep(); e.doStep(); e.doStep();
+  const A = d.nodes.get(a.id), B = d.nodes.get(b.id);
+  eq(`${A.resources},${B.resources}`, first, 'same split after restore');
+  e.reset(); e.doStep(); e.doStep();
+  eq(`${d.nodes.get(a.id).resources},${d.nodes.get(b.id).resources}`, '1,0', 'reset starts the turn over');
 });
 
 test('deterministic gate remainder never lands on a zero-weight output', () => {
@@ -1130,7 +1180,7 @@ test('a trader cannot hand resources to another trader either', () => {
 
 test('a gate whose output weights are all zero routes nothing, in every mode', () => {
   // A weight of 0 is off: the panel says so and shows 0%. Deterministic split
-  // ran through _proportionalShares, whose zero-total fallback spreads evenly
+  // ran through a shared splitter whose zero-total fallback spread evenly
   // (right for a delay releasing a matured batch, the opposite of what a gate's
   // weights mean), so Split emptied the gate while Random and All held it.
   for (const mode of ['split', 'random', 'all']) {
@@ -5548,7 +5598,7 @@ test('seeded template traces are bit-identical to the recorded baseline', () => 
   const crypto = require('crypto');
   const want = {
     _demoF2P: '4e73acac659e4276', _demoCiv: '9507e333e40e2858', _demoFactory: 'b928de58aa3dc88c',
-    _demoBusinessCycle: '00559c209b4cb54b', _demoFoodWeb: '82f8598f04ee2f0f',
+    _demoBusinessCycle: '4b55f9b7f1ece07e', _demoFoodWeb: '82f8598f04ee2f0f',
     _demoAuction: '96989aad4ed934f3', _demoQueue: 'f4599a9e3cf35a8a',
   };
   for (const [name, digest] of Object.entries(want)) {

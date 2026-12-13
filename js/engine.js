@@ -242,6 +242,9 @@ class SimEngine {
     this.diagram.variables = {};
     // Per-connection trigger counters (for "every Nth firing" triggers).
     this._trigCounts = new Map();
+    // Gates and delays: each output's carried fraction of a unit, so a split
+    // that rounds to nothing this step is paid out on a later one.
+    this._splitCredit = new Map();
     // Previous-step source snapshots for delta-mode modifiers (seeded with the
     // initial values so the first step sees no spurious change).
     this._prevStateVals = new Map();
@@ -284,6 +287,7 @@ class SimEngine {
       rng: this._rng === undefined ? SimRandom.getState() : this._rng,
       vars: this.diagram.variables,
       trigCounts: [...(this._trigCounts || new Map())],
+      splitCredit: [...(this._splitCredit || new Map())],
       prevStateVals: [...(this._prevStateVals || new Map())],
       json: this.diagram.toJSON(),
       nodes,
@@ -307,6 +311,7 @@ class SimEngine {
     this._spanFlows = s.spanFlows || { conns: {}, mods: {} };
     this.ended = s.ended;
     this._trigCounts = new Map(s.trigCounts);
+    this._splitCredit = new Map(s.splitCredit || []);
     this._prevStateVals = new Map(s.prevStateVals);
     this._rng = s.rng ?? null;
   }
@@ -1053,18 +1058,26 @@ class SimEngine {
     return alloc;
   }
 
-  // Split `total` into integer shares proportional to `weights` (remainder
-  // distributed round-robin). Zero total weight falls back to an even split.
-  _proportionalShares(total, weights) {
+  // Split `total` units by weight, carrying each output's unpaid fraction of a
+  // unit to the next call for the same node and outputs. Largest remainder
+  // over exact share plus carry: without it one unit split 1:1 rounded to 0
+  // for both and the leftover always went to the first output. Call settle
+  // with what each output actually took.
+  _carriedShares(nodeId, total, weights, outs) {
+    if (!this._splitCredit) this._splitCredit = new Map();
+    const key = nodeId + '|' + outs.map(c => c.id).join(',');
     const wSum = weights.reduce((a, b) => a + b, 0);
-    const shares = weights.map(w => wSum > 0 ? Math.floor(total * w / wSum) : 0);
+    const owed = this._splitCredit.get(key) || outs.map(() => 0);
+    const exact = weights.map((w, i) => (w > 0 ? total * w / wSum + owed[i] : 0));
+    const shares = exact.map(x => Math.max(0, Math.floor(x)));
     let rem = total - shares.reduce((a, b) => a + b, 0);
-    // Remainder goes round-robin over the weighted outputs only — a zero
-    // weight routes nothing. With no positive weight at all, fall back to an
-    // even split across every output.
-    const idx = weights.map((_, i) => i).filter(i => wSum <= 0 || weights[i] > 0);
-    for (let k = 0; rem > 0 && idx.length; k++, rem--) shares[idx[k % idx.length]]++;
-    return shares;
+    const order = weights.map((_, i) => i).filter(i => weights[i] > 0)
+      .sort((i, j) => (exact[j] - shares[j]) - (exact[i] - shares[i]) || i - j);
+    for (let k = 0; rem > 0 && order.length; k++, rem--) shares[order[k % order.length]]++;
+    // What each output is still owed stays within one unit either way, so an
+    // output that was full does not bank a flood for when it opens.
+    const settle = taken => this._splitCredit.set(key, exact.map((x, i) => Math.max(-1, Math.min(1, x - taken[i]))));
+    return { shares, settle };
   }
 
   // Converter: consumes inputs and emits each outgoing connection's rate.
@@ -1230,13 +1243,12 @@ class SimEngine {
 
     // Deterministic: split proportionally to output weights. A weight of 0 is
     // off, which is what the panel says ("0 = off") and what it shows (0%), so
-    // a gate whose outputs are all 0 routes nothing. _proportionalShares falls
-    // back to an even split when no weight is positive, which is right for a
-    // delay handing a matured batch to its outputs but is the opposite of what
-    // a gate's weights mean: it emptied the gate into every output at once,
-    // while the Random and All modes correctly held everything.
+    // a gate whose outputs are all 0 routes nothing, as the Random and All
+    // modes do. (A delay with no positive rate splits evenly instead.)
     if (weights.reduce((a, b) => a + b, 0) <= 0) return movedAny;
-    const shares = this._proportionalShares(node.resources, weights);
+    const split = this._carriedShares(node.id, node.resources, weights, outs);
+    const shares = split.shares;
+    const delivered = outs.map(() => 0);
 
     outs.forEach((conn, i) => {
       const accept = this._acceptable(conn.targetId, shares[i], ctx);
@@ -1248,7 +1260,9 @@ class SimEngine {
         moved += amount;
       }
       if (moved > 0) { this._reserve(conn.targetId, moved, ctx); movedAny = true; }
+      delivered[i] = moved;
     });
+    split.settle(delivered);
     return movedAny;
   }
 
@@ -1363,8 +1377,10 @@ class SimEngine {
 
         // Release the matured amount split across all outputs by their rate
         // (treated as a weight), so a second output isn't starved by the first.
-        const shares = this._proportionalShares(
-          item.amount, outs.map(c => Math.max(0, this._connRate(c))));
+        const rates = outs.map(c => Math.max(0, this._connRate(c)));
+        // No positive rate: an even split, as before.
+        const split = this._carriedShares(n.id, item.amount, rates.some(r => r > 0) ? rates : rates.map(() => 1), outs);
+        const shares = split.shares, taken = outs.map(() => 0);
         let leftover = 0;
         outs.forEach((c, i) => {
           const accept = this._acceptable(c.targetId, shares[i], ctx);
@@ -1374,8 +1390,10 @@ class SimEngine {
             n.resources = Math.max(0, n.resources - accept);
             if (n.colorMap[item.color]) n.colorMap[item.color] = Math.max(0, n.colorMap[item.color] - accept);
           }
-          leftover += shares[i] - accept;
+          taken[i] = Math.max(0, accept);
+          leftover += shares[i] - taken[i];
         });
+        split.settle(taken);
         if (leftover > 0) still.push({ amount: leftover, color: item.color, stepsLeft: 1 });
       }
       n._queue = still;
