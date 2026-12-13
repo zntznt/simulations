@@ -4679,7 +4679,8 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
       const scope = app._availableVars();
       const items = [...app.diagram.nodes.values(), ...app.diagram.connections.values()];
       for (const it of items) for (const f of ['formula', 'weightFormula', 'modFormula']) {
-        const u = typeof it[f] === 'string' ? unknownFormulaNames(it[f], scope) : [];
+        // step is built in, as in the formula field's own check (app-fields).
+        const u = typeof it[f] === 'string' ? unknownFormulaNames(it[f], ['step', ...scope]) : [];
         if (u.length) bad.push(`${nm}:${it[f]}->${u}`);
       }
     }
