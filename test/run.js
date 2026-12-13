@@ -804,6 +804,20 @@ test('least-filled and bag gates handle a huge stock in bulk, not one unit at a 
   }
 });
 
+test('least-filled gate still routes when a target value is not a number', () => {
+  // A NaN level never equals the minimum, so the group came out empty and the
+  // loop spun forever without moving anything.
+  const { d, e } = setup();
+  const g = node(d, NodeType.GATE); g.setCount(10); g.gateMode = 'least';
+  const a = node(d, NodeType.POOL), b = node(d, NodeType.POOL);
+  conn(d, g, a).weight = 1; conn(d, g, b).weight = 1;
+  e.reset();
+  const real = e._stateValueOf.bind(e);
+  e._stateValueOf = n => (n.id === a.id ? NaN : n.id === b.id ? Infinity : real(n));
+  e.doStep();
+  eq(a.resources + b.resources, 10, 'every unit routed');
+});
+
 test('a checkpoint restores a bag gate mid-cycle, and reset refills it', () => {
   const { d, e } = setup();
   d.seed = 'bag2';
