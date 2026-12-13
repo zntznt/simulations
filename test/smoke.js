@@ -5035,6 +5035,29 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ok('batch: spread over time draws a fan chart per node, none for a deterministic model');
   else fail('batch bands: ' + JSON.stringify(bandsUI));
 
+  // Gate routing modes: the chips switch to Priority and Bag, the output cards
+  // show a rank and tickets, and a priority run fills then overflows.
+  const gateUI = await page.evaluate(() => {
+    const app = window.app; app._clearAll();
+    app.diagram.loadJSON(dslParse('gate G @ 300,300 = 10\npool Inv @ 100,300 cap=4\npool Stash @ 500,300\nG -> Inv weight=3\nG -> Stash weight=2\n'));
+    app.renderer.render();
+    const g = [...app.diagram.nodes.values()].find(n => n.label === 'G');
+    app.editor._select(g.id, 'node');
+    const chip = t => [...document.querySelectorAll('#props-panel .var-chip')].find(b => b.textContent === t);
+    chip('Priority').click();
+    const ranks = [...document.querySelectorAll('.gate-out-pct')].map(e => e.textContent).join(' ');
+    chip('Bag').click();
+    const tickets = [...document.querySelectorAll('.gate-out-pct')].map(e => e.textContent).join(' ');
+    g.gateMode = 'priority';
+    app.engine.reset(); app.engine.doStep();
+    const filled = [...app.diagram.nodes.values()].filter(n => n.label !== 'G').map(n => n.resources).join(',');
+    app._clearAll(); app._resetHistory();
+    return { ranks, tickets, filled };
+  });
+  if (gateUI.ranks === '#1 #2' && gateUI.tickets === '3 of 5 2 of 5' && gateUI.filled === '4,6')
+    ok('gate: priority and bag chips, rank and ticket readouts, priority fills then overflows');
+  else fail('gate routing modes: ' + JSON.stringify(gateUI));
+
   // Batch "Time to goal": a 3% drop that ends the run reports the step by
   // which half of all runs got it and draws the share reached by each step.
   const goalUI = await page.evaluate(async () => {

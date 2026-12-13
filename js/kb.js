@@ -52,11 +52,11 @@ const KB_ARTICLES = [
   },
   {
     id: 'node-gate', category: 'Nodes', title: 'Gate',
-    keywords: 'split route distribute weight deterministic probabilistic random branch',
+    keywords: 'split route distribute weight deterministic probabilistic random branch bag shuffle deck priority overflow criteria least filled load balance rubber band',
     body: 'A gate passes incoming resources straight out to its outputs rather '
       + 'than accumulating them, holding at most one step of inflow in transit. '
       + 'Each outgoing connection carries a weight, and what the gate does with '
-      + 'those weights depends on its routing mode. There are three. In split '
+      + 'those weights depends on its routing mode. There are six. In split '
       + 'mode the weights are normalized against their sum, so weights of three '
       + 'and one send three-quarters of the flow one way and one-quarter the '
       + 'other, and weights of 70, 22, 7 and 1 split it into 70%, 22%, 7% and 1%. '
@@ -69,7 +69,17 @@ const KB_ARTICLES = [
       + 'weight in units each step, so weights of three and one send three units '
       + 'down one branch and one down the other, independently. If the gate does '
       + 'not hold enough to satisfy every output, the ones it reaches first are '
-      + 'served and the remainder stays put until the next step. A weight can be '
+      + 'served and the remainder stays put until the next step. Bag mode puts '
+      + 'round(weight) tickets per output in a bag and draws them without '
+      + 'replacement, refilling when empty: weights of one and three send exactly '
+      + 'one unit in every four down the first branch, at an unpredictable place in '
+      + 'each cycle, like a shuffled loot table with a guarantee. Priority mode '
+      + 'fills the highest-weight output first and overflows to the next when it is '
+      + 'full: inventory first, then the stash, then sell. With a weight formula '
+      + 'such as rare == 1 ? 2 : 0 the order becomes a criterion. Least filled mode '
+      + 'sends each unit to the output whose target holds the least, so targets '
+      + 'level up, as when a catch-up item goes to the player who is behind; '
+      + 'there a weight only switches an output on or off and breaks ties. A weight can be '
       + 'a fixed number or a formula over diagram '
       + 'variables, just like a connection rate. A formula weight is re-evaluated '
       + 'each step, so the split can shift as the run unfolds. Route more flow down '
@@ -722,7 +732,7 @@ const KB_ARTICLES = [
     body: 'A run seed locks the simulation\'s randomness so a run plays out the same '
       + 'way every time. Set it in the Run seed field of the Simulation panel, '
       + 'which shows when nothing is selected. With a seed in place, every stochastic '
-      + 'decision (dice rates, distributions, chance percentages, probabilistic '
+      + 'decision (dice rates, distributions, chance percentages, random and bag '
       + 'gates and random custom variables) draws from a seeded generator, so the '
       + 'same seed reproduces the exact same run, bit for bit. Leave the field blank '
       + 'for fresh randomness on each run. The seed can be any text or number and is '

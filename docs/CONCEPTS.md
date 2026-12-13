@@ -39,7 +39,7 @@ optional **end/goal condition**. Resource‑holding nodes track a `colorMap`
 | **Pool** | Accumulates resources. | `capacity`, `flowMode`, `pullPolicy` |
 | **Source** | Emits resources. Infinite by default; toggle **Limited** for a finite stock that runs dry. | `resourceColor`, `limited`, `produced` |
 | **Drain** | Consumes resources; tallies `drained`. | `flowMode`, `pullPolicy` |
-| **Gate** | Routes incoming resources across outputs by weight. | `gateMode` (`deterministic` / `probabilistic` / `all`) |
+| **Gate** | Routes incoming resources across outputs by weight. | `gateMode` (`deterministic` / `probabilistic` / `bag` / `priority` / `least` / `all`) |
 | **Converter** | Consumes `inputAmount` held resources (or a multi‑colour `inputRecipe`) per conversion, emits an output. | `inputAmount`, `inputRecipe`, `outputColor`, `capacity` |
 | **Register** | Computed value from a formula over variables. | `formula`, `value` |
 | **Delay** | Holds a batch for `delay` steps, then releases it together. | `delay` |
