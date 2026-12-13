@@ -2108,6 +2108,52 @@ test('deterministic diagram gives identical stats across runs', () => {
   assert(!res.nodes.find(x => x.type === NodeType.SOURCE), 'unlimited source not tracked');
 });
 
+test('a batch reports each node\'s spread over time (mean, p10, p50, p90 per sampled step)', () => {
+  const { d, e } = setup();
+  const s = node(d, NodeType.SOURCE);
+  const p = node(d, NodeType.POOL);
+  conn(d, s, p).rate = 3;
+  const res = e.runMonteCarlo(4, 200);
+  const b = res.nodes.find(x => x.id === p.id).bands;
+  assert(b && b.steps.length >= 50 && b.steps.length <= 61, 'about 60 sampled steps: ' + (b && b.steps.length));
+  eq(b.steps[0], 0, 'starts at step 0'); eq(b.steps[b.steps.length - 1], 200, 'ends at the last step');
+  b.steps.forEach((st, i) => { eq(b.p50[i], 3 * st, 'p50 at ' + st); eq(b.mean[i], 3 * st, 'mean at ' + st); });
+
+  // A run that ends early holds its last value for the rest of the band.
+  const { d: d2, e: e2 } = setup();
+  const s2 = node(d2, NodeType.SOURCE), p2 = node(d2, NodeType.POOL);
+  conn(d2, s2, p2).rate = 1;
+  p2.endEnabled = true; p2.endOperator = '>='; p2.endValue = 5;
+  const b2 = e2.runMonteCarlo(3, 20).nodes.find(x => x.id === p2.id).bands;
+  eq(b2.p90[b2.p90.length - 1], 5, 'held at the end value');
+  // Ending between two sampled steps still holds the true end value.
+  const { d: d4, e: e4 } = setup();
+  const s4 = node(d4, NodeType.SOURCE), p4 = node(d4, NodeType.POOL);
+  conn(d4, s4, p4).rate = 1;
+  p4.endEnabled = true; p4.endOperator = '>='; p4.endValue = 5;
+  const n4 = e4.runMonteCarlo(3, 200).nodes.find(x => x.id === p4.id);
+  assert(!n4.bands.steps.includes(5), 'step 5 is not sampled');
+  eq(n4.bands.p50[n4.bands.p50.length - 1], n4.p50, 'band ends on the table value');
+
+  // A random node spreads: p10 <= p50 <= p90 everywhere, and they differ somewhere.
+  const { d: d3, e: e3 } = setup();
+  const s3 = node(d3, NodeType.SOURCE), p3 = node(d3, NodeType.POOL);
+  const c3 = conn(d3, s3, p3); c3.rate = 1; c3.chance = 50;
+  const b3 = e3.runMonteCarlo(200, 50, { seed: 'b' }).nodes.find(x => x.id === p3.id).bands;
+  assert(b3.p10.every((v, i) => v <= b3.p50[i] && b3.p50[i] <= b3.p90[i]), 'ordered');
+  assert(b3.p90[b3.p90.length - 1] > b3.p10[b3.p10.length - 1], 'spread at the end');
+});
+
+test('bands are left out when a batch would hold too many values', () => {
+  const { d, e } = setup();
+  const s = node(d, NodeType.SOURCE);
+  for (let i = 0; i < 40; i++) conn(d, s, node(d, NodeType.POOL)).rate = 1;
+  const res = e.runMonteCarlo(50, 2);
+  assert(res.nodes[0].bands && res.nodes[0].bands.steps.length === 3, 'short runs keep every step');
+  const big = e.runMonteCarlo(50, 400, { bandBudget: 1e4 });
+  eq(big.nodes[0].bands, undefined, 'over budget: no bands');
+});
+
 test('random diagram yields a spread around the expected mean', () => {
   const { d, e } = setup();
   const s = node(d, NodeType.SOURCE);

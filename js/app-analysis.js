@@ -201,15 +201,62 @@ class AppAnalysis {
           + ['min', 'p10', 'p50', 'p90', 'max'].map(k => `<td>${fmtStat(n[k])}</td>`).join('') + '</tr>';
       }
       html += '</tbody></table></div>';
+      // Spread over time: one node's p10 to p90 band, median and mean at each
+      // sampled step. Left out when every run is identical (nothing spreads)
+      // or the batch was too big to record bands.
+      const banded = noSpread ? [] : res.nodes.filter(n => n.bands);
+      if (banded.length) {
+        const first = banded.find(n => n.p90 > n.p10) || banded[0];
+        html += '<div class="mc-bands"><div class="mc-bands-head"><b>Spread over time</b>'
+          + '<label>Node <select id="mc-bands-node">'
+          + banded.map(n => `<option value="${this._esc(n.id)}"${n === first ? ' selected' : ''}>${this._esc(n.label || n.type)}</option>`).join('')
+          + '</select></label></div><div id="mc-bands-chart"></div>'
+          + '<p class="mc-bands-key"><span class="mc-key-band"></span>middle 80% of runs (p10 to p90)'
+          + '<span class="mc-key-median"></span>median<span class="mc-key-mean"></span>mean</p></div>';
+      }
       html += '<p class="mc-actions"><button class="btn" id="mc-export-raw">'
         + '<i class="fa-solid fa-download" aria-hidden="true"></i> Export raw results (CSV)</button></p>';
       out.innerHTML = html;
       document.getElementById('mc-export-raw')
         .addEventListener('click', () => this._exportMCRaw());
+      const bandSel = document.getElementById('mc-bands-node');
+      if (bandSel) {
+        const draw = () => this._drawBands(document.getElementById('mc-bands-chart'), res.nodes.find(n => n.id === bandSel.value));
+        bandSel.addEventListener('change', draw);
+        draw();
+      }
     } finally {
       this._mcBusy = false;
       this._mcSetRunning(false);
     }
+  }
+
+  // A fan chart of one node's batch bands: the p10 to p90 band, the median
+  // and a dashed mean, against the sampled steps.
+  _drawBands(el, n) {
+    if (!el || !n || !n.bands) return;
+    const b = n.bands, W = 520, H = 160, L = 44, R = 8, T = 8, B = 20;
+    const lo = Math.min(...b.p10, ...b.mean), hi = Math.max(...b.p90, ...b.mean);
+    const span = hi - lo || 1, last = b.steps[b.steps.length - 1] || 1;
+    const x = st => L + (st / last) * (W - L - R);
+    const y = v => T + (1 - (v - lo) / span) * (H - T - B);
+    const line = arr => arr.map((v, k) => `${k ? 'L' : 'M'}${x(b.steps[k]).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+    const area = line(b.p90) + ' ' + b.p10.map((v, k) => [k, v]).reverse()
+      .map(([k, v]) => `L${x(b.steps[k]).toFixed(1)},${y(v).toFixed(1)}`).join(' ') + ' Z';
+    const k = b.steps.length - 1;
+    const label = `${n.label || n.type}: at step ${last} the middle 80% of runs lie between `
+      + `${fmtStat(b.p10[k])} and ${fmtStat(b.p90[k])}, median ${fmtStat(b.p50[k])}.`;
+    el.innerHTML = `<svg class="mc-bands-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${this._esc(label)}">`
+      + `<title>${this._esc(label)}</title>`
+      + `<line class="mc-band-axis" x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}"/>`
+      + `<path class="mc-band-area" d="${area}"/>`
+      + `<path class="mc-band-mean" d="${line(b.mean)}"/>`
+      + `<path class="mc-band-median" d="${line(b.p50)}"/>`
+      + `<text class="mc-band-tick" x="${L - 6}" y="${T + 8}" text-anchor="end">${fmtStat(hi)}</text>`
+      + `<text class="mc-band-tick" x="${L - 6}" y="${H - B}" text-anchor="end">${fmtStat(lo)}</text>`
+      + `<text class="mc-band-tick" x="${L}" y="${H - 5}">step 0</text>`
+      + `<text class="mc-band-tick" x="${W - R}" y="${H - 5}" text-anchor="end">${last}</text>`
+      + '</svg>';
   }
 
   // One row per run, one column per tracked node's final value — ready for
