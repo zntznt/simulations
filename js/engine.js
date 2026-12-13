@@ -9,9 +9,6 @@ function roundUnits(x) {
   return x < 0 ? -n : n;
 }
 
-// The interval of a batch mean at z standard errors: Wilson when every value
-// is 0 or 1 (a share of runs; mean ± z·sd collapses to nothing at 0 hits),
-// else mean ± z·sd/√n. Used by the batch table (95%) and 'on average' (99.9%).
 // A batch statistic for display: 4 significant figures, so a 0.4% rate shows
 // as 0.004 instead of 0, and whole numbers once they are that large.
 function fmtStat(v) {
@@ -28,6 +25,9 @@ function goalSummary(res) {
     + ` Among those that reached it: mean step ${fmtStat(e.mean)}, min ${e.min}, max ${e.max}.`;
 }
 
+// The interval of a batch mean at z standard errors: Wilson when every value
+// is 0 or 1 (a share of runs; mean ± z·sd collapses to nothing at 0 hits),
+// else mean ± z·sd/√n. Used by the batch table (95%) and 'on average' (99.9%).
 function meanInterval(xs, z) {
   const n = xs.length;
   const mean = xs.reduce((t, v) => t + v, 0) / n;

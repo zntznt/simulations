@@ -24,7 +24,9 @@ meta) also ship as ready-to-load templates in the app's Library.
   `step < 1 ? start : prev(x, start) + ...`.
 - **Time to an event** is a `goal` plus `on average: step = V`. Size
   `--steps` well past the event: a run that never reaches its goal ends at
-  `--steps` and pulls the mean down.
+  `--steps` and pulls the mean down. The batch summary's median ("Half of
+  all runs reach it by step N") counts those runs too, so it holds still
+  whatever `--steps` is, as long as more than half of the runs reach the goal.
 - **Rare events need many runs.** A check that passes with too few runs to
   tell says so and suggests a run count. The batch table's "95% interval"
   column shows how sure each mean is.

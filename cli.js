@@ -335,14 +335,21 @@ if (opts.sweep) {
   const rows = values.map(v => ({ v: Number(v.toPrecision(12)), res: engine.runMonteCarlo(opts.runs, opts.steps,
     { seed, baseJSON: { ...json, params: { ...json.params, [name]: v } } }) }));
   const nodes = rows[0].res.nodes;
+  // Median goal step over all runs, when any value's runs reached the goal.
+  const goal = rows.some(r => r.res.endStep);
+  const goalP50 = res => (res.endBy ? res.endBy.p50 : null);
   if (opts.csv) {
-    const header = [csvCell(name), ...nodes.flatMap(n => ['mean', 'lo', 'hi'].map(k => csvCell(`${n.label || n.type}_${k}`)))];
+    const header = [csvCell(name), ...nodes.flatMap(n => ['mean', 'lo', 'hi'].map(k => csvCell(`${n.label || n.type}_${k}`))),
+      ...(goal ? ['goal_p50'] : [])];
     process.stdout.write(header.join(',') + '\n');
-    for (const { v, res } of rows) process.stdout.write([v, ...res.nodes.flatMap(n => [n.mean, n.lo, n.hi])].join(',') + '\n');
+    for (const { v, res } of rows) {
+      process.stdout.write([v, ...res.nodes.flatMap(n => [n.mean, n.lo, n.hi]), ...(goal ? [goalP50(res) ?? ''] : [])].join(',') + '\n');
+    }
   } else {
     process.stdout.write(`${opts.runs} runs x ${opts.steps} steps per value (seed ${seed}); mean and 95% interval\n\n`);
-    const table = [[name, ...nodes.map(n => n.label || n.type)],
-      ...rows.map(({ v, res }) => [String(v), ...res.nodes.map(n => `${fmtStat(n.mean)} (${fmtStat(n.lo)}..${fmtStat(n.hi)})`)])];
+    const table = [[name, ...nodes.map(n => n.label || n.type), ...(goal ? ['goal median'] : [])],
+      ...rows.map(({ v, res }) => [String(v), ...res.nodes.map(n => `${fmtStat(n.mean)} (${fmtStat(n.lo)}..${fmtStat(n.hi)})`),
+        ...(goal ? [goalP50(res) != null ? String(goalP50(res)) : `>${res.maxSteps}`] : [])])];
     const w = table[0].map((_, c) => Math.max(...table.map(r => r[c].length)));
     process.stdout.write(table.map(r => r.map((x, c) => c ? x.padStart(w[c] + 2) : x.padEnd(w[c])).join('')).join('\n') + '\n');
   }

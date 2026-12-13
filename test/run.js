@@ -5456,6 +5456,22 @@ test("cli --sweep runs a batch per value with one seed and prints means", () => 
   assert(/--sweep/.test(cli('--sweep', 'p=0:1').stderr), 'a malformed range is refused');
 });
 
+test("cli --sweep adds the median goal step when the model has a goal", () => {
+  const { spawnSync } = require('child_process');
+  const os = require('os');
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sweep-goal-')), 'm.econ');
+  fs.writeFileSync(f, 'param p = 0.5\nregister got = "step >= 1 and random() < p ? 1 : 0" goal >= 1\n');
+  const cli = (...a) => spawnSync(process.execPath, [path.join(__dirname, '..', 'cli.js'), f, ...a], { encoding: 'utf8' });
+  const csv = cli('--sweep', 'p=0:1:2', '--runs', '50', '--steps', '20', '--csv', '--seed', 's');
+  eq(csv.status, 0, csv.stderr);
+  const lines = csv.stdout.trim().split('\n');
+  eq(lines[0], 'p,got_mean,got_lo,got_hi,goal_p50', 'goal column in the header');
+  eq(lines[1].split(',').pop(), '', 'p = 0 never reaches it');
+  eq(lines[2].split(',').pop(), '1', 'p = 1 reaches it at step 1');
+  const txt = cli('--sweep', 'p=0:1:2', '--runs', '50', '--steps', '20', '--seed', 's').stdout;
+  assert(/goal median/.test(txt) && /\s>20\s*$/m.test(txt), `text table shows the goal median (${txt})`);
+});
+
 test("cli --bands prints each node's spread across runs at every step", () => {
   const { spawnSync } = require('child_process');
   const os = require('os');
