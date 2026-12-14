@@ -2241,6 +2241,35 @@ test('delta modifier mirrors the source\'s change, not its value', () => {
   eq(b.resources, 6, 'B tracked A\'s change 1:1');
 });
 
+test('a delta modifier switched off by its formula does not bank the change for later', () => {
+  // The snapshot only moved on steps it applied, so the first step after a
+  // factor of 0 applied every change since: a level jumped from 0 to 6.
+  const { d, e } = setup();
+  const s = node(d, NodeType.SOURCE), xp = node(d, NodeType.POOL);
+  conn(d, s, xp).rate = 1;
+  const lvl = node(d, NodeType.POOL);
+  const m = conn(d, xp, lvl, ConnectionType.STATE);
+  m.modifier = true; m.modMode = 'delta'; m.modFormula = 'step > 5 ? 1 : 0';
+  steps(e, 7);
+  eq(lvl.resources, 2, 'only the changes while on (steps 6 and 7)');
+});
+
+test('a register keeps updating after the diagram is reloaded, as undo and checkpoints do', () => {
+  // The evaluation order was cached with the node objects themselves; a reload
+  // made new nodes with the same ids, so the stale ones kept being evaluated.
+  const { d, e } = setup();
+  const s = node(d, NodeType.SOURCE), p = node(d, NodeType.POOL); p.label = 'gold';
+  conn(d, s, p).rate = 1;
+  const r = node(d, NodeType.REGISTER); r.label = 'Score'; r.formula = 'gold * 10';
+  conn(d, p, r, ConnectionType.STATE).variableName = 'gold';
+  steps(e, 3);
+  d.loadJSON(JSON.parse(JSON.stringify(d.toJSON())));
+  e.doStep();
+  const live = [...d.nodes.values()].find(n => n.label === 'Score');
+  const gold = [...d.nodes.values()].find(n => n.label === 'gold');
+  eq(live.value, gold.resources * 10, 'the live register follows gold');
+});
+
 test('delta modifier scales the change and sees decreases', () => {
   const { d, e } = setup();
   // A drains by 1/step; B (×-1 of the change) should GROW by 1/step.
