@@ -975,6 +975,23 @@ test('traders paying from one short pool take turns', () => {
   assert(ts[0].trades > 0 && Math.abs(ts[0].trades - ts[1].trades) <= 1, `T1 ${ts[0].trades} T2 ${ts[1].trades}`);
 });
 
+for (const type of ['GATE', 'CONVERTER']) {
+  test(`${type.toLowerCase()}s feeding one full target take turns with its room`, () => {
+    // Gates and converters claim room as they fire, so the first one stored got it all.
+    const { d, e } = setup();
+    const t = node(d, NodeType.POOL); t.capacity = 1;
+    const ns = [0, 1].map(() => {
+      const s = node(d, NodeType.SOURCE), n = node(d, NodeType[type]);
+      conn(d, s, n).rate = 1; conn(d, n, t).rate = 1;
+      return n;
+    });
+    conn(d, t, node(d, NodeType.DRAIN)).rate = 1;
+    steps(e, 100);
+    const [a, b] = ns.map(n => n.resources);
+    assert(Math.abs(a - b) <= 2, `backlogs ${a} ${b}`);
+  });
+}
+
 test('a queue with several outputs takes turns releasing to them', () => {
   const { d, e } = setup();
   const s = node(d, NodeType.SOURCE), q = node(d, NodeType.QUEUE);
