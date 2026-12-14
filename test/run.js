@@ -928,6 +928,39 @@ test('pools pushing into a full target take turns with its room', () => {
   assert(Math.abs(p1.resources - p2.resources) <= 1, `backlogs P1 ${p1.resources} P2 ${p2.resources}`);
 });
 
+test('delays releasing into one full target take turns with its room', () => {
+  // Delays released in storage order, so the first one always got the room.
+  const { d, e } = setup();
+  const s1 = node(d, NodeType.SOURCE), s2 = node(d, NodeType.SOURCE);
+  const d1 = node(d, NodeType.DELAY), d2 = node(d, NodeType.DELAY);
+  const t = node(d, NodeType.POOL); t.capacity = 1;
+  conn(d, s1, d1).rate = 1; conn(d, s2, d2).rate = 1;
+  conn(d, d1, t).rate = 1; conn(d, d2, t).rate = 1;
+  conn(d, t, node(d, NodeType.DRAIN)).rate = 1;
+  steps(e, 100);
+  assert(Math.abs(d1.resources - d2.resources) <= 2, `backlogs D1 ${d1.resources} D2 ${d2.resources}`);
+});
+
+test('sharing room among delays draws no extra random numbers', () => {
+  // The pre-pass evaluates release rates; a random rate must not be drawn twice.
+  const run = skip => {
+    const d = new Diagram(); d.seed = 'delay-rng';
+    const s = node(d, NodeType.SOURCE), p = node(d, NodeType.POOL);
+    for (let k = 0; k < 2; k++) {
+      const dl = node(d, NodeType.DELAY);
+      conn(d, s, dl).rate = 3;
+      const c = conn(d, dl, p); c.rateMode = RateMode.FORMULA; c.formula = 'randomInt(1,5)';
+      conn(d, dl, node(d, NodeType.POOL)).rate = 1;
+    }
+    const e = new SimEngine(d);
+    if (skip) e._delayBudgets = () => ({ budget: new Map(), rates: new Map() });
+    e.reset(); for (let i = 0; i < 30; i++) e.doStep();
+    SimRandom.seed(null);
+    return [...d.nodes.values()].map(n => n.resources).join(',');
+  };
+  eq(run(false), run(true), 'same trace with and without the pre-pass');
+});
+
 test('a queue with several outputs takes turns releasing to them', () => {
   const { d, e } = setup();
   const s = node(d, NodeType.SOURCE), q = node(d, NodeType.QUEUE);

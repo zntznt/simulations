@@ -197,7 +197,8 @@ From `SimEngine._tick()`:
    pushed into the same target, capacity is fair‑allocated among them before delays
    and queues claim any remaining room.
 6. **Advance delays and queues.** Matured delay batches and finished queue units are
-   released (respecting target capacity).
+   released (respecting target capacity). Delays that release into the same full
+   target split its room fairly, with a leftover unit taking turns.
 7. **Commit atomically** (`_applyCtx`). All accumulated movements apply at once.
 8. **Apply modifiers**, then **refresh variables** and **evaluate registers**.
 
@@ -371,8 +372,9 @@ the diagram seed regardless.
   claim target capacity in the order they fire, ahead of the fair‑allocated pool and
   source pushes. When two of them compete for the same
   capacity‑limited target, the earlier‑stored node fills it first. The same holds
-  for two traders drawing on one short pool, and for delays releasing into one full
-  target: the earlier‑stored one is served first. A trigger cascade sees a pool
+  for two traders drawing on one short pool. Delays releasing into one full target
+  split its room fairly, but they release before queues, so a queue feeding the same
+  target gets what is left. A trigger cascade sees a pool
   that several pull nodes share before the split, not after.
 - **Capacity‑blocked shares aren't re‑routed mid‑tick** when two connections target
   the *same* full node (rare); the resources stay in the source and retry next step
