@@ -1597,6 +1597,7 @@ class SimEngine {
 
   _advanceDelays(ctx) {
     const d = this.diagram;
+    const { budget, rates: dryRates } = this._delayBudgets(ctx);
     for (const n of d.nodes.values()) {
       if (n.type !== NodeType.DELAY) continue;
       const outs = d.outgoing(n.id).filter(c => c.type === ConnectionType.RESOURCE);
@@ -1609,13 +1610,16 @@ class SimEngine {
 
         // Release the matured amount split across all outputs by their rate
         // (treated as a weight), so a second output isn't starved by the first.
-        const rates = outs.map(c => Math.max(0, this._connRate(c)));
+        // Rates from the pre-pass when it ran, so a random rate is drawn once.
+        const rates = dryRates.get(item) || outs.map(c => Math.max(0, this._connRate(c)));
         // No positive rate: an even split, as before.
         const split = this._carriedShares(n.id, item.amount, rates.some(r => r > 0) ? rates : rates.map(() => 1), outs);
         const shares = split.shares, taken = outs.map(() => 0);
         let leftover = 0;
         outs.forEach((c, i) => {
-          const accept = this._acceptable(c.targetId, shares[i], ctx);
+          const bk = n.id + '>' + c.targetId;
+          let accept = this._acceptable(c.targetId, shares[i], ctx);
+          if (budget.has(bk)) { accept = Math.min(accept, budget.get(bk)); budget.set(bk, budget.get(bk) - Math.max(0, accept)); }
           if (accept > 0) {
             this._give(c.targetId, item.color, accept, c.id, ctx);
             this._reserve(c.targetId, accept, ctx);
@@ -1631,6 +1635,49 @@ class SimEngine {
       n._queue = still;
       for (const k of Object.keys(n.colorMap)) if (n.colorMap[k] <= 0) delete n.colorMap[k];
     }
+  }
+
+  // When several delays release into one target that cannot take it all, split
+  // its room fairly among them (the leftover unit takes turns). Releasing one
+  // delay at a time gave the first one stored all of it, step after step.
+  // Returns budget: "delayId>targetId" -> units that delay may release there
+  // this step (pairs without contention are absent, limited by room alone), and
+  // rates: matured item -> the output rates evaluated for it here.
+  _delayBudgets(ctx) {
+    const d = this.diagram, budget = new Map(), rates = new Map();
+    const delays = [...d.nodes.values()].filter(n => n.type === NodeType.DELAY && (n._queue || []).length);
+    if (delays.length < 2) return { budget, rates };
+    // Dry run of what each delay would release, assuming every share is taken.
+    // The split carry is restored afterwards.
+    const saved = this._splitCredit ? new Map([...this._splitCredit].map(([k, v]) => [k, v.slice()])) : null;
+    const wants = new Map(); // targetId -> Map(delayId -> units)
+    for (const n of delays) {
+      const outs = d.outgoing(n.id).filter(c => c.type === ConnectionType.RESOURCE);
+      if (!outs.length) continue;
+      for (const item of n._queue) {
+        if (item.stepsLeft > 1) continue;
+        const r = outs.map(c => Math.max(0, this._connRate(c)));
+        rates.set(item, r);
+        const split = this._carriedShares(n.id, item.amount, r.some(x => x > 0) ? r : r.map(() => 1), outs);
+        split.settle(split.shares);
+        outs.forEach((c, i) => {
+          if (split.shares[i] <= 0) return;
+          if (!wants.has(c.targetId)) wants.set(c.targetId, new Map());
+          const m = wants.get(c.targetId);
+          m.set(n.id, (m.get(n.id) || 0) + split.shares[i]);
+        });
+      }
+    }
+    this._splitCredit = saved;
+    for (const [tgtId, m] of wants) {
+      if (m.size < 2) continue;
+      const ids = [...m.keys()], want = ids.map(id => m.get(id));
+      const room = this._acceptable(tgtId, Infinity, ctx);
+      if (room >= want.reduce((a, b) => a + b, 0)) continue;
+      const alloc = this._fairAllocate(room, want, 'd>' + tgtId + '|' + ids.join(','));
+      ids.forEach((id, i) => budget.set(id + '>' + tgtId, alloc[i]));
+    }
+    return { budget, rates };
   }
 
   // Queue: a FIFO with one or more parallel servers. Up to `servers` units are
