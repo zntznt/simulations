@@ -165,7 +165,8 @@ class AssertionChecker {
 // Judges every 'on average' check over a batch. perRun[r] is the finish() list
 // of run r. The exact value passes when it lies inside the 99.9% interval of
 // the batch mean: Wilson when every run gave 0 or 1 (a share of runs), else
-// mean +/- z*sd/sqrt(n). Expect about 1 false alarm in 1000 correct checks.
+// mean +/- t*sd/sqrt(n) (Student t). Expect about 1 false alarm in 1000 correct
+// checks once the batch mean is close to normal; skewed values need more runs.
 const AVERAGE_Z = 3.2905267;
 function summarizeAverages(parsed, perRun) {
   const out = [];
@@ -174,7 +175,10 @@ function summarizeAverages(parsed, perRun) {
     const xs = perRun.map(res => res && res[i] && res[i].value).filter(v => typeof v === 'number' && isFinite(v));
     const n = xs.length;
     if (!n) { out.push({ src: a.src, target: a.target, n, pass: false, detail: 'no run produced a value' }); return; }
-    const { mean, lo, hi, wilson } = meanInterval(xs, AVERAGE_Z);
+    const { mean, sd, lo, hi, wilson } = meanInterval(xs, AVERAGE_Z);
+    // Every run gave the same value, so the batch cannot measure any spread: a
+    // truly constant value fails correctly, but so does a rare outcome no run hit.
+    const same = n > 1 && sd === 0;
     // A tiny tolerance keeps a constant expression equal to its value.
     const eps = 1e-9 * Math.max(1, Math.abs(a.target));
     const pass = a.target >= lo - eps && a.target <= hi + eps;
@@ -187,7 +191,8 @@ function summarizeAverages(parsed, perRun) {
     const suggestRuns = weak ? Number(Math.ceil(n * (half / want) ** 2).toPrecision(2)) : undefined;
     out.push({ src: a.src, target: a.target, n, mean: r(mean), lo: r(lo), hi: r(hi), wilson, pass, weak, suggestRuns,
       detail: `mean ${r(mean)}, 99.9% interval [${r(lo)}, ${r(hi)}] over ${n} runs`
-        + (weak ? `; too few runs to tell, about ${suggestRuns} would narrow it to ±25%` : '') });
+        + (weak ? `; too few runs to tell, about ${suggestRuns} would narrow it to ±25%` : '')
+        + (same && !pass ? `; every run gave ${r(mean)}, so if the value comes from a rare outcome, more runs may show it` : '') });
   });
   return out;
 }

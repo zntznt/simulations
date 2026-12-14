@@ -2565,6 +2565,19 @@ test('medians and percentiles use one convention everywhere', () => {
   eq(e._stats([0, 100]).p50, 0, 'median of two is the lower');
 });
 
+test('a batch mean interval uses the t distribution, so small batches are not overconfident', () => {
+  // mean +/- z*sd/sqrt(n) at 3 runs flagged about 1 in 9 correct checks instead of 1 in 1000.
+  const { e } = setup();
+  const st = e._stats([1, 2, 6]);
+  // mean 3, sd sqrt(7), t(0.975, 2) = 4.303
+  assert(Math.abs(st.lo - (3 - 4.3027 * Math.sqrt(7) / Math.sqrt(3))) < 1e-3, `lo ${st.lo}`);
+  const [avg] = summarizeAverages([parseAssertion('on average: x = 3')], [[{ value: 1 }], [{ value: 2 }], [{ value: 6 }]]);
+  assert(Math.abs(avg.hi - (3 + 31.599 * Math.sqrt(7) / Math.sqrt(3))) < 0.01, `99.9% hi ${avg.hi}`);
+  // Every run the same: the check fails but says why it may be a rare outcome.
+  const [same] = summarizeAverages([parseAssertion('on average: x = 0.5')], Array.from({ length: 100 }, () => [{ value: 0 }]));
+  assert(!same.pass && /every run gave 0/.test(same.detail), same.detail);
+});
+
 test('a share interval is exactly 0 or 1 at the edges, not float noise', () => {
   const { e } = setup();
   const none = e._stats(new Array(200).fill(0)), all = e._stats(new Array(200).fill(1));
@@ -5678,7 +5691,7 @@ test("batch stats keep full precision and give a 95% interval and spread", () =>
   assert(none.lo === 0 && none.hi > 0.02, `no hits still leaves room above 0 (${none.hi})`);
   const s = e._stats([1, 2, 3, 4]);
   assert(Math.abs(s.sd - 1.2909944) < 1e-6, `sample sd (${s.sd})`);
-  assert(s.lo < 2.5 && s.hi > 2.5 && Math.abs((s.hi - s.lo) / 2 - 1.96 * s.sd / 2) < 1e-4, "mean ± 1.96·sd/√n");
+  assert(s.lo < 2.5 && s.hi > 2.5 && Math.abs((s.hi - s.lo) / 2 - 3.1824 * s.sd / 2) < 1e-3, "mean ± t(3)·sd/√n");
 });
 
 test("a passing average check warns when the batch is too small to tell", () => {
