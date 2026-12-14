@@ -961,6 +961,20 @@ test('sharing room among delays draws no extra random numbers', () => {
   eq(run(false), run(true), 'same trace with and without the pre-pass');
 });
 
+test('traders paying from one short pool take turns', () => {
+  // Traders paid during the fire phase, so the first one stored always traded.
+  const { d, e } = setup();
+  const s = node(d, NodeType.SOURCE), a = node(d, NodeType.POOL);
+  conn(d, s, a).rate = 1;
+  const ts = [0, 1].map(() => {
+    const t = node(d, NodeType.TRADER), b = node(d, NodeType.POOL); b.setCount(1000);
+    conn(d, a, t).rate = 1; conn(d, t, b).rate = 0;
+    return t;
+  });
+  steps(e, 100);
+  assert(ts[0].trades > 0 && Math.abs(ts[0].trades - ts[1].trades) <= 1, `T1 ${ts[0].trades} T2 ${ts[1].trades}`);
+});
+
 test('a queue with several outputs takes turns releasing to them', () => {
   const { d, e } = setup();
   const s = node(d, NodeType.SOURCE), q = node(d, NodeType.QUEUE);
@@ -6030,7 +6044,7 @@ test('seeded template traces are bit-identical to the recorded baseline', () => 
   const want = {
     _demoF2P: '30f091d89ccbb135', _demoCiv: '9507e333e40e2858', _demoFactory: 'bbf2867be0bccc9c',
     _demoBusinessCycle: '577e69f5d2e9b3d7', _demoFoodWeb: '8383d7070a7072a6',
-    _demoAuction: '96989aad4ed934f3', _demoQueue: 'f4599a9e3cf35a8a',
+    _demoAuction: '887195a207e7fb56', _demoQueue: 'f4599a9e3cf35a8a',
   };
   for (const [name, digest] of Object.entries(want)) {
     const d = buildDemo(name);
