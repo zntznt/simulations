@@ -2682,6 +2682,61 @@ test('pull respects the pulling node capacity', () => {
   eq(a.resources, 96, 'only the accepted amount left the provider');
 });
 
+test('pull nodes sharing a short pool split it evenly', () => {
+  // The first puller to fire took the whole stock, so creation order decided.
+  const { d, e } = setup();
+  const a = node(d, NodeType.POOL); a.setCount(6);
+  const b = node(d, NodeType.POOL); b.flowMode = 'pull';
+  const c = node(d, NodeType.POOL); c.flowMode = 'pull';
+  conn(d, a, b).rate = 5; conn(d, a, c).rate = 5;
+  steps(e, 1);
+  eq(b.resources, 3, 'B gets half'); eq(c.resources, 3, 'C gets half');
+});
+
+test('pull nodes sharing a pool fed one unit a step take turns', () => {
+  const { d, e } = setup();
+  const s = node(d, NodeType.SOURCE), p = node(d, NodeType.POOL);
+  const a = node(d, NodeType.DRAIN); a.flowMode = 'pull';
+  const b = node(d, NodeType.DRAIN); b.flowMode = 'pull';
+  conn(d, s, p).rate = 1; conn(d, p, a).rate = 1; conn(d, p, b).rate = 1;
+  steps(e, 100);
+  assert(a.drained > 0 && Math.abs(a.drained - b.drained) <= 1, `A ${a.drained} B ${b.drained}`);
+});
+
+test('pull-all nodes sharing a short pool: the one that cannot be filled takes nothing', () => {
+  const { d, e } = setup();
+  const a = node(d, NodeType.POOL); a.setCount(4);
+  const b = node(d, NodeType.POOL); b.flowMode = 'pull'; b.pullPolicy = 'all';
+  const c = node(d, NodeType.POOL); c.flowMode = 'pull';
+  conn(d, a, b).rate = 3; conn(d, a, c).rate = 3;
+  steps(e, 1);
+  // A fair split is 2 and 2. B needs all 3 or nothing, so it backs out and C
+  // gets its full rate.
+  eq(b.resources, 0, 'B all-or-nothing'); eq(c.resources, 3, 'C gets its rate'); eq(a.resources, 1, 'stock kept');
+});
+
+test('pull-all stays all-or-nothing when only one of its providers is shared', () => {
+  const { d, e } = setup();
+  const own = node(d, NodeType.POOL); own.setCount(10);
+  const shared = node(d, NodeType.POOL); shared.setCount(4);
+  const b = node(d, NodeType.POOL); b.flowMode = 'pull'; b.pullPolicy = 'all';
+  const c = node(d, NodeType.POOL); c.flowMode = 'pull';
+  conn(d, own, b).rate = 2; conn(d, shared, b).rate = 3; conn(d, shared, c).rate = 3;
+  steps(e, 1);
+  eq(b.resources, 0, 'B backs out of both'); eq(own.resources, 10, 'its own provider is untouched');
+});
+
+test('pull-all backing out of a shared pool also skips its infinite source', () => {
+  const { d, e } = setup();
+  const src = node(d, NodeType.SOURCE);
+  const shared = node(d, NodeType.POOL); shared.setCount(4);
+  const b = node(d, NodeType.POOL); b.flowMode = 'pull'; b.pullPolicy = 'all';
+  const c = node(d, NodeType.POOL); c.flowMode = 'pull';
+  conn(d, src, b).rate = 2; conn(d, shared, b).rate = 3; conn(d, shared, c).rate = 3;
+  steps(e, 1);
+  eq(b.resources, 0, 'B takes nothing'); eq(src.produced, 0, 'the source produced nothing');
+});
+
 // ── P2: reverse triggers ─────────────────────────────────────────────────────
 console.log('\nReverse triggers');
 

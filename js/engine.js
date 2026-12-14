@@ -447,6 +447,7 @@ class SimEngine {
     const ctx = this._makeCtx();
     const fired = [];
     this._runFireQueue([{ node, forced: true }], ctx, fired);
+    this._applyPullClaims(ctx);
     this._applyPushProposals(ctx);
     this._applyCtx(ctx);
     // Between-step flows still belong to a span: the next recorded history
@@ -472,6 +473,7 @@ class SimEngine {
       reserved: new Map(),     // nodeId → capacity reserved this step
       transfers: [],           // [{connId, color, amount}] for animation
       pushProposals: [],       // [{srcNode, srcId, tgtId, connId, colorFilter, want, ...}]
+      pullClaims: [],          // [{node, conn, src, want, all}] on finite providers
     };
   }
 
@@ -538,6 +540,7 @@ class SimEngine {
 
     // Resolve cross-node push contention: fair-allocate capacity across
     // competing source nodes BEFORE delays/queues claim remaining room.
+    this._applyPullClaims(ctx);
     this._applyPushProposals(ctx);
 
     // Advance delay queues and queue nodes (releases respect target capacity).
@@ -902,6 +905,10 @@ class SimEngine {
       if (this._acceptable(node.id, totalWant, ctx) < totalWant) return false;
     }
 
+    const shared = src => d.outgoing(src.id).filter(c => c.type === ConnectionType.RESOURCE && this._targetDriven(c)).length > 1;
+    // All-or-nothing over several providers: if any is shared, all are claimed,
+    // so backing out of the shared one also undoes the rest.
+    const deferAll = node.pullPolicy === 'all' && reqs.some(r => !(r.src.type === NodeType.SOURCE && !r.src.limited) && shared(r.src));
     let moved = false;
     for (const { conn, src, want } of reqs) {
       const amt = this._acceptable(node.id, want, ctx); // capped by this node's room
@@ -909,22 +916,86 @@ class SimEngine {
       if (src.type === NodeType.SOURCE && !src.limited) {
         const color = src.resourceColor || DEFAULT_COLOR;
         if (conn.colorFilter && color !== conn.colorFilter) continue;
-        src.produced += amt;
-        this._give(node.id, color, amt, conn.id, ctx);
         this._reserve(node.id, amt, ctx);
         moved = true;
+        if (deferAll) { ctx.pullClaims.push({ node, conn, src, want: amt, all: true, inf: color }); continue; }
+        src.produced += amt;
+        this._give(node.id, color, amt, conn.id, ctx);
       } else {
-        const taken = src.takeResources(amt, conn.colorFilter || null);
-        let total = 0;
-        for (const { amount, color } of taken) { this._give(node.id, color, amount, conn.id, ctx); total += amount; }
-        if (total > 0) {
-          if (src.type === NodeType.SOURCE) src.produced += total; // limited source
-          this._reserve(node.id, total, ctx);
-          moved = true;
+        // A provider only this connection pulls from is taken now, so a
+        // trigger cascade sees the pool after the pull.
+        if (!deferAll && !shared(src)) {
+          let total = 0;
+          for (const { amount, color } of src.takeResources(amt, conn.colorFilter || null)) { this._give(node.id, color, amount, conn.id, ctx); total += amount; }
+          if (total > 0) {
+            if (src.type === NodeType.SOURCE) src.produced += total; // limited source
+            this._reserve(node.id, total, ctx);
+            moved = true;
+          }
+          continue;
         }
+        // A shared provider gets only a claim: _applyPullClaims splits it
+        // fairly once every node has fired (taking it here let the first puller
+        // to fire drain it). A cascade then sees its stock before the split.
+        src.reconcile();
+        const has = conn.colorFilter ? (src.colorMap[conn.colorFilter] || 0) : src.resources;
+        if (has <= 0) continue;
+        this._reserve(node.id, amt, ctx);
+        ctx.pullClaims.push({ node, conn, src, want: amt, all: node.pullPolicy === 'all' });
+        moved = true;
       }
     }
     return moved;
+  }
+
+  // Split every finite provider among the pull claims on it, max-min fair with
+  // the remainder taking turns. A pull-all node whose claims are not all met in
+  // full backs out (its share goes back to the others) and the split is redone.
+  // Runs before pushes, so pulling keeps its priority over a provider's own
+  // outputs, as when pulls were taken during the fire phase.
+  _applyPullClaims(ctx) {
+    const claims = ctx.pullClaims;
+    if (!claims.length) return;
+    const bySrc = new Map();
+    for (const c of claims) {
+      if (c.inf) continue; // an infinite source, claimed only for a pull-all
+      if (!bySrc.has(c.src.id)) bySrc.set(c.src.id, []);
+      bySrc.get(c.src.id).push(c);
+    }
+    const out = new Set();
+    let grant;
+    for (let pass = 0; pass <= claims.length; pass++) {
+      grant = new Map();
+      for (const [srcId, group] of bySrc) {
+        const src = group[0].src;
+        const filters = new Set(group.map(c => c.conn.colorFilter || null));
+        // ponytail: mixed colour filters on one provider share its whole stock;
+        // a filtered claim may then take less than its share.
+        const f = filters.size === 1 ? [...filters][0] : null;
+        const avail = f ? (src.colorMap[f] || 0) : src.resources;
+        const wants = group.map(c => (out.has(c.node.id) ? 0 : c.want));
+        const alloc = this._fairAllocate(avail, wants, 'pull|' + srcId + '|' + group.map(c => c.conn.id).join(','));
+        group.forEach((c, i) => grant.set(c, alloc[i]));
+      }
+      const short = claims.filter(c => c.all && !out.has(c.node.id) && grant.get(c) < c.want);
+      if (!short.length) break;
+      for (const c of short) out.add(c.node.id);
+    }
+    for (const c of claims) {
+      const amt = c.inf ? (out.has(c.node.id) ? 0 : c.want) : (grant.get(c) || 0);
+      let total = 0;
+      if (c.inf) {
+        if (amt > 0) { c.src.produced += amt; this._give(c.node.id, c.inf, amt, c.conn.id, ctx); total = amt; }
+      } else if (amt > 0) {
+        for (const { amount, color } of c.src.takeResources(amt, c.conn.colorFilter || null)) {
+          this._give(c.node.id, color, amount, c.conn.id, ctx);
+          total += amount;
+        }
+        if (c.src.type === NodeType.SOURCE) c.src.produced += total; // limited source
+      }
+      // Release the room claimed at fire time that was not filled.
+      if (total < c.want) this._reserve(c.node.id, total - c.want, ctx);
+    }
   }
 
   // Sources are infinite, so each outgoing connection is independent.
