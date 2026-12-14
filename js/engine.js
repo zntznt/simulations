@@ -36,15 +36,51 @@ function quantile(sorted, p) {
   return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1))];
 }
 
-// The interval of a batch mean at z standard errors: Wilson when every value
-// is 0 or 1 (a share of runs; mean ± z·sd collapses to nothing at 0 hits),
-// else mean ± z·sd/√n. Used by the batch table (95%) and 'on average' (99.9%).
+// Student t critical value: the t with P(|T| < t) = conf at df degrees of
+// freedom, by bisection on the exact closed form for whole df (Abramowitz and
+// Stegun 26.7.3 and 26.7.4). Matches printed tables to 3 decimals.
+// ponytail: df above 1000 counts as 1000, at most 0.3% wider than the normal limit.
+const _tCritCache = new Map();
+function tCrit(conf, df) {
+  df = Math.min(1000, Math.max(1, Math.round(df)));
+  const key = conf + '|' + df;
+  if (_tCritCache.has(key)) return _tCritCache.get(key);
+  const center = t => {
+    const th = Math.atan(t / Math.sqrt(df)), c2 = Math.cos(th) ** 2;
+    let term = df % 2 ? Math.cos(th) : 1, sum = term;
+    for (let k = df % 2 ? 3 : 2; k <= df - 2; k += 2) { term *= (k - 1) / k * c2; sum += term; }
+    if (df % 2 === 0) return Math.sin(th) * sum;
+    return 2 / Math.PI * (th + (df > 1 ? Math.sin(th) * sum : 0));
+  };
+  let lo = 0, hi = 1e7;
+  for (let i = 0; i < 80; i++) { const m = (lo + hi) / 2; if (center(m) < conf) lo = m; else hi = m; }
+  _tCritCache.set(key, (lo + hi) / 2);
+  return (lo + hi) / 2;
+}
+
+// Two-sided confidence of z standard normal errors, from erfc (Numerical
+// Recipes erfcc, error below 1.2e-7).
+function zConfidence(z) {
+  const x = Math.abs(z) / Math.SQRT2, t = 1 / (1 + 0.5 * x);
+  const erfc = t * Math.exp(-x * x - 1.26551223 + t * (1.00002368 + t * (0.37409196 + t * (0.09678418
+    + t * (-0.18628806 + t * (0.27886807 + t * (-1.13520398 + t * (1.48851587 + t * (-0.82215223 + t * 0.17087277)))))))));
+  return 1 - erfc;
+}
+
+// The interval of a batch mean at the confidence of z standard errors: Wilson
+// when every value is 0 or 1 (a share of runs; mean ± z·sd collapses to nothing
+// at 0 hits), else mean ± t·sd/√n with Student t for n - 1 degrees of freedom
+// (z understated small batches: 3 runs flagged 1 in 9 correct checks, not 1 in
+// 1000). Used by the batch table (95%) and 'on average' (99.9%).
 function meanInterval(xs, z) {
   const n = xs.length;
   const mean = xs.reduce((t, v) => t + v, 0) / n;
   const sd = n > 1 ? Math.sqrt(xs.reduce((t, v) => t + (v - mean) ** 2, 0) / (n - 1)) : 0;
   const wilson = xs.every(v => v === 0 || v === 1);
-  if (!wilson) return { mean, sd, lo: mean - z * sd / Math.sqrt(n), hi: mean + z * sd / Math.sqrt(n), wilson };
+  if (!wilson) {
+    const half = n > 1 ? tCrit(zConfidence(z), n - 1) * sd / Math.sqrt(n) : 0;
+    return { mean, sd, lo: mean - half, hi: mean + half, wilson };
+  }
   const z2 = z * z, mid = (mean + z2 / (2 * n)) / (1 + z2 / n);
   const half = (z / (1 + z2 / n)) * Math.sqrt(mean * (1 - mean) / n + z2 / (4 * n * n));
   // At 0 or all hits the bound is exactly the edge; the formula leaves float noise there.
