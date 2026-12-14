@@ -371,9 +371,10 @@ the diagram seed regardless.
 - **Place tool reverts to Select** after one placement while the auto‑revert toggle
   is on (the default); turn it off to keep placing.
 - **Immediate claimers beat fair allocation.** Gates, converters and pull draws
-  claim target capacity in the order they fire, ahead of the fair‑allocated pool and
-  source pushes. When two of them compete for the same
-  capacity‑limited target, the earlier‑stored node fills it first. Delays releasing
+  claim target capacity as they fire, ahead of the fair‑allocated pool and source
+  pushes. Automatic gates and converters that feed the same capacity‑limited target
+  take turns firing first (the one served goes to the back); one fired by a trigger
+  claims when the trigger reaches it. Delays releasing
   into one full target split its room fairly, but they release before queues, so a
   queue feeding the same target gets what is left. A trigger cascade sees a pool
   that several pull nodes or traders share before they take from it, not after.

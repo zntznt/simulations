@@ -509,7 +509,13 @@ class SimEngine {
       }
       initial.push({ node: n, forced: false });
     }
+    const turns = this._rotateClaimers(initial);
     this._runFireQueue(initial, ctx, fired, activated);
+    // The turn passes only when the one that went first was served: room that
+    // opens every other step would otherwise land on the same node each time.
+    for (const t of turns) {
+      if (ctx.transfers.some(x => t.conns.has(x.connId))) this._fairTurn.set(t.key, t.next);
+    }
 
     // Reverse triggers: auto-nodes that didn't fire pulse their "fail" targets.
     const firedSet = new Set(fired);
@@ -560,6 +566,52 @@ class SimEngine {
     this._evalRegisters();
 
     return { fired, transfers: ctx.transfers };
+  }
+
+  // Gates and converters claim a target's room as they fire, so when several
+  // feed one target with a finite capacity, the first to fire fills it. Those
+  // that share such a target swap their places in the fire order, so each goes
+  // first in turn. Main-phase activators read the tick-start snapshot, so only
+  // who claims first changes. Returns the turns to pass on once the fire queue
+  // has run.
+  _rotateClaimers(initial) {
+    const d = this.diagram, parent = new Map();
+    const find = k => { while (parent.get(k) !== k) k = parent.get(k); return k; };
+    const slots = [];
+    initial.forEach(({ node }, i) => {
+      if (node.type !== NodeType.GATE && node.type !== NodeType.CONVERTER) return;
+      const tgts = d.outgoing(node.id).filter(c => c.type === ConnectionType.RESOURCE).map(c => d.nodes.get(c.targetId))
+        .filter(t => t && t.type !== NodeType.DRAIN && t.capacity !== Infinity);
+      if (!tgts.length) return;
+      if (!parent.has(node.id)) parent.set(node.id, node.id);
+      for (const t of tgts) {
+        const k = '>' + t.id;
+        if (!parent.has(k)) parent.set(k, k);
+        parent.set(find(node.id), find(k));
+      }
+      slots.push(i);
+    });
+    const turns = [];
+    if (slots.length < 2) return turns;
+    const groups = new Map();
+    for (const i of slots) {
+      const r = find(initial[i].node.id);
+      if (!groups.has(r)) groups.set(r, []);
+      groups.get(r).push(i);
+    }
+    if (!this._fairTurn) this._fairTurn = new Map();
+    for (const idx of groups.values()) {
+      if (idx.length < 2) continue;
+      const members = idx.map(i => initial[i]);
+      const key = 'fire|' + members.map(m => m.node.id).join(',');
+      const turn = this._fairTurn.get(key) || 0;
+      idx.forEach((slot, j) => { initial[slot] = members[(j + turn) % members.length]; });
+      const first = members[turn % members.length].node;
+      const conns = new Set(d.outgoing(first.id).filter(c => c.type === ConnectionType.RESOURCE
+        && parent.has('>' + c.targetId)).map(c => c.id));
+      turns.push({ key, next: (turn + 1) % members.length, conns });
+    }
+    return turns;
   }
 
   // Fire a worklist of nodes; each successful fire enqueues its trigger targets
