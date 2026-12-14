@@ -63,7 +63,9 @@ what the other pays (capacity is credited with what a node pays away, so a full
 pool can still swap like‑for‑like). Each connection's colour filter constrains
 what that side pays; resources keep their colours as they change hands. An
 unlimited source may be a partner (it pays freely but accepts nothing back, so
-the return rate must be 0).
+the return rate must be 0). When several traders pay out of the same node and it
+can't cover them all, they take turns: the one that missed out goes first next
+time.
 
 ---
 
@@ -371,11 +373,10 @@ the diagram seed regardless.
 - **Immediate claimers beat fair allocation.** Gates, converters and pull draws
   claim target capacity in the order they fire, ahead of the fair‑allocated pool and
   source pushes. When two of them compete for the same
-  capacity‑limited target, the earlier‑stored node fills it first. The same holds
-  for two traders drawing on one short pool. Delays releasing into one full target
-  split its room fairly, but they release before queues, so a queue feeding the same
-  target gets what is left. A trigger cascade sees a pool
-  that several pull nodes share before the split, not after.
+  capacity‑limited target, the earlier‑stored node fills it first. Delays releasing
+  into one full target split its room fairly, but they release before queues, so a
+  queue feeding the same target gets what is left. A trigger cascade sees a pool
+  that several pull nodes or traders share before they take from it, not after.
 - **Capacity‑blocked shares aren't re‑routed mid‑tick** when two connections target
   the *same* full node (rare); the resources stay in the source and retry next step
   (never lost).

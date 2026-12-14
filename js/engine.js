@@ -447,6 +447,7 @@ class SimEngine {
     const ctx = this._makeCtx();
     const fired = [];
     this._runFireQueue([{ node, forced: true }], ctx, fired);
+    this._applyTradeClaims(ctx);
     this._applyPullClaims(ctx);
     this._applyPushProposals(ctx);
     this._applyCtx(ctx);
@@ -474,6 +475,7 @@ class SimEngine {
       transfers: [],           // [{connId, color, amount}] for animation
       pushProposals: [],       // [{srcNode, srcId, tgtId, connId, colorFilter, want, ...}]
       pullClaims: [],          // [{node, conn, src, want, all}] on finite providers
+      tradeClaims: [],         // [{node, cin, cout, A, B, x, y}] on shared payers
     };
   }
 
@@ -540,6 +542,7 @@ class SimEngine {
 
     // Resolve cross-node push contention: fair-allocate capacity across
     // competing source nodes BEFORE delays/queues claim remaining room.
+    this._applyTradeClaims(ctx);
     this._applyPullClaims(ctx);
     this._applyPushProposals(ctx);
 
@@ -1518,31 +1521,85 @@ class SimEngine {
     const pairs = Math.min(ins.length, outs.length);
     let traded = false;
 
-    // How much `n` could pay along `conn` (colour-filter aware); Infinity for
-    // an unlimited source whose output colour passes the filter.
-    const payable = (n, conn) => {
-      if (n.type === NodeType.SOURCE && !n.limited) {
-        const color = n.resourceColor || DEFAULT_COLOR;
-        return (conn.colorFilter && color !== conn.colorFilter) ? 0 : Infinity;
-      }
-      // A delay and a queue do not hold their contents freely: what they show is
-      // mirrored by an internal queue (_queue / _fifo) that releases on its own
-      // schedule. pay() below reaches for takeResources, which would draw the
-      // count down while leaving that queue untouched, so the same units are
-      // handed to the partner AND released again when their time comes. That
-      // creates resources out of nothing every step, silently, and the count and
-      // the queue drift apart (measured: a delay partner grew the system total
-      // from 25 to 36 over twelve steps while its queue owed 2 against a count
-      // of 1). Nothing in transit is available to trade, so it cannot pay.
-      // Receiving is unaffected: _give routes an arrival through the queue
-      // properly, so a delay or queue on the trader's far end still works.
-      if (n.type === NodeType.DELAY || n.type === NodeType.QUEUE) return 0;
-      n.reconcile();
-      return conn.colorFilter ? (n.colorMap[conn.colorFilter] || 0) : n.resources;
-    };
+    for (let i = 0; i < pairs; i++) {
+      const cin = ins[i], cout = outs[i];
+      const A = d.nodes.get(cin.sourceId);
+      const B = d.nodes.get(cout.targetId);
+      if (!A || !B || A.id === B.id) continue;
+      if (!interactive && (!this._connFires(cin, A) || !this._connFires(cout, B))) continue;
 
-    // Move `amount` from `from` to `to` along `conn` (animation + commit via
-    // ctx). Assumes payable/acceptable were verified.
+      const x = Math.max(0, roundUnits(this._connRate(cin)));   // A pays x
+      const y = Math.max(0, roundUnits(this._connRate(cout)));  // B pays y
+      if (x <= 0 && y <= 0) continue;
+      const trade = { node, cin, cout, A, B, x, y };
+      if (!this._tradeFits(trade, ctx)) continue;
+      // A payer that other trade routes also draw on gets only a claim, settled
+      // in turns by _applyTradeClaims once every node has fired. Paying here let
+      // the first trader stored trade every step and starve the rest.
+      if ((x > 0 && this._tradePaySides(A) > 1) || (y > 0 && this._tradePaySides(B) > 1)) {
+        ctx.tradeClaims.push(trade);
+      } else {
+        this._doTrade(trade, ctx);
+      }
+      traded = true;
+    }
+    return traded;
+  }
+
+  // How many trade routes pay out of `n` (it feeds a trader, or a trader pays it back).
+  _tradePaySides(n) {
+    const d = this.diagram, isT = id => (d.nodes.get(id) || {}).type === NodeType.TRADER;
+    return d.outgoing(n.id).filter(c => c.type === ConnectionType.RESOURCE && isT(c.targetId)).length
+      + d.incoming(n.id).filter(c => c.type === ConnectionType.RESOURCE && isT(c.sourceId)).length;
+  }
+
+  // How much `n` could pay along `conn` (colour-filter aware); Infinity for
+  // an unlimited source whose output colour passes the filter.
+  _tradePayable(n, conn) {
+    if (n.type === NodeType.SOURCE && !n.limited) {
+      const color = n.resourceColor || DEFAULT_COLOR;
+      return (conn.colorFilter && color !== conn.colorFilter) ? 0 : Infinity;
+    }
+    // A delay and a queue do not hold their contents freely: what they show is
+    // mirrored by an internal queue (_queue / _fifo) that releases on its own
+    // schedule. Paying would reach for takeResources, which would draw the
+    // count down while leaving that queue untouched, so the same units are
+    // handed to the partner AND released again when their time comes. That
+    // creates resources out of nothing every step, silently, and the count and
+    // the queue drift apart (measured: a delay partner grew the system total
+    // from 25 to 36 over twelve steps while its queue owed 2 against a count
+    // of 1). Nothing in transit is available to trade, so it cannot pay.
+    // Receiving is unaffected: _give routes an arrival through the queue
+    // properly, so a delay or queue on the trader's far end still works.
+    if (n.type === NodeType.DELAY || n.type === NodeType.QUEUE) return 0;
+    n.reconcile();
+    return conn.colorFilter ? (n.colorMap[conn.colorFilter] || 0) : n.resources;
+  }
+
+  // Atomicity: both sides must be able to pay AND receive in full. The
+  // exchange is simultaneous, so each side's room is credited with what it
+  // pays away (a full pool can still swap like-for-like).
+  _tradeFits({ cin, cout, A, B, x, y }, ctx) {
+    const canAccept = (n, recv, pays) => {
+      if (recv <= 0) return true;
+      // Mirrors the general intake rule in _acceptable: a trader never holds
+      // resources, its connections are trade routes. This list was missing
+      // TRADER, so a trader used as another trader's partner accepted the
+      // payment and kept it forever, invisibly: its canvas number, chart
+      // value and history entry all report the trade count, not what it
+      // holds, so the units simply left the economy and a mid-run save
+      // carried them into the file as a hidden holding.
+      if (n.type === NodeType.SOURCE || n.type === NodeType.REGISTER
+        || n.type === NodeType.TRADER) return false;
+      if (n.capacity === Infinity || n.type === NodeType.DRAIN) return true;
+      return n.capacity - n.resources - (ctx.reserved.get(n.id) || 0) + pays >= recv;
+    };
+    if (this._tradePayable(A, cin) < x || this._tradePayable(B, cout) < y) return false;
+    return canAccept(B, x, y) && canAccept(A, y, x);
+  }
+
+  _doTrade({ node, cin, cout, A, B, x, y }, ctx) {
+    // Move `amount` from `from` to `to` along `conn` (animation + commit via ctx).
     const pay = (from, to, amount, conn) => {
       if (from.type === NodeType.SOURCE && !from.limited) {
         from.produced += amount;
@@ -1555,44 +1612,42 @@ class SimEngine {
       }
       this._reserve(to.id, amount, ctx);
     };
+    if (x > 0) pay(A, B, x, cin);
+    if (y > 0) pay(B, A, y, cout);
+    node.trades = (node.trades || 0) + 1;
+  }
 
-    for (let i = 0; i < pairs; i++) {
-      const cin = ins[i], cout = outs[i];
-      const A = d.nodes.get(cin.sourceId);
-      const B = d.nodes.get(cout.targetId);
-      if (!A || !B || A.id === B.id) continue;
-      if (!interactive && (!this._connFires(cin, A) || !this._connFires(cout, B))) continue;
-
-      const x = Math.max(0, roundUnits(this._connRate(cin)));   // A pays x
-      const y = Math.max(0, roundUnits(this._connRate(cout)));  // B pays y
-      if (x <= 0 && y <= 0) continue;
-
-      // Atomicity: both sides must be able to pay AND receive in full. The
-      // exchange is simultaneous, so each side's room is credited with what it
-      // pays away (a full pool can still swap like-for-like).
-      const canAccept = (n, recv, pays) => {
-        if (recv <= 0) return true;
-        // Mirrors the general intake rule in _acceptable: a trader never holds
-        // resources, its connections are trade routes. This list was missing
-        // TRADER, so a trader used as another trader's partner accepted the
-        // payment and kept it forever, invisibly: its canvas number, chart
-        // value and history entry all report the trade count, not what it
-        // holds, so the units simply left the economy and a mid-run save
-        // carried them into the file as a hidden holding.
-        if (n.type === NodeType.SOURCE || n.type === NodeType.REGISTER
-          || n.type === NodeType.TRADER) return false;
-        if (n.capacity === Infinity || n.type === NodeType.DRAIN) return true;
-        return n.capacity - n.resources - (ctx.reserved.get(n.id) || 0) + pays >= recv;
-      };
-      if (payable(A, cin) < x || payable(B, cout) < y) continue;
-      if (!canAccept(B, x, y) || !canAccept(A, y, x)) continue;
-
-      if (x > 0) pay(A, B, x, cin);
-      if (y > 0) pay(B, A, y, cout);
-      node.trades = (node.trades || 0) + 1;
-      traded = true;
+  // Settle trades claimed on shared payers. Claims linked by a payer form one
+  // group; each group runs in an order that moves on by one every step some
+  // claim in it could not trade, so a short payer serves its traders in turn.
+  _applyTradeClaims(ctx) {
+    const claims = ctx.tradeClaims;
+    if (!claims.length) return;
+    const parent = new Map();
+    const find = k => { while (parent.get(k) !== k) k = parent.get(k); return k; };
+    const link = (a, b) => { parent.set(find(a), find(b)); };
+    for (const t of claims) {
+      for (const n of [t.A, t.B]) if (!parent.has(n.id)) parent.set(n.id, n.id);
+      link(t.A.id, t.B.id);
     }
-    return traded;
+    const groups = new Map();
+    for (const t of claims) {
+      const r = find(t.A.id);
+      if (!groups.has(r)) groups.set(r, []);
+      groups.get(r).push(t);
+    }
+    if (!this._fairTurn) this._fairTurn = new Map();
+    for (const group of groups.values()) {
+      const key = 'trade|' + group.map(t => t.cin.id + '/' + t.cout.id).join(',');
+      const turn = this._fairTurn.get(key) || 0;
+      let missed = false;
+      for (let k = 0; k < group.length; k++) {
+        const t = group[(turn + k) % group.length];
+        if (this._tradeFits(t, ctx)) this._doTrade(t, ctx);
+        else missed = true;
+      }
+      if (missed) this._fairTurn.set(key, (turn + 1) % group.length);
+    }
   }
 
   _advanceDelays(ctx) {
