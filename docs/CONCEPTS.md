@@ -214,8 +214,10 @@ When several outgoing connections compete for one pool's resources, the engine u
 **max‑min fair** integer allocation: every active connection gets its first unit
 before any gets a second, and so on. This is order‑independent, so a greedy
 high‑rate connection can't starve a small or probabilistic one. The sub‑unit
-remainder (when a pool is too scarce to give everyone one unit) is handed out
-round‑robin in connection order.
+remainder (when a pool is too scarce to give everyone one unit) takes turns
+across steps: each step's round starts where the last one stopped, so a pool fed
+one unit a step with two outputs alternates between them. Queues with several
+outputs take turns the same way.
 
 ### Capacity & conservation
 
@@ -361,16 +363,12 @@ the diagram seed regardless.
 - **Immediate claimers beat fair allocation.** Gates, converters and pull draws
   claim target capacity in the order they fire, ahead of the fair‑allocated pool and
   source pushes. When two of them compete for the same
-  capacity‑limited target, the earlier‑stored node fills it first.
-- **Sub‑unit remainder** is handed out round‑robin in connection order; only matters
-  when a pool can't give every output one unit.
+  capacity‑limited target, the earlier‑stored node fills it first. The same holds
+  for two pull nodes or two traders drawing on one short pool, and for delays
+  releasing into one full target: the earlier‑stored one is served first.
 - **Capacity‑blocked shares aren't re‑routed mid‑tick** when two connections target
   the *same* full node (rare); the resources stay in the source and retry next step
   (never lost).
-- **Sub‑unit remainder across competing pushers** is handed out round‑robin in
-  source‑node order; only observable when several source pools push into the same
-  capacity‑limited target and available room is not evenly divisible among them.
-  Conservation always holds — nothing is created or lost.
 - **Edge‑targeting a connection** (a state link modifying another connection) isn't
   supported; connection‑rate modulation is done with formula rates instead.
 

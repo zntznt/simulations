@@ -255,6 +255,9 @@ class SimEngine {
     // that rounds to nothing this step is paid out on a later one.
     this._splitCredit = new Map();
     this._gateBags = new Map();    // bag gates: tickets left per output this cycle
+    // Whose turn the next leftover unit is, per split (pool outputs, pushers
+    // into one target, queue outputs), so a short stock is shared over steps.
+    this._fairTurn = new Map();
     // Previous-step source snapshots for delta-mode modifiers (seeded with the
     // initial values so the first step sees no spurious change).
     this._prevStateVals = new Map();
@@ -298,6 +301,7 @@ class SimEngine {
       vars: this.diagram.variables,
       trigCounts: [...(this._trigCounts || new Map())],
       splitCredit: [...(this._splitCredit || new Map())],
+      fairTurn: [...(this._fairTurn || new Map())],
       gateBags: [...(this._gateBags || new Map())],
       prevStateVals: [...(this._prevStateVals || new Map())],
       json: this.diagram.toJSON(),
@@ -323,6 +327,7 @@ class SimEngine {
     this.ended = s.ended;
     this._trigCounts = new Map(s.trigCounts);
     this._splitCredit = new Map(s.splitCredit || []);
+    this._fairTurn = new Map(s.fairTurn || []);
     this._gateBags = new Map(s.gateBags || []);
     this._prevStateVals = new Map(s.prevStateVals);
     this._rng = s.rng ?? null;
@@ -950,7 +955,7 @@ class SimEngine {
     }
     if (!reqs.length) return false;
 
-    const alloc = this._fairAllocate(node.resources, reqs.map(r => r.want));
+    const alloc = this._fairAllocate(node.resources, reqs.map(r => r.want), node.id + '|' + reqs.map(r => r.conn.id).join(','));
     let any = false;
     reqs.forEach((r, i) => {
       if (alloc[i] <= 0) return;
@@ -1010,7 +1015,7 @@ class SimEngine {
       const groupWants = srcEntries.map(e => e.totalWant);
       const groupAllocs = room === Infinity
         ? groupWants.slice()
-        : this._fairAllocate(room, groupWants);
+        : this._fairAllocate(room, groupWants, '>' + tgtId + '|' + [...srcIdx.keys()].join(','));
 
       srcEntries.forEach((entry, gi) => {
         let budget = groupAllocs[gi];
@@ -1045,7 +1050,7 @@ class SimEngine {
   }
 
   // Max-min fair integer allocation of `available` across `wants`.
-  _fairAllocate(available, wants) {
+  _fairAllocate(available, wants, key = null) {
     const alloc = wants.map(() => 0);
     // The engine moves whole units; a fractional `available` (e.g. a capacity
     // of 5.5) must round down or the remainder loop would hand out an extra
@@ -1065,12 +1070,18 @@ class SimEngine {
       active = active.filter(i => alloc[i] < wants[i]);
       if (used <= 0) break;
     }
-    // Hand out the sub-unit remainder one at a time, round-robin.
-    for (let k = 0; remaining > 0 && active.length; k++) {
+    // Hand out the sub-unit remainder one at a time, round-robin. With a key the
+    // round starts where the last one for the same split stopped: restarting at
+    // the first claimant gave it every leftover unit, step after step.
+    if (!this._fairTurn) this._fairTurn = new Map();
+    const turn = key != null ? (this._fairTurn.get(key) || 0) : 0;
+    let handed = 0;
+    for (let k = turn; remaining > 0 && active.length; k++) {
       const i = active[k % active.length];
-      alloc[i]++; remaining--;
+      alloc[i]++; remaining--; handed++;
       active = active.filter(j => alloc[j] < wants[j]);
     }
+    if (key != null && handed) this._fairTurn.set(key, (turn + handed) % wants.length);
     return alloc;
   }
 
@@ -1539,8 +1550,13 @@ class SimEngine {
         if (proc.stepsLeft > 0) proc.stepsLeft--;
         if (proc.stepsLeft > 0) { stillBusy.push(proc); continue; }
         let released = false;
-        for (const c of outs) {
+        // Outputs take turns: the scan starts after the last one released to.
+        if (!this._fairTurn) this._fairTurn = new Map();
+        const qKey = 'q' + n.id, start = this._fairTurn.get(qKey) || 0;
+        for (let o = 0; o < outs.length; o++) {
+          const c = outs[(start + o) % outs.length];
           if (this._acceptable(c.targetId, 1, ctx) >= 1) {
+            this._fairTurn.set(qKey, (start + o + 1) % outs.length);
             this._give(c.targetId, proc.color, 1, c.id, ctx);
             this._reserve(c.targetId, 1, ctx);
             n.resources = Math.max(0, n.resources - 1);

@@ -905,6 +905,51 @@ test('a bag gate stops dealing to an output switched off mid-cycle', () => {
   eq(a.resources, before, 'weight 0 means off at once');
 });
 
+test('a pool short of stock takes turns with its leftover unit', () => {
+  // The round-robin restarted at the first output every step, so a pool fed one
+  // unit a step with two rate-1 outputs sent all of it to the first.
+  const { d, e } = setup();
+  const s = node(d, NodeType.SOURCE), p = node(d, NodeType.POOL);
+  const a = node(d, NodeType.DRAIN), b = node(d, NodeType.DRAIN);
+  conn(d, s, p).rate = 1; conn(d, p, a).rate = 1; conn(d, p, b).rate = 1;
+  steps(e, 100);
+  assert(Math.abs(a.drained - b.drained) <= 1, `A ${a.drained} B ${b.drained}`);
+});
+
+test('pools pushing into a full target take turns with its room', () => {
+  const { d, e } = setup();
+  const s1 = node(d, NodeType.SOURCE), s2 = node(d, NodeType.SOURCE);
+  const p1 = node(d, NodeType.POOL), p2 = node(d, NodeType.POOL);
+  const t = node(d, NodeType.POOL); t.capacity = 1;
+  conn(d, s1, p1).rate = 1; conn(d, s2, p2).rate = 1;
+  conn(d, p1, t).rate = 1; conn(d, p2, t).rate = 1;
+  conn(d, t, node(d, NodeType.DRAIN)).rate = 1;
+  steps(e, 100);
+  assert(Math.abs(p1.resources - p2.resources) <= 1, `backlogs P1 ${p1.resources} P2 ${p2.resources}`);
+});
+
+test('a queue with several outputs takes turns releasing to them', () => {
+  const { d, e } = setup();
+  const s = node(d, NodeType.SOURCE), q = node(d, NodeType.QUEUE);
+  const a = node(d, NodeType.DRAIN), b = node(d, NodeType.DRAIN);
+  conn(d, s, q).rate = 1; conn(d, q, a).rate = 1; conn(d, q, b).rate = 1;
+  steps(e, 100);
+  assert(a.drained > 0 && Math.abs(a.drained - b.drained) <= 1, `A ${a.drained} B ${b.drained}`);
+});
+
+test('a checkpoint restores whose turn the leftover unit is', () => {
+  const { d, e } = setup();
+  const s = node(d, NodeType.SOURCE), p = node(d, NodeType.POOL);
+  const a = node(d, NodeType.DRAIN), b = node(d, NodeType.DRAIN);
+  conn(d, s, p).rate = 1; conn(d, p, a).rate = 1; conn(d, p, b).rate = 1;
+  steps(e, 3);
+  const cp = e.captureState();
+  const run = () => { for (let i = 0; i < 5; i++) e.doStep(); return `${a.drained},${b.drained}`; };
+  const first = run();
+  e.restoreState(cp);
+  eq(run(), first, 'same turns after restore');
+});
+
 test('a checkpoint restores a bag gate mid-cycle, and reset refills it', () => {
   const { d, e } = setup();
   d.seed = 'bag2';
@@ -5882,8 +5927,8 @@ console.log('\nLarge-diagram performance');
 test('seeded template traces are bit-identical to the recorded baseline', () => {
   const crypto = require('crypto');
   const want = {
-    _demoF2P: '4e73acac659e4276', _demoCiv: '9507e333e40e2858', _demoFactory: 'b928de58aa3dc88c',
-    _demoBusinessCycle: '4b55f9b7f1ece07e', _demoFoodWeb: '82f8598f04ee2f0f',
+    _demoF2P: '30f091d89ccbb135', _demoCiv: '9507e333e40e2858', _demoFactory: 'bbf2867be0bccc9c',
+    _demoBusinessCycle: '577e69f5d2e9b3d7', _demoFoodWeb: '8383d7070a7072a6',
     _demoAuction: '96989aad4ed934f3', _demoQueue: 'f4599a9e3cf35a8a',
   };
   for (const [name, digest] of Object.entries(want)) {
