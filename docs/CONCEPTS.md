@@ -167,6 +167,11 @@ controls partial vs. atomic:
 - **any** — take whatever each provider can supply.
 - **all** — move nothing unless **every** provider can supply its full rate.
 
+When several pull nodes draw on the same pool, the pool is split fairly among them
+(each gets a unit before any gets a second, and a leftover unit takes turns). A
+**pull‑all** node whose full rate doesn't fit in its share takes nothing, and its
+share goes to the others.
+
 Each connection is driven by exactly one endpoint — **pull takes precedence** — so a
 connection is never double‑counted.
 
@@ -186,7 +191,9 @@ From `SimEngine._tick()`:
    targets.
 4. **Artificial player.** Scheduled/conditional interactive nodes fire as if clicked
    (still within this tick).
-5. **Resolve push contention** (`_applyPushProposals`). Where several source nodes
+5. **Resolve shared pulls, then push contention** (`_applyPullClaims`,
+   `_applyPushProposals`). A pool that several pull nodes draw on is split fairly
+   among them first. Where several source nodes
    pushed into the same target, capacity is fair‑allocated among them before delays
    and queues claim any remaining room.
 6. **Advance delays and queues.** Matured delay batches and finished queue units are
@@ -364,8 +371,9 @@ the diagram seed regardless.
   claim target capacity in the order they fire, ahead of the fair‑allocated pool and
   source pushes. When two of them compete for the same
   capacity‑limited target, the earlier‑stored node fills it first. The same holds
-  for two pull nodes or two traders drawing on one short pool, and for delays
-  releasing into one full target: the earlier‑stored one is served first.
+  for two traders drawing on one short pool, and for delays releasing into one full
+  target: the earlier‑stored one is served first. A trigger cascade sees a pool
+  that several pull nodes share before the split, not after.
 - **Capacity‑blocked shares aren't re‑routed mid‑tick** when two connections target
   the *same* full node (rare); the resources stay in the source and retry next step
   (never lost).
