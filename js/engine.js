@@ -19,12 +19,21 @@ function fmtStat(v) {
 // One line on a batch's goal: how often runs reached it, the steps by which
 // half and 90% of ALL runs had, and the end step among those that did.
 function goalSummary(res) {
-  const pct = Math.round(res.endedRate * 100), by = res.endBy, e = res.endStep;
+  const pct = fmtStat(res.endedRate * 100), by = res.endBy, e = res.endStep;
   const at = (share, st) => st != null ? `${share} reach it by step ${st}` : `${share} do not within ${res.maxSteps} steps`;
   return `Goal reached in ${pct}% of runs. ${at('Half of all runs', by.p50)}; ${at('90%', by.p90)}.`
     + ` Among those that reached it: mean step ${fmtStat(e.mean)}, min ${e.min}, max ${e.max}.`
-    + (res.goals && res.goals.length > 1 ? ' By goal: ' + res.goals.map(g => `${g.label} ${Math.round(g.rate * 100)}%`
-      + (g.p50 != null ? ` (median step ${g.p50})` : '')).join(', ') + `, none ${Math.round((1 - res.endedRate) * 100)}%.` : '');
+    + (res.goals && res.goals.length > 1 ? ' By goal: ' + res.goals.map(g => `${g.label} ${fmtStat(g.rate * 100)}%`
+      + (g.p50 != null ? ` (median step ${g.p50})` : '')).join(', ')
+      + (res.tieRate ? `, tie ${fmtStat(res.tieRate * 100)}%` : '')
+      + `, none ${fmtStat((1 - res.endedRate) * 100)}%.` : '');
+}
+
+// The p-th percentile of sorted values by nearest rank: the smallest value with
+// at least a share p of the values at or below it. The same rule as "half of
+// all runs reach it by step N", so a median and that step always agree.
+function quantile(sorted, p) {
+  return sorted[Math.min(sorted.length - 1, Math.max(0, Math.ceil(p * sorted.length) - 1))];
 }
 
 // The interval of a batch mean at z standard errors: Wilson when every value
@@ -551,19 +560,21 @@ class SimEngine {
     return true;
   }
 
-  // Halt the simulation if any node's end/goal condition is satisfied.
+  // Halt the simulation if any node's end/goal condition is satisfied. Goals
+  // met on the same step all count: `tied` names them, so a batch reports a
+  // tie instead of crediting whichever goal node was created first.
   _checkEnd() {
     if (this.ended) return;
+    const met = [];
     for (const n of this.diagram.nodes.values()) {
-      if (!n.endEnabled) continue;
-      const val = n.chartValue;
-      if (this._evalCond(val, n.endOperator, n.endValue)) {
-        this.ended = { nodeId: n.id, label: n.label, step: this.step, value: val };
-        this.stop();
-        if (this.onEnd) this.onEnd(this.ended);
-        return;
-      }
+      if (n.endEnabled && this._evalCond(n.chartValue, n.endOperator, n.endValue)) met.push(n);
     }
+    if (!met.length) return;
+    const n = met[0];
+    this.ended = { nodeId: n.id, label: n.label, step: this.step, value: n.chartValue };
+    if (met.length > 1) this.ended.tied = met.map(m => ({ nodeId: m.id, label: m.label, value: m.chartValue }));
+    this.stop();
+    if (this.onEnd) this.onEnd(this.ended);
   }
 
   // ── Variables & registers ─────────────────────────────────────────────────
@@ -1992,6 +2003,8 @@ class SimEngine {
     dg.seed = job.seed != null ? `${job.seed}#${r}` : '';
     const eng = new SimEngine(dg);
     eng.reset();
+    // A goal that already holds before the first step ends the run at step 0.
+    eng._checkEnd();
     if (opts.perStep) opts.perStep(eng, r);
     const bs = job.bandSteps || [];
     const series = bs.length ? job.tracked.map(() => []) : null;
@@ -2020,7 +2033,7 @@ class SimEngine {
     return {
       vals: job.tracked.map(t => { const n = dg.nodes.get(t.id); return n ? n.chartValue : 0; }),
       end: eng.ended ? eng.ended.step : null,
-      endNode: eng.ended ? eng.ended.nodeId : null,
+      endNode: eng.ended ? (eng.ended.tied ? 'tie' : eng.ended.nodeId) : null,
       series,
     };
   }
@@ -2050,6 +2063,8 @@ class SimEngine {
         const own = trials.filter(t => t.endNode === g.id).map(t => t.end);
         return { ...g, rate: own.length / job.runs, p50: own.length ? this._stats(own).p50 : null };
       }),
+      // Runs where several goals were met on the same step.
+      tieRate: trials.filter(t => t.endNode === 'tie').length / job.runs,
     };
   }
 
@@ -2059,7 +2074,7 @@ class SimEngine {
     const b = { steps, mean: [], p10: [], p50: [], p90: [] };
     steps.forEach((_, k) => {
       const v = trials.map(t => { const ser = t.series[i]; return ser[Math.min(k, ser.length - 1)]; }).sort((x, y) => x - y);
-      const pct = p => v[Math.min(v.length - 1, Math.round(p * (v.length - 1)))];
+      const pct = p => quantile(v, p);
       b.mean.push(v.reduce((t, x) => t + x, 0) / v.length);
       b.p10.push(pct(0.1)); b.p50.push(pct(0.5)); b.p90.push(pct(0.9));
     });
@@ -2083,7 +2098,7 @@ class SimEngine {
   _stats(arr) {
     if (!arr || !arr.length) return { mean: 0, sd: 0, lo: 0, hi: 0, min: 0, max: 0, p10: 0, p50: 0, p90: 0 };
     const s = [...arr].sort((a, b) => a - b);
-    const pct = p => s[Math.min(s.length - 1, Math.round(p * (s.length - 1)))];
+    const pct = p => quantile(s, p);
     // Full precision: rounding here showed a 0.4% rate as 0. Displays round.
     const { mean, sd, lo, hi } = meanInterval(arr, 1.959964);
     return {

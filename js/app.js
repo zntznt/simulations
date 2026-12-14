@@ -152,7 +152,9 @@ class App {
     this.engine.onEnd = (ended) => {
       const status = document.getElementById('sim-status');
       if (status) status.replaceChildren(this._faIcon('flag-checkered'),
-        document.createTextNode(` ${ended.label} reached ${ended.value} at step ${ended.step}`));
+        document.createTextNode(ended.tied
+          ? ` Tie at step ${ended.step}: ${ended.tied.map(t => `${t.label} reached ${t.value}`).join(', ')}`
+          : ` ${ended.label} reached ${ended.value} at step ${ended.step}`));
       this._syncRunButton();
       this.renderer.render();
       this._refreshScrubber();

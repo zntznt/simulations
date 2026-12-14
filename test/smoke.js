@@ -5078,7 +5078,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     app._clearAll(); app._resetHistory();
     return { summary, curve };
   });
-  if (/Half of all runs reach it by step \d+/.test(goalUI.summary) && /up to \d+% at step 150/.test(goalUI.curve))
+  if (/Half of all runs reach it by step \d+/.test(goalUI.summary) && /up to [\d.]+% at step 150/.test(goalUI.curve))
     ok('batch: time to goal reports the median step over all runs and draws the reached-by-step curve');
   else fail('batch time to goal: ' + JSON.stringify(goalUI));
 
