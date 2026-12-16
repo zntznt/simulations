@@ -35,13 +35,13 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
     ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,' +
-    ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks };';
+    ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
 
 const API = loadEngine();
-const { goalSummary, pairedDiff, quantileRanks } = API;
+const { goalSummary, pairedDiff, quantileRanks, elasticity } = API;
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
   MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,
@@ -6054,6 +6054,18 @@ test('pairedDiff: mean and interval of the run-by-run differences', () => {
   eq(pairedDiff([1, 2, 3], [3, 1, 2]).sign, 0, 'mixed differences are not clear');
   eq(pairedDiff([5], [9]).sign, 0, 'one run proves nothing');
   eq(pairedDiff([1, 2], [1]), null, 'batches of different sizes do not pair');
+});
+
+test('elasticity: paired percent change per 1% of a parameter, with an interval', () => {
+  // Baseline mean 10; +10% gives 11 and -10% gives 9 in every run: elasticity 1.
+  const e = elasticity([10, 10, 10], [9, 9, 9], [11, 11, 11], 0.1);
+  assert(Math.abs(e.e - 1) < 1e-9 && Math.abs(e.lo - 1) < 1e-9, 'one to one, no spread'); eq(e.clear, true, 'clear');
+  // A negative baseline flips the interval ends; growing further from 0 is still +.
+  const n = elasticity([-10, -10], [-9, -9], [-11, -12], 0.1);
+  assert(n.e > 0 && n.lo < n.e && n.e < n.hi, 'a negative baseline that grows in size is positive, lo < e < hi');
+  eq(elasticity([10, 10, 10], [9, 12, 10], [11, 8, 10], 0.1).clear, false, 'mixed runs are not clear');
+  eq(elasticity([0, 0], [1, 1], [2, 2], 0.1), null, 'zero baseline is undefined');
+  eq(elasticity([1, 2], [1], [1, 2], 0.1), null, 'batches that do not pair');
 });
 
 test('paired runs see a small change that separate intervals miss', () => {
