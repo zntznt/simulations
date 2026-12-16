@@ -35,13 +35,13 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
     ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,' +
-    ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets };';
+    ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
 
 const API = loadEngine();
-const { goalSummary } = API;
+const { goalSummary, pairedDiff } = API;
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
   MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,
@@ -6022,6 +6022,43 @@ test("cli --sweep adds the median goal step when the model has a goal", () => {
   eq(lines[2].split(',').pop(), '1', 'p = 1 reaches it at step 1');
   const txt = cli('--sweep', 'p=0:1:2', '--runs', '50', '--steps', '20', '--seed', 's').stdout;
   assert(/goal median/.test(txt) && /\s>20\s*$/m.test(txt), `text table shows the goal median (${txt})`);
+});
+
+test('pairedDiff: mean and interval of the run-by-run differences', () => {
+  const pd = pairedDiff([1, 2, 3, 4], [2, 3, 4, 5]);
+  eq(pd.mean, 1, 'mean difference'); eq(pd.lo, 1, 'no spread'); eq(pd.hi, 1, 'no spread');
+  eq(pd.sign, 1, 'B is higher');
+  eq(pairedDiff([1, 2, 3], [3, 1, 2]).sign, 0, 'mixed differences are not clear');
+  eq(pairedDiff([5], [9]).sign, 0, 'one run proves nothing');
+  eq(pairedDiff([1, 2], [1]), null, 'batches of different sizes do not pair');
+});
+
+test('paired runs see a small change that separate intervals miss', () => {
+  // A big per-step noise hides a +2 bonus when each batch is judged alone.
+  // Same seeds, so run r at bonus 0 and run r at bonus 2 share their luck.
+  const d = new Diagram();
+  d.params = { bonus: 0 };
+  const s = d.addNode(new MNode(NodeType.SOURCE, 0, 0)), p = d.addNode(new MNode(NodeType.POOL, 100, 0));
+  const c = d.addConnection(new MConnection(s.id, p.id, ConnectionType.RESOURCE));
+  c.rateMode = RateMode.FORMULA; c.formula = 'randomInt(0, 100) + bonus';
+  const e = new SimEngine(d);
+  const json = d.toJSON();
+  const run = bonus => e.runMonteCarlo(30, 20, { seed: 'pair', baseJSON: { ...json, params: { bonus } } });
+  const a = run(0).nodes.find(n => n.id === p.id), b = run(2).nodes.find(n => n.id === p.id);
+  assert(b.lo < a.hi, `the separate intervals overlap (${a.lo}..${a.hi} vs ${b.lo}..${b.hi})`);
+  const pd = pairedDiff(a.samples, b.samples);
+  eq(pd.mean, 40, '+2 a step for 20 steps'); eq(pd.sign, 1, 'paired, the gain is clear');
+});
+
+test("cli --sweep prints each value's paired difference from the first", () => {
+  const { spawnSync } = require('child_process');
+  const os = require('os');
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sweep-diff-')), 'm.econ');
+  fs.writeFileSync(f, 'param p = 0\nregister hit = "random() < p ? 1 : 0"\n');
+  const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'cli.js'), f, '--sweep', 'p=0:1:3', '--runs', '200', '--steps', '1', '--seed', 's'], { encoding: 'utf8' });
+  eq(r.status, 0, r.stderr);
+  assert(/Difference from p=0/.test(r.stdout), `difference table (${r.stdout})`);
+  assert(/^1\s+\+1 \(1\.\.1\) \*\s*$/m.test(r.stdout), `p = 1 is +1 on every run, marked (${r.stdout})`);
 });
 
 test("cli --sweep splits runs by goal when there are several", () => {

@@ -16,6 +16,24 @@ function fmtStat(v) {
   return Math.abs(v) >= 1e4 ? String(Math.round(v)) : String(Number(v.toPrecision(4)));
 }
 
+// Paired difference b - a between two batches whose run r used the same seed
+// (a sweep's common random numbers): mean and 95% interval of the per-run
+// differences. Pairing cancels the luck both runs share, so it sees changes
+// far smaller than two separate intervals can. sign is 1 or -1 when the
+// interval excludes 0, else 0. null when the batches do not pair up.
+function pairedDiff(a, b) {
+  if (!a || !b || !a.length || a.length !== b.length) return null;
+  const { mean, lo, hi } = meanInterval(a.map((x, i) => b[i] - x), 1.959964, false);
+  return { mean, lo, hi, sign: a.length < 2 ? 0 : lo > 0 ? 1 : hi < 0 ? -1 : 0 };
+}
+
+// A paired difference for a table cell: "+1.5 (0.2..2.8) *", the mark when it
+// is clear at 95%.
+function fmtDiff(pd) {
+  const sgn = v => (v > 0 ? '+' : '') + fmtStat(v);
+  return `${sgn(pd.mean)} (${fmtStat(pd.lo)}..${fmtStat(pd.hi)})${pd.sign ? ' *' : ''}`;
+}
+
 // One line on a batch's goal: how often runs reached it, the steps by which
 // half and 90% of ALL runs had, and the end step among those that did.
 function goalSummary(res) {
@@ -72,11 +90,13 @@ function zConfidence(z) {
 // at 0 hits), else mean ± t·sd/√n with Student t for n - 1 degrees of freedom
 // (z understated small batches: 3 runs flagged 1 in 9 correct checks, not 1 in
 // 1000). Used by the batch table (95%) and 'on average' (99.9%).
-function meanInterval(xs, z) {
+function meanInterval(xs, z, share = true) {
   const n = xs.length;
   const mean = xs.reduce((t, v) => t + v, 0) / n;
   const sd = n > 1 ? Math.sqrt(xs.reduce((t, v) => t + (v - mean) ** 2, 0) / (n - 1)) : 0;
-  const wilson = xs.every(v => v === 0 || v === 1);
+  // share false: values that only look like hits (paired differences of 0 and
+  // 1, which could as well be -1) take the t interval.
+  const wilson = share && xs.every(v => v === 0 || v === 1);
   if (!wilson) {
     const half = n > 1 ? tCrit(zConfidence(z), n - 1) * sd / Math.sqrt(n) : 0;
     return { mean, sd, lo: mean - half, hi: mean + half, wilson };
@@ -2350,6 +2370,8 @@ class SimEngine {
       }),
       // Runs where several goals were met on the same step.
       tieRate: trials.filter(t => t.endNode === 'tie').length / job.runs,
+      // Which goal ended each run (null: none, 'tie'), in run order for pairing.
+      endNodes: trials.map(t => t.endNode),
     };
   }
 

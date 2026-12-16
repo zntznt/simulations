@@ -1199,6 +1199,12 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     await waitFor('#mc-results table');
     const head = document.querySelector('#mc-results thead');
     r.sweepCols = head ? head.querySelectorAll('th').length : 0; // node + 3 values
+    // Second table: each later value against the first, run by run.
+    const diff = document.querySelectorAll('#mc-results table')[1];
+    r.diffCols = diff ? diff.querySelectorAll('thead th').length : 0; // node + 2 values
+    // lvl drives nothing here, and paired runs share their seeds, so every
+    // difference is exactly 0 and none is marked.
+    r.diffZero = diff ? [...diff.querySelectorAll('tbody td:not(:first-child)')].every(td => td.textContent === '0') : false;
     document.getElementById('mc-close').click();
 
     // Help overlay: button and "?" key both open it.
@@ -1212,7 +1218,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     return r;
   });
   if (ultra.sweepOptions === 1 && ultra.exportBtn && ultra.seedShown && ultra.reproducible
-      && ultra.sweepCols === 4 && ultra.helpOpens && ultra.helpCloses && ultra.helpKey)
+      && ultra.sweepCols === 4 && ultra.diffCols === 3 && ultra.diffZero && ultra.helpOpens && ultra.helpCloses && ultra.helpKey)
     ok('ultrabuff: seeded MC + raw export + parameter sweep + help overlay');
   else fail('ultrabuff: ' + JSON.stringify(ultra));
 
