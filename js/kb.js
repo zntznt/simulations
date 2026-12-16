@@ -506,7 +506,7 @@ const KB_ARTICLES = [
   },
   {
     id: 'sensitivity', category: 'Running and analysis', title: 'Sensitivity analysis',
-    keywords: 'sensitivity elasticity perturb parameter heatmap influence lever which matters tornado',
+    keywords: 'sensitivity elasticity perturb parameter heatmap influence lever which matters tornado interval noise chance goal win rate time to goal',
     body: 'A sensitivity analysis tells you which parameters matter most. It nudges '
       + 'every parameter up and down by a set percentage (10% by default, up to '
       + '50%), one at a time, then '
@@ -515,7 +515,11 @@ const KB_ARTICLES = [
       + 'in a parameter), so a value near 1 means the two move together in lockstep, '
       + 'a larger value marks a powerful lever, and a value near zero means the '
       + 'parameter barely matters. Green marks a node that rises with the parameter '
-      + 'and red one that falls; the brighter the cell, the stronger the link. Like '
+      + 'and red one that falls; the brighter the cell, the stronger the link. A faded '
+      + 'cell could be chance: its 95% interval (hover to see it) includes 0, and it '
+      + 'does not count toward the most influential parameter. When the model has a '
+      + 'goal, extra rows show how the share of runs that reach it and the steps to '
+      + 'reach it respond. Like '
       + 'the batch runs it works on copies, so your live diagram is never touched.',
   },
   {

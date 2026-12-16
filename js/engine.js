@@ -27,6 +27,22 @@ function pairedDiff(a, b) {
   return { mean, lo, hi, sign: a.length < 2 ? 0 : lo > 0 ? 1 : hi < 0 ? -1 : 0 };
 }
 
+// Elasticity of a node to a parameter from three paired batches (run r used
+// the same seed in each): the percent change in the node's mean per 1% change
+// in the parameter, ((high - low) / baseline) / (2 * delta), with the 95%
+// interval of the run-by-run high - low. clear when the interval excludes 0.
+// null when the baseline mean is about 0 or the batches do not pair.
+// ponytail: the baseline mean is taken as exact; its own noise is ignored.
+function elasticity(base, low, high, delta) {
+  if (!base || !base.length || base.length !== low.length) return null;
+  const B = base.reduce((t, x) => t + x, 0) / base.length;
+  const pd = pairedDiff(low, high);
+  if (!pd || Math.abs(B) < 1e-9) return null;
+  const k = 1 / (B * 2 * delta);
+  const [lo, hi] = k > 0 ? [pd.lo * k, pd.hi * k] : [pd.hi * k, pd.lo * k];
+  return { e: pd.mean * k, lo, hi, clear: pd.sign !== 0 };
+}
+
 // A paired difference for a table cell: "+1.5 (0.2..2.8) *", the mark when it
 // is clear at 95%.
 function fmtDiff(pd) {
@@ -2407,6 +2423,8 @@ class SimEngine {
       tieRate: trials.filter(t => t.endNode === 'tie').length / job.runs,
       // Which goal ended each run (null: none, 'tie'), in run order for pairing.
       endNodes: trials.map(t => t.endNode),
+      // The step each run reached a goal (null: never), in run order for pairing.
+      endAt: trials.map(t => t.end),
     };
   }
 

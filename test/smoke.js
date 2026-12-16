@@ -1259,12 +1259,27 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     r.elasticity = cell ? parseFloat(cell.textContent) : null;
     r.exportBtn = !!document.getElementById('mc-export-sens');
     r.topShown = (document.querySelector('#mc-results .sens-top')?.textContent || '').includes('lvl');
+    r.faded = document.querySelectorAll('#mc-results td.sens-noise').length;
+    r.interval = /95% interval/.test(cell?.title || '');
+    // With a goal (pool >= 30), the goal rows join: 10/step reaches it at
+    // step 3, 9/step at 4 and 11/step at 3, so steps to goal has elasticity
+    // ((3 - 4) / 3) / 0.2 = -1.67, and the reached share never moves.
+    document.getElementById('mc-close').click();
+    p.endEnabled = true; p.endOperator = '>='; p.endValue = 30;
+    document.getElementById('btn-batch').click();
+    document.getElementById('mc-sens-run').click();
+    await waitFor('#mc-results table.sens-table tbody tr:nth-child(2)');
+    const goalRow = [...document.querySelectorAll('#mc-results table.sens-table tbody tr')]
+      .find(tr => /Steps to goal/.test(tr.textContent));
+    r.goalSteps = goalRow ? parseFloat(goalRow.children[1].textContent) : null;
+    r.reachedFolded = /Goal reached/.test(document.querySelector('#mc-results .sens-unaffected')?.textContent || '');
     document.getElementById('mc-close').click();
     return r;
   });
   if (sens.sensEnabled && sens.tableShown && sens.cols === 2 && sens.exportBtn && sens.topShown
-      && sens.elasticity != null && Math.abs(sens.elasticity - 1) < 0.01)
-    ok(`sensitivity: elasticity heatmap (pool→lvl elasticity ${sens.elasticity})`);
+      && sens.elasticity != null && Math.abs(sens.elasticity - 1) < 0.01
+      && sens.faded === 0 && sens.interval && sens.goalSteps === -1.67 && sens.reachedFolded)
+    ok(`sensitivity: elasticity heatmap with intervals and goal rows (pool→lvl ${sens.elasticity}, steps to goal ${sens.goalSteps})`);
   else fail('sensitivity: ' + JSON.stringify(sens));
 
   // Scenario branching: checkpoint mid-run, fork back (keeps the old run as a

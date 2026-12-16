@@ -496,10 +496,19 @@ class AppAnalysis {
         baseJSON: base, seed, shouldCancel: () => this._mcCancel, onProgress: prog('baseline'),
       });
       if (!baseRes) { cancelled(); return; }
-      const nodes = baseRes.nodes;                 // [{id,label,type,mean,…}]
-      const baseline = nodes.map(n => n.mean);
+      // One row per tracked node, plus the goal when the model has one. Each
+      // row reads its per-run values from a batch so the batches pair up.
+      const mean = xs => xs.reduce((t, x) => t + x, 0) / xs.length;
+      const hits = (id) => res => res.endNodes.map(e => ((id == null ? e != null : e === id) ? 100 : 0));
+      const rows = baseRes.nodes.map((n, i) => ({ label: n.label || n.type, of: res => res.nodes[i].samples }));
+      if (baseRes.goals.length || baseRes.endedRate > 0) {
+        rows.push({ label: 'Goal reached (%)', of: hits(null) });
+        rows.push({ label: `Steps to goal (capped at ${steps})`, of: res => res.endAt.map(e => (e == null ? steps : e)) });
+        if (baseRes.goals.length > 1) baseRes.goals.forEach(g => rows.push({ label: `Ended by ${g.label} (%)`, of: hits(g.id) }));
+      }
+      const baseline = rows.map(r => mean(r.of(baseRes)));
 
-      // matrix[paramIndex][nodeIndex] = elasticity (null when undefined).
+      // matrix[paramIndex][rowIndex] = {e, lo, hi, clear}, or null when undefined.
       const matrix = [];
       for (let p = 0; p < params.length; p++) {
         const [name, val] = params[p];
@@ -520,16 +529,13 @@ class AppAnalysis {
         });
         if (!highRes) { cancelled(); return; }
 
-        matrix.push(nodes.map((n, i) => {
-          const B = baseline[i];
-          if (Math.abs(B) < 1e-9) return null;     // relative sensitivity undefined
-          const H = highRes.nodes[i].mean, L = lowRes.nodes[i].mean;
-          return ((H - L) / B) / (2 * delta);
-        }));
+        // Same seeds in all three batches, so each run's high - low cancels
+        // the luck they share and the interval shows what is noise.
+        matrix.push(rows.map(r => elasticity(r.of(baseRes), r.of(lowRes), r.of(highRes), delta)));
       }
 
       this._sensLast = {
-        params: params.map(([k]) => k), nodes, baseline, matrix,
+        params: params.map(([k]) => k), rows: rows.map(r => r.label), baseline, matrix,
         pct, runs, steps, seed, skipped,
       };
       out.innerHTML = this._renderSensitivity(this._sensLast);
@@ -553,31 +559,35 @@ class AppAnalysis {
   }
 
   _renderSensitivity(s) {
-    const { params, nodes, baseline, matrix, pct, runs, steps, seed, skipped } = s;
+    const { params, rows, baseline, matrix, pct, runs, steps, seed, skipped } = s;
     const esc = v => this._esc(v);
-    // Per-parameter influence = mean |elasticity| across nodes; the largest is
-    // the most influential knob.
+    const fmt = e => (Math.abs(e) >= 100 ? String(Math.round(e)) : String(Math.round(e * 100) / 100));
+    // A cell the runs cannot tell from 0 counts as 0, so noise never ranks.
+    const strength = c => (c && c.clear && isFinite(c.e) ? Math.abs(c.e) : 0);
+    // Per-parameter influence = mean clear |elasticity| across rows; the
+    // largest is the most influential knob.
     let topName = null, topScore = -1;
     const paramScore = params.map((name, p) => {
-      const vals = matrix[p].filter(v => v != null && isFinite(v)).map(Math.abs);
-      const score = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
+      const defined = matrix[p].filter(c => c != null && isFinite(c.e));
+      const score = defined.length ? defined.reduce((t, c) => t + strength(c), 0) / defined.length : 0;
       if (score > topScore) { topScore = score; topName = name; }
       return score;
     });
-    const fmt = e => (Math.abs(e) >= 100 ? String(Math.round(e)) : String(Math.round(e * 100) / 100));
 
     let html = `<p class="mc-summary">Sensitivity: each parameter perturbed <b>±${pct}%</b>`
       + `, ${runs} runs × ${steps} steps per batch, seed <b>${esc(seed)}</b><br>`
       + '<span style="color:var(--text-dim)">Cells show <b>elasticity</b>: the % change in a node’s '
       + 'mean final value per 1% change in the parameter. '
-      + 'Green = moves the same way, red = moves the opposite way; brighter = stronger.</span></p>';
+      + 'Green = moves the same way, red = moves the opposite way; brighter = stronger. '
+      + 'Faded cells could be chance (their 95% interval includes 0); hover for the interval. '
+      + 'With many cells, about 1 in 20 unmoved ones looks clear by chance.</span></p>';
 
     if (topName != null && topScore > 0) {
       html += `<p class="sens-top">Most influential parameter: <b>${esc(topName)}</b> `
         + `(mean |elasticity| ${topScore.toFixed(2)}).</p>`;
     } else {
-      html += '<p class="mc-stale-badge">No parameter measurably moved any node. The perturbed '
-        + 'parameters may be unused, or their effect rounds away at this scale.</p>';
+      html += '<p class="mc-stale-badge">No parameter clearly moved any node. The perturbed '
+        + 'parameters may be unused, their effect may round away at this scale, or more runs may show it.</p>';
     }
 
     html += '<div class="sens-legend"><span>opposite</span>'
@@ -585,28 +595,29 @@ class AppAnalysis {
       + '<span>same direction</span>'
       + '<span style="margin-left:auto">“n/a” = baseline ≈ 0 (undefined)</span></div>';
 
-    // Rows by their strongest response, so the nodes a knob moves come first.
-    // A node no parameter moves (every cell rounds to 0) is folded into one
-    // line under the table; on F2P that was 11 rows of zeros out of 27. A node
+    // Rows by their strongest response, so the rows a knob moves come first.
+    // A row no parameter moves (every cell rounds to 0) is folded into one
+    // line under the table; on F2P that was 11 rows of zeros out of 27. A row
     // with a zero baseline is all n/a and goes last.
-    const peak = i => Math.max(...matrix.map(col => (col[i] == null || !isFinite(col[i]) ? -1 : Math.abs(col[i]))));
-    const order = nodes.map((_, i) => i).sort((a, b) => peak(b) - peak(a));
+    const peak = i => Math.max(...matrix.map(col => (col[i] == null || !isFinite(col[i].e) ? -1 : Math.abs(col[i].e))));
+    const order = rows.map((_, i) => i).sort((a, b) => peak(b) - peak(a));
     const moved = order.filter(i => peak(i) < 0 || Math.round(peak(i) * 100) !== 0);
     const unmoved = order.filter(i => !moved.includes(i));
 
     html += '<div class="mc-table-wrap"><table class="sens-table"><thead><tr><th>Node</th>'
-      + params.map((name, p) => `<th title="mean |elasticity| ${paramScore[p].toFixed(2)}">${esc(name)}</th>`).join('')
+      + params.map((name, p) => `<th title="mean clear |elasticity| ${paramScore[p].toFixed(2)}">${esc(name)}</th>`).join('')
       + '</tr></thead><tbody>';
     for (const i of moved) {
-      const label = esc(nodes[i].label || nodes[i].type);
+      const label = esc(rows[i]);
       html += `<tr><td title="baseline mean ${fmtStat(baseline[i])}">${label}</td>`;
       for (let p = 0; p < params.length; p++) {
-        const e = matrix[p][i];
-        if (e == null || !isFinite(e)) {
+        const c = matrix[p][i];
+        if (c == null || !isFinite(c.e)) {
           html += '<td class="sens-na" title="baseline ≈ 0, so relative sensitivity is undefined">n/a</td>';
         } else {
-          html += `<td class="sens-cell" style="background:${this._sensColor(e)}" `
-            + `title="${esc(params[p])} → ${label}: elasticity ${fmt(e)}">${fmt(e)}</td>`;
+          html += `<td class="sens-cell${c.clear ? '' : ' sens-noise'}" style="background:${c.clear ? this._sensColor(c.e) : 'transparent'}" `
+            + `title="${esc(params[p])} → ${label}: elasticity ${fmt(c.e)}, 95% interval ${fmt(c.lo)} to ${fmt(c.hi)}`
+            + `${c.clear ? '' : ', could be chance'}">${fmt(c.e)}</td>`;
         }
       }
       html += '</tr>';
@@ -614,7 +625,7 @@ class AppAnalysis {
     html += '</tbody></table></div>';
     if (unmoved.length) {
       html += `<p class="sens-unaffected">Not moved by any parameter (${unmoved.length}): `
-        + `${unmoved.map(i => esc(nodes[i].label || nodes[i].type)).join(', ')}.</p>`;
+        + `${unmoved.map(i => esc(rows[i])).join(', ')}.</p>`;
     }
 
     if (skipped && skipped.length) {
@@ -626,17 +637,20 @@ class AppAnalysis {
     return html;
   }
 
-  // One row per node: baseline mean plus an elasticity column per parameter.
+  // One row per node (and goal row): baseline mean, then per parameter the
+  // elasticity and its 95% interval.
   _exportSensitivityCSV() {
     const s = this._sensLast;
     if (!s) return;
-    const header = ['node', 'baseline_mean', ...s.params.map(p => this._csvCell(`elasticity:${p}`))];
+    const header = ['node', 'baseline_mean', ...s.params.flatMap(p =>
+      ['elasticity', 'elasticity_lo', 'elasticity_hi'].map(k => this._csvCell(`${k}:${p}`)))];
     const lines = [header.join(',')];
-    for (let i = 0; i < s.nodes.length; i++) {
-      const row = [this._csvCell(s.nodes[i].label || s.nodes[i].type), s.baseline[i]];
+    const r4 = v => Math.round(v * 10000) / 10000;
+    for (let i = 0; i < s.rows.length; i++) {
+      const row = [this._csvCell(s.rows[i]), s.baseline[i]];
       for (let p = 0; p < s.params.length; p++) {
-        const e = s.matrix[p][i];
-        row.push(e == null || !isFinite(e) ? '' : Math.round(e * 10000) / 10000);
+        const c = s.matrix[p][i];
+        row.push(...(c == null || !isFinite(c.e) ? ['', '', ''] : [r4(c.e), r4(c.lo), r4(c.hi)]));
       }
       lines.push(row.join(','));
     }
