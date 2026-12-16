@@ -1903,6 +1903,21 @@ test('.econ repeat reports mistakes at the line written', () => {
   assert(/line 1: /.test(err('repeat : S\nend')), 'a repeat with no names');
 });
 
+test('.econ round-trip keeps a fixed weight next to a weight formula', () => {
+  // Both were written as weight=, so the fixed one was dropped and clearing the
+  // formula later showed 1 instead of what the designer set.
+  const d = new Diagram();
+  const g = d.addNode(new MNode(NodeType.GATE, 0, 0)); g.label = 'G';
+  const p = d.addNode(new MNode(NodeType.POOL, 100, 0)); p.label = 'P';
+  const c = d.addConnection(new MConnection(g.id, p.id, ConnectionType.RESOURCE));
+  c.weight = 3; c.weightFormula = 'step % 2';
+  const back = new Diagram();
+  back.loadJSON(dslParse(dslSerialize(d.toJSON())));
+  const c2 = [...back.connections.values()][0];
+  eq(c2.weightFormula, 'step % 2', 'formula kept');
+  eq(c2.weight, 3, 'fixed weight kept');
+});
+
 test('.econ round-trip keeps a limited source colored stock', () => {
   // dslSerialize writes the stock as `= N of color`, but the parser skipped the
   // colorMap for sources, so reconcile() refilled it as untyped grey. Any

@@ -370,8 +370,11 @@ function dslSerialize(json) {
       parts.push(`mod=${_econQuote(`${mode} ${amount}`)}`);
       for (const k of ['modifier', 'modMode', 'modFactor', 'modFormula']) skip.add(k);
     }
-    if (c.weightFormula) { parts.push(`weight=(${c.weightFormula})`); skip.add('weightFormula'); skip.add('weight'); }
-    else if (c.weight !== undefined && c.weight !== 1) { parts.push(`weight=${_econNum(c.weight)}`); skip.add('weight'); }
+    // A formula and a fixed weight can both be set (the panel switches between
+    // them), so both are written: weight=(formula) and weight=N parse apart.
+    if (c.weightFormula) { parts.push(`weight=(${c.weightFormula})`); skip.add('weightFormula'); }
+    if (c.weight !== undefined && c.weight !== 1) parts.push(`weight=${_econNum(c.weight)}`);
+    skip.add('weight');
     if (c.label) { parts.push(`label=${_econAttrValue(c.label)}`); skip.add('label'); }
     parts.push(..._econExtraAttrs(c, def, skip, ECON_CONN_ALIAS));
     out.push(parts.join(' '));
