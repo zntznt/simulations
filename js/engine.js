@@ -34,12 +34,42 @@ function fmtDiff(pd) {
   return `${sgn(pd.mean)} (${fmtStat(pd.lo)}..${fmtStat(pd.hi)})${pd.sign ? ' *' : ''}`;
 }
 
+// Ranks (1-based) of the runs that bound quantile p of n runs at 95%, with no
+// assumption about the distribution: the count of runs at or below the true
+// quantile is Binomial(n, p). lo 0 means below the first run, hi n + 1 above
+// the last (the batch cannot bound that side).
+function quantileRanks(n, p, conf = 0.95) {
+  const a = (1 - conf) / 2;
+  // log pmf by recurrence, scaled by its peak, so a big n does not underflow.
+  const lp = [n * Math.log1p(-p)];
+  for (let k = 0; k < n; k++) lp.push(lp[k] + Math.log((n - k) / (k + 1)) + Math.log(p / (1 - p)));
+  const top = lp.reduce((m, v) => (v > m ? v : m), -Infinity);
+  const w = lp.map(v => Math.exp(v - top)), total = w.reduce((x, y) => x + y, 0);
+  let lo = 0, hi = n + 1, below = 0; // below = P(B < k)
+  for (let k = 0; k <= n + 1; k++) {
+    if (below <= a) lo = k;
+    if (below >= 1 - a) { hi = k; break; }
+    if (k <= n) below += w[k] / total;
+  }
+  return { lo, hi };
+}
+
 // One line on a batch's goal: how often runs reached it, the steps by which
 // half and 90% of ALL runs had, and the end step among those that did.
 function goalSummary(res) {
   const pct = fmtStat(res.endedRate * 100), by = res.endBy, e = res.endStep;
-  const at = (share, st) => st != null ? `${share} reach it by step ${st}` : `${share} do not within ${res.maxSteps} steps`;
-  return `Goal reached in ${pct}% of runs. ${at('Half of all runs', by.p50)}; ${at('90%', by.p90)}.`
+  // Each step with the run ranks that bound it at 95%, so a batch too small to
+  // pin the 90% step down says so.
+  const at = (share, st, ci) => {
+    if (st == null) return `${share} do not within ${res.maxSteps} steps`;
+    const [lo, hi] = ci || [st, st];
+    return `${share} reach it by step ${st}` + (lo === st && hi === st ? ''
+      : ` (95% interval: step ${lo} to ${hi == null ? `over ${res.maxSteps}` : hi})`);
+  };
+  const ci = by.ci || {};
+  // The 99% step only from 100 runs on: below that it is just the slowest run.
+  return `Goal reached in ${pct}% of runs. ${at('Half of all runs', by.p50, ci.p50)}; ${at('90%', by.p90, ci.p90)}`
+    + (res.runs >= 100 ? `; ${at('99%', by.p99, ci.p99)}` : '') + '.'
     + ` Among those that reached it: mean step ${fmtStat(e.mean)}, min ${e.min}, max ${e.max}.`
     + (res.goals && res.goals.length > 1 ? ' By goal: ' + res.goals.map(g => `${g.label} ${fmtStat(g.rate * 100)}%`
       + (g.p50 != null ? ` (median step ${g.p50})` : '')).join(', ')
@@ -2350,6 +2380,10 @@ class SimEngine {
     // did within the batch's steps. Counting the runs that never got there
     // keeps a rare goal from looking quick.
     const by = p => { const k = Math.ceil(p * job.runs) - 1; return k < ends.length ? ends[Math.max(0, k)] : null; };
+    // The step at rank k of all runs: step 0 below the first, null for a run
+    // that never got there.
+    const atRank = k => (k < 1 ? 0 : k <= ends.length ? ends[k - 1] : null);
+    const ci = p => { const r = quantileRanks(job.runs, p); return [atRank(r.lo), atRank(r.hi)]; };
     return {
       runs: job.runs, maxSteps: job.maxSteps, seed: job.seed,
       nodes: job.tracked.map((t, i) => {
@@ -2361,7 +2395,8 @@ class SimEngine {
       }),
       endedRate: ends.length / job.runs,
       endStep: ends.length ? this._stats(ends) : null,
-      endBy: ends.length ? { p50: by(0.5), p90: by(0.9) } : null,
+      endBy: ends.length ? { p50: by(0.5), p90: by(0.9), p99: by(0.99),
+        ci: { p50: ci(0.5), p90: ci(0.9), p99: ci(0.99) } } : null,
       endSteps: ends,
       // Each goal's share of runs and median end step among the runs it ended.
       goals: (job.goals || []).map(g => {

@@ -35,13 +35,13 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
     ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,' +
-    ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff };';
+    ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
 
 const API = loadEngine();
-const { goalSummary, pairedDiff } = API;
+const { goalSummary, pairedDiff, quantileRanks } = API;
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
   MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,
@@ -2579,8 +2579,31 @@ test('Monte Carlo time to goal counts every run, not only those that reached it'
   eq(res.endBy.p50, 5, 'half of all 10 runs reached it by step 5');
   eq(res.endBy.p90, null, 'only 6 of 10 reached it, so no 90% step');
   eq(res.endSteps.join(','), '1,2,3,4,5,6', 'sorted end steps of the runs that reached it');
-  eq(goalSummary(res), 'Goal reached in 60% of runs. Half of all runs reach it by step 5;'
+  // Runs ranked 2 to 9 of 10 bound the median at 95%; rank 9 never got there.
+  eq(goalSummary(res), 'Goal reached in 60% of runs. Half of all runs reach it by step 5 (95% interval: step 2 to over 50);'
     + ' 90% do not within 50 steps. Among those that reached it: mean step 3.5, min 1, max 6.', 'summary text');
+});
+
+test('quantileRanks bounds a quantile by run ranks (distribution-free)', () => {
+  const r = quantileRanks(100, 0.5);
+  eq(`${r.lo},${r.hi}`, '40,61', 'the textbook ranks for a median of 100');
+  const small = quantileRanks(3, 0.5);
+  eq(`${small.lo},${small.hi}`, '0,4', 'three runs cannot bound a median from either side');
+  const big = quantileRanks(100000, 0.99);
+  assert(big.lo > 98900 && big.lo < 99000 && big.hi > 99000 && big.hi < 99100, `no underflow at 100000 runs (${big.lo},${big.hi})`);
+});
+
+test('time to goal: the 90% and 99% steps come with intervals that hold the true value', () => {
+  // A 10% drop each step: P(by step k) = 1 - 0.9^k, so 90% by step 22, 99% by 44.
+  const { d, e } = setup();
+  const r = node(d, NodeType.REGISTER); r.label = 'got';
+  r.formula = 'step >= 1 and random() < 0.1 ? 1 : 0';
+  r.endEnabled = true; r.endOperator = '>='; r.endValue = 1;
+  const res = e.runMonteCarlo(2000, 200, { seed: 'drop' });
+  const [l90, h90] = res.endBy.ci.p90, [l99, h99] = res.endBy.ci.p99;
+  assert(l90 <= 22 && 22 <= h90 && l90 < h90, `p90 ${res.endBy.p90} in ${l90}..${h90}`);
+  assert(l99 <= 44 && 44 <= h99, `p99 ${res.endBy.p99} in ${l99}..${h99}`);
+  assert(goalSummary(res).includes(`99% reach it by step ${res.endBy.p99}`), goalSummary(res));
 });
 
 test('Monte Carlo splits runs by the goal that ended them', () => {
@@ -2591,7 +2614,7 @@ test('Monte Carlo splits runs by the goal that ended them', () => {
   const res = e._mcSummary(job, [t(4, 'w'), t(9, 'w'), t(6, 'w'), t(2, 'l'), t(3, 'l'),
     t(null, null), t(5, 'w'), t(7, 'w'), t(8, 'w'), t(1, 'l')]);
   eq(res.goals.map(g => `${g.label} ${g.rate} ${g.p50}`).join('; '), 'Win 0.6 6; Lose 0.3 2', 'rate and median step per goal');
-  eq(goalSummary(res), 'Goal reached in 90% of runs. Half of all runs reach it by step 5; 90% reach it by step 9.'
+  eq(goalSummary(res), 'Goal reached in 90% of runs. Half of all runs reach it by step 5 (95% interval: step 2 to 9); 90% reach it by step 9 (95% interval: step 7 to over 50).'
     + ' Among those that reached it: mean step 5, min 1, max 9. By goal: Win 60% (median step 6), Lose 30% (median step 2), none 10%.', 'summary names each goal');
   // A real run records which node ended it.
   const s = node(d, NodeType.SOURCE), w = node(d, NodeType.POOL), l = node(d, NodeType.POOL);
