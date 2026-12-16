@@ -664,14 +664,20 @@ const KB_ARTICLES = [
   // ── Running and analysis (additions) ──────────────────────────────────────
   {
     id: 'sweep', category: 'Running and analysis', title: 'Parameter sweeps',
-    keywords: 'sweep parameter range vary compare column table side-by-side balance tune inflection',
+    keywords: 'sweep parameter range vary compare column table side-by-side balance tune inflection a/b ab test design significance difference paired common random numbers noise chance',
     body: 'A parameter sweep varies one diagram parameter across a range of values '
       + 'and runs a Monte Carlo batch for each value, then shows the results side '
       + 'by side so you can see the effect at a glance. Pick the parameter to vary, '
       + 'set the low and high ends of the range and how many values to test across '
       + 'it (two to 11). The output table shows per-node means for every value '
       + 'in one column each, making it straightforward to find the inflection point '
-      + 'where the model tips from one behavior to another. Like all batch tools, '
+      + 'where the model tips from one behavior to another. A second table shows '
+      + 'each value\'s difference from the first with its 95% interval. Every value '
+      + 'reuses the same seeds, so run 7 at one value is compared with run 7 at the '
+      + 'first: the luck both runs share cancels out, and a change far smaller than '
+      + 'the spread between runs still shows. A star marks a difference clear at 95%; '
+      + 'with many cells, about 1 in 20 unchanged ones gets a star by chance. To '
+      + 'compare two designs, sweep with two values. Like all batch tools, '
       + 'the sweep runs on copies and never touches the live diagram.',
   },
   {
@@ -723,7 +729,8 @@ const KB_ARTICLES = [
       + 'with mean, its 95% interval, sd, min, max and percentiles; add --csv to get raw per-run final '
       + 'values as a CSV instead, or --bands for each node\'s mean, p10, p50 and p90 '
       + 'at every step. --sweep p=0:1:5 runs a batch at five values of param p on '
-      + 'one seed and prints each mean with its interval. --seed S makes any run or batch bit-for-bit '
+      + 'one seed and prints each mean with its interval, then each value\'s '
+      + 'difference from the first, run by run. --seed S makes any run or batch bit-for-bit '
       + 'reproducible. --param name=value overrides a diagram parameter without '
       + 'editing the file and can be repeated for multiple parameters. Pass --help '
       + 'for a full usage summary. The CLI is useful for scripted balance tests, '

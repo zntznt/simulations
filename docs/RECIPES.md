@@ -31,7 +31,9 @@ meta) also ship as ready-to-load templates in the app's Library.
   tell says so and suggests a run count. The batch table's "95% interval"
   column shows how sure each mean is.
 - **Compare and watch over time.** `--sweep p=a:b:n` runs a batch at each of n
-  values of a param on one seed and prints every mean with its interval;
+  values of a param on one seed and prints every mean with its interval,
+  then each value's difference from the first, run by run (runs with the same
+  seed are paired, so shared luck cancels; `p=a:b:2` compares two designs);
   `--bands` prints each value's mean, p10, p50 and p90 at every step, for
   the spread over a season rather than only at its end.
 - **Read the exact values from elsewhere.** Simulations samples; it does not

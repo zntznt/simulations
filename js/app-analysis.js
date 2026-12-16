@@ -405,6 +405,32 @@ class AppAnalysis {
         }
       }
       html += '</tbody></table></div>';
+      // Run r had the same seed at every value, so each value pairs with the
+      // first run by run and the luck they share cancels out.
+      const hits = (res, id) => res.endNodes.map(e => ((id == null ? e != null : e === id) ? 100 : 0));
+      const cell = pd => `<td title="95% interval ${fmtStat(pd.lo)} to ${fmtStat(pd.hi)}${pd.sign ? ', a clear difference' : ', could be chance'}">`
+        + `${pd.mean > 0 ? '+' : ''}${fmtStat(pd.mean)}${pd.sign ? ' *' : ''}</td>`;
+      const rest = results.slice(1);
+      html += `<p class="mc-summary">Difference from <b>${this._esc(name)}=${values[0]}</b>, run by run`
+        + '<br><span style="color:var(--text-dim)">Each run is compared with the run that had the same seed at the first value. '
+        + '* marks a difference clear at 95%; with many cells, about 1 in 20 unchanged ones is marked by chance.</span></p>';
+      html += '<div class="mc-table-wrap"><table><thead><tr><th>Node</th>'
+        + rest.map((_, i) => `<th>${this._esc(name)}=${values[i + 1]}</th>`).join('') + '</tr></thead><tbody>';
+      for (let n = 0; n < results[0].nodes.length; n++) {
+        html += `<tr><td>${this._esc(results[0].nodes[n].label || results[0].nodes[n].type)}</td>`
+          + rest.map(r => cell(pairedDiff(results[0].nodes[n].samples, r.nodes[n].samples))).join('') + '</tr>';
+      }
+      if (results.some(r => r.endStep)) {
+        html += '<tr><td title="Change in the share of runs that reached the goal, in percentage points">Goal reached (points)</td>'
+          + rest.map(r => cell(pairedDiff(hits(results[0]), hits(r)))).join('') + '</tr>';
+        if (results[0].goals.length > 1) {
+          results[0].goals.forEach(g => {
+            html += `<tr><td title="In percentage points">Ended by ${this._esc(g.label)} (points)</td>`
+              + rest.map(r => cell(pairedDiff(hits(results[0], g.id), hits(r, g.id)))).join('') + '</tr>';
+          });
+        }
+      }
+      html += '</tbody></table></div>';
       html += '<p class="mc-actions"><button class="btn" id="mc-export-sweep">'
         + '<i class="fa-solid fa-download" aria-hidden="true"></i> Export sweep (CSV)</button></p>';
       // Stash for export: param name, the swept values, and per-node means.

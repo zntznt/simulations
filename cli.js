@@ -11,7 +11,9 @@
 //   --param name=val   override a diagram parameter (repeatable)
 //   --sweep p=a:b:n    run a --runs batch at n evenly spaced values of param p
 //                      from a to b, all on one seed, and print each node's
-//                      mean with its 95% interval (CSV with --csv)
+//                      mean with its 95% interval (CSV with --csv), then
+//                      each value's difference from the first, run by run
+//                      (p=a:b:2 compares two designs)
 //   --csv              with --runs>1: print raw per-run final values as CSV
 //   --bands            with --runs>1: print every node's mean, p10, p50 and
 //                      p90 across runs at each step as CSV (a run that ended
@@ -78,7 +80,7 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'attribution.js'), 'utf8') + '\n' +
     'return { NodeType, Diagram, SimEngine, SimRandom, dslSerialize, dslParse,' +
     ' parseAssertion, AssertionChecker, summarizeAverages, buildEconomyModule, detectLoops, attributeChange,' +
-    ' diagramFormulaProblems, formulaRuntimeErrors, fmtStat, goalSummary };';
+    ' diagramFormulaProblems, formulaRuntimeErrors, fmtStat, goalSummary, pairedDiff, fmtDiff };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
@@ -170,7 +172,7 @@ function csvCell(s) {
 const opts = parseArgs(process.argv.slice(2));
 const {
   NodeType, Diagram, SimEngine, SimRandom,
-  dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, fmtStat, goalSummary, buildEconomyModule, detectLoops, attributeChange,
+  dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, fmtStat, goalSummary, pairedDiff, fmtDiff, buildEconomyModule, detectLoops, attributeChange,
   diagramFormulaProblems, formulaRuntimeErrors,
 } = loadEngine();
 
@@ -355,8 +357,22 @@ if (opts.sweep) {
         ...(goal ? [goalP50(res) != null ? String(goalP50(res)) : `>${res.maxSteps}`] : []),
         ...res.goals.slice(0, split.length).map(g => `${fmtStat(g.rate * 100)}%`),
         ...(tie ? [`${fmtStat(res.tieRate * 100)}%`] : [])])];
-    const w = table[0].map((_, c) => Math.max(...table.map(r => r[c].length)));
-    process.stdout.write(table.map(r => r.map((x, c) => c ? x.padStart(w[c] + 2) : x.padEnd(w[c])).join('')).join('\n') + '\n');
+    const print = t => {
+      const w = t[0].map((_, c) => Math.max(...t.map(r => r[c].length)));
+      process.stdout.write(t.map(r => r.map((x, c) => c ? x.padStart(w[c] + 2) : x.padEnd(w[c])).join('')).join('\n') + '\n');
+    };
+    print(table);
+    // Run r had the same seed at every value, so each value pairs with the
+    // first run by run: the luck they share cancels out.
+    const hits = (res, id) => res.endNodes.map(e => (id == null ? e != null : e === id) ? 100 : 0);
+    const base = rows[0];
+    process.stdout.write(`\nDifference from ${name}=${base.v}, run by run; mean and 95% interval, * = clear at 95%\n`
+      + `(${goal ? 'goals in percentage points; ' : ''}with many cells, about 1 in 20 unchanged ones is marked by chance)\n\n`);
+    print([[name, ...nodes.map(n => n.label || n.type), ...(goal ? ['goal %'] : []), ...split.map(g => `${g.label} %`)],
+      ...rows.slice(1).map(({ v, res }) => [String(v),
+        ...res.nodes.map((n, i) => fmtDiff(pairedDiff(base.res.nodes[i].samples, n.samples))),
+        ...(goal ? [fmtDiff(pairedDiff(hits(base.res), hits(res)))] : []),
+        ...split.map(g => fmtDiff(pairedDiff(hits(base.res, g.id), hits(res, g.id))))])]);
   }
   process.exit(reportRuntimeErrors() > 0 ? 2 : 0);
 }
