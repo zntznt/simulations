@@ -653,6 +653,62 @@ class AppProps {
       panel.appendChild(box);
       this._renderBranchDiff();
     }
+    const latest = this._branches.at(-1);
+    if (latest?.diagram) {
+      const btn = document.createElement('button');
+      btn.className = 'btn branch-action-btn';
+      btn.dataset.focusKey = 'branch-batch';
+      btn.title = `Rerun "${latest.name}" and the current model over many runs on shared seeds, with 95% intervals`;
+      btn.append(this._faIcon('dice'), ' Check with a batch');
+      btn.addEventListener('click', () => this._checkBranchBatch(btn));
+      const out = document.createElement('div');
+      out.id = 'branch-batch';
+      out.className = 'props-info';
+      panel.append(btn, out);
+    }
+  }
+
+  // The latest branch's saved model vs the current one: the same runs on the
+  // same seeds (run r gets seed#r in both), so the luck cancels and each
+  // node's difference gets a 95% interval. Final values at the branch's
+  // last step.
+  async _checkBranchBatch(btn) {
+    const br = this._branches.at(-1);
+    const out = document.getElementById('branch-batch');
+    if (!br?.diagram || !out) return;
+    const runs = 200, steps = br.history[br.history.length - 1].step;
+    const seed = this.diagram.seed || br.seed || Math.random().toString(36).slice(2, 10);
+    btn.disabled = true;
+    out.textContent = `Running ${runs} runs of each...`;
+    try {
+      const opts = { seed };
+      const a = await this.engine.runMonteCarloAsync(runs, steps, { ...opts, baseJSON: br.diagram });
+      const b = await this.engine.runMonteCarloAsync(runs, steps, { ...opts, baseJSON: this.diagram.toJSON() });
+      if (!a || !b) { out.textContent = 'Cancelled.'; return; }
+      const theirs = new Map(a.nodes.map(n => [n.id, n]));
+      const rows = [];
+      for (const n of b.nodes) {
+        const pd = theirs.has(n.id) && pairedDiff(theirs.get(n.id).samples, n.samples);
+        if (pd) rows.push([n.label || n.type, pd]);
+      }
+      rows.sort((x, y) => (Math.abs(y[1].sign) - Math.abs(x[1].sign)) || (Math.abs(y[1].mean) - Math.abs(x[1].mean)));
+      out.replaceChildren(`Current vs "${br.name}", ${runs} runs × ${steps} steps, seed ${seed}. `
+        + 'Mean difference, 95% interval, * = clear:');
+      for (const [label, pd] of rows.slice(0, 8)) {
+        const line = document.createElement('div');
+        const val = document.createElement('span');
+        val.className = 'branch-diff-val';
+        val.textContent = fmtDiff(pd);
+        line.append(label + ' ', val);
+        out.appendChild(line);
+      }
+      if (!rows.length) out.append('No nodes in common to compare.');
+      else if (rows.length > 8) out.append(`and ${rows.length - 8} more`);
+    } catch (e) {
+      out.textContent = `Batch failed: ${e.message}`;
+    } finally {
+      btn.disabled = false;
+    }
   }
 
   // Live run minus the latest branch, per node, at the latest step both runs
@@ -720,6 +776,8 @@ class AppProps {
       name: name || `Branch ${this._branchSeq}`,
       history: structuredClone(this.engine.history),
       seed: this.engine.runSeed,
+      // The model as it was, so "Check with a batch" can rerun this version.
+      diagram: this.diagram.toJSON(),
       visible: true,
     };
     this._branches.push(br);

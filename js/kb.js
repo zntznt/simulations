@@ -535,7 +535,9 @@ const KB_ARTICLES = [
       + 'the same rolls. Reset with new luck (Branches panel) rolls fresh once; '
       + 'delete the branches or set a run seed to stop replaying. The Branches '
       + 'panel lists each node\'s difference from the latest branch at the same '
-      + 'step, one run each side (use a batch sweep for intervals). It is '
+      + 'step, one run each side. Check with a batch reruns the branch\'s model and '
+      + 'the current one 200 times on shared seeds and gives each node\'s difference '
+      + 'with a 95% interval, so you can tell a real effect from luck. It is '
       + 'the tool for asking what if without rebuilding the run by hand.',
   },
   {
