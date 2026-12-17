@@ -584,6 +584,15 @@ class AppProps {
       p.className = 'props-info';
       p.textContent = 'Forking saves the current run here automatically.';
       panel.appendChild(p);
+    } else if (!this.diagram.seed) {
+      const br = this._branches.findLast(b => b.seed);
+      if (br) {
+        const p = document.createElement('p');
+        p.className = 'props-info';
+        p.textContent = `Reset replays the same luck as "${br.name}" (seed ${br.seed}), so a change `
+          + 'compares against the same rolls. Delete the branches or set a run seed for fresh luck.';
+        panel.appendChild(p);
+      }
     }
     for (const br of this._branches) {
       const row = document.createElement('div');
@@ -629,6 +638,14 @@ class AppProps {
     }
   }
 
+  // Seed for an unseeded Reset. While a branch exists, replay the latest
+  // branch's luck so a change is compared against the same rolls, not new
+  // ones. Otherwise pick fresh luck (recorded, so a later branch can reuse it).
+  _branchLuck() {
+    const br = this._branches.findLast(b => b.seed);
+    return br ? br.seed : Math.random().toString(36).slice(2, 10);
+  }
+
   _addCheckpoint() {
     const cp = {
       id: 'cp' + (++this._cpSeq),
@@ -650,6 +667,7 @@ class AppProps {
       id: 'br' + (++this._branchSeq),
       name: name || `Branch ${this._branchSeq}`,
       history: structuredClone(this.engine.history),
+      seed: this.engine.runSeed,
       visible: true,
     };
     this._branches.push(br);

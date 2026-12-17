@@ -20,6 +20,7 @@ class App {
   constructor() {
     this.diagram = new Diagram();
     this.engine = new SimEngine(this.diagram);
+    this.engine.pickSeed = () => this._branchLuck();
     this.renderer = new Renderer(document.getElementById('canvas'), this.diagram, this.engine);
     this._minimap = new Minimap(
       document.getElementById('minimap'), document.getElementById('minimap-canvas'),

@@ -1391,6 +1391,40 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ok('scenario branching: checkpoint + fork + ghost branch + timeline chip');
   else fail('scenario branching: ' + JSON.stringify(branching));
 
+  // Branch luck: with no run seed, Reset after saving a branch replays the
+  // branch's luck, so a change is compared against the same dice rolls.
+  // Deleting the branches brings fresh luck back.
+  const luck = await page.evaluate(() => {
+    const r = {};
+    const app = window.app;
+    app._clearAll();
+    const d = app.diagram;
+    const s = d.addNode(new MNode(NodeType.SOURCE, 150, 150));
+    const p = d.addNode(new MNode(NodeType.POOL, 350, 150));
+    const c = d.addConnection(new MConnection(s.id, p.id));
+    c.rateMode = RateMode.DICE; c.dice = '1d1000';
+    const play = () => {
+      document.getElementById('btn-reset').click();
+      for (let i = 0; i < 10; i++) app.engine.doStep();
+      return d.nodes.get(p.id).resources;
+    };
+    const first = play();
+    r.fresh = play() !== first; // no branch yet: fresh luck each Reset
+    app._saveBranch();
+    const saved = d.nodes.get(p.id).resources;
+    r.replays = play() === saved && play() === saved;
+    if (app._activeFeature !== 'branches')
+      document.querySelector('#diagram-rail .rail-btn[data-feature="branches"]').click();
+    else app._renderProps();
+    r.hint = /same luck/i.test(document.getElementById('props-content').textContent);
+    app._branches = [];
+    r.freshAgain = play() !== saved;
+    return r;
+  });
+  if (luck.fresh && luck.replays && luck.hint && luck.freshAgain)
+    ok('branch luck: Reset replays the saved branch\'s luck until branches are cleared');
+  else fail('branch luck: ' + JSON.stringify(luck));
+
   // UI pass: chart visualization types render, run button reflects engine
   // state, and node properties read as labelled sections.
   const uiPass = await page.evaluate(async () => {
