@@ -1231,6 +1231,40 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ok('ultrabuff: seeded MC + raw export + parameter sweep + help overlay');
   else fail('ultrabuff: ' + JSON.stringify(ultra));
 
+  // Sweep net per step: a source pays `lvl` into a pool a drain takes 1 from
+  // (the pool is empty at step 1), so the net is lvl - 0.9 per step, and
+  // lvl 4 against 2 is +2 run by run.
+  const sweepNet = await page.evaluate(async () => {
+    window.app._clearAll();
+    const d = window.app.diagram;
+    const s = d.addNode(new MNode(NodeType.SOURCE, 200, 200));
+    const p = d.addNode(new MNode(NodeType.POOL, 400, 200));
+    const k = d.addNode(new MNode(NodeType.DRAIN, 600, 200));
+    const c = d.addConnection(new MConnection(s.id, p.id));
+    c.rateMode = RateMode.FORMULA; c.formula = 'lvl';
+    d.addConnection(new MConnection(p.id, k.id));
+    d.params = { lvl: 2 };
+    window.app.renderer.render();
+    document.getElementById('btn-batch').click();
+    document.getElementById('mc-runs').value = '3';
+    document.getElementById('mc-steps').value = '10';
+    document.getElementById('mc-seed').value = 's';
+    document.getElementById('mc-sweep-param').value = 'lvl';
+    document.getElementById('mc-sweep-from').value = '2';
+    document.getElementById('mc-sweep-to').value = '4';
+    document.getElementById('mc-sweep-count').value = '2';
+    document.getElementById('mc-sweep-run').click();
+    const t0 = Date.now();
+    while (!document.querySelector('#mc-results tr.sweep-net-diff') && Date.now() - t0 < 3000) await new Promise(res => setTimeout(res, 30));
+    const cells = sel => [...document.querySelectorAll(`#mc-results tr.${sel} td`)].map(td => td.textContent);
+    const r = { net: cells('sweep-net'), diff: cells('sweep-net-diff') };
+    document.getElementById('mc-close').click();
+    return r;
+  });
+  if (sweepNet.net.slice(1).join('|') === '+1.1 *|+3.1 *' && sweepNet.diff[1] === '+2 *' && /^Net per step: /.test(sweepNet.net[0]))
+    ok('sweep net per step');
+  else fail('sweep net per step: ' + JSON.stringify(sweepNet));
+
   // Two-param sweep grid: the pool gains a * b per step and its goal is 1, so
   // only both on reaches it, at step 1, which ends the run with Pot at 1.
   const grid = await page.evaluate(async () => {

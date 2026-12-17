@@ -56,7 +56,8 @@
 //                      sinks (drains, converter inputs, queue losses,
 //                      negative modifiers) per step, and the net; with
 //                      --runs, each resource's net per step with a 95%
-//                      interval
+//                      interval; with --sweep, that per value and its
+//                      run-by-run difference from the first value
 //   --emit out.js      write a standalone dependency-free JS module of this
 //                      economy (createEconomy API) and exit
 //
@@ -96,7 +97,7 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'attribution.js'), 'utf8') + '\n' +
     'return { NodeType, Diagram, SimEngine, SimRandom, dslSerialize, dslParse,' +
     ' parseAssertion, AssertionChecker, summarizeAverages, buildEconomyModule, detectLoops, attributeChange,' +
-    ' diagramFormulaProblems, formulaRuntimeErrors, fmtStat, goalSummary, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport };';
+    ' diagramFormulaProblems, formulaRuntimeErrors, fmtStat, goalSummary, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
@@ -197,7 +198,7 @@ function csvCell(s) {
 const opts = parseArgs(process.argv.slice(2));
 const {
   NodeType, Diagram, SimEngine, SimRandom,
-  dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, fmtStat, goalSummary, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, buildEconomyModule, detectLoops, attributeChange,
+  dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, fmtStat, goalSummary, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, buildEconomyModule, detectLoops, attributeChange,
   diagramFormulaProblems, formulaRuntimeErrors,
 } = loadEngine();
 
@@ -437,13 +438,18 @@ if (opts.sweep) {
   // Several goals: one share-of-runs column each.
   const split = rows[0].res.goals.length > 1 ? rows[0].res.goals : [];
   const tie = split.length && rows.some(r => r.res.tieRate);
+  // --sinks: each resource's net per step (faucets minus sinks) per value.
+  const net = opts.sinks ? sweepFlows(rows.map(r => r.res)) : [];
+  const netName = f => f.name || f.color;
   if (opts.csv) {
     const header = [csvCell(name), ...nodes.flatMap(n => ['mean', 'lo', 'hi'].map(k => csvCell(`${n.label || n.type}_${k}`))),
-      ...(goal ? ['goal_p50'] : []), ...split.map(g => csvCell(`${g.label}_rate`)), ...(tie ? ['tie_rate'] : [])];
+      ...(goal ? ['goal_p50'] : []), ...split.map(g => csvCell(`${g.label}_rate`)), ...(tie ? ['tie_rate'] : []),
+      ...net.flatMap(f => ['mean', 'lo', 'hi'].map(k => csvCell(`net_${netName(f)}_${k}`)))];
     process.stdout.write(header.join(',') + '\n');
-    for (const { v, res } of rows) {
-      process.stdout.write([v, ...res.nodes.flatMap(n => [n.mean, n.lo, n.hi]), ...(goal ? [goalP50(res) ?? ''] : []), ...res.goals.slice(0, split.length).map(g => g.rate), ...(tie ? [res.tieRate] : [])].join(',') + '\n');
-    }
+    rows.forEach(({ v, res }, ri) => {
+      process.stdout.write([v, ...res.nodes.flatMap(n => [n.mean, n.lo, n.hi]), ...(goal ? [goalP50(res) ?? ''] : []), ...res.goals.slice(0, split.length).map(g => g.rate), ...(tie ? [res.tieRate] : []),
+        ...net.flatMap(f => [f.cells[ri].mean, f.cells[ri].lo, f.cells[ri].hi])].join(',') + '\n');
+    });
   } else {
     process.stdout.write(`${opts.runs} runs x ${opts.steps} steps per value (seed ${seed}); mean and 95% interval\n\n`);
     const table = [[name, ...nodes.map(n => n.label || n.type), ...(goal ? ['goal median'] : []), ...split.map(g => `${g.label} %`), ...(tie ? ['tie %'] : [])],
@@ -467,6 +473,13 @@ if (opts.sweep) {
         ...res.nodes.map((n, i) => fmtDiff(pairedDiff(base.res.nodes[i].samples, n.samples))),
         ...(goal ? [fmtDiff(pairedDiff(hits(base.res), hits(res)))] : []),
         ...split.map(g => fmtDiff(pairedDiff(hits(base.res, g.id), hits(res, g.id))))])]);
+    if (net.length) {
+      process.stdout.write('\nNet per step (faucets minus sinks); mean and 95% interval, * = clear at 95%\n\n');
+      print([[name, ...net.map(netName)], ...rows.map(({ v }, ri) => [String(v), ...net.map(f => fmtDiff(f.cells[ri]))])]);
+      process.stdout.write(`\nNet per step, difference from ${name}=${base.v}, run by run\n\n`);
+      print([[name, ...net.map(netName)], ...rows.slice(1).map(({ v }, ri) => [String(v),
+        ...net.map(f => fmtDiff(pairedDiff(f.cells[0].samples, f.cells[ri + 1].samples)))])]);
+    } else if (opts.sinks) process.stdout.write('\nNet per step: nothing entered or left the economy\n');
   }
   process.exit(reportRuntimeErrors() > 0 ? 2 : 0);
 }
