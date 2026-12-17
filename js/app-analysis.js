@@ -31,6 +31,13 @@ class AppAnalysis {
       for (const n of names) sel.appendChild(new Option(n, n));
       this._seedSweepRange(names[0]);
     }
+    // An optional second parameter turns the sweep into a grid over both.
+    const sel2 = document.getElementById('mc-sweep-param2');
+    sel2.innerHTML = '';
+    sel2.appendChild(new Option('(none)', ''));
+    for (const n of names) sel2.appendChild(new Option(n, n));
+    sel2.disabled = names.length < 2;
+    this._pickSweep2('');
     // Sensitivity needs at least one parameter with a non-zero value (a percent
     // perturbation of 0 is a no-op).
     const sensBtn = document.getElementById('mc-sens-run');
@@ -47,7 +54,7 @@ class AppAnalysis {
   // picked a different one: sweeping any other parameter silently used the
   // first one's range, which for a rate of 3 against a capacity of 500 meant
   // sweeping 1.5 to 4.5.
-  _seedSweepRange(name) {
+  _seedSweepRange(name, prefix = 'mc-sweep') {
     const cur = this.diagram.params[name];
     if (!isFinite(cur)) return;
     const round = v => Math.round(v * 100) / 100;
@@ -55,8 +62,15 @@ class AppAnalysis {
     // absolute range rather than 0 to 0.
     const from = cur === 0 ? 0 : round(cur * 0.5);
     const to = cur === 0 ? 1 : round(cur * 1.5);
-    document.getElementById('mc-sweep-from').value = from;
-    document.getElementById('mc-sweep-to').value = to;
+    document.getElementById(`${prefix}-from`).value = from;
+    document.getElementById(`${prefix}-to`).value = to;
+  }
+
+  // The second sweep parameter: its range fields only apply when one is picked.
+  _pickSweep2(name) {
+    document.getElementById('mc-sweep-param2').value = name;
+    for (const k of ['from', 'to', 'count']) document.getElementById(`mc-sweep2-${k}`).disabled = !name;
+    if (name) this._seedSweepRange(name, 'mc-sweep2');
   }
 
   // Read a numeric field, clamp it to the range the runner accepts, and write
@@ -338,6 +352,11 @@ class AppAnalysis {
     const to = this._mcNum('mc-sweep-to', -Infinity, Infinity, 0, false);
     const count = this._mcNum('mc-sweep-count', 2, 11, 5);
     const out = document.getElementById('mc-results');
+    const name2 = document.getElementById('mc-sweep-param2').value;
+    if (name2 && name2 === name) {
+      out.innerHTML = '<p class="mc-empty">Pick two different parameters for a grid, or set the second to (none).</p>';
+      return;
+    }
     if (from === to) {
       out.innerHTML = '<p class="mc-empty">Set different "from" and "to" values: a sweep compares '
         + 'the parameter across a range.</p>';
@@ -350,7 +369,10 @@ class AppAnalysis {
     try {
       const values = Array.from({ length: count },
         (_, i) => Math.round((from + (to - from) * (i / (count - 1))) * 10000) / 10000);
-      const seed = this._mcSeed() || null;
+      // One seed for every value, typed or picked here: without it each value
+      // drew fresh luck and the run-by-run comparison paired nothing.
+      const seed = this._mcSeed() || Math.random().toString(36).slice(2, 10);
+      if (name2) { await this._runSweepGrid(out, name, values, name2, runs, steps, seed); return; }
       const base = this.diagram.toJSON();
       const results = [];
       for (let i = 0; i < values.length; i++) {
@@ -442,6 +464,94 @@ class AppAnalysis {
       this._mcBusy = false;
       this._mcSetRunning(false);
     }
+  }
+
+  // Grid over two parameters: one batch per cell, all on one seed, so the
+  // four corners pair run by run and the interaction shows whether one knob
+  // changes what the other does.
+  async _runSweepGrid(out, name, values, name2, runs, steps, seed) {
+    const from = this._mcNum('mc-sweep2-from', -Infinity, Infinity, 0, false);
+    const to = this._mcNum('mc-sweep2-to', -Infinity, Infinity, 0, false);
+    const count = this._mcNum('mc-sweep2-count', 2, 11, 3);
+    if (from === to) {
+      out.innerHTML = '<p class="mc-empty">Set different "from" and "to" values for the second parameter.</p>';
+      return;
+    }
+    const values2 = Array.from({ length: count },
+      (_, i) => Math.round((from + (to - from) * (i / (count - 1))) * 10000) / 10000);
+    const base = this.diagram.toJSON();
+    const total = values.length * values2.length;
+    const grid = [];
+    for (let i = 0; i < values.length; i++) {
+      grid.push([]);
+      for (let j = 0; j < values2.length; j++) {
+        const json = structuredClone(base);
+        json.params = { ...(json.params || {}), [name]: values[i], [name2]: values2[j] };
+        const k = i * values2.length + j;
+        const res = await this.engine.runMonteCarloAsync(runs, steps, {
+          baseJSON: json, seed, shouldCancel: () => this._mcCancel,
+          onProgress: (done, n) => this._mcSetProgress(out,
+            `Grid ${name} = ${values[i]}, ${name2} = ${values2[j]} (${k + 1}/${total}), run ${done}/${n}`,
+            k * n + done, total * n),
+        });
+        if (!res) { out.innerHTML = '<p class="mc-empty">Cancelled.</p>'; return; }
+        grid[i].push(res);
+      }
+    }
+    const metrics = sensitivityRows(grid[0][0], steps);
+    const goalAt = metrics.findIndex(m => m.label === 'Goal reached (%)');
+    this._gridLast = { name, values, name2, values2, grid, metrics, runs, steps, seed };
+    this._renderSweepGrid(out, goalAt >= 0 ? goalAt : 0);
+  }
+
+  _renderSweepGrid(out, metric) {
+    const { name, values, name2, values2, grid, metrics, runs, steps, seed } = this._gridLast;
+    const esc = v => this._esc(v);
+    const mean = xs => xs.reduce((t, x) => t + x, 0) / xs.length;
+    const m = metrics[metric];
+    const cells = grid.map(row => row.map(res => mean(m.of(res))));
+    const flat = cells.flat();
+    const lo = Math.min(...flat), span = Math.max(...flat) - lo;
+    // Brighter = higher, scaled to this metric's own range.
+    const shade = v => (span > 0 ? `color-mix(in srgb, var(--accent) ${Math.round(8 + 47 * (v - lo) / span)}%, transparent)` : 'transparent');
+    let html = `<p class="mc-summary">Grid <b>${esc(name)}</b> × <b>${esc(name2)}</b>, ${runs} runs × ${steps} steps per cell`
+      + `, seed <b>${esc(seed)}</b><br><span style="color:var(--text-dim)">Cells show the mean across runs; `
+      + 'brighter is higher.</span></p>';
+    html += '<p class="mc-section-row"><label>Show <select id="mc-grid-metric">'
+      + metrics.map((x, k) => `<option value="${k}"${k === metric ? ' selected' : ''}>${esc(x.label)}</option>`).join('')
+      + '</select></label></p>';
+    html += `<div class="mc-table-wrap"><table class="grid-table"><thead><tr><th>${esc(name)} \\ ${esc(name2)}</th>`
+      + values2.map(v => `<th>${v}</th>`).join('') + '</tr></thead><tbody>'
+      + values.map((v, i) => `<tr><td>${v}</td>`
+        + cells[i].map(x => `<td style="background:${shade(x)}">${fmtStat(x)}</td>`).join('') + '</tr>').join('')
+      + '</tbody></table></div>';
+    // The first parameter's effect at the second's last value minus its
+    // effect at the first value, run by run.
+    const [a, b] = [values.length - 1, values2.length - 1];
+    const pd = interaction(m.of(grid[0][0]), m.of(grid[a][0]), m.of(grid[0][b]), m.of(grid[a][b]));
+    html += `<p class="mc-summary" id="mc-grid-inter">Interaction at the corners: <b>${pd ? fmtDiff(pd) : 'n/a'}</b><br>`
+      + `<span style="color:var(--text-dim)">The change from ${esc(name)}=${values[0]} to ${values[a]} when `
+      + `${esc(name2)}=${values2[b]}, minus that change when ${esc(name2)}=${values2[0]}, run by run with its 95% interval. `
+      + '0 means the two simply add up; * marks a clear difference.</span></p>';
+    html += '<p class="mc-actions"><button class="btn" id="mc-export-grid">'
+      + '<i class="fa-solid fa-download" aria-hidden="true"></i> Export grid (CSV)</button></p>';
+    out.innerHTML = html;
+    document.getElementById('mc-grid-metric')
+      .addEventListener('change', e => this._renderSweepGrid(out, Number(e.target.value)));
+    document.getElementById('mc-export-grid').addEventListener('click', () => this._exportSweepGridCSV());
+  }
+
+  // One row per cell: both values, then every metric's mean.
+  _exportSweepGridCSV() {
+    const { name, values, name2, values2, grid, metrics } = this._gridLast;
+    const mean = xs => xs.reduce((t, x) => t + x, 0) / xs.length;
+    const lines = [[this._csvCell(name), this._csvCell(name2), ...metrics.map(m => this._csvCell(m.label))].join(',')];
+    values.forEach((v, i) => values2.forEach((w, j) =>
+      lines.push([v, w, ...metrics.map(m => mean(m.of(grid[i][j])))].join(','))));
+    const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
+    Object.assign(document.createElement('a'), {
+      href: URL.createObjectURL(blob), download: this._exportFilename('sweep-grid.csv'),
+    }).click();
   }
 
   // ── Sensitivity analysis ─────────────────────────────────────────────────────

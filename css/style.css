@@ -986,6 +986,7 @@ input[type="range"] {
 #mc-results table.sens-table td:first-child { text-align: left; }
 .sens-cell { font-family: var(--mono); }
 .sens-na { color: var(--text-dim); }
+#mc-results #mc-grid-metric { width: auto; max-width: 100%; }
 #mc-results table.sens-table td.sens-noise { color: var(--text-dim); }
 
 /* ── Help / shortcuts modal ── */
