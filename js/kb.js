@@ -726,7 +726,7 @@ const KB_ARTICLES = [
 
   {
     id: 'cli', category: 'Running and analysis', title: 'Headless CLI',
-    keywords: 'command line terminal node cli csv trace script automation batch headless server seed param steps runs',
+    keywords: 'command line terminal node cli csv trace script automation batch headless server seed param steps runs sweep sensitivity elasticity',
     body: 'The model and engine are DOM-free, so any diagram saved as a JSON file can '
       + 'be simulated from the terminal without a browser. Save a diagram with '
       + 'File → Save as JSON, then run it with `node cli.js diagram.json`. A single '
@@ -738,7 +738,9 @@ const KB_ARTICLES = [
       + 'values as a CSV instead, or --bands for each node\'s mean, p10, p50 and p90 '
       + 'at every step. --sweep p=0:1:5 runs a batch at five values of param p on '
       + 'one seed and prints each mean with its interval, then each value\'s '
-      + 'difference from the first, run by run. --seed S makes any run or batch bit-for-bit '
+      + 'difference from the first, run by run. --sensitivity 10 nudges every '
+      + 'param 10% down and up and prints each node\'s elasticity with its interval, '
+      + 'plus goal rows, and names the most influential param. --seed S makes any run or batch bit-for-bit '
       + 'reproducible. --param name=value overrides a diagram parameter without '
       + 'editing the file and can be repeated for multiple parameters. Pass --help '
       + 'for a full usage summary. The CLI is useful for scripted balance tests, '

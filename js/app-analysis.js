@@ -496,16 +496,8 @@ class AppAnalysis {
         baseJSON: base, seed, shouldCancel: () => this._mcCancel, onProgress: prog('baseline'),
       });
       if (!baseRes) { cancelled(); return; }
-      // One row per tracked node, plus the goal when the model has one. Each
-      // row reads its per-run values from a batch so the batches pair up.
       const mean = xs => xs.reduce((t, x) => t + x, 0) / xs.length;
-      const hits = (id) => res => res.endNodes.map(e => ((id == null ? e != null : e === id) ? 100 : 0));
-      const rows = baseRes.nodes.map((n, i) => ({ label: n.label || n.type, of: res => res.nodes[i].samples }));
-      if (baseRes.goals.length || baseRes.endedRate > 0) {
-        rows.push({ label: 'Goal reached (%)', of: hits(null) });
-        rows.push({ label: `Steps to goal (capped at ${steps})`, of: res => res.endAt.map(e => (e == null ? steps : e)) });
-        if (baseRes.goals.length > 1) baseRes.goals.forEach(g => rows.push({ label: `Ended by ${g.label} (%)`, of: hits(g.id) }));
-      }
+      const rows = sensitivityRows(baseRes, steps);
       const baseline = rows.map(r => mean(r.of(baseRes)));
 
       // matrix[paramIndex][rowIndex] = {e, lo, hi, clear}, or null when undefined.
@@ -562,17 +554,10 @@ class AppAnalysis {
     const { params, rows, baseline, matrix, pct, runs, steps, seed, skipped } = s;
     const esc = v => this._esc(v);
     const fmt = e => (Math.abs(e) >= 100 ? String(Math.round(e)) : String(Math.round(e * 100) / 100));
-    // A cell the runs cannot tell from 0 counts as 0, so noise never ranks.
-    const strength = c => (c && c.clear && isFinite(c.e) ? Math.abs(c.e) : 0);
-    // Per-parameter influence = mean clear |elasticity| across rows; the
-    // largest is the most influential knob.
+    // The largest mean clear |elasticity| is the most influential knob.
+    const paramScore = sensitivityScores(matrix);
     let topName = null, topScore = -1;
-    const paramScore = params.map((name, p) => {
-      const defined = matrix[p].filter(c => c != null && isFinite(c.e));
-      const score = defined.length ? defined.reduce((t, c) => t + strength(c), 0) / defined.length : 0;
-      if (score > topScore) { topScore = score; topName = name; }
-      return score;
-    });
+    paramScore.forEach((score, p) => { if (score > topScore) { topScore = score; topName = params[p]; } });
 
     let html = `<p class="mc-summary">Sensitivity: each parameter perturbed <b>±${pct}%</b>`
       + `, ${runs} runs × ${steps} steps per batch, seed <b>${esc(seed)}</b><br>`

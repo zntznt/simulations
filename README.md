@@ -192,6 +192,9 @@ node cli.js my-diagram.json --runs 500 --csv --param mine_rate=3 > samples.csv
 # one batch per value of a parameter, all on one seed
 node cli.js my-diagram.json --runs 500 --sweep mine_rate=1:5:5
 
+# which parameter moves each node (and the goal) most, nudging each by 10%
+node cli.js my-diagram.json --runs 500 --sensitivity 10
+
 # each node's mean, p10, p50 and p90 at every step, across runs
 node cli.js my-diagram.json --runs 500 --bands > bands.csv
 ```
