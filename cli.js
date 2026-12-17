@@ -51,6 +51,10 @@
 //   --why "Node@step"  after a single run, explain the change in that node at
 //                      that step: inflows, outflows, modifiers and internal
 //                      changes (repeatable; "Node" alone = the final step)
+//   --sinks            after a single run, list each resource's faucets
+//                      (sources, converter outputs, positive modifiers) and
+//                      sinks (drains, converter inputs, queue losses,
+//                      negative modifiers) per step, and the net
 //   --emit out.js      write a standalone dependency-free JS module of this
 //                      economy (createEconomy API) and exit
 //
@@ -90,7 +94,7 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'attribution.js'), 'utf8') + '\n' +
     'return { NodeType, Diagram, SimEngine, SimRandom, dslSerialize, dslParse,' +
     ' parseAssertion, AssertionChecker, summarizeAverages, buildEconomyModule, detectLoops, attributeChange,' +
-    ' diagramFormulaProblems, formulaRuntimeErrors, fmtStat, goalSummary, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction };';
+    ' diagramFormulaProblems, formulaRuntimeErrors, fmtStat, goalSummary, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
@@ -115,7 +119,7 @@ function num(raw, what) {
 function parseArgs(argv) {
   const opts = {
     steps: 200, runs: 1, seed: null, params: {}, csv: false, file: null,
-    asserts: [], passRate: 100, emit: null, toDsl: false, toJson: false, check: false, loops: false,
+    asserts: [], passRate: 100, emit: null, toDsl: false, toJson: false, check: false, loops: false, sinks: false,
     whys: [],
   };
   for (let i = 0; i < argv.length; i++) {
@@ -142,6 +146,7 @@ function parseArgs(argv) {
     else if (a === '--to-dsl') opts.toDsl = true;
     else if (a === '--to-json') opts.toJson = true;
     else if (a === '--loops') opts.loops = true;
+    else if (a === '--sinks') opts.sinks = true;
     else if (a === '--why') opts.whys.push(argv[++i]);
     else if (a === '--sweep') {
       const m = String(argv[++i] || '').match(/^([A-Za-z_$][A-Za-z0-9_$]*)=([^:]+):([^:]+):(\d+)$/);
@@ -190,7 +195,7 @@ function csvCell(s) {
 const opts = parseArgs(process.argv.slice(2));
 const {
   NodeType, Diagram, SimEngine, SimRandom,
-  dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, fmtStat, goalSummary, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, buildEconomyModule, detectLoops, attributeChange,
+  dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, fmtStat, goalSummary, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, buildEconomyModule, detectLoops, attributeChange,
   diagramFormulaProblems, formulaRuntimeErrors,
 } = loadEngine();
 
@@ -307,6 +312,7 @@ const tracked = [...diagram.nodes.values()].filter(n => n.type !== NodeType.SOUR
 
 // --why "Node@step": resolve specs up front so typos fail before a long run.
 if (opts.whys.length && opts.runs > 1) fail('--why needs a single run (drop --runs)');
+if (opts.sinks && opts.runs > 1) fail('--sinks needs a single run (drop --runs)');
 const whySpecs = opts.whys.map(spec => {
   const m = String(spec || '').match(/^(.*?)(?:@(\d+))?$/);
   const label = (m[1] || '').trim();
@@ -317,6 +323,24 @@ const whySpecs = opts.whys.map(spec => {
   }
   return { node, step: m[2] !== undefined ? parseInt(m[2], 10) : null, spec };
 });
+
+function reportSinks() {
+  const rep = faucetSinkReport(diagram, engine.ledger, engine.step);
+  const fmt = v => (Math.abs(v) >= 100 ? String(Math.round(v)) : String(Math.round(v * 100) / 100));
+  const signed = v => (v > 0 ? '+' : '') + fmt(v);
+  const pct = v => `${Math.round(v * 100)}%`;
+  process.stderr.write(`Faucets and sinks over ${engine.step} steps (per step, share)\n`);
+  if (!rep.length) process.stderr.write('  nothing entered or left the economy\n');
+  for (const g of rep) {
+    process.stderr.write(`${g.name || g.color}\n`);
+    if (g.faucets.length) process.stderr.write('  Faucets\n');
+    for (const f of g.faucets) process.stderr.write(`    ${signed(f.perStep).padStart(8)}  ${pct(f.share).padStart(4)}  ${f.label}\n`);
+    if (g.sinks.length) process.stderr.write('  Sinks\n');
+    for (const f of g.sinks) process.stderr.write(`    ${signed(-f.perStep).padStart(8)}  ${pct(f.share).padStart(4)}  ${f.label}\n`);
+    const trend = g.net > 0 ? 'inflating' : g.net < 0 ? 'deflating' : 'balanced';
+    process.stderr.write(`  Net ${signed(g.netPerStep)} per step (${trend})\n`);
+  }
+}
 
 function reportWhy() {
   const hist = engine.history;
@@ -511,6 +535,7 @@ if (opts.runs === 1) {
       : `Goal reached: ${engine.ended.label} at step ${engine.ended.step}\n`);
   }
   if (whySpecs.length) reportWhy();
+  if (opts.sinks) reportSinks();
   const broken = reportRuntimeErrors() + formulaProblems.length;
   if (checker) {
     const failed = reportAssertions(checker.finish(engine));

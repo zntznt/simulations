@@ -1486,6 +1486,35 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   if (bdiff.ok && bdiff.batchOk && bdiff.goalOk) ok('branch diff: Gold +5 vs "Base" at step 5, live and as a paired batch with goal rows');
   else fail('branch diff: ' + JSON.stringify(bdiff));
 
+  // Faucets and sinks panel: per-colour faucets, sinks and net per step,
+  // refreshed as the run steps.
+  const fsink = await page.evaluate(() => {
+    const r = {};
+    const app = window.app;
+    app._clearAll();
+    const d = app.diagram;
+    const s = d.addNode(new MNode(NodeType.SOURCE, 100, 150)); s.label = 'Quest';
+    const p = d.addNode(new MNode(NodeType.POOL, 300, 150)); p.label = 'Gold';
+    const dr = d.addNode(new MNode(NodeType.DRAIN, 500, 150)); dr.label = 'Shop';
+    d.addConnection(new MConnection(s.id, p.id)).rate = 3;
+    d.addConnection(new MConnection(p.id, dr.id)).rate = 2;
+    document.getElementById('btn-reset').click();
+    const btn = document.querySelector('#diagram-rail .rail-btn[data-feature="sinks"]');
+    r.btn = !!btn;
+    if (!btn) return r;
+    if (app._activeFeature !== 'sinks') btn.click();
+    const text = () => document.getElementById('props-content').textContent;
+    r.empty = /Run the simulation/.test(text());
+    for (let i = 0; i < 10; i++) app.engine.doStep();
+    r.text = text();
+    r.ok = /Quest\s*\+3\s*100%/.test(r.text) && /Shop\s*-1\.8\s*100%/.test(r.text)
+      && /Net\s*\+1\.2\s*inflating/.test(r.text);
+    btn.click();
+    return r;
+  });
+  if (fsink.empty && fsink.ok) ok('faucets and sinks: Quest +3, Shop -1.8, net +1.2 inflating, live while stepping');
+  else fail('faucets and sinks: ' + JSON.stringify(fsink));
+
   // UI pass: chart visualization types render, run button reflects engine
   // state, and node properties read as labelled sections.
   const uiPass = await page.evaluate(async () => {

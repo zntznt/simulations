@@ -1672,3 +1672,9 @@ body.embed .sim-controls { flex-shrink: 0; }
 .embed-open a:hover { color: var(--accent); }
 
 .branch-diff-val { font-family: var(--mono); }
+
+.fs-table { width: 100%; border-collapse: collapse; margin: 4px 0 10px; }
+.fs-table td { padding: 2px 4px; color: var(--text); }
+.fs-table td.fs-num { font-family: var(--mono); text-align: right; white-space: nowrap; }
+.fs-table tr.fs-net td { border-top: 1px solid var(--border-soft); color: var(--text-bright); }
+.fs-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }

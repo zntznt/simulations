@@ -433,6 +433,7 @@ class AppProps {
       branches:  { title: 'Scenario branches', kb: 'scenarios',         render: c => this._branchesPanel(c) },
       checks:    { title: 'Design tests',     kb: 'econ-assert',       render: c => this._designTestsPanel(c) },
       loops:     { title: 'Feedback loops',   kb: 'loops',             render: c => this._loopsPanel(c) },
+      sinks:     { title: 'Faucets and sinks', kb: 'faucets-sinks',    render: c => this._faucetsPanel(c) },
       monitor:   { title: 'Live variables',   kb: 'live-vars',         render: c => this._liveVarsReadout(c) },
     };
   }
@@ -930,6 +931,51 @@ class AppProps {
   }
 
   // Live variables readout (populated during a simulation run).
+  // Where each resource colour enters (faucets) and leaves (sinks) the
+  // economy over the current run, per step. Redrawn every step while open.
+  _faucetsPanel(panel) {
+    this._info(panel, 'Per step over this run: faucets create resources (sources, converter outputs, '
+      + 'positive modifiers), sinks destroy them (drains, converter inputs, queue losses, negative '
+      + 'modifiers). A positive net means the resource piles up.');
+    const rep = faucetSinkReport(this.diagram, this.engine.ledger, this.engine.step);
+    if (!rep.length) {
+      const p = document.createElement('p');
+      p.className = 'props-empty';
+      p.textContent = 'Run the simulation to see where resources come from and go.';
+      panel.appendChild(p);
+      return;
+    }
+    const num = v => (Math.abs(v) >= 100 ? String(Math.round(v)) : String(Math.round(v * 100) / 100));
+    const signed = v => (v > 0 ? '+' : '') + num(v);
+    for (const g of rep) {
+      const head = document.createElement('div');
+      head.className = 'props-sec';
+      const sw = document.createElement('span');
+      sw.className = 'fs-swatch';
+      sw.style.background = g.color;
+      head.append(sw, g.name || 'Untyped resources');
+      if (!g.name) head.title = g.color;
+      panel.appendChild(head);
+      const table = document.createElement('table');
+      table.className = 'fs-table';
+      const row = (label, value, share, cls = '') => {
+        const tr = document.createElement('tr');
+        if (cls) tr.className = cls;
+        const a = document.createElement('td'); a.textContent = label;
+        const b = document.createElement('td'); b.className = 'fs-num'; b.textContent = value;
+        const c = document.createElement('td'); c.className = 'fs-num'; c.textContent = share;
+        tr.append(a, b, c);
+        table.appendChild(tr);
+      };
+      const pct = v => `${Math.round(v * 100)}%`;
+      for (const f of g.faucets) row(f.label, signed(f.perStep), pct(f.share));
+      for (const f of g.sinks) row(f.label, signed(-f.perStep), pct(f.share));
+      const trend = g.net > 0 ? 'inflating' : g.net < 0 ? 'deflating' : 'balanced';
+      row('Net', signed(g.netPerStep), trend, 'fs-net');
+      panel.appendChild(table);
+    }
+  }
+
   _liveVarsReadout(panel) {
     this._info(panel, 'Every named value in the shared store (parameters, state-connection variables, custom variables and register outputs), updated as the simulation runs.');
     const vars = Object.entries(this.diagram.variables);
