@@ -692,9 +692,17 @@ class AppProps {
         if (pd) rows.push([n.label || n.type, pd]);
       }
       rows.sort((x, y) => (Math.abs(y[1].sign) - Math.abs(x[1].sign)) || (Math.abs(y[1].mean) - Math.abs(x[1].mean)));
+      // Goal rows from the shared sensitivityRows (the same rows as the sweep
+      // and CLI), taken from whichever side has a goal. Its node rows match
+      // by position, so only the goal rows past them are used here.
+      const g = (a.goals.length || a.endedRate > 0) ? a : b;
+      for (const row of sensitivityRows(g, steps).slice(g.nodes.length).reverse()) {
+        const pd = pairedDiff(row.of(a), row.of(b));
+        if (pd) rows.unshift([row.label, pd]);
+      }
       out.replaceChildren(`Current vs "${br.name}", ${runs} runs × ${steps} steps, seed ${seed}. `
         + 'Mean difference, 95% interval, * = clear:');
-      for (const [label, pd] of rows.slice(0, 8)) {
+      for (const [label, pd] of rows.slice(0, 10)) {
         const line = document.createElement('div');
         const val = document.createElement('span');
         val.className = 'branch-diff-val';
@@ -703,7 +711,7 @@ class AppProps {
         out.appendChild(line);
       }
       if (!rows.length) out.append('No nodes in common to compare.');
-      else if (rows.length > 8) out.append(`and ${rows.length - 8} more`);
+      else if (rows.length > 10) out.append(`and ${rows.length - 10} more`);
     } catch (e) {
       out.textContent = `Batch failed: ${e.message}`;
     } finally {

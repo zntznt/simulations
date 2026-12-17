@@ -1468,11 +1468,22 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
         await new Promise(res => setTimeout(res, 50));
       r.batch = document.getElementById('branch-batch')?.textContent || '';
       r.batchOk = /Gold\s*\+5 \(5\.\.5\) \*/.test(r.batch);
+      // Goal rows: only the current model has a goal (Gold >= 12, reached at
+      // step 4 at rate 3); the branch never ends, so its steps cap at 5.
+      p.endEnabled = true; p.endOperator = '>='; p.endValue = 12;
+      document.getElementById('branch-batch').textContent = '';
+      btn.click();
+      const t1 = Date.now();
+      while (!/Steps/.test(document.getElementById('branch-batch')?.textContent || '') && Date.now() - t1 < 10000)
+        await new Promise(res => setTimeout(res, 50));
+      r.goalBatch = document.getElementById('branch-batch')?.textContent || '';
+      r.goalOk = /Goal reached \(%\)\s*\+100 \(100\.\.100\) \*/.test(r.goalBatch)
+        && /Steps to goal \(capped at 5\)\s*-1 \(-1\.\.-1\) \*/.test(r.goalBatch);
     }
     app._branches = [];
     return r;
   });
-  if (bdiff.ok && bdiff.batchOk) ok('branch diff: Gold +5 vs "Base" at step 5, live and as a paired batch');
+  if (bdiff.ok && bdiff.batchOk && bdiff.goalOk) ok('branch diff: Gold +5 vs "Base" at step 5, live and as a paired batch with goal rows');
   else fail('branch diff: ' + JSON.stringify(bdiff));
 
   // UI pass: chart visualization types render, run button reflects engine
