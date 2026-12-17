@@ -835,7 +835,9 @@ const KB_ARTICLES = [
       + 'net with a 95% interval across runs, marked inflating or deflating only '
       + 'when it is clearly above or below 0. A parameter sweep adds a Net per step '
       + 'row for each resource at every value, and its run-by-run difference from '
-      + 'the first value, to find the value that brings a resource back to balanced. '
+      + 'the first value, and the Balanced line estimates where each net crosses 0 '
+      + '(a straight line between the two swept values either side; a finer sweep '
+      + 'sharpens it). '
       + 'cli.js --sinks prints the table after a single run, the net with intervals '
       + 'with --runs, and the same per value with --sweep.',
   },

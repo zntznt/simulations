@@ -57,7 +57,8 @@
 //                      negative modifiers) per step, and the net; with
 //                      --runs, each resource's net per step with a 95%
 //                      interval; with --sweep, that per value and its
-//                      run-by-run difference from the first value
+//                      run-by-run difference from the first value, and
+//                      where each net crosses 0
 //   --emit out.js      write a standalone dependency-free JS module of this
 //                      economy (createEconomy API) and exit
 //
@@ -97,7 +98,7 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'attribution.js'), 'utf8') + '\n' +
     'return { NodeType, Diagram, SimEngine, SimRandom, dslSerialize, dslParse,' +
     ' parseAssertion, AssertionChecker, summarizeAverages, buildEconomyModule, detectLoops, attributeChange,' +
-    ' diagramFormulaProblems, formulaRuntimeErrors, fmtStat, goalSummary, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows };';
+    ' diagramFormulaProblems, formulaRuntimeErrors, fmtStat, goalSummary, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
@@ -198,7 +199,7 @@ function csvCell(s) {
 const opts = parseArgs(process.argv.slice(2));
 const {
   NodeType, Diagram, SimEngine, SimRandom,
-  dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, fmtStat, goalSummary, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, buildEconomyModule, detectLoops, attributeChange,
+  dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, fmtStat, goalSummary, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, buildEconomyModule, detectLoops, attributeChange,
   diagramFormulaProblems, formulaRuntimeErrors,
 } = loadEngine();
 
@@ -479,6 +480,9 @@ if (opts.sweep) {
       process.stdout.write(`\nNet per step, difference from ${name}=${base.v}, run by run\n\n`);
       print([[name, ...net.map(netName)], ...rows.slice(1).map(({ v }, ri) => [String(v),
         ...net.map(f => fmtDiff(pairedDiff(f.cells[0].samples, f.cells[ri + 1].samples)))])]);
+      process.stdout.write('\nBalanced (net per step crosses 0), straight line between the two values either side\n\n');
+      const vals = rows.map(r => r.v), w = Math.max(...net.map(f => netName(f).length));
+      for (const f of net) process.stdout.write(`${netName(f).padEnd(w)}  ${balanceText(name, vals, f.cells)}\n`);
     } else if (opts.sinks) process.stdout.write('\nNet per step: nothing entered or left the economy\n');
   }
   process.exit(reportRuntimeErrors() > 0 ? 2 : 0);

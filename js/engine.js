@@ -42,6 +42,34 @@ function sweepFlows(results) {
   }) }));
 }
 
+// Parameter values where a sweep's mean crosses 0, linear between the two
+// swept values on either side (a mean of exactly 0 gives that value).
+// ponytail: straight line between neighbours; a finer sweep sharpens it.
+function balancePoints(values, cells) {
+  const out = [];
+  for (let i = 0; i < cells.length; i++) {
+    const a = cells[i].mean;
+    if (a === 0) { out.push(values[i]); continue; }
+    const b = i + 1 < cells.length ? cells[i + 1].mean : 0;
+    if (i + 1 < cells.length && b !== 0 && a * b < 0) {
+      out.push(Number((values[i] + (values[i + 1] - values[i]) * (a / (a - b))).toPrecision(6)));
+    }
+  }
+  return out;
+}
+
+// The balance points as a sentence: "rate ≈ 2 (between 1 and 4)", or
+// "stays above 0 from rate=1 to 4" when the net never crosses 0.
+function balanceText(name, values, cells) {
+  const at = balancePoints(values, cells);
+  if (!at.length) return `stays ${cells.every(c => c.mean > 0) ? 'above' : 'below'} 0 from ${name}=${values[0]} to ${values.at(-1)}`;
+  return at.map(x => {
+    if (values.includes(x)) return `${name} = ${x}`;
+    const k = values.findIndex(v => (values.at(-1) > values[0] ? v >= x : v <= x));
+    return `${name} ≈ ${x} (between ${values[k - 1]} and ${values[k]})`;
+  }).join(', ');
+}
+
 // Elasticity of a node to a parameter from three paired batches (run r used
 // the same seed in each): the percent change in the node's mean per 1% change
 // in the parameter, ((high - low) / baseline) / (2 * delta), with the 95%
