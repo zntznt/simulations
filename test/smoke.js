@@ -1113,7 +1113,8 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     document.getElementById('mc-steps').value = '10';
     document.getElementById('mc-run').click();
     await new Promise(r => setTimeout(r, 150));
-    const rows = document.querySelectorAll('#mc-results table tbody tr').length;
+    // Node rows only: the net-per-step table below has no histograms.
+    const rows = [...document.querySelectorAll('#mc-results table tbody tr')].filter(tr => !tr.closest('#mc-net')).length;
     const hists = document.querySelectorAll('#mc-results .mc-hist').length;
     const histBars = document.querySelectorAll('#mc-results .mc-bar').length;
     return { tlShown, cw, mcShown, settings, sections, titles, rows, hists, histBars };
@@ -1514,6 +1515,35 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   });
   if (fsink.empty && fsink.ok) ok('faucets and sinks: Quest +3, Shop -1.8, net +1.2 inflating, live while stepping');
   else fail('faucets and sinks: ' + JSON.stringify(fsink));
+
+  // Batch net per step: each resource's faucets minus sinks across runs,
+  // with a 95% interval and a verdict.
+  const netci = await page.evaluate(async () => {
+    const r = {};
+    const app = window.app;
+    app._clearAll();
+    const d = app.diagram;
+    const s = d.addNode(new MNode(NodeType.SOURCE, 100, 150));
+    const p = d.addNode(new MNode(NodeType.POOL, 300, 150));
+    const dr = d.addNode(new MNode(NodeType.DRAIN, 500, 150));
+    d.addConnection(new MConnection(s.id, p.id)).rate = 3;
+    const out = d.addConnection(new MConnection(p.id, dr.id));
+    out.rateMode = RateMode.DICE; out.dice = '1d3';
+    document.getElementById('btn-batch').click();
+    document.getElementById('mc-runs').value = '40';
+    document.getElementById('mc-steps').value = '20';
+    document.getElementById('mc-seed').value = 'net';
+    document.getElementById('mc-run').click();
+    const t0 = Date.now();
+    while (!document.getElementById('mc-net') && Date.now() - t0 < 10000)
+      await new Promise(res => setTimeout(res, 50));
+    r.text = document.getElementById('mc-net')?.textContent || '';
+    r.ok = /Net per step/.test(r.text) && /\+\d[\d.]* \([\d.]+\.\.[\d.]+\) \*/.test(r.text) && /inflating/.test(r.text);
+    document.getElementById('mc-close').click();
+    return r;
+  });
+  if (netci.ok) ok('batch net per step: interval and "inflating" verdict per resource');
+  else fail('batch net per step: ' + JSON.stringify(netci));
 
   // UI pass: chart visualization types render, run button reflects engine
   // state, and node properties read as labelled sections.

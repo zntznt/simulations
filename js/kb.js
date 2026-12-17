@@ -831,8 +831,10 @@ const KB_ARTICLES = [
       + 'over the current run. The net per step says whether the resource is '
       + 'inflating (piling up), deflating or balanced. Moving between pools is '
       + 'neither, and starting stock is not counted. It updates as the run steps. '
-      + 'It reads one run; for a sure answer under randomness, compare batches. '
-      + 'cli.js --sinks prints the same table after a single run.',
+      + 'It reads one run. A batch run adds a Net per step table: each resource\'s '
+      + 'net with a 95% interval across runs, marked inflating or deflating only '
+      + 'when it is clearly above or below 0. cli.js --sinks prints the table after '
+      + 'a single run, and the net with intervals with --runs.',
   },
   {
     id: 'loops', category: 'Running and analysis', title: 'Loop detection',
