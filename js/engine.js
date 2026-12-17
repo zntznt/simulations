@@ -350,8 +350,12 @@ class SimEngine {
     this.stop();
     // Start this engine's stream from the diagram's run seed (or Math.random
     // when unset), so a seeded run is reproducible from its very first draw.
+    // pickSeed (optional, set by the app) supplies a seed for unseeded runs:
+    // the app uses it to replay a saved branch's luck. runSeed records what
+    // this run used (null = Math.random).
+    this.runSeed = this.diagram.seed || (this.pickSeed ? this.pickSeed() : null) || null;
     const outer = SimRandom.getState();
-    SimRandom.seed(this.diagram.seed || null);
+    SimRandom.seed(this.runSeed);
     this._rng = SimRandom.getState();
     SimRandom.setState(outer);
     this._withRng(() => this._resetRun());
