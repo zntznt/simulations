@@ -35,13 +35,13 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
     ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,' +
-    ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction };';
+    ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
 
 const API = loadEngine();
-const { goalSummary, pairedDiff, quantileRanks, elasticity, interaction } = API;
+const { goalSummary, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport } = API;
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
   MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,
@@ -6264,6 +6264,80 @@ test('outgoing/incoming stay correct as connections change', () => {
   e.doStep();
   eq(d.incoming(a.id).length, 0, 'a step rebuilds the index');
   eq(d.incoming(b.id).length, 1, 'a step rebuilds the index (new endpoint)');
+});
+
+
+// ── Faucets and sinks ───────────────────────────────────────────────────────
+console.log('\nFaucets and sinks');
+
+test('faucetSinkReport: source is a faucet, drain a sink, net per step', () => {
+  const { d, e } = setup();
+  const s = node(d, NodeType.SOURCE); s.label = 'Quest'; s.resourceColor = DEFAULT_COLOR;
+  const p = node(d, NodeType.POOL); p.setCount(10);
+  const dr = node(d, NodeType.DRAIN); dr.label = 'Shop';
+  conn(d, s, p).rate = 3;
+  conn(d, p, dr).rate = 2;
+  steps(e, 10);
+  const [g] = faucetSinkReport(d, e.ledger, e.step);
+  eq(g.made, 30, 'made'); eq(g.used, 20, 'used');
+  eq(g.net, 10, 'net'); eq(g.netPerStep, 1, 'net per step');
+  eq(g.faucets[0].label, 'Quest', 'faucet label'); eq(g.faucets[0].perStep, 3, 'faucet per step');
+  eq(g.sinks[0].label, 'Shop', 'sink label'); eq(g.sinks[0].share, 1, 'sink share');
+});
+
+test('faucetSinkReport: a converter consumes one colour and mints another', () => {
+  const { d, e } = setup();
+  const p = node(d, NodeType.POOL); p.setCount(10);
+  const c = node(d, NodeType.CONVERTER); c.inputAmount = 2; c.outputColor = '#00ff00'; c.label = 'Forge';
+  const out = node(d, NodeType.POOL);
+  conn(d, p, c).rate = 2;
+  conn(d, c, out).rate = 1;
+  steps(e, 5);
+  const rep = faucetSinkReport(d, e.ledger, e.step);
+  const grey = rep.find(r => r.color === DEFAULT_COLOR), green = rep.find(r => r.color === '#00ff00');
+  eq(grey.used, 2 * out.resources, 'inputs consumed');
+  eq(green.made, out.resources, 'outputs minted');
+  eq(green.faucets[0].label, 'Forge', 'converter is the faucet');
+  assert(out.resources > 0, 'converter ran');
+});
+
+test('faucetSinkReport: a negative modifier is a sink, labelled by its connection', () => {
+  const { d, e } = setup();
+  const p = node(d, NodeType.POOL); p.setCount(100); p.label = 'Gold';
+  const c = conn(d, p, p, ConnectionType.STATE); c.modifier = true; c.modFactor = -0.2;
+  steps(e, 1);
+  const [g] = faucetSinkReport(d, e.ledger, e.step);
+  eq(g.used, 20, 'decay is used up'); eq(g.made, 0, 'nothing made');
+  assert(/Gold → Gold/.test(g.sinks[0].label) && /modifier/.test(g.sinks[0].label), 'label: ' + g.sinks[0].label);
+});
+
+test('faucetSinkReport: the ledger follows checkpoints', () => {
+  const { d, e } = setup();
+  const s = node(d, NodeType.SOURCE);
+  const p = node(d, NodeType.POOL);
+  conn(d, s, p).rate = 2;
+  steps(e, 3);
+  const cp = e.captureState();
+  for (let i = 0; i < 4; i++) e.doStep();
+  e.restoreState(cp);
+  eq(faucetSinkReport(d, e.ledger, e.step)[0].made, 6, 'made at the checkpoint');
+});
+
+
+test('cli --sinks prints faucets, sinks and net per step after a run', () => {
+  const { spawnSync } = require('child_process');
+  const os = require('os');
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sinks-')), 'm.econ');
+  fs.writeFileSync(f, 'source Quest\npool Gold\ndrain Shop\nQuest -> Gold : 3\nGold -> Shop : 2\n');
+  const cli = (...a) => spawnSync(process.execPath, [path.join(__dirname, '..', 'cli.js'), f, ...a], { encoding: 'utf8' });
+  const r = cli('--sinks', '--steps', '10');
+  eq(r.status, 0, r.stderr);
+  assert(/Faucets and sinks over 10 steps/.test(r.stderr), r.stderr);
+  assert(/^\s+\+3\s+100%\s+Quest$/m.test(r.stderr), `faucet row (${r.stderr})`);
+  // The pool is empty at step 1, so the shop takes 2 on 9 of the 10 steps.
+  assert(/^\s+-1\.8\s+100%\s+Shop$/m.test(r.stderr), `sink row (${r.stderr})`);
+  assert(/Net \+1\.2 per step \(inflating\)/.test(r.stderr), `net row (${r.stderr})`);
+  eq(cli('--sinks', '--runs', '5').status, 1, '--sinks needs a single run');
 });
 
 // ── Results ─────────────────────────────────────────────────────────────────

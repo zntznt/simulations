@@ -821,6 +821,20 @@ const KB_ARTICLES = [
   },
 
   {
+    id: 'faucets-sinks', category: 'Running and analysis', title: 'Faucets and sinks',
+    keywords: 'faucet sink inflation deflation economy balance net currency gold income spend where does it come from go',
+    body: 'The Flows rail panel answers the first question of any game economy: is '
+      + 'a resource piling up, and where does it come from and go? For each resource '
+      + 'colour it lists the faucets that create it (sources, converter outputs, '
+      + 'positive modifiers) and the sinks that destroy it (drains, converter inputs, '
+      + 'queue losses, negative modifiers), each as an amount per step and a share, '
+      + 'over the current run. The net per step says whether the resource is '
+      + 'inflating (piling up), deflating or balanced. Moving between pools is '
+      + 'neither, and starting stock is not counted. It updates as the run steps. '
+      + 'It reads one run; for a sure answer under randomness, compare batches. '
+      + 'cli.js --sinks prints the same table after a single run.',
+  },
+  {
     id: 'loops', category: 'Running and analysis', title: 'Loop detection',
     keywords: 'loop cycle reinforcing balancing circulation polarity system dynamics spiral runaway stabilize why',
     body: 'The Loops rail panel finds every feedback cycle in the diagram and '

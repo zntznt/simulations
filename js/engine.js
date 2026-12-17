@@ -57,6 +57,46 @@ function sensitivityRows(res, steps) {
   return rows;
 }
 
+// Faucets and sinks: where each resource colour enters and leaves the
+// economy over a run, from the engine's ledger ({made, used}: id -> colour ->
+// amount). Faucets are sources, converter outputs and positive modifiers;
+// sinks are drains, converter inputs, queue losses, negative modifiers and
+// anything sent into a source. Ids are nodes, or connections for modifiers.
+// One entry per colour, busiest first.
+function faucetSinkReport(diagram, ledger, steps) {
+  const per = Math.max(1, steps || 0);
+  const nameOf = id => {
+    const n = diagram.nodes.get(id);
+    if (n) return n.label || n.type;
+    const c = diagram.connections.get(id);
+    if (!c) return id;
+    const end = nid => { const m = diagram.nodes.get(nid); return (m && (m.label || m.type)) || '?'; };
+    return `${end(c.sourceId)} → ${end(c.targetId)} (modifier)`;
+  };
+  const byColor = new Map();
+  const at = color => {
+    if (!byColor.has(color)) byColor.set(color, { color, name: diagram.resourceTypeName(color), faucets: [], sinks: [] });
+    return byColor.get(color);
+  };
+  for (const [kind, list] of [['made', 'faucets'], ['used', 'sinks']]) {
+    for (const [id, colors] of Object.entries((ledger && ledger[kind]) || {})) {
+      for (const [color, total] of Object.entries(colors)) {
+        if (total > 0) at(color)[list].push({ id, label: nameOf(id), total, perStep: total / per });
+      }
+    }
+  }
+  const out = [...byColor.values()].map(g => {
+    const made = g.faucets.reduce((t, f) => t + f.total, 0);
+    const used = g.sinks.reduce((t, f) => t + f.total, 0);
+    for (const f of g.faucets) f.share = f.total / made;
+    for (const f of g.sinks) f.share = f.total / used;
+    g.faucets.sort((a, b) => b.total - a.total);
+    g.sinks.sort((a, b) => b.total - a.total);
+    return { ...g, made, used, net: made - used, netPerStep: (made - used) / per };
+  });
+  return out.sort((a, b) => (b.made + b.used) - (a.made + a.used));
+}
+
 // Each parameter's influence: the mean |elasticity| over its defined cells,
 // where a cell the runs cannot tell from 0 counts as 0 so noise never ranks.
 // matrix[param][row] is an elasticity() result or null.
@@ -372,6 +412,8 @@ class SimEngine {
     // retained history entry (so a stride-sampled entry still accounts for
     // its whole span). Attached to each entry by _record as `flows`.
     this._spanFlows = { conns: {}, mods: {} };
+    // Faucet/sink ledger for faucetSinkReport: id -> colour -> amount.
+    this.ledger = { made: {}, used: {} };
     this.ended = null;
     for (const n of this.diagram.nodes.values()) {
       const infiniteSource = n.type === NodeType.SOURCE && !n.limited;
@@ -434,6 +476,7 @@ class SimEngine {
       ended: this.ended,
       history: this.history,
       spanFlows: this._spanFlows,
+      ledger: this.ledger,
       // Seeded RNG position (null when unseeded), so a restored seeded run
       // replays the exact same stochastic draws it originally would have.
       rng: this._rng === undefined ? SimRandom.getState() : this._rng,
@@ -463,6 +506,7 @@ class SimEngine {
     this._histStride = s.histStride;
     this.history = s.history;
     this._spanFlows = s.spanFlows || { conns: {}, mods: {} };
+    this.ledger = s.ledger || { made: {}, used: {} };
     this.ended = s.ended;
     this._trigCounts = new Map(s.trigCounts);
     this._splitCredit = new Map(s.splitCredit || []);
@@ -1416,10 +1460,12 @@ class SimEngine {
       // Consume inputs
       if (recipe) {
         for (const ing of recipe) {
-          node.takeResources(Math.max(1, Math.round(ing.amount || 1)), ing.color);
+          for (const t of node.takeResources(Math.max(1, Math.round(ing.amount || 1)), ing.color)) {
+            if (this.ledger) this._tally('used', node.id, t.color, t.amount);
+          }
         }
       } else {
-        node.takeResources(need);
+        for (const t of node.takeResources(need)) if (this.ledger) this._tally('used', node.id, t.color, t.amount);
       }
       conversions++;
 
@@ -1954,6 +2000,7 @@ class SimEngine {
         for (const it of n._fifo) {
           if ((this.step - (it.enq ?? this.step)) >= n.patience) {
             n.reneged = (n.reneged || 0) + it.amount;
+            if (this.ledger) this._tally('used', n.id, it.color, it.amount);
             n.resources = Math.max(0, n.resources - it.amount);
             if (n.colorMap[it.color]) n.colorMap[it.color] = Math.max(0, n.colorMap[it.color] - it.amount);
           } else {
@@ -2048,10 +2095,12 @@ class SimEngine {
             || (src.type === NodeType.SOURCE ? src.resourceColor : null) || DEFAULT_COLOR;
           tgt.addResources(add, color);
           applied = add;
+          if (this.ledger) this._tally('made', conn.id, color, add);
         }
       } else {
         const taken = tgt.takeResources(-delta);
         applied = -taken.reduce((s, t) => s + t.amount, 0);
+        if (this.ledger) for (const t of taken) this._tally('used', conn.id, t.color, t.amount);
       }
       if (applied !== 0 && this._spanFlows) {
         this._spanFlows.mods[conn.id] = (this._spanFlows.mods[conn.id] || 0) + applied;
@@ -2087,11 +2136,22 @@ class SimEngine {
     ctx.reserved.set(targetId, (ctx.reserved.get(targetId) || 0) + amt);
   }
 
+  _tally(kind, id, color, amount) {
+    const row = this.ledger[kind][id] || (this.ledger[kind][id] = {});
+    row[color] = (row[color] || 0) + amount;
+  }
+
   _give(targetId, color, amount, connId, ctx) {
     if (amount <= 0) return;
     const tgt = this.diagram.nodes.get(targetId);
     const transfer = { connId, color, amount };
     ctx.transfers.push(transfer);
+    if (this.ledger) {
+      const c = this.diagram.connections.get(connId);
+      const src = c && this.diagram.nodes.get(c.sourceId);
+      if (src && (src.type === NodeType.SOURCE || src.type === NodeType.CONVERTER)) this._tally('made', src.id, color, amount);
+      if (tgt && (tgt.type === NodeType.DRAIN || tgt.type === NodeType.SOURCE)) this._tally('used', tgt.id, color, amount);
+    }
     if (SimEngine.plugins.length) this._hook('onTransfer', transfer);
 
     if (tgt && tgt.type === NodeType.DELAY) {
@@ -2127,7 +2187,10 @@ class SimEngine {
             const lineLen = n._fifo.reduce((s, it) => s + it.amount, 0);
             join = Math.max(0, Math.min(amount, n.maxLine - lineLen));
             const balk = amount - join;
-            if (balk > 0) n.balked = (n.balked || 0) + balk;
+            if (balk > 0) {
+              n.balked = (n.balked || 0) + balk;
+              if (this.ledger) this._tally('used', n.id, color, balk);
+            }
           }
           if (join > 0) { n.addResources(join, color); n._fifo.push({ amount: join, color, enq: this.step }); }
         } else {

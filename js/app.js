@@ -139,7 +139,7 @@ class App {
       this._refreshResourceCount();
       this._refreshTypeReadouts();
       // Keep the live "Watch" panel ticking with the run.
-      if (this._activeFeature === 'monitor') this._renderProps();
+      if (this._activeFeature === 'monitor' || this._activeFeature === 'sinks') this._renderProps();
       else if (this._activeFeature === 'branches') this._renderBranchDiff();
       // Running the sim may complete the tour's final action step.
       this._tourCheck();
@@ -958,7 +958,7 @@ class App {
     if (this._timelineVisible) this.timeline.update();
     this._refreshResourceCount();
     this._refreshTypeReadouts();
-    if (this._activeFeature === 'monitor' || this._activeFeature === 'branches') this._renderProps();
+    if (this._activeFeature === 'monitor' || this._activeFeature === 'branches' || this._activeFeature === 'sinks') this._renderProps();
     this._syncRunButton();
     this._refreshScrubber();
     this._tourCheck();
@@ -980,7 +980,7 @@ class App {
       this.renderer.render();
       this._refreshResourceCount();
       this._updateSparklines();
-      if (this._activeFeature === 'monitor') this._renderProps();
+      if (this._activeFeature === 'monitor' || this._activeFeature === 'sinks') this._renderProps();
     }
     this._refreshScrubber();
   }
