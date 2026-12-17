@@ -1257,11 +1257,12 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     const t0 = Date.now();
     while (!document.querySelector('#mc-results tr.sweep-net-diff') && Date.now() - t0 < 3000) await new Promise(res => setTimeout(res, 30));
     const cells = sel => [...document.querySelectorAll(`#mc-results tr.${sel} td`)].map(td => td.textContent);
-    const r = { net: cells('sweep-net'), diff: cells('sweep-net-diff') };
+    const r = { net: cells('sweep-net'), diff: cells('sweep-net-diff'), balance: document.querySelector('#mc-results .sweep-balance')?.textContent || '' };
     document.getElementById('mc-close').click();
     return r;
   });
-  if (sweepNet.net.slice(1).join('|') === '+1.1 *|+3.1 *' && sweepNet.diff[1] === '+2 *' && /^Net per step: /.test(sweepNet.net[0]))
+  if (sweepNet.net.slice(1).join('|') === '+1.1 *|+3.1 *' && sweepNet.diff[1] === '+2 *' && /^Net per step: /.test(sweepNet.net[0])
+      && /stays above 0 from lvl=2 to 4/.test(sweepNet.balance))
     ok('sweep net per step');
   else fail('sweep net per step: ' + JSON.stringify(sweepNet));
 

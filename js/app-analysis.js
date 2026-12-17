@@ -453,6 +453,10 @@ class AppAnalysis {
             + `${c.mean > 0 ? '+' : ''}${fmtStat(c.mean)}${c.sign ? ' *' : ''}</td>`).join('') + '</tr>';
       }
       html += '</tbody></table></div>';
+      if (net.length) {
+        html += '<p class="mc-summary sweep-balance"><b>Balanced</b> (net per step crosses 0, straight line between the two values either side)<br>'
+          + net.map(f => `${this._esc(f.name || 'Untyped resources')}: ${this._esc(balanceText(name, values, f.cells))}`).join('<br>') + '</p>';
+      }
       // Run r had the same seed at every value, so each value pairs with the
       // first run by run and the luck they share cancels out.
       const hits = (res, id) => res.endNodes.map(e => ((id == null ? e != null : e === id) ? 100 : 0));

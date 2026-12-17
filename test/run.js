@@ -35,13 +35,13 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
     ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,' +
-    ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows };';
+    ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
 
 const API = loadEngine();
-const { goalSummary, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows } = API;
+const { goalSummary, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText } = API;
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
   MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,
@@ -6383,6 +6383,23 @@ test('sweepFlows lines up each resource across sweep values; a missing one is 0'
   eq(pairedDiff(out[0].cells[0].samples, out[0].cells[1].samples).mean, 2, 'pairs run by run');
 });
 
+test('balancePoints: where a net per step crosses 0 across sweep values', () => {
+  const c = ms => ms.map(mean => ({ mean }));
+  eq(JSON.stringify(balancePoints([1, 2, 3], c([-1, 1, 3]))), '[1.5]', 'linear between the two values');
+  eq(JSON.stringify(balancePoints([0, 10], c([2, -6]))), '[2.5]', 'falling');
+  eq(JSON.stringify(balancePoints([1, 2, 3], c([-1, 0, 1]))), '[2]', 'exactly 0 at a value counts once');
+  eq(JSON.stringify(balancePoints([1, 2, 3, 4], c([-1, 1, 1, -1]))), '[1.5,3.5]', 'every crossing');
+  eq(JSON.stringify(balancePoints([1, 2], c([1, 2]))), '[]', 'never crosses');
+});
+
+test('balanceText: the crossing as a sentence, or which side of 0 it stays', () => {
+  const c = ms => ms.map(mean => ({ mean }));
+  eq(balanceText('rate', [1, 4], c([-1, 2])), 'rate ≈ 2 (between 1 and 4)', 'between');
+  eq(balanceText('rate', [4, 1], c([2, -1])), 'rate ≈ 2 (between 4 and 1)', 'a falling sweep');
+  eq(balanceText('rate', [1, 2, 3], c([-1, 0, 1])), 'rate = 2', 'at a swept value');
+  eq(balanceText('rate', [1, 2], c([-1, -2])), 'stays below 0 from rate=1 to 2', 'below');
+});
+
 test('cli --sweep --sinks adds net per step per value and its run-by-run difference', () => {
   const { spawnSync } = require('child_process');
   const os = require('os');
@@ -6397,6 +6414,14 @@ test('cli --sweep --sinks adds net per step per value and its run-by-run differe
   assert(/Net per step, difference from rate=2/.test(r.stdout), r.stdout);
   assert(/^4\s+\+2 \(2\.\.2\) \*$/m.test(r.stdout), `net difference (${r.stdout})`);
   assert(!/Net per step/.test(cli('--sweep', 'rate=2:4:2', '--runs', '5', '--steps', '10', '--seed', 'x').stdout), 'only with --sinks');
+  assert(/stays above 0 from rate=2 to 4/.test(r.stdout), `no crossing (${r.stdout})`);
+  // Stock to spend from: the shop takes 2 every step, so the net is rate - 2
+  // and -1 at 1, +2 at 4 put the balance at 2.
+  const f2 = f.replace(/m\.econ$/, 'b.econ');
+  fs.writeFileSync(f2, 'param rate = 2\nsource Quest color=#9e9e9e\npool Bank = 100\ndrain Shop\nQuest -> Bank : (rate)\nBank -> Shop : 2\n');
+  const z = spawnSync(process.execPath, [path.join(__dirname, '..', 'cli.js'), f2, '--sweep', 'rate=1:4:2', '--sinks', '--runs', '3', '--steps', '10', '--seed', 'x'], { encoding: 'utf8' });
+  assert(/Balanced \(net per step crosses 0\)/.test(z.stdout), z.stdout);
+  assert(/rate ≈ 2 \(between 1 and 4\)/.test(z.stdout), `crossing (${z.stdout})`);
   const csv = cli('--sweep', 'rate=2:4:2', '--sinks', '--runs', '5', '--steps', '10', '--seed', 'x', '--csv').stdout.trim().split('\n');
   const h = csv[0].split(','), row = csv[2].split(',');
   const i = h.findIndex(c => /^net_.*_mean$/.test(c));
