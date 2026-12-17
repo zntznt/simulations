@@ -35,13 +35,13 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
     ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,' +
-    ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport };';
+    ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
 
 const API = loadEngine();
-const { goalSummary, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport } = API;
+const { goalSummary, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows } = API;
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
   MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,
@@ -6371,6 +6371,37 @@ test('cli --sinks prints faucets, sinks and net per step after a run', () => {
   eq(b.status, 0, b.stderr);
   assert(/Net per step over 5 runs/.test(b.stderr), `batch header (${b.stderr})`);
   assert(/^\S+\s+\+1\.2 \(1\.2\.\.1\.2\) \*\s+inflating$/m.test(b.stderr), `batch net row (${b.stderr})`);
+});
+
+test('sweepFlows lines up each resource across sweep values; a missing one is 0', () => {
+  const r = (net, n) => ({ flows: net.map(([color, name, xs]) => ({ color, name, samples: xs })), runs: n });
+  const out = sweepFlows([r([['#a', 'Gold', [1, 1, 1]]], 3), r([['#a', 'Gold', [2, 3, 4]], ['#b', 'Gems', [1, 1, 1]]], 3)]);
+  eq(out.map(f => f.name).join(','), 'Gold,Gems', 'union, first seen first');
+  eq(out[1].cells[0].mean, 0, 'a resource missing at a value counts as 0');
+  eq(out[1].cells[0].samples.length, 3, 'one zero per run');
+  eq(out[0].cells[1].mean, 3, 'mean');
+  eq(pairedDiff(out[0].cells[0].samples, out[0].cells[1].samples).mean, 2, 'pairs run by run');
+});
+
+test('cli --sweep --sinks adds net per step per value and its run-by-run difference', () => {
+  const { spawnSync } = require('child_process');
+  const os = require('os');
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sweep-sinks-')), 'm.econ');
+  fs.writeFileSync(f, 'param rate = 2\nsource Quest\npool Gold\ndrain Shop\nQuest -> Gold : (rate)\nGold -> Shop : 1\n');
+  const cli = (...a) => spawnSync(process.execPath, [path.join(__dirname, '..', 'cli.js'), f, ...a], { encoding: 'utf8' });
+  const r = cli('--sweep', 'rate=2:4:2', '--sinks', '--runs', '5', '--steps', '10', '--seed', 'x');
+  eq(r.status, 0, r.stderr);
+  assert(/Net per step \(faucets minus sinks\)/.test(r.stdout), r.stdout);
+  assert(/^2\s+\+1\.1 \(1\.1\.\.1\.1\) \*$/m.test(r.stdout), `net at 2 (${r.stdout})`);
+  assert(/^4\s+\+3\.1 \(3\.1\.\.3\.1\) \*$/m.test(r.stdout), `net at 4 (${r.stdout})`);
+  assert(/Net per step, difference from rate=2/.test(r.stdout), r.stdout);
+  assert(/^4\s+\+2 \(2\.\.2\) \*$/m.test(r.stdout), `net difference (${r.stdout})`);
+  assert(!/Net per step/.test(cli('--sweep', 'rate=2:4:2', '--runs', '5', '--steps', '10', '--seed', 'x').stdout), 'only with --sinks');
+  const csv = cli('--sweep', 'rate=2:4:2', '--sinks', '--runs', '5', '--steps', '10', '--seed', 'x', '--csv').stdout.trim().split('\n');
+  const h = csv[0].split(','), row = csv[2].split(',');
+  const i = h.findIndex(c => /^net_.*_mean$/.test(c));
+  assert(i > 0, `net column (${csv[0]})`);
+  eq(Number(row[i]), 3.1, 'csv net mean at 4');
 });
 
 // ── Results ─────────────────────────────────────────────────────────────────

@@ -27,6 +27,21 @@ function pairedDiff(a, b) {
   return { mean, lo, hi, sign: a.length < 2 ? 0 : lo > 0 ? 1 : hi < 0 ? -1 : 0 };
 }
 
+// Each resource's net per step at every sweep value, from the batches'
+// flows: [{color, name, cells: [{mean, lo, hi, sign, samples}]}], first seen
+// first. A resource that did not move at a value counts as 0 in every run,
+// so cells pair run by run with pairedDiff.
+function sweepFlows(results) {
+  const names = new Map();
+  for (const r of results) for (const f of r.flows || []) if (!names.has(f.color)) names.set(f.color, f.name);
+  return [...names].map(([color, name]) => ({ color, name, cells: results.map(r => {
+    const f = (r.flows || []).find(x => x.color === color);
+    const samples = f ? f.samples : new Array(r.runs).fill(0);
+    const { mean, lo, hi } = meanInterval(samples, 1.959964, false);
+    return { mean, lo, hi, sign: samples.length < 2 ? 0 : lo > 0 ? 1 : hi < 0 ? -1 : 0, samples };
+  }) }));
+}
+
 // Elasticity of a node to a parameter from three paired batches (run r used
 // the same seed in each): the percent change in the node's mean per 1% change
 // in the parameter, ((high - low) / baseline) / (2 * delta), with the 95%

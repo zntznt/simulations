@@ -833,8 +833,11 @@ const KB_ARTICLES = [
       + 'neither, and starting stock is not counted. It updates as the run steps. '
       + 'It reads one run. A batch run adds a Net per step table: each resource\'s '
       + 'net with a 95% interval across runs, marked inflating or deflating only '
-      + 'when it is clearly above or below 0. cli.js --sinks prints the table after '
-      + 'a single run, and the net with intervals with --runs.',
+      + 'when it is clearly above or below 0. A parameter sweep adds a Net per step '
+      + 'row for each resource at every value, and its run-by-run difference from '
+      + 'the first value, to find the value that brings a resource back to balanced. '
+      + 'cli.js --sinks prints the table after a single run, the net with intervals '
+      + 'with --runs, and the same per value with --sweep.',
   },
   {
     id: 'loops', category: 'Running and analysis', title: 'Loop detection',

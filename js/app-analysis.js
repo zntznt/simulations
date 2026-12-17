@@ -346,6 +346,9 @@ class AppAnalysis {
         if (s.results.some(r => r.tieRate)) lines.push([this._csvCell('Ended in a tie %'), ...s.results.map(r => fmtStat((r.tieRate || 0) * 100))].join(','));
       }
     }
+    for (const f of sweepFlows(s.results)) {
+      lines.push([this._csvCell(`Net per step: ${f.name || 'Untyped resources'}`), ...f.cells.map(c => c.mean)].join(','));
+    }
     const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
     const a = Object.assign(document.createElement('a'), {
       href: URL.createObjectURL(blob), download: this._exportFilename('sweep.csv'),
@@ -439,6 +442,16 @@ class AppAnalysis {
           }
         }
       }
+      // Each resource's net per step (faucets minus sinks) per value: which
+      // value brings it back to balanced?
+      const net = sweepFlows(results);
+      const netLabel = f => `Net per step: ${this._esc(f.name || 'Untyped resources')}`;
+      for (const f of net) {
+        html += `<tr class="sweep-net"><td title="Faucets minus sinks, mean across runs">${netLabel(f)}</td>`
+          + f.cells.map(c => `<td title="95% interval ${fmtStat(c.lo)} to ${fmtStat(c.hi)}, `
+            + `${c.sign > 0 ? 'inflating' : c.sign < 0 ? 'deflating' : 'could be either'}">`
+            + `${c.mean > 0 ? '+' : ''}${fmtStat(c.mean)}${c.sign ? ' *' : ''}</td>`).join('') + '</tr>';
+      }
       html += '</tbody></table></div>';
       // Run r had the same seed at every value, so each value pairs with the
       // first run by run and the luck they share cancels out.
@@ -464,6 +477,10 @@ class AppAnalysis {
               + rest.map(r => cell(pairedDiff(hits(results[0], g.id), hits(r, g.id)))).join('') + '</tr>';
           });
         }
+      }
+      for (const f of net) {
+        html += `<tr class="sweep-net-diff"><td>${netLabel(f)}</td>`
+          + f.cells.slice(1).map(c => cell(pairedDiff(f.cells[0].samples, c.samples))).join('') + '</tr>';
       }
       html += '</tbody></table></div>';
       html += '<p class="mc-actions"><button class="btn" id="mc-export-sweep">'
