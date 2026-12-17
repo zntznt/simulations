@@ -537,7 +537,8 @@ const KB_ARTICLES = [
       + 'panel lists each node\'s difference from the latest branch at the same '
       + 'step, one run each side. Check with a batch reruns the branch\'s model and '
       + 'the current one 200 times on shared seeds and gives each node\'s difference '
-      + 'with a 95% interval, so you can tell a real effect from luck. It is '
+      + 'with a 95% interval, so you can tell a real effect from luck. Models with '
+      + 'a goal also get goal reached (%) and steps to goal rows. It is '
       + 'the tool for asking what if without rebuilding the run by hand.',
   },
   {
