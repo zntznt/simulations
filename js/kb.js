@@ -672,7 +672,7 @@ const KB_ARTICLES = [
   // ── Running and analysis (additions) ──────────────────────────────────────
   {
     id: 'sweep', category: 'Running and analysis', title: 'Parameter sweeps',
-    keywords: 'sweep parameter range vary compare column table side-by-side balance tune inflection a/b ab test design significance difference paired common random numbers noise chance',
+    keywords: 'sweep parameter range vary compare column table side-by-side balance tune inflection a/b ab test design significance difference paired common random numbers noise chance grid two parameters heatmap interaction together',
     body: 'A parameter sweep varies one diagram parameter across a range of values '
       + 'and runs a Monte Carlo batch for each value, then shows the results side '
       + 'by side so you can see the effect at a glance. Pick the parameter to vary, '
@@ -685,7 +685,13 @@ const KB_ARTICLES = [
       + 'first: the luck both runs share cancels out, and a change far smaller than '
       + 'the spread between runs still shows. A star marks a difference clear at 95%; '
       + 'with many cells, about 1 in 20 unchanged ones gets a star by chance. To '
-      + 'compare two designs, sweep with two values. Like all batch tools, '
+      + 'compare two designs, sweep with two values. Pick a second parameter (the "and" '
+      + 'row) for a grid over both: a heatmap of any node, the share of runs that reach '
+      + 'the goal or the steps to get there, plus the interaction at the corners. It is '
+      + 'the first parameter\'s effect when the second is high minus its effect when the '
+      + 'second is low, run by run with its interval; 0 means the two simply add up, '
+      + 'and anything else means one knob changes what the other does (a drop rate '
+      + 'matters less under a tight pity timer, say). Like all batch tools, '
       + 'the sweep runs on copies and never touches the live diagram.',
   },
   {

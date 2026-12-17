@@ -1205,6 +1205,14 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     // lvl drives nothing here, and paired runs share their seeds, so every
     // difference is exactly 0 and none is marked.
     r.diffZero = diff ? [...diff.querySelectorAll('tbody td:not(:first-child)')].every(td => td.textContent === '0') : false;
+    // Without a typed seed the values must still share one, or the run-by-run
+    // table compares different luck.
+    document.getElementById('mc-seed').value = '';
+    document.getElementById('mc-sweep-run').click();
+    await new Promise(res => setTimeout(res, 50));
+    await waitFor('#mc-results table');
+    const diff2 = document.querySelectorAll('#mc-results table')[1];
+    r.unseededZero = diff2 ? [...diff2.querySelectorAll('tbody td:not(:first-child)')].every(td => td.textContent === '0') : false;
     document.getElementById('mc-close').click();
 
     // Help overlay: button and "?" key both open it.
@@ -1218,9 +1226,63 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     return r;
   });
   if (ultra.sweepOptions === 1 && ultra.exportBtn && ultra.seedShown && ultra.reproducible
-      && ultra.sweepCols === 4 && ultra.diffCols === 3 && ultra.diffZero && ultra.helpOpens && ultra.helpCloses && ultra.helpKey)
+      && ultra.sweepCols === 4 && ultra.diffCols === 3 && ultra.diffZero && ultra.unseededZero && ultra.helpOpens && ultra.helpCloses && ultra.helpKey)
     ok('ultrabuff: seeded MC + raw export + parameter sweep + help overlay');
   else fail('ultrabuff: ' + JSON.stringify(ultra));
+
+  // Two-param sweep grid: the pool gains a * b per step and its goal is 1, so
+  // only both on reaches it, at step 1, which ends the run with Pot at 1.
+  const grid = await page.evaluate(async () => {
+    const r = {};
+    window.app._clearAll();
+    const d = window.app.diagram;
+    const s = d.addNode(new MNode(NodeType.SOURCE, 200, 200));
+    const p = d.addNode(new MNode(NodeType.POOL, 400, 200));
+    p.label = 'Pot'; p.endEnabled = true; p.endOperator = '>='; p.endValue = 1;
+    const c = d.addConnection(new MConnection(s.id, p.id));
+    c.rateMode = RateMode.FORMULA; c.formula = 'a * b';
+    d.params = { a: 0, b: 0 };
+    window.app.renderer.render();
+    const waitFor = async (sel, ms = 3000) => {
+      const t0 = Date.now();
+      while (!document.querySelector(sel)) {
+        if (Date.now() - t0 > ms) return false;
+        await new Promise(res => setTimeout(res, 30));
+      }
+      return true;
+    };
+    document.getElementById('btn-batch').click();
+    const p2 = document.getElementById('mc-sweep-param2');
+    r.options = p2 ? [...p2.options].map(o => o.value).join(',') : null;   // ',a,b'
+    document.getElementById('mc-runs').value = '5';
+    document.getElementById('mc-steps').value = '3';
+    document.getElementById('mc-sweep-param').value = 'a';
+    document.getElementById('mc-sweep-from').value = '0';
+    document.getElementById('mc-sweep-to').value = '1';
+    document.getElementById('mc-sweep-count').value = '2';
+    p2.value = 'b'; p2.dispatchEvent(new Event('change'));
+    document.getElementById('mc-sweep2-from').value = '0';
+    document.getElementById('mc-sweep2-to').value = '1';
+    document.getElementById('mc-sweep2-count').value = '2';
+    document.getElementById('mc-sweep-run').click();
+    r.shown = await waitFor('#mc-results table.grid-table');
+    const cells = () => [...document.querySelectorAll('#mc-results table.grid-table tbody td:not(:first-child)')].map(td => td.textContent).join(',');
+    const sel = document.getElementById('mc-grid-metric');
+    r.metric = sel ? sel.options[sel.selectedIndex].text : null;              // goal first
+    r.goalCells = cells();                                                    // 0,0,0,100
+    r.goalInter = document.getElementById('mc-grid-inter')?.textContent || '';
+    sel.value = [...sel.options].find(o => o.text === 'Pot').value;
+    sel.dispatchEvent(new Event('change'));
+    r.potCells = cells();                                                     // 0,0,0,1
+    r.potInter = document.getElementById('mc-grid-inter')?.textContent || '';
+    r.exportBtn = !!document.getElementById('mc-export-grid');
+    document.getElementById('mc-close').click();
+    return r;
+  });
+  if (grid.options === ',a,b' && grid.shown && grid.metric === 'Goal reached (%)' && grid.goalCells === '0,0,0,100'
+      && /\+100 \(100\.\.100\) \*/.test(grid.goalInter) && grid.potCells === '0,0,0,1' && /\+1 \(1\.\.1\) \*/.test(grid.potInter) && grid.exportBtn)
+    ok('sweep grid: two params, heatmap per metric, interaction at the corners');
+  else fail('sweep grid: ' + JSON.stringify(grid));
 
   // Sensitivity analysis: perturb a parameter that drives a pool (rate = `lvl`),
   // expect an elasticity heatmap with ~1.0 for the pool (output scales 1:1 with
