@@ -6324,6 +6324,23 @@ test('faucetSinkReport: a node id like __proto__ cannot pollute Object.prototype
   eq(faucetSinkReport(d, e.ledger, e.step)[0].made, 6, 'still tallied');
 });
 
+test('batch: net per step per resource with a 95% interval', () => {
+  const { d, e } = setup();
+  const s = node(d, NodeType.SOURCE); s.resourceColor = DEFAULT_COLOR;
+  const p = node(d, NodeType.POOL); p.setCount(10);
+  const dr = node(d, NodeType.DRAIN);
+  conn(d, s, p).rate = 3;
+  const out = conn(d, p, dr); out.rateMode = RateMode.DICE; out.dice = '1d3';
+  const res = e.runMonteCarlo(40, 10, { seed: 'net' });
+  eq(res.flows.length, 1, 'one resource');
+  const f = res.flows[0];
+  eq(f.color, DEFAULT_COLOR, 'colour');
+  // In: 3 a step. Out: 1d3 a step, mean 2. Net about +1, clearly above 0.
+  assert(f.lo > 0 && f.mean > 0.6 && f.mean < 1.4 && f.hi > f.lo, `interval ${f.mean} (${f.lo}..${f.hi})`);
+  eq(f.sign, 1, 'clearly inflating');
+  eq(f.samples.length, 40, 'one sample per run');
+});
+
 test('faucetSinkReport: the ledger follows checkpoints', () => {
   const { d, e } = setup();
   const s = node(d, NodeType.SOURCE);
@@ -6350,7 +6367,10 @@ test('cli --sinks prints faucets, sinks and net per step after a run', () => {
   // The pool is empty at step 1, so the shop takes 2 on 9 of the 10 steps.
   assert(/^\s+-1\.8\s+100%\s+Shop$/m.test(r.stderr), `sink row (${r.stderr})`);
   assert(/Net \+1\.2 per step \(inflating\)/.test(r.stderr), `net row (${r.stderr})`);
-  eq(cli('--sinks', '--runs', '5').status, 1, '--sinks needs a single run');
+  const b = cli('--sinks', '--runs', '5', '--steps', '10', '--seed', 'x');
+  eq(b.status, 0, b.stderr);
+  assert(/Net per step over 5 runs/.test(b.stderr), `batch header (${b.stderr})`);
+  assert(/^\S+\s+\+1\.2 \(1\.2\.\.1\.2\) \*\s+inflating$/m.test(b.stderr), `batch net row (${b.stderr})`);
 });
 
 // ── Results ─────────────────────────────────────────────────────────────────

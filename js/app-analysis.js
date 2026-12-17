@@ -216,6 +216,19 @@ class AppAnalysis {
           + ['min', 'p10', 'p50', 'p90', 'max'].map(k => `<td>${fmtStat(n[k])}</td>`).join('') + '</tr>';
       }
       html += '</tbody></table></div>';
+      // Faucets minus sinks per resource, run by run: is it piling up?
+      if (res.flows && res.flows.length) {
+        html += '<div id="mc-net"><p class="mc-summary"><b>Net per step</b> (faucets minus sinks, see the Flows panel)'
+          + '<br><span style="color:var(--text-dim)">Mean and 95% interval across runs. '
+          + '* marks a net clearly above or below 0.</span></p>'
+          + '<div class="mc-table-wrap"><table><thead><tr><th>Resource</th><th>net per step</th><th>verdict</th></tr></thead><tbody>';
+        for (const f of res.flows) {
+          const verdict = f.sign > 0 ? 'inflating' : f.sign < 0 ? 'deflating' : 'could be either';
+          html += `<tr><td title="${this._esc(f.color)}">${this._esc(f.name || 'Untyped resources')}</td>`
+            + `<td>${this._esc(fmtDiff(f))}</td><td>${verdict}</td></tr>`;
+        }
+        html += '</tbody></table></div></div>';
+      }
       // Spread over time: one node's p10 to p90 band, median and mean at each
       // sampled step. Left out when every run is identical (nothing spreads)
       // or the batch was too big to record bands.

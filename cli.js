@@ -54,7 +54,9 @@
 //   --sinks            after a single run, list each resource's faucets
 //                      (sources, converter outputs, positive modifiers) and
 //                      sinks (drains, converter inputs, queue losses,
-//                      negative modifiers) per step, and the net
+//                      negative modifiers) per step, and the net; with
+//                      --runs, each resource's net per step with a 95%
+//                      interval
 //   --emit out.js      write a standalone dependency-free JS module of this
 //                      economy (createEconomy API) and exit
 //
@@ -312,7 +314,6 @@ const tracked = [...diagram.nodes.values()].filter(n => n.type !== NodeType.SOUR
 
 // --why "Node@step": resolve specs up front so typos fail before a long run.
 if (opts.whys.length && opts.runs > 1) fail('--why needs a single run (drop --runs)');
-if (opts.sinks && opts.runs > 1) fail('--sinks needs a single run (drop --runs)');
 const whySpecs = opts.whys.map(spec => {
   const m = String(spec || '').match(/^(.*?)(?:@(\d+))?$/);
   const label = (m[1] || '').trim();
@@ -601,6 +602,16 @@ if (opts.runs === 1) {
         ...['sd', 'min', 'p10', 'p50', 'p90', 'max'].map(k => fmtStat(n[k]))])];
     const w = rows[0].map((_, c) => Math.max(...rows.map(r => r[c].length)));
     process.stdout.write('\n' + rows.map(r => r.map((v, c) => c ? v.padStart(w[c] + 2) : v.padEnd(w[c])).join('')).join('\n') + '\n');
+  }
+  if (opts.sinks) {
+    process.stderr.write(`Net per step over ${res.runs} runs (faucets minus sinks); mean and 95% interval, * = clear at 95%\n`);
+    if (!res.flows.length) process.stderr.write('  nothing entered or left the economy\n');
+    const names = res.flows.map(f => f.name || f.color);
+    const w = Math.max(0, ...names.map(n => n.length));
+    res.flows.forEach((f, i) => {
+      const trend = f.sign > 0 ? 'inflating' : f.sign < 0 ? 'deflating' : 'could be either';
+      process.stderr.write(`${names[i].padEnd(w)}  ${fmtDiff(f)}  ${trend}\n`);
+    });
   }
   const broken = reportRuntimeErrors() + formulaProblems.length;
   if (parsedAsserts.length) {

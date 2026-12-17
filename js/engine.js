@@ -2489,6 +2489,9 @@ class SimEngine {
       end: eng.ended ? eng.ended.step : null,
       endNode: eng.ended ? (eng.ended.tied ? 'tie' : eng.ended.nodeId) : null,
       series,
+      // Net per step per resource colour: [colour, type name, net] (an array,
+      // not an object keyed by colour, since colours come from the diagram).
+      net: faucetSinkReport(dg, eng.ledger, eng.step).map(g => [g.color, g.name, g.netPerStep]),
     };
   }
 
@@ -2528,7 +2531,23 @@ class SimEngine {
       endNodes: trials.map(t => t.endNode),
       // The step each run reached a goal (null: never), in run order for pairing.
       endAt: trials.map(t => t.end),
+      flows: this._mcFlows(trials),
     };
+  }
+
+  // Each resource's net per step (faucets minus sinks) across runs, with a
+  // 95% interval and sign 1 / -1 when clearly inflating / deflating. A run
+  // where a resource never moved counts as 0. Busiest first.
+  _mcFlows(trials) {
+    const names = new Map();
+    for (const t of trials) for (const [color, name] of t.net || []) if (!names.has(color)) names.set(color, name);
+    const out = [...names].map(([color, name]) => {
+      const samples = trials.map(t => { const e = (t.net || []).find(x => x[0] === color); return e ? e[2] : 0; });
+      const { mean, lo, hi } = meanInterval(samples, 1.959964, false);
+      const sign = samples.length < 2 ? 0 : lo > 0 ? 1 : hi < 0 ? -1 : 0;
+      return { color, name, mean, lo, hi, sign, samples };
+    });
+    return out.sort((a, b) => Math.abs(b.mean) - Math.abs(a.mean));
   }
 
   // Node i's mean, p10, p50 and p90 across trials at each sampled step. A
