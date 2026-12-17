@@ -13,7 +13,10 @@
 //                      from a to b, all on one seed, and print each node's
 //                      mean with its 95% interval (CSV with --csv), then
 //                      each value's difference from the first, run by run
-//                      (p=a:b:2 compares two designs)
+//                      (p=a:b:2 compares two designs). Give --sweep twice for
+//                      a grid over two params: a table per node (and goal %
+//                      and median steps to goal), then the interaction at the
+//                      corners, run by run (0 means the two simply add up)
 //   --sensitivity P    nudge every non-zero param down and up by P% (one at
 //                      a time, all on one seed) and print each node's
 //                      elasticity: the % change in its mean per 1% change in
@@ -87,7 +90,7 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'attribution.js'), 'utf8') + '\n' +
     'return { NodeType, Diagram, SimEngine, SimRandom, dslSerialize, dslParse,' +
     ' parseAssertion, AssertionChecker, summarizeAverages, buildEconomyModule, detectLoops, attributeChange,' +
-    ' diagramFormulaProblems, formulaRuntimeErrors, fmtStat, goalSummary, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores };';
+    ' diagramFormulaProblems, formulaRuntimeErrors, fmtStat, goalSummary, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
@@ -144,7 +147,11 @@ function parseArgs(argv) {
       const m = String(argv[++i] || '').match(/^([A-Za-z_$][A-Za-z0-9_$]*)=([^:]+):([^:]+):(\d+)$/);
       if (!m || Number(m[4]) < 2) fail(`--sweep expects name=from:to:count with count >= 2, got "${argv[i]}"`);
       const from = num(m[2], '--sweep from'), to = num(m[3], '--sweep to'), n = Number(m[4]);
-      opts.sweep = { name: m[1], values: Array.from({ length: n }, (_, k) => from + (to - from) * k / (n - 1)) };
+      const sw = { name: m[1], values: Array.from({ length: n }, (_, k) => from + (to - from) * k / (n - 1)) };
+      if (!opts.sweep) opts.sweep = sw;
+      else if (opts.sweep2) fail('--sweep: at most two (a grid over two params)');
+      else if (sw.name === opts.sweep.name) fail(`--sweep: the two sweeps need different params, both are "${sw.name}"`);
+      else opts.sweep2 = sw;
     }
     else if (a === '--sensitivity') {
       opts.sensitivity = num(argv[++i], '--sensitivity');
@@ -183,7 +190,7 @@ function csvCell(s) {
 const opts = parseArgs(process.argv.slice(2));
 const {
   NodeType, Diagram, SimEngine, SimRandom,
-  dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, fmtStat, goalSummary, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, buildEconomyModule, detectLoops, attributeChange,
+  dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, fmtStat, goalSummary, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, buildEconomyModule, detectLoops, attributeChange,
   diagramFormulaProblems, formulaRuntimeErrors,
 } = loadEngine();
 
@@ -204,8 +211,8 @@ for (const k of Object.keys(opts.params)) {
     fail(`--param: unknown param "${k}". Params: ${Object.keys(json.params || {}).join(', ') || 'none'}`);
   }
 }
-if (opts.sweep && !Object.hasOwn(json.params || {}, opts.sweep.name)) {
-  fail(`--sweep: unknown param "${opts.sweep.name}". Params: ${Object.keys(json.params || {}).join(', ') || 'none'}`);
+for (const sw of [opts.sweep, opts.sweep2]) if (sw && !Object.hasOwn(json.params || {}, sw.name)) {
+  fail(`--sweep: unknown param "${sw.name}". Params: ${Object.keys(json.params || {}).join(', ') || 'none'}`);
 }
 json.params = { ...(json.params || {}), ...opts.params };
 if (opts.seed != null) json.seed = String(opts.seed);
@@ -339,6 +346,57 @@ function reportWhy() {
   }
 }
 
+if (opts.sweep2) {
+  // A grid over two params, every cell on one seed, so the corners pair run
+  // by run and the interaction is measured on shared luck.
+  if (parsedAsserts.length) fail('--sweep does not check assertions; check one value with --param instead');
+  const A = opts.sweep, B = opts.sweep2;
+  const seed = opts.seed != null ? String(opts.seed) : Math.random().toString(36).slice(2, 10);
+  const r12 = v => Number(v.toPrecision(12));
+  const grid = A.values.map(a => B.values.map(b => engine.runMonteCarlo(opts.runs, opts.steps,
+    { seed, baseJSON: { ...json, params: { ...json.params, [A.name]: a, [B.name]: b } } })));
+  const cells = grid.flat();
+  const nodes = cells[0].nodes;
+  const goal = cells.some(r => r.endStep);
+  const goalP50 = res => (res.endBy ? res.endBy.p50 : null);
+  if (opts.csv) {
+    process.stdout.write([csvCell(A.name), csvCell(B.name), ...nodes.flatMap(n => ['mean', 'lo', 'hi'].map(k => csvCell(`${n.label || n.type}_${k}`))),
+      ...(goal ? ['goal_rate', 'goal_p50'] : [])].join(',') + '\n');
+    A.values.forEach((a, i) => B.values.forEach((b, j) => {
+      const res = grid[i][j];
+      process.stdout.write([r12(a), r12(b), ...res.nodes.flatMap(n => [n.mean, n.lo, n.hi]),
+        ...(goal ? [res.endedRate, goalP50(res) ?? ''] : [])].join(',') + '\n');
+    }));
+  } else {
+    const print = t => {
+      const w = t[0].map((_, c) => Math.max(...t.map(r => r[c].length)));
+      process.stdout.write(t.map(r => r.map((x, c) => (c ? x.padStart(w[c] + 2) : x.padEnd(w[c]))).join('')).join('\n') + '\n');
+    };
+    const table = (title, f) => {
+      process.stdout.write(`\n${title}\n`);
+      print([[`${A.name} \\ ${B.name}`, ...B.values.map(b => String(r12(b)))],
+        ...A.values.map((a, i) => [String(r12(a)), ...B.values.map((_, j) => f(grid[i][j]))])]);
+    };
+    process.stdout.write(`${opts.runs} runs x ${opts.steps} steps per cell (seed ${seed}); mean per cell, ${A.name} down, ${B.name} across\n`);
+    nodes.forEach((n, k) => table(n.label || n.type, res => fmtStat(res.nodes[k].mean)));
+    if (goal) {
+      table('Goal reached (%)', res => fmtStat(res.endedRate * 100));
+      table('Steps to goal (median)', res => (goalP50(res) != null ? String(goalP50(res)) : `>${res.maxSteps}`));
+    }
+    // A's effect at B's last value minus its effect at B's first, run by run.
+    const [lo, hi, blo, bhi] = [0, A.values.length - 1, 0, B.values.length - 1];
+    const hits = res => res.endNodes.map(e => (e != null ? 100 : 0));
+    const inter = of => fmtDiff(interaction(of(grid[lo][blo]), of(grid[hi][blo]), of(grid[lo][bhi]), of(grid[hi][bhi])));
+    const fa = v => String(r12(v));
+    process.stdout.write(`\nInteraction at the corners, run by run; mean and 95% interval, * = clear at 95%\n`
+      + `(the change from ${A.name}=${fa(A.values[lo])} to ${fa(A.values[hi])} when ${B.name}=${fa(B.values[bhi])}, minus that change when ${B.name}=${fa(B.values[blo])};\n`
+      + ' 0 means the two params simply add up)\n\n');
+    print([...nodes.map((n, k) => [n.label || n.type, inter(res => res.nodes[k].samples)]),
+      ...(goal ? [['Goal reached (%)', inter(hits)],
+        [`Steps to goal (capped at ${opts.steps})`, inter(res => res.endAt.map(e => (e == null ? opts.steps : e)))]] : [])]);
+  }
+  process.exit(reportRuntimeErrors() > 0 ? 2 : 0);
+}
 if (opts.sweep) {
   // One seed for every value (common random numbers), so a difference between
   // two rows comes from the parameter, not from different luck.

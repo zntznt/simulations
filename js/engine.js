@@ -67,6 +67,15 @@ function sensitivityScores(matrix) {
   });
 }
 
+// How much two params work together, from four paired batches (run r used
+// the same seed in each): A's effect when B is high minus its effect when B
+// is low, run by run, as a pairedDiff. 0 means the two simply add up; a
+// clear non-zero mean means one changes what the other does.
+function interaction(y00, y10, y01, y11) {
+  if (![y10, y01, y11].every(y => y && y.length === (y00 || []).length)) return null;
+  return pairedDiff(y00.map((x, i) => y10[i] - x), y01.map((x, i) => y11[i] - x));
+}
+
 // A paired difference for a table cell: "+1.5 (0.2..2.8) *", the mark when it
 // is clear at 95%.
 function fmtDiff(pd) {

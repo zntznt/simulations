@@ -35,13 +35,13 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
     ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,' +
-    ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity };';
+    ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
 
 const API = loadEngine();
-const { goalSummary, pairedDiff, quantileRanks, elasticity } = API;
+const { goalSummary, pairedDiff, quantileRanks, elasticity, interaction } = API;
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
   MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,
@@ -6067,6 +6067,43 @@ test("cli --sensitivity ranks params by elasticity with intervals and goal rows"
   eq(lines.find(l => l.startsWith('Steps to goal')).split(',').slice(2, 4).join(','), '-1.6667,-1.6667', 'csv steps to goal');
   eq(cli('--sensitivity', '0').status, 1, 'percent must be above 0');
   eq(cli('--sensitivity', '10').status, 1, 'one run cannot give an interval');
+});
+
+test('interaction: the effect of A at high B minus at low B, run by run', () => {
+  // Only both on pays: 0, 0, 0, 1 in every run, so the interaction is +1.
+  const z = [0, 0, 0], one = [1, 1, 1];
+  const i = interaction(z, z, z, one);
+  eq(i.mean, 1, 'only together'); eq(i.sign, 1, 'clear');
+  // Additive knobs: A adds 1 at either B, so they do not interact.
+  eq(interaction([0, 0], [1, 1], [5, 5], [6, 6]).mean, 0, 'additive is 0');
+  eq(interaction([0, 1], [1, 1], [0, 0], [1, 2]).sign, 0, 'mixed runs are not clear');
+  eq(interaction([0], [1, 1], [0], [1]), null, 'batches that do not pair');
+});
+
+test("cli --sweep twice prints a grid and the interaction at the corners", () => {
+  const { spawnSync } = require('child_process');
+  const os = require('os');
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'grid-')), 'm.econ');
+  // got = a * b reaches the goal only when both are on.
+  fs.writeFileSync(f, 'param a = 0\nparam b = 0\nregister got = "a * b" goal >= 1\n');
+  const cli = (...x) => spawnSync(process.execPath, [path.join(__dirname, '..', 'cli.js'), f, ...x], { encoding: 'utf8' });
+  const txt = cli('--sweep', 'a=0:1:2', '--sweep', 'b=0:1:2', '--runs', '20', '--steps', '3', '--seed', 's');
+  eq(txt.status, 0, txt.stderr);
+  assert(/^Goal reached \(%\)\na \\ b\s+0\s+1\n0\s+0\s+0\n1\s+0\s+100$/m.test(txt.stdout), `goal grid (${txt.stdout})`);
+  assert(/^Goal reached \(%\)\s+\+100 \(100\.\.100\) \*$/m.test(txt.stdout), `goal interaction (${txt.stdout})`);
+  assert(/^got\s+\+1 \(1\.\.1\) \*$/m.test(txt.stdout), `node interaction (${txt.stdout})`);
+  // Steps to goal, capped at 3: 3 at three corners, 0 when both on (registers
+  // are read at step 0), so (0 - 3) - (3 - 3) = -3.
+  assert(/^Steps to goal \(capped at 3\)\s+-3 \(-3\.\.-3\) \*$/m.test(txt.stdout), `steps interaction (${txt.stdout})`);
+  const csv = cli('--sweep', 'a=0:1:2', '--sweep', 'b=0:1:2', '--runs', '20', '--steps', '3', '--seed', 's', '--csv');
+  eq(csv.status, 0, csv.stderr);
+  const lines = csv.stdout.trim().split('\n');
+  eq(lines[0], 'a,b,got_mean,got_lo,got_hi,goal_rate,goal_p50', 'csv header');
+  eq(lines.length, 5, 'one row per cell');
+  const c = lines[4].split(',');
+  eq([c[0], c[1], c[2], c[5], c[6]].join(','), '1,1,1,1,0', 'both on: got 1, every run reached it at step 0');
+  eq(cli('--sweep', 'a=0:1:2', '--sweep', 'b=0:1:2', '--sweep', 'a=0:1:2').status, 1, 'at most two sweeps');
+  eq(cli('--sweep', 'a=0:1:2', '--sweep', 'a=0:1:2').status, 1, 'two different params');
 });
 
 test('pairedDiff: mean and interval of the run-by-run differences', () => {
