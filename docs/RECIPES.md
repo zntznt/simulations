@@ -35,7 +35,9 @@ meta) also ship as ready-to-load templates in the app's Library.
   then each value's difference from the first, run by run (runs with the same
   seed are paired, so shared luck cancels; `p=a:b:2` compares two designs);
   `--bands` prints each value's mean, p10, p50 and p90 at every step, for
-  the spread over a season rather than only at its end.
+  the spread over a season rather than only at its end. `--sensitivity 10`
+  nudges every param 10% down and up and ranks which one moves each node and
+  the goal most, with an interval per cell.
 - **Read the exact values from elsewhere.** Simulations samples; it does not
   solve. Work the exact value out by hand, in a spreadsheet or in a script,
   and assert it here.

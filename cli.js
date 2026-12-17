@@ -14,6 +14,13 @@
 //                      mean with its 95% interval (CSV with --csv), then
 //                      each value's difference from the first, run by run
 //                      (p=a:b:2 compares two designs)
+//   --sensitivity P    nudge every non-zero param down and up by P% (one at
+//                      a time, all on one seed) and print each node's
+//                      elasticity: the % change in its mean per 1% change in
+//                      the param, with a 95% interval. Models with a goal add
+//                      rows for the share of runs that reach it and the steps
+//                      to get there. Ranks the most influential param. CSV
+//                      with --csv
 //   --csv              with --runs>1: print raw per-run final values as CSV
 //   --bands            with --runs>1: print every node's mean, p10, p50 and
 //                      p90 across runs at each step as CSV (a run that ended
@@ -80,7 +87,7 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'attribution.js'), 'utf8') + '\n' +
     'return { NodeType, Diagram, SimEngine, SimRandom, dslSerialize, dslParse,' +
     ' parseAssertion, AssertionChecker, summarizeAverages, buildEconomyModule, detectLoops, attributeChange,' +
-    ' diagramFormulaProblems, formulaRuntimeErrors, fmtStat, goalSummary, pairedDiff, fmtDiff };';
+    ' diagramFormulaProblems, formulaRuntimeErrors, fmtStat, goalSummary, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
@@ -139,6 +146,10 @@ function parseArgs(argv) {
       const from = num(m[2], '--sweep from'), to = num(m[3], '--sweep to'), n = Number(m[4]);
       opts.sweep = { name: m[1], values: Array.from({ length: n }, (_, k) => from + (to - from) * k / (n - 1)) };
     }
+    else if (a === '--sensitivity') {
+      opts.sensitivity = num(argv[++i], '--sensitivity');
+      if (!(opts.sensitivity > 0 && opts.sensitivity < 100)) fail(`--sensitivity expects a percent above 0 and below 100, got "${argv[i]}"`);
+    }
     else if (a === '--param') {
       const m = String(argv[++i] || '').match(/^([^=]+)=(.+)$/);
       if (!m) fail(`--param expects name=value, got "${argv[i]}"`);
@@ -172,7 +183,7 @@ function csvCell(s) {
 const opts = parseArgs(process.argv.slice(2));
 const {
   NodeType, Diagram, SimEngine, SimRandom,
-  dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, fmtStat, goalSummary, pairedDiff, fmtDiff, buildEconomyModule, detectLoops, attributeChange,
+  dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, fmtStat, goalSummary, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, buildEconomyModule, detectLoops, attributeChange,
   diagramFormulaProblems, formulaRuntimeErrors,
 } = loadEngine();
 
@@ -373,6 +384,51 @@ if (opts.sweep) {
         ...res.nodes.map((n, i) => fmtDiff(pairedDiff(base.res.nodes[i].samples, n.samples))),
         ...(goal ? [fmtDiff(pairedDiff(hits(base.res), hits(res)))] : []),
         ...split.map(g => fmtDiff(pairedDiff(hits(base.res, g.id), hits(res, g.id))))])]);
+  }
+  process.exit(reportRuntimeErrors() > 0 ? 2 : 0);
+}
+if (opts.sensitivity) {
+  // Every batch uses one seed (common random numbers), so each run's
+  // high - low pairs up and the luck they share cancels out.
+  if (opts.sweep) fail('--sensitivity and --sweep do not combine; run them one at a time');
+  if (opts.runs < 2) fail('--sensitivity needs --runs 2 or more to tell an effect from chance');
+  if (parsedAsserts.length) fail('--sensitivity does not check assertions; check one value with --param instead');
+  const seed = opts.seed != null ? String(opts.seed) : Math.random().toString(36).slice(2, 10);
+  const delta = opts.sensitivity / 100;
+  const all = Object.entries(json.params || {});
+  const params = all.filter(([, v]) => isFinite(v) && v !== 0);
+  const skipped = all.filter(([, v]) => !(isFinite(v) && v !== 0)).map(([k]) => k);
+  if (!params.length) fail('--sensitivity: no non-zero params to nudge');
+  const batch = p => engine.runMonteCarlo(opts.runs, opts.steps, { seed, baseJSON: { ...json, params: { ...json.params, ...p } } });
+  const base = batch({});
+  const rows = sensitivityRows(base, opts.steps);
+  const baseline = rows.map(r => { const v = r.of(base); return v.reduce((t, x) => t + x, 0) / v.length; });
+  const matrix = params.map(([name, v]) => {
+    const low = batch({ [name]: v * (1 - delta) }), high = batch({ [name]: v * (1 + delta) });
+    return rows.map(r => elasticity(r.of(base), r.of(low), r.of(high), delta));
+  });
+  const names = params.map(([k]) => k);
+  if (opts.csv) {
+    const r4 = v => Math.round(v * 10000) / 10000;
+    process.stdout.write(['row', 'baseline_mean', ...names.flatMap(p =>
+      ['elasticity', 'elasticity_lo', 'elasticity_hi'].map(k => csvCell(`${k}:${p}`)))].join(',') + '\n');
+    rows.forEach((r, i) => process.stdout.write([csvCell(r.label), r4(baseline[i]), ...matrix.flatMap(col =>
+      (col[i] == null || !isFinite(col[i].e) ? ['', '', ''] : [r4(col[i].e), r4(col[i].lo), r4(col[i].hi)]))].join(',') + '\n'));
+  } else {
+    process.stdout.write(`Sensitivity: each param nudged ${opts.sensitivity}% down and up, ${opts.runs} runs x ${opts.steps} steps per batch (seed ${seed})\n`
+      + 'Elasticity: % change in the row\'s mean per 1% change in the param; 95% interval; * = clear at 95%\n'
+      + '(n/a: mean about 0; with many cells, about 1 in 20 unmoved ones is marked by chance)\n\n');
+    const cell = c => (c == null || !isFinite(c.e) ? 'n/a'
+      : `${fmtStat(c.e)} (${fmtStat(c.lo)}..${fmtStat(c.hi)})${c.clear ? ' *' : ''}`);
+    const t = [['row', ...names], ...rows.map((r, i) => [r.label, ...matrix.map(col => cell(col[i]))])];
+    const w = t[0].map((_, c) => Math.max(...t.map(r => r[c].length)));
+    process.stdout.write(t.map(r => r.map((x, c) => (c ? x.padStart(w[c] + 2) : x.padEnd(w[c]))).join('')).join('\n') + '\n');
+    const scores = sensitivityScores(matrix);
+    const top = scores.reduce((b, s, p) => (s > scores[b] ? p : b), 0);
+    process.stdout.write(scores[top] > 0
+      ? `\nMost influential: ${names[top]} (mean clear |elasticity| ${fmtStat(scores[top])})\n`
+      : '\nNo param clearly moved any row; more runs may show an effect\n');
+    if (skipped.length) process.stdout.write(`Skipped (value 0): ${skipped.join(', ')}\n`);
   }
   process.exit(reportRuntimeErrors() > 0 ? 2 : 0);
 }

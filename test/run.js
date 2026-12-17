@@ -6047,6 +6047,28 @@ test("cli --sweep adds the median goal step when the model has a goal", () => {
   assert(/goal median/.test(txt) && /\s>20\s*$/m.test(txt), `text table shows the goal median (${txt})`);
 });
 
+test("cli --sensitivity ranks params by elasticity with intervals and goal rows", () => {
+  const { spawnSync } = require('child_process');
+  const os = require('os');
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sens-')), 'm.econ');
+  // gold = 10 per step reaches 30 at step 3; at 9 per step at 4, at 11 at 3,
+  // so steps to goal has elasticity ((3 - 4) / 3) / 0.2 = -1.667. junk is unused.
+  fs.writeFileSync(f, 'param rate = 10\nparam junk = 5\nparam off = 0\nregister gold = "step * rate" goal >= 30\n');
+  const cli = (...a) => spawnSync(process.execPath, [path.join(__dirname, '..', 'cli.js'), f, ...a], { encoding: 'utf8' });
+  const txt = cli('--sensitivity', '10', '--runs', '20', '--steps', '10', '--seed', 's');
+  eq(txt.status, 0, txt.stderr);
+  assert(/^Steps to goal \(capped at 10\)\s+-1\.667 \(-1\.667\.\.-1\.667\) \*\s+0 \(0\.\.0\)\s*$/m.test(txt.stdout), `steps to goal row (${txt.stdout})`);
+  assert(/Most influential: rate/.test(txt.stdout), `rate ranks first (${txt.stdout})`);
+  assert(/Skipped \(value 0\): off/.test(txt.stdout), `zero param skipped (${txt.stdout})`);
+  const csv = cli('--sensitivity', '10', '--runs', '20', '--steps', '10', '--seed', 's', '--csv');
+  eq(csv.status, 0, csv.stderr);
+  const lines = csv.stdout.trim().split('\n');
+  eq(lines[0], 'row,baseline_mean,elasticity:rate,elasticity_lo:rate,elasticity_hi:rate,elasticity:junk,elasticity_lo:junk,elasticity_hi:junk', 'csv header');
+  eq(lines.find(l => l.startsWith('Steps to goal')).split(',').slice(2, 4).join(','), '-1.6667,-1.6667', 'csv steps to goal');
+  eq(cli('--sensitivity', '0').status, 1, 'percent must be above 0');
+  eq(cli('--sensitivity', '10').status, 1, 'one run cannot give an interval');
+});
+
 test('pairedDiff: mean and interval of the run-by-run differences', () => {
   const pd = pairedDiff([1, 2, 3, 4], [2, 3, 4, 5]);
   eq(pd.mean, 1, 'mean difference'); eq(pd.lo, 1, 'no spread'); eq(pd.hi, 1, 'no spread');

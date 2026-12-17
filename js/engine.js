@@ -43,6 +43,30 @@ function elasticity(base, low, high, delta) {
   return { e: pd.mean * k, lo, hi, clear: pd.sign !== 0 };
 }
 
+// The rows a sensitivity analysis measures for a batch result: each tracked
+// node, plus the goal when the model has one. of(res) gives a row's per-run
+// values in run order, so batches that share seeds pair up.
+function sensitivityRows(res, steps) {
+  const hits = id => r => r.endNodes.map(e => ((id == null ? e != null : e === id) ? 100 : 0));
+  const rows = res.nodes.map((n, i) => ({ label: n.label || n.type, of: r => r.nodes[i].samples }));
+  if (res.goals.length || res.endedRate > 0) {
+    rows.push({ label: 'Goal reached (%)', of: hits(null) });
+    rows.push({ label: `Steps to goal (capped at ${steps})`, of: r => r.endAt.map(e => (e == null ? steps : e)) });
+    if (res.goals.length > 1) res.goals.forEach(g => rows.push({ label: `Ended by ${g.label} (%)`, of: hits(g.id) }));
+  }
+  return rows;
+}
+
+// Each parameter's influence: the mean |elasticity| over its defined cells,
+// where a cell the runs cannot tell from 0 counts as 0 so noise never ranks.
+// matrix[param][row] is an elasticity() result or null.
+function sensitivityScores(matrix) {
+  return matrix.map(col => {
+    const defined = col.filter(c => c != null && isFinite(c.e));
+    return defined.length ? defined.reduce((t, c) => t + (c.clear ? Math.abs(c.e) : 0), 0) / defined.length : 0;
+  });
+}
+
 // A paired difference for a table cell: "+1.5 (0.2..2.8) *", the mark when it
 // is clear at 95%.
 function fmtDiff(pd) {
