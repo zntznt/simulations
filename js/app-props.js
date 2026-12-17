@@ -952,7 +952,8 @@ class AppProps {
       head.className = 'props-sec';
       const sw = document.createElement('span');
       sw.className = 'fs-swatch';
-      sw.style.background = g.color;
+      // Hex only: the colour comes from the loaded diagram.
+      if (/^#[0-9a-f]{3,8}$/i.test(g.color)) sw.style.background = g.color;
       head.append(sw, g.name || 'Untyped resources');
       if (!g.name) head.title = g.color;
       panel.appendChild(head);

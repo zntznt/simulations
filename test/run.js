@@ -6311,6 +6311,19 @@ test('faucetSinkReport: a negative modifier is a sink, labelled by its connectio
   assert(/Gold → Gold/.test(g.sinks[0].label) && /modifier/.test(g.sinks[0].label), 'label: ' + g.sinks[0].label);
 });
 
+test('faucetSinkReport: a node id like __proto__ cannot pollute Object.prototype', () => {
+  const { d, e } = setup();
+  const s = new MNode(NodeType.SOURCE, 0, 0); s.id = '__proto__'; s.resourceColor = 'polluted';
+  d.addNode(s);
+  const p = node(d, NodeType.POOL);
+  conn(d, s, p).rate = 2;
+  steps(e, 3);
+  const leaked = ({}).polluted;
+  delete Object.prototype.polluted;
+  eq(leaked, undefined, 'Object.prototype untouched');
+  eq(faucetSinkReport(d, e.ledger, e.step)[0].made, 6, 'still tallied');
+});
+
 test('faucetSinkReport: the ledger follows checkpoints', () => {
   const { d, e } = setup();
   const s = node(d, NodeType.SOURCE);

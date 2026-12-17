@@ -58,8 +58,9 @@ function sensitivityRows(res, steps) {
 }
 
 // Faucets and sinks: where each resource colour enters and leaves the
-// economy over a run, from the engine's ledger ({made, used}: id -> colour ->
-// amount). Faucets are sources, converter outputs and positive modifiers;
+// economy over a run, from the engine's ledger ({made, used}: Maps of
+// id -> Map colour -> amount; Maps, so ids from a loaded diagram such as
+// __proto__ are plain keys). Faucets are sources, converter outputs and positive modifiers;
 // sinks are drains, converter inputs, queue losses, negative modifiers and
 // anything sent into a source. Ids are nodes, or connections for modifiers.
 // One entry per colour, busiest first.
@@ -79,8 +80,8 @@ function faucetSinkReport(diagram, ledger, steps) {
     return byColor.get(color);
   };
   for (const [kind, list] of [['made', 'faucets'], ['used', 'sinks']]) {
-    for (const [id, colors] of Object.entries((ledger && ledger[kind]) || {})) {
-      for (const [color, total] of Object.entries(colors)) {
+    for (const [id, colors] of (ledger && ledger[kind]) || []) {
+      for (const [color, total] of colors) {
         if (total > 0) at(color)[list].push({ id, label: nameOf(id), total, perStep: total / per });
       }
     }
@@ -413,7 +414,7 @@ class SimEngine {
     // its whole span). Attached to each entry by _record as `flows`.
     this._spanFlows = { conns: {}, mods: {} };
     // Faucet/sink ledger for faucetSinkReport: id -> colour -> amount.
-    this.ledger = { made: {}, used: {} };
+    this.ledger = { made: new Map(), used: new Map() };
     this.ended = null;
     for (const n of this.diagram.nodes.values()) {
       const infiniteSource = n.type === NodeType.SOURCE && !n.limited;
@@ -506,7 +507,7 @@ class SimEngine {
     this._histStride = s.histStride;
     this.history = s.history;
     this._spanFlows = s.spanFlows || { conns: {}, mods: {} };
-    this.ledger = s.ledger || { made: {}, used: {} };
+    this.ledger = s.ledger || { made: new Map(), used: new Map() };
     this.ended = s.ended;
     this._trigCounts = new Map(s.trigCounts);
     this._splitCredit = new Map(s.splitCredit || []);
@@ -2137,8 +2138,10 @@ class SimEngine {
   }
 
   _tally(kind, id, color, amount) {
-    const row = this.ledger[kind][id] || (this.ledger[kind][id] = {});
-    row[color] = (row[color] || 0) + amount;
+    const side = this.ledger[kind];
+    let row = side.get(id);
+    if (!row) side.set(id, row = new Map());
+    row.set(color, (row.get(color) || 0) + amount);
   }
 
   _give(targetId, color, amount, connId, ctx) {
