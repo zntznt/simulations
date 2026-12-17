@@ -1433,6 +1433,36 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ok('branch luck: Reset replays the saved branch\'s luck until branches are cleared');
   else fail('branch luck: ' + JSON.stringify(luck));
 
+  // Branch difference readout: live minus the latest branch at the latest
+  // step both runs have, updated as the run steps.
+  const bdiff = await page.evaluate(() => {
+    const r = {};
+    const app = window.app;
+    app._clearAll();
+    const d = app.diagram;
+    const s = d.addNode(new MNode(NodeType.SOURCE, 150, 150));
+    const p = d.addNode(new MNode(NodeType.POOL, 350, 150));
+    p.label = 'Gold';
+    const c = d.addConnection(new MConnection(s.id, p.id)); c.rate = 2;
+    document.getElementById('btn-reset').click();
+    for (let i = 0; i < 5; i++) app.engine.doStep();
+    app._saveBranch('Base');
+    c.rate = 3;
+    document.getElementById('btn-reset').click();
+    if (app._activeFeature !== 'branches')
+      document.querySelector('#diagram-rail .rail-btn[data-feature="branches"]').click();
+    else app._renderProps();
+    const box = () => document.getElementById('branch-diff')?.textContent || '';
+    r.atStart = box();
+    for (let i = 0; i < 5; i++) app.engine.doStep();
+    r.atEnd = box();
+    r.ok = /step 5/.test(r.atEnd) && /Gold\s*\+5/.test(r.atEnd) && /Base/.test(r.atEnd);
+    app._branches = [];
+    return r;
+  });
+  if (bdiff.ok) ok('branch diff: Gold +5 vs "Base" at step 5, updated while stepping');
+  else fail('branch diff: ' + JSON.stringify(bdiff));
+
   // UI pass: chart visualization types render, run button reflects engine
   // state, and node properties read as labelled sections.
   const uiPass = await page.evaluate(async () => {

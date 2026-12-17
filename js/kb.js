@@ -533,7 +533,9 @@ const KB_ARTICLES = [
       + 'can compare paths side by side. With no run seed, Reset replays the '
       + 'latest branch\'s luck while branches exist, so a change is compared against '
       + 'the same rolls. Reset with new luck (Branches panel) rolls fresh once; '
-      + 'delete the branches or set a run seed to stop replaying. It is '
+      + 'delete the branches or set a run seed to stop replaying. The Branches '
+      + 'panel lists each node\'s difference from the latest branch at the same '
+      + 'step, one run each side (use a batch sweep for intervals). It is '
       + 'the tool for asking what if without rebuilding the run by hand.',
   },
   {

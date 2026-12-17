@@ -1670,3 +1670,5 @@ body.embed .sim-controls { flex-shrink: 0; }
 }
 .embed-open a { color: var(--text-dim); text-decoration: none; }
 .embed-open a:hover { color: var(--accent); }
+
+.branch-diff-val { font-family: var(--mono); }

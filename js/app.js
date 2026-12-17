@@ -140,6 +140,7 @@ class App {
       this._refreshTypeReadouts();
       // Keep the live "Watch" panel ticking with the run.
       if (this._activeFeature === 'monitor') this._renderProps();
+      else if (this._activeFeature === 'branches') this._renderBranchDiff();
       // Running the sim may complete the tour's final action step.
       this._tourCheck();
       if (this.engine.running && this._runTarget !== null && step >= this._runTarget) {

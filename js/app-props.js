@@ -646,6 +646,47 @@ class AppProps {
       row.append(name, steps, eye, del);
       panel.appendChild(row);
     }
+    if (this._branches.length) {
+      const box = document.createElement('div');
+      box.id = 'branch-diff';
+      box.className = 'props-info';
+      panel.appendChild(box);
+      this._renderBranchDiff();
+    }
+  }
+
+  // Live run minus the latest branch, per node, at the latest step both runs
+  // recorded (histories are stride-sampled, so not every step exists in both).
+  // ponytail: one run each side, so no interval; the batch sweep gives those.
+  _renderBranchDiff() {
+    const box = document.getElementById('branch-diff');
+    const br = this._branches.at(-1);
+    if (!box || !br) return;
+    const theirs = new Map(br.history.map(h => [h.step, h.snap]));
+    const live = this.engine.history;
+    let step = null, a = null, b = null;
+    for (let i = live.length - 1; i >= 0 && !b; i--) {
+      b = theirs.get(live[i].step); a = live[i].snap; step = live[i].step;
+    }
+    if (!b || !step) { box.textContent = `Run to compare with "${br.name}".`; return; }
+    const rows = [];
+    for (const [id, v] of Object.entries(a)) {
+      const node = this.diagram.nodes.get(id);
+      const d = v - b[id];
+      if (node && Number.isFinite(d) && d !== 0) rows.push([node.label || node.type, d]);
+    }
+    rows.sort((x, y) => Math.abs(y[1]) - Math.abs(x[1]));
+    box.replaceChildren(`Live vs "${br.name}" at step ${step}: `
+      + (rows.length ? '' : 'no difference.'));
+    for (const [label, d] of rows.slice(0, 8)) {
+      const line = document.createElement('div');
+      const val = document.createElement('span');
+      val.className = 'branch-diff-val';
+      val.textContent = (d > 0 ? '+' : '') + +d.toFixed(4);
+      line.append(label + ' ', val);
+      box.appendChild(line);
+    }
+    if (rows.length > 8) box.append(`and ${rows.length - 8} more`);
   }
 
   // Seed for an unseeded Reset. While a branch exists, replay the latest
