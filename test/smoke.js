@@ -1435,7 +1435,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
 
   // Branch difference readout: live minus the latest branch at the latest
   // step both runs have, updated as the run steps.
-  const bdiff = await page.evaluate(() => {
+  const bdiff = await page.evaluate(async () => {
     const r = {};
     const app = window.app;
     app._clearAll();
@@ -1457,10 +1457,22 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     for (let i = 0; i < 5; i++) app.engine.doStep();
     r.atEnd = box();
     r.ok = /step 5/.test(r.atEnd) && /Gold\s*\+5/.test(r.atEnd) && /Base/.test(r.atEnd);
+    // Check with a batch: the branch's saved diagram vs the current one on
+    // shared seeds, so a deterministic +1/step change is +5 with no spread.
+    const btn = document.querySelector('#props-content [data-focus-key="branch-batch"]');
+    r.batchBtn = !!btn;
+    if (btn) {
+      btn.click();
+      const t0 = Date.now();
+      while (!/\*/.test(document.getElementById('branch-batch')?.textContent || '') && Date.now() - t0 < 10000)
+        await new Promise(res => setTimeout(res, 50));
+      r.batch = document.getElementById('branch-batch')?.textContent || '';
+      r.batchOk = /Gold\s*\+5 \(5\.\.5\) \*/.test(r.batch);
+    }
     app._branches = [];
     return r;
   });
-  if (bdiff.ok) ok('branch diff: Gold +5 vs "Base" at step 5, updated while stepping');
+  if (bdiff.ok && bdiff.batchOk) ok('branch diff: Gold +5 vs "Base" at step 5, live and as a paired batch');
   else fail('branch diff: ' + JSON.stringify(bdiff));
 
   // UI pass: chart visualization types render, run button reflects engine
