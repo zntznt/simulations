@@ -532,7 +532,8 @@ const KB_ARTICLES = [
       + 'where you were. Earlier branches stay on the timeline as ghosts so you '
       + 'can compare paths side by side. With no run seed, Reset replays the '
       + 'latest branch\'s luck while branches exist, so a change is compared against '
-      + 'the same rolls. Delete the branches or set a run seed for fresh luck. It is '
+      + 'the same rolls. Reset with new luck (Branches panel) rolls fresh once; '
+      + 'delete the branches or set a run seed to stop replaying. It is '
       + 'the tool for asking what if without rebuilding the run by hand.',
   },
   {

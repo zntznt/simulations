@@ -1417,11 +1417,19 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
       document.querySelector('#diagram-rail .rail-btn[data-feature="branches"]').click();
     else app._renderProps();
     r.hint = /same luck/i.test(document.getElementById('props-content').textContent);
+    // "Reset with new luck" rolls fresh once; the next Reset replays the branch again.
+    const reroll = document.querySelector('#props-content [data-focus-key="reroll"]');
+    if (reroll) {
+      reroll.click();
+      for (let i = 0; i < 10; i++) app.engine.doStep();
+      r.rerolled = d.nodes.get(p.id).resources !== saved;
+      r.backToBranch = play() === saved;
+    }
     app._branches = [];
     r.freshAgain = play() !== saved;
     return r;
   });
-  if (luck.fresh && luck.replays && luck.hint && luck.freshAgain)
+  if (luck.fresh && luck.replays && luck.hint && luck.freshAgain && luck.rerolled && luck.backToBranch)
     ok('branch luck: Reset replays the saved branch\'s luck until branches are cleared');
   else fail('branch luck: ' + JSON.stringify(luck));
 

@@ -592,6 +592,16 @@ class AppProps {
         p.textContent = `Reset replays the same luck as "${br.name}" (seed ${br.seed}), so a change `
           + 'compares against the same rolls. Delete the branches or set a run seed for fresh luck.';
         panel.appendChild(p);
+        const reroll = document.createElement('button');
+        reroll.className = 'btn branch-action-btn';
+        reroll.dataset.focusKey = 'reroll';
+        reroll.title = 'Reset once with fresh luck. The next Reset replays the branch again.';
+        reroll.append(this._faIcon('dice'), ' Reset with new luck');
+        reroll.addEventListener('click', () => {
+          this._freshLuckOnce = true;
+          document.getElementById('btn-reset').click();
+        });
+        panel.appendChild(reroll);
       }
     }
     for (const br of this._branches) {
@@ -640,9 +650,10 @@ class AppProps {
 
   // Seed for an unseeded Reset. While a branch exists, replay the latest
   // branch's luck so a change is compared against the same rolls, not new
-  // ones. Otherwise pick fresh luck (recorded, so a later branch can reuse it).
+  // ones, unless "Reset with new luck" asked for one fresh roll. Otherwise pick fresh luck (recorded, so a later branch can reuse it).
   _branchLuck() {
-    const br = this._branches.findLast(b => b.seed);
+    const br = !this._freshLuckOnce && this._branches.findLast(b => b.seed);
+    this._freshLuckOnce = false;
     return br ? br.seed : Math.random().toString(36).slice(2, 10);
   }
 
