@@ -840,7 +840,9 @@ const KB_ARTICLES = [
       + 'sharpens it), with a 95% range from where the interval\'s edges cross 0; '
       + 'a side the sweep cannot bound reads "past" or "before" its last or first value. '
       + 'Zoom in reruns the sweep over that range: it removes the straight-line error '
-      + 'where the net curves between values; more runs per value narrow the range itself. '
+      + 'where the net curves between values; more runs per value narrow the range itself, '
+      + 'and the line says about how many give a range at most half as wide (the width '
+      + 'shrinks with the square root of the runs). '
       + 'cli.js --sinks prints the table after a single run, the net with intervals '
       + 'with --runs, and the same per value with --sweep.',
   },

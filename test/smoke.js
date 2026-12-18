@@ -1293,7 +1293,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     document.getElementById('mc-sweep-run').click();
     const waitFor = async (f, ms = 5000) => { const t0 = Date.now(); while (!f() && Date.now() - t0 < ms) await new Promise(res => setTimeout(res, 30)); return f(); };
     const btn = await waitFor(() => document.querySelector('#mc-results .sweep-zoom'));
-    const r = { btn: !!btn, from: btn?.dataset.from, to: btn?.dataset.to };
+    const r = { btn: !!btn, from: btn?.dataset.from, to: btn?.dataset.to, first: document.querySelector('#mc-results .sweep-balance')?.textContent || '' };
     btn?.click();
     await waitFor(() => !document.querySelector('#mc-results .sweep-zoom[data-from="' + r.from + '"]') && document.querySelector('#mc-results .sweep-balance'));
     r.inputs = [document.getElementById('mc-sweep-from').value, document.getElementById('mc-sweep-to').value];
@@ -1303,7 +1303,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     return r;
   });
   if (zoom.btn && Number(zoom.from) > 0 && Number(zoom.to) < 4 && Number(zoom.from) < 2 && Number(zoom.to) > 2
-      && zoom.inputs[0] === zoom.from && zoom.inputs[1] === zoom.to && zoom.firstCol === `lvl=${zoom.from}` && /lvl ≈ 2/.test(zoom.balance))
+      && zoom.inputs[0] === zoom.from && zoom.inputs[1] === zoom.to && zoom.firstCol === `lvl=${zoom.from}` && /lvl ≈ 2/.test(zoom.balance) && /needs about \d+ runs/.test(zoom.first))
     ok('sweep zoom in on a balance point');
   else fail('sweep zoom: ' + JSON.stringify(zoom));
 
