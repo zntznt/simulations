@@ -4266,6 +4266,27 @@ test('seeded Monte Carlo batches are bit-for-bit reproducible', () => {
   eq(r1.seed, 'abc', 'seed echoed in the result');
 });
 
+test('a batch with no seed of its own uses the diagram\'s saved seed', () => {
+  const d = new Diagram(); d.loadJSON(dslParse('seed: 1\nregister x = "random()"\n'));
+  const mean = () => new SimEngine(d).runMonteCarlo(50, 3).nodes[0].mean;
+  eq(mean(), mean(), 'same saved seed, same batch');
+  const e = new SimEngine(d);
+  eq(e.runMonteCarlo(50, 3, { seed: '1' }).nodes[0].mean, mean(), 'the saved seed acts as seed 1');
+  d.seed = '';
+  assert(new SimEngine(d).runMonteCarlo(50, 3).nodes[0].mean !== new SimEngine(d).runMonteCarlo(50, 3).nodes[0].mean, 'unseeded batches still differ');
+});
+
+test('cli: a seed saved in the file seeds a batch and a sweep', () => {
+  const { spawnSync } = require('child_process');
+  const os = require('os');
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'fileseed-')), 'm.econ');
+  fs.writeFileSync(f, 'seed: 1\nparam p = 0.5\nregister x = "random() < p ? 1 : 0"\n');
+  const cli = (...a) => spawnSync(process.execPath, [path.join(__dirname, '..', 'cli.js'), f, ...a], { encoding: 'utf8' }).stdout;
+  eq(cli('--runs', '200', '--steps', '3'), cli('--runs', '200', '--steps', '3'), 'batch');
+  eq(cli('--runs', '200', '--steps', '3'), cli('--runs', '200', '--steps', '3', '--seed', '1'), 'file seed = --seed');
+  eq(cli('--sweep', 'p=0:1:3', '--runs', '50', '--steps', '3'), cli('--sweep', 'p=0:1:3', '--runs', '50', '--steps', '3'), 'sweep');
+});
+
 test('Monte Carlo accepts a baseJSON override (parameter sweep path)', () => {
   const { d, e } = setup();
   const s = node(d, NodeType.SOURCE);
