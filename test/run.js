@@ -6370,7 +6370,8 @@ test('cli --sinks prints faucets, sinks and net per step after a run', () => {
   const b = cli('--sinks', '--runs', '5', '--steps', '10', '--seed', 'x');
   eq(b.status, 0, b.stderr);
   assert(/Net per step over 5 runs/.test(b.stderr), `batch header (${b.stderr})`);
-  assert(/^\S+\s+\+1\.2 \(1\.2\.\.1\.2\) \*\s+inflating$/m.test(b.stderr), `batch net row (${b.stderr})`);
+  assert(/^Untyped resources \(#[0-9a-f]+\)\s+\+1\.2 \(1\.2\.\.1\.2\) \*\s+inflating$/m.test(b.stderr), `batch net row (${b.stderr})`);
+  assert(/^Untyped resources \(#[0-9a-f]+\)$/m.test(r.stderr), `single-run heading (${r.stderr})`);
 });
 
 test('sweepFlows lines up each resource across sweep values; a missing one is 0', () => {
@@ -6429,6 +6430,8 @@ test('cli --sweep --sinks adds net per step per value and its run-by-run differe
   const z = spawnSync(process.execPath, [path.join(__dirname, '..', 'cli.js'), f2, '--sweep', 'rate=1:4:2', '--sinks', '--runs', '3', '--steps', '10', '--seed', 'x'], { encoding: 'utf8' });
   assert(/Balanced \(net per step crosses 0\)/.test(z.stdout), z.stdout);
   assert(/rate ≈ 2 \(95% range 2\.\.2\)/.test(z.stdout), `crossing (${z.stdout})`);
+  assert(/^Untyped resources \(#9e9e9e\)  rate ≈ 2/m.test(z.stdout), `balance label (${z.stdout})`);
+  assert(/net_Untyped resources \(#9e9e9e\)_mean/.test(spawnSync(process.execPath, [path.join(__dirname, '..', 'cli.js'), f2, '--sweep', 'rate=1:4:2', '--sinks', '--runs', '3', '--steps', '10', '--seed', 'x', '--csv'], { encoding: 'utf8' }).stdout), 'csv label');
   const csv = cli('--sweep', 'rate=2:4:2', '--sinks', '--runs', '5', '--steps', '10', '--seed', 'x', '--csv').stdout.trim().split('\n');
   const h = csv[0].split(','), row = csv[2].split(',');
   const i = h.findIndex(c => /^net_.*_mean$/.test(c));
