@@ -58,15 +58,24 @@ function balancePoints(values, cells) {
   return out;
 }
 
-// The balance points as a sentence: "rate ≈ 2 (between 1 and 4)", or
-// "stays above 0 from rate=1 to 4" when the net never crosses 0.
+// The balance points as a sentence: "rate ≈ 2 (95% range 1.8..2.3)", or
+// "stays above 0 from rate=1 to 4" when the net never crosses 0. The range
+// is where the interval's lo and hi edges cross 0 (the nearest crossing of
+// each); an edge that never crosses in the sweep leaves that side open.
+// ponytail: pointwise band, read off the same straight lines as the mean.
 function balanceText(name, values, cells) {
   const at = balancePoints(values, cells);
   if (!at.length) return `stays ${cells.every(c => c.mean > 0) ? 'above' : 'below'} 0 from ${name}=${values[0]} to ${values.at(-1)}`;
+  const edges = ['lo', 'hi'].map(k => balancePoints(values, cells.map(c => ({ mean: c[k] }))));
+  const nearest = (xs, x) => (xs.length ? xs.reduce((a, b) => (Math.abs(b - x) < Math.abs(a - x) ? b : a)) : null);
+  const min = Math.min(...values), max = Math.max(...values);
   return at.map(x => {
-    if (values.includes(x)) return `${name} = ${x}`;
-    const k = values.findIndex(v => (values.at(-1) > values[0] ? v >= x : v <= x));
-    return `${name} ≈ ${x} (between ${values[k - 1]} and ${values[k]})`;
+    const e = edges.map(xs => nearest(xs, x)).filter(v => v != null);
+    let range;
+    if (!e.length) range = 'wider than the sweep';
+    else if (e.length === 1) range = e[0] <= x ? `${fmtStat(e[0])}..past ${max}` : `before ${min}..${fmtStat(e[0])}`;
+    else range = `${fmtStat(Math.min(...e))}..${fmtStat(Math.max(...e))}`;
+    return `${name} ${values.includes(x) ? '=' : '≈'} ${fmtStat(x)} (95% range ${range})`;
   }).join(', ');
 }
 

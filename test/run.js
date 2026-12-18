@@ -6392,12 +6392,19 @@ test('balancePoints: where a net per step crosses 0 across sweep values', () => 
   eq(JSON.stringify(balancePoints([1, 2], c([1, 2]))), '[]', 'never crosses');
 });
 
-test('balanceText: the crossing as a sentence, or which side of 0 it stays', () => {
-  const c = ms => ms.map(mean => ({ mean }));
-  eq(balanceText('rate', [1, 4], c([-1, 2])), 'rate ≈ 2 (between 1 and 4)', 'between');
-  eq(balanceText('rate', [4, 1], c([2, -1])), 'rate ≈ 2 (between 4 and 1)', 'a falling sweep');
-  eq(balanceText('rate', [1, 2, 3], c([-1, 0, 1])), 'rate = 2', 'at a swept value');
+test('balanceText: the crossing with a 95% range, or which side of 0 it stays', () => {
+  const c = ms => ms.map(mean => ({ mean, lo: mean, hi: mean }));
+  eq(balanceText('rate', [1, 4], c([-1, 2])), 'rate ≈ 2 (95% range 2..2)', 'no noise, no width');
+  eq(balanceText('rate', [4, 1], c([2, -1])), 'rate ≈ 2 (95% range 2..2)', 'a falling sweep');
+  eq(balanceText('rate', [1, 2, 3], c([-1, 0, 1])), 'rate = 2 (95% range 2..2)', 'at a swept value');
   eq(balanceText('rate', [1, 2], c([-1, -2])), 'stays below 0 from rate=1 to 2', 'below');
+  // The interval's edges cross 0 at their own values: hi (0 at 1) at 1,
+  // lo (-2 at 1, 1 at 4) at 3.
+  eq(balanceText('rate', [1, 4], [{ mean: -1, lo: -2, hi: 0 }, { mean: 2, lo: 1, hi: 3 }]), 'rate ≈ 2 (95% range 1..3)', 'edges');
+  // lo stays below 0 over the whole sweep: the range runs past the end.
+  eq(balanceText('rate', [1, 4], [{ mean: -1, lo: -2, hi: 0 }, { mean: 2, lo: -1, hi: 5 }]), 'rate ≈ 2 (95% range 1..past 4)', 'open above');
+  eq(balanceText('rate', [1, 4], [{ mean: -1, lo: -2, hi: 1 }, { mean: 2, lo: 1, hi: 3 }]), 'rate ≈ 2 (95% range before 1..3)', 'open below');
+  eq(balanceText('rate', [1, 4], [{ mean: -1, lo: -2, hi: 1 }, { mean: 2, lo: -1, hi: 3 }]), 'rate ≈ 2 (95% range wider than the sweep)', 'open both');
 });
 
 test('cli --sweep --sinks adds net per step per value and its run-by-run difference', () => {
@@ -6421,7 +6428,7 @@ test('cli --sweep --sinks adds net per step per value and its run-by-run differe
   fs.writeFileSync(f2, 'param rate = 2\nsource Quest color=#9e9e9e\npool Bank = 100\ndrain Shop\nQuest -> Bank : (rate)\nBank -> Shop : 2\n');
   const z = spawnSync(process.execPath, [path.join(__dirname, '..', 'cli.js'), f2, '--sweep', 'rate=1:4:2', '--sinks', '--runs', '3', '--steps', '10', '--seed', 'x'], { encoding: 'utf8' });
   assert(/Balanced \(net per step crosses 0\)/.test(z.stdout), z.stdout);
-  assert(/rate ≈ 2 \(between 1 and 4\)/.test(z.stdout), `crossing (${z.stdout})`);
+  assert(/rate ≈ 2 \(95% range 2\.\.2\)/.test(z.stdout), `crossing (${z.stdout})`);
   const csv = cli('--sweep', 'rate=2:4:2', '--sinks', '--runs', '5', '--steps', '10', '--seed', 'x', '--csv').stdout.trim().split('\n');
   const h = csv[0].split(','), row = csv[2].split(',');
   const i = h.findIndex(c => /^net_.*_mean$/.test(c));
