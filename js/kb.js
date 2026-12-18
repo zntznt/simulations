@@ -837,7 +837,8 @@ const KB_ARTICLES = [
       + 'row for each resource at every value, and its run-by-run difference from '
       + 'the first value, and the Balanced line estimates where each net crosses 0 '
       + '(a straight line between the two swept values either side; a finer sweep '
-      + 'sharpens it). '
+      + 'sharpens it), with a 95% range from where the interval\'s edges cross 0; '
+      + 'a side the sweep cannot bound reads "past" or "before" its last or first value. '
       + 'cli.js --sinks prints the table after a single run, the net with intervals '
       + 'with --runs, and the same per value with --sweep.',
   },
