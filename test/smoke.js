@@ -1266,6 +1266,47 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ok('sweep net per step');
   else fail('sweep net per step: ' + JSON.stringify(sweepNet));
 
+  // Zoom in on a balance point: a stocked bank pays 2 per step to a shop and
+  // gets lvl plus noise (-2..2), so the net crosses 0 near lvl 2. The button
+  // reruns the sweep over the 95% range, which is inside the first sweep.
+  const zoom = await page.evaluate(async () => {
+    window.app._clearAll();
+    const d = window.app.diagram;
+    const s = d.addNode(new MNode(NodeType.SOURCE, 200, 200));
+    s.resourceColor = DEFAULT_COLOR;
+    const p = d.addNode(new MNode(NodeType.POOL, 400, 200));
+    p.setCount(1000);
+    const k = d.addNode(new MNode(NodeType.DRAIN, 600, 200));
+    const c = d.addConnection(new MConnection(s.id, p.id));
+    c.rateMode = RateMode.FORMULA; c.formula = 'lvl + floor(random() * 5) - 2';
+    d.addConnection(new MConnection(p.id, k.id)).rate = 2;
+    d.params = { lvl: 2 };
+    window.app.renderer.render();
+    document.getElementById('btn-batch').click();
+    document.getElementById('mc-runs').value = '50';
+    document.getElementById('mc-steps').value = '20';
+    document.getElementById('mc-seed').value = 'z';
+    document.getElementById('mc-sweep-param').value = 'lvl';
+    document.getElementById('mc-sweep-from').value = '0';
+    document.getElementById('mc-sweep-to').value = '4';
+    document.getElementById('mc-sweep-count').value = '5';
+    document.getElementById('mc-sweep-run').click();
+    const waitFor = async (f, ms = 5000) => { const t0 = Date.now(); while (!f() && Date.now() - t0 < ms) await new Promise(res => setTimeout(res, 30)); return f(); };
+    const btn = await waitFor(() => document.querySelector('#mc-results .sweep-zoom'));
+    const r = { btn: !!btn, from: btn?.dataset.from, to: btn?.dataset.to };
+    btn?.click();
+    await waitFor(() => !document.querySelector('#mc-results .sweep-zoom[data-from="' + r.from + '"]') && document.querySelector('#mc-results .sweep-balance'));
+    r.inputs = [document.getElementById('mc-sweep-from').value, document.getElementById('mc-sweep-to').value];
+    r.firstCol = document.querySelector('#mc-results thead th:nth-child(2)')?.textContent;
+    r.balance = document.querySelector('#mc-results .sweep-balance')?.textContent || '';
+    document.getElementById('mc-close').click();
+    return r;
+  });
+  if (zoom.btn && Number(zoom.from) > 0 && Number(zoom.to) < 4 && Number(zoom.from) < 2 && Number(zoom.to) > 2
+      && zoom.inputs[0] === zoom.from && zoom.inputs[1] === zoom.to && zoom.firstCol === `lvl=${zoom.from}` && /lvl ≈ 2/.test(zoom.balance))
+    ok('sweep zoom in on a balance point');
+  else fail('sweep zoom: ' + JSON.stringify(zoom));
+
   // Two-param sweep grid: the pool gains a * b per step and its goal is 1, so
   // only both on reaches it, at step 1, which ends the run with Pot at 1.
   const grid = await page.evaluate(async () => {

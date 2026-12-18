@@ -456,6 +456,19 @@ class AppAnalysis {
       if (net.length) {
         html += '<p class="mc-summary sweep-balance"><b>Balanced</b> (net per step crosses 0, straight line between the two values either side)<br>'
           + net.map(f => `${this._esc(f.name || 'Untyped resources')}: ${this._esc(balanceText(name, values, f.cells))}`).join('<br>') + '</p>';
+        // Zoom in: rerun the sweep over a balance point's 95% range (an open
+        // side stops at the sweep's end), rounded outward to the inputs' 4
+        // decimals. Left out when the range has no width or is the sweep itself.
+        const lo = Math.min(...values), hi = Math.max(...values);
+        const zooms = net.map(f => {
+          const b = balanceRanges(values, f.cells)[0];
+          if (!b) return '';
+          const from = Math.floor((b.lo ?? lo) * 1e4) / 1e4, to = Math.ceil((b.hi ?? hi) * 1e4) / 1e4;
+          if (!(to > from) || (from <= lo && to >= hi)) return '';
+          return `<button class="btn sweep-zoom" data-from="${from}" data-to="${to}">`
+            + `<i class="fa-solid fa-magnifying-glass-plus" aria-hidden="true"></i> Zoom in on ${this._esc(f.name || 'Untyped resources')} (${fmtStat(from)}..${fmtStat(to)})</button>`;
+        }).join(' ');
+        if (zooms.trim()) html += `<p class="mc-actions">${zooms}</p>`;
       }
       // Run r had the same seed at every value, so each value pairs with the
       // first run by run and the luck they share cancels out.
@@ -494,6 +507,11 @@ class AppAnalysis {
       out.innerHTML = html;
       document.getElementById('mc-export-sweep')
         .addEventListener('click', () => this._exportSweepCSV());
+      for (const b of out.querySelectorAll('.sweep-zoom')) b.addEventListener('click', () => {
+        document.getElementById('mc-sweep-from').value = b.dataset.from;
+        document.getElementById('mc-sweep-to').value = b.dataset.to;
+        document.getElementById('mc-sweep-run').click();
+      });
     } finally {
       this._mcBusy = false;
       this._mcSetRunning(false);

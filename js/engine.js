@@ -58,23 +58,31 @@ function balancePoints(values, cells) {
   return out;
 }
 
-// The balance points as a sentence: "rate ≈ 2 (95% range 1.8..2.3)", or
-// "stays above 0 from rate=1 to 4" when the net never crosses 0. The range
-// is where the interval's lo and hi edges cross 0 (the nearest crossing of
-// each); an edge that never crosses in the sweep leaves that side open.
+// Each balance point with its 95% range: [{x, lo, hi}], lo and hi where the
+// interval's edges cross 0 (the nearest crossing of each), null on a side
+// the sweep cannot bound. With one edge found, it sits on its side of x.
 // ponytail: pointwise band, read off the same straight lines as the mean.
-function balanceText(name, values, cells) {
-  const at = balancePoints(values, cells);
-  if (!at.length) return `stays ${cells.every(c => c.mean > 0) ? 'above' : 'below'} 0 from ${name}=${values[0]} to ${values.at(-1)}`;
+function balanceRanges(values, cells) {
   const edges = ['lo', 'hi'].map(k => balancePoints(values, cells.map(c => ({ mean: c[k] }))));
   const nearest = (xs, x) => (xs.length ? xs.reduce((a, b) => (Math.abs(b - x) < Math.abs(a - x) ? b : a)) : null);
-  const min = Math.min(...values), max = Math.max(...values);
-  return at.map(x => {
+  return balancePoints(values, cells).map(x => {
     const e = edges.map(xs => nearest(xs, x)).filter(v => v != null);
-    let range;
-    if (!e.length) range = 'wider than the sweep';
-    else if (e.length === 1) range = e[0] <= x ? `${fmtStat(e[0])}..past ${max}` : `before ${min}..${fmtStat(e[0])}`;
-    else range = `${fmtStat(Math.min(...e))}..${fmtStat(Math.max(...e))}`;
+    if (e.length === 2) return { x, lo: Math.min(...e), hi: Math.max(...e) };
+    if (e.length === 1) return e[0] <= x ? { x, lo: e[0], hi: null } : { x, lo: null, hi: e[0] };
+    return { x, lo: null, hi: null };
+  });
+}
+
+// The balance points as a sentence: "rate ≈ 2 (95% range 1.8..2.3)", or
+// "stays above 0 from rate=1 to 4" when the net never crosses 0. An open
+// side reads "past" or "before" the sweep's last or first value.
+function balanceText(name, values, cells) {
+  const at = balanceRanges(values, cells);
+  if (!at.length) return `stays ${cells.every(c => c.mean > 0) ? 'above' : 'below'} 0 from ${name}=${values[0]} to ${values.at(-1)}`;
+  const min = Math.min(...values), max = Math.max(...values);
+  return at.map(({ x, lo, hi }) => {
+    const range = lo == null && hi == null ? 'wider than the sweep'
+      : `${lo == null ? `before ${min}` : fmtStat(lo)}..${hi == null ? `past ${max}` : fmtStat(hi)}`;
     return `${name} ${values.includes(x) ? '=' : '≈'} ${fmtStat(x)} (95% range ${range})`;
   }).join(', ');
 }
