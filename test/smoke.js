@@ -1302,8 +1302,8 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     document.getElementById('mc-close').click();
     return r;
   });
-  if (zoom.btn && Number(zoom.from) > 0 && Number(zoom.to) < 4 && Number(zoom.from) < 2 && Number(zoom.to) > 2
-      && zoom.inputs[0] === zoom.from && zoom.inputs[1] === zoom.to && zoom.firstCol === `lvl=${zoom.from}` && /lvl ≈ 2/.test(zoom.balance) && /needs about \d+ runs/.test(zoom.first))
+  if (zoom.btn && Number(zoom.from) < 2 && Number(zoom.to) > 2
+      && zoom.inputs[0] === zoom.from && zoom.inputs[1] === zoom.to && zoom.firstCol === `lvl=${zoom.from}` && /lvl ≈ 2/.test(zoom.balance) && /needs about \d+ runs/.test(zoom.first) && !/past|before/.test(zoom.balance))
     ok('sweep zoom in on a balance point');
   else fail('sweep zoom: ' + JSON.stringify(zoom));
 
