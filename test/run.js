@@ -35,13 +35,13 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
     ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,' +
-    ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor };';
+    ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
 
 const API = loadEngine();
-const { goalSummary, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor } = API;
+const { goalSummary, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange } = API;
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
   MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,
@@ -6423,6 +6423,15 @@ test('runsFor: runs needed for a rounder, at least twice as tight range', () => 
   eq(runsFor(0, 10), null, 'no width, nothing to tighten');
   const cells = [{ mean: -1, lo: -1.107, hi: -0.893, samples: new Array(50).fill(0) }, { mean: 2, lo: 1.893, hi: 2.107, samples: new Array(50).fill(0) }];
   assert(/; ±\S+ needs about \d+ runs\)$/.test(balanceText('rate', [1, 4], cells)), balanceText('rate', [1, 4], cells));
+});
+
+test('zoomRange: the first balance range padded a quarter each side, outward to 4 decimals', () => {
+  eq(JSON.stringify(zoomRange([1, 4], [{ mean: -1, lo: -2, hi: 0 }, { mean: 2, lo: 1, hi: 3 }])), '{"from":0.5,"to":3.5}', 'range 1..3 padded by 0.5');
+  // Open above: the range runs to the sweep's end (4) before padding.
+  eq(JSON.stringify(zoomRange([1, 4], [{ mean: -1, lo: -2, hi: 0 }, { mean: 2, lo: -1, hi: 5 }])), '{"from":0.25,"to":4.75}', 'open side stops at the sweep end');
+  eq(zoomRange([1, 4], [{ mean: -1, lo: -1, hi: -1 }, { mean: 2, lo: 2, hi: 2 }]), null, 'no width');
+  eq(zoomRange([1, 4], [{ mean: -1, lo: -2, hi: 1 }, { mean: 2, lo: -1, hi: 3 }]), null, 'open both: the sweep itself');
+  eq(zoomRange([1, 2], [{ mean: 1, lo: 1, hi: 1 }, { mean: 2, lo: 2, hi: 2 }]), null, 'no crossing');
 });
 
 test('cli --sweep --sinks adds net per step per value and its run-by-run difference', () => {

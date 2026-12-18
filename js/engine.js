@@ -84,6 +84,19 @@ function runsFor(halfWidth, runs) {
   return { target, runs: Number(Math.ceil(runs * (halfWidth / target) ** 2).toPrecision(2)) };
 }
 
+// Sweep range to zoom in on the first balance point: its 95% range (an open
+// side stops at the sweep's end), padded by a quarter of its width each side
+// so the next sweep's range lands inside rather than at its ends, rounded
+// outward to 4 decimals. null with no crossing, no width, or when the range
+// is the whole sweep.
+function zoomRange(values, cells) {
+  const b = balanceRanges(values, cells)[0];
+  if (!b || (b.lo == null && b.hi == null)) return null;
+  const lo = b.lo ?? Math.min(...values), hi = b.hi ?? Math.max(...values), pad = (hi - lo) / 4;
+  if (!(hi > lo)) return null;
+  return { from: Math.floor((lo - pad) * 1e4) / 1e4, to: Math.ceil((hi + pad) * 1e4) / 1e4 };
+}
+
 // The balance points as a sentence: "rate ≈ 2 (95% range 1.8..2.3)", or
 // "stays above 0 from rate=1 to 4" when the net never crosses 0. An open
 // side reads "past" or "before" the sweep's last or first value.
