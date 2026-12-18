@@ -98,7 +98,7 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'attribution.js'), 'utf8') + '\n' +
     'return { NodeType, Diagram, SimEngine, SimRandom, dslSerialize, dslParse,' +
     ' parseAssertion, AssertionChecker, summarizeAverages, buildEconomyModule, detectLoops, attributeChange,' +
-    ' diagramFormulaProblems, formulaRuntimeErrors, fmtStat, goalSummary, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText };';
+    ' diagramFormulaProblems, formulaRuntimeErrors, fmtStat, goalSummary, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
@@ -199,7 +199,7 @@ function csvCell(s) {
 const opts = parseArgs(process.argv.slice(2));
 const {
   NodeType, Diagram, SimEngine, SimRandom,
-  dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, fmtStat, goalSummary, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, buildEconomyModule, detectLoops, attributeChange,
+  dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, fmtStat, goalSummary, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, buildEconomyModule, detectLoops, attributeChange,
   diagramFormulaProblems, formulaRuntimeErrors,
 } = loadEngine();
 
