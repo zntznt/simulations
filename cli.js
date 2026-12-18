@@ -327,6 +327,9 @@ const whySpecs = opts.whys.map(spec => {
   return { node, step: m[2] !== undefined ? parseInt(m[2], 10) : null, spec };
 });
 
+// A resource's name, as the app shows it; the hex stands in for the swatch.
+const resourceName = g => g.name || `Untyped resources (${g.color})`;
+
 function reportSinks() {
   const rep = faucetSinkReport(diagram, engine.ledger, engine.step);
   const fmt = v => (Math.abs(v) >= 100 ? String(Math.round(v)) : String(Math.round(v * 100) / 100));
@@ -335,7 +338,7 @@ function reportSinks() {
   process.stderr.write(`Faucets and sinks over ${engine.step} steps (per step, share)\n`);
   if (!rep.length) process.stderr.write('  nothing entered or left the economy\n');
   for (const g of rep) {
-    process.stderr.write(`${g.name || g.color}\n`);
+    process.stderr.write(`${resourceName(g)}\n`);
     if (g.faucets.length) process.stderr.write('  Faucets\n');
     for (const f of g.faucets) process.stderr.write(`    ${signed(f.perStep).padStart(8)}  ${pct(f.share).padStart(4)}  ${f.label}\n`);
     if (g.sinks.length) process.stderr.write('  Sinks\n');
@@ -441,11 +444,10 @@ if (opts.sweep) {
   const tie = split.length && rows.some(r => r.res.tieRate);
   // --sinks: each resource's net per step (faucets minus sinks) per value.
   const net = opts.sinks ? sweepFlows(rows.map(r => r.res)) : [];
-  const netName = f => f.name || f.color;
   if (opts.csv) {
     const header = [csvCell(name), ...nodes.flatMap(n => ['mean', 'lo', 'hi'].map(k => csvCell(`${n.label || n.type}_${k}`))),
       ...(goal ? ['goal_p50'] : []), ...split.map(g => csvCell(`${g.label}_rate`)), ...(tie ? ['tie_rate'] : []),
-      ...net.flatMap(f => ['mean', 'lo', 'hi'].map(k => csvCell(`net_${netName(f)}_${k}`)))];
+      ...net.flatMap(f => ['mean', 'lo', 'hi'].map(k => csvCell(`net_${resourceName(f)}_${k}`)))];
     process.stdout.write(header.join(',') + '\n');
     rows.forEach(({ v, res }, ri) => {
       process.stdout.write([v, ...res.nodes.flatMap(n => [n.mean, n.lo, n.hi]), ...(goal ? [goalP50(res) ?? ''] : []), ...res.goals.slice(0, split.length).map(g => g.rate), ...(tie ? [res.tieRate] : []),
@@ -476,13 +478,13 @@ if (opts.sweep) {
         ...split.map(g => fmtDiff(pairedDiff(hits(base.res, g.id), hits(res, g.id))))])]);
     if (net.length) {
       process.stdout.write('\nNet per step (faucets minus sinks); mean and 95% interval, * = clear at 95%\n\n');
-      print([[name, ...net.map(netName)], ...rows.map(({ v }, ri) => [String(v), ...net.map(f => fmtDiff(f.cells[ri]))])]);
+      print([[name, ...net.map(resourceName)], ...rows.map(({ v }, ri) => [String(v), ...net.map(f => fmtDiff(f.cells[ri]))])]);
       process.stdout.write(`\nNet per step, difference from ${name}=${base.v}, run by run\n\n`);
-      print([[name, ...net.map(netName)], ...rows.slice(1).map(({ v }, ri) => [String(v),
+      print([[name, ...net.map(resourceName)], ...rows.slice(1).map(({ v }, ri) => [String(v),
         ...net.map(f => fmtDiff(pairedDiff(f.cells[0].samples, f.cells[ri + 1].samples)))])]);
       process.stdout.write('\nBalanced (net per step crosses 0), straight line between the two values either side\n\n');
-      const vals = rows.map(r => r.v), w = Math.max(...net.map(f => netName(f).length));
-      for (const f of net) process.stdout.write(`${netName(f).padEnd(w)}  ${balanceText(name, vals, f.cells)}\n`);
+      const vals = rows.map(r => r.v), w = Math.max(...net.map(f => resourceName(f).length));
+      for (const f of net) process.stdout.write(`${resourceName(f).padEnd(w)}  ${balanceText(name, vals, f.cells)}\n`);
     } else if (opts.sinks) process.stdout.write('\nNet per step: nothing entered or left the economy\n');
   }
   process.exit(reportRuntimeErrors() > 0 ? 2 : 0);
@@ -623,7 +625,7 @@ if (opts.runs === 1) {
   if (opts.sinks) {
     process.stderr.write(`Net per step over ${res.runs} runs (faucets minus sinks); mean and 95% interval, * = clear at 95%\n`);
     if (!res.flows.length) process.stderr.write('  nothing entered or left the economy\n');
-    const names = res.flows.map(f => f.name || f.color);
+    const names = res.flows.map(resourceName);
     const w = Math.max(0, ...names.map(n => n.length));
     res.flows.forEach((f, i) => {
       const trend = f.sign > 0 ? 'inflating' : f.sign < 0 ? 'deflating' : 'could be either';
