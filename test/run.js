@@ -35,13 +35,13 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
     ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,' +
-    ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges };';
+    ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
 
 const API = loadEngine();
-const { goalSummary, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges } = API;
+const { goalSummary, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor } = API;
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
   MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,
@@ -6414,6 +6414,15 @@ test('balanceRanges: each crossing with its 95% edges, null where the sweep cann
   eq(r([{ mean: -1, lo: -2, hi: 0 }, { mean: 2, lo: -1, hi: 5 }]), '[{"x":2,"lo":1,"hi":null}]', 'open above');
   eq(r([{ mean: -1, lo: -2, hi: 1 }, { mean: 2, lo: -1, hi: 3 }]), '[{"x":2,"lo":null,"hi":null}]', 'open both');
   eq(r([{ mean: 1, lo: 1, hi: 1 }, { mean: 2, lo: 2, hi: 2 }]), '[]', 'no crossing');
+});
+
+test('runsFor: runs needed for a rounder, at least twice as tight range', () => {
+  // half-width 0.107 from 50 runs: aim for ±0.05, 50 * (0.107 / 0.05)^2 = 229.
+  eq(JSON.stringify(runsFor(0.107, 50)), '{"target":0.05,"runs":230}', 'nice target, 2 significant digits');
+  eq(JSON.stringify(runsFor(3, 10)), '{"target":1,"runs":90}', 'half of 3 rounds down to 1');
+  eq(runsFor(0, 10), null, 'no width, nothing to tighten');
+  const cells = [{ mean: -1, lo: -1.107, hi: -0.893, samples: new Array(50).fill(0) }, { mean: 2, lo: 1.893, hi: 2.107, samples: new Array(50).fill(0) }];
+  assert(/; ±\S+ needs about \d+ runs\)$/.test(balanceText('rate', [1, 4], cells)), balanceText('rate', [1, 4], cells));
 });
 
 test('cli --sweep --sinks adds net per step per value and its run-by-run difference', () => {

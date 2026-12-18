@@ -73,6 +73,17 @@ function balanceRanges(values, cells) {
   });
 }
 
+// Runs per value for a range of ±target, a round number at most half the
+// current half-width: the width shrinks with the square root of the runs,
+// so it is runs * (halfWidth / target)^2, to 2 significant digits. null when
+// there is no width.
+function runsFor(halfWidth, runs) {
+  if (!(halfWidth > 0) || !(runs > 0)) return null;
+  const t = 10 ** Math.floor(Math.log10(halfWidth / 2));
+  const target = Number(([5, 2, 1].find(m => m * t <= halfWidth / 2) * t).toPrecision(1));
+  return { target, runs: Number(Math.ceil(runs * (halfWidth / target) ** 2).toPrecision(2)) };
+}
+
 // The balance points as a sentence: "rate ≈ 2 (95% range 1.8..2.3)", or
 // "stays above 0 from rate=1 to 4" when the net never crosses 0. An open
 // side reads "past" or "before" the sweep's last or first value.
@@ -83,7 +94,9 @@ function balanceText(name, values, cells) {
   return at.map(({ x, lo, hi }) => {
     const range = lo == null && hi == null ? 'wider than the sweep'
       : `${lo == null ? `before ${min}` : fmtStat(lo)}..${hi == null ? `past ${max}` : fmtStat(hi)}`;
-    return `${name} ${values.includes(x) ? '=' : '≈'} ${fmtStat(x)} (95% range ${range})`;
+    const need = lo != null && hi != null && cells[0].samples ? runsFor((hi - lo) / 2, cells[0].samples.length) : null;
+    return `${name} ${values.includes(x) ? '=' : '≈'} ${fmtStat(x)} (95% range ${range}`
+      + `${need ? `; ±${fmtStat(need.target)} needs about ${need.runs} runs` : ''})`;
   }).join(', ');
 }
 
