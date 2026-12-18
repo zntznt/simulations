@@ -2509,6 +2509,9 @@ class SimEngine {
     // diagram when a sweep passes its own baseJSON).
     const proto = new Diagram();
     proto.loadJSON(structuredClone(base));
+    // No seed of its own: the diagram's saved seed, so a saved seed makes
+    // batches repeat as it does single runs. Run r still gets `${seed}#r`.
+    if (opts.seed == null || opts.seed === '') opts = { ...opts, seed: base.seed };
     const seeded = opts.seed != null && opts.seed !== '';
     runs = Math.max(1, Math.round(runs));
     maxSteps = Math.max(1, Math.round(maxSteps));

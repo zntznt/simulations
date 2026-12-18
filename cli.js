@@ -381,7 +381,7 @@ if (opts.sweep2) {
   // by run and the interaction is measured on shared luck.
   if (parsedAsserts.length) fail('--sweep does not check assertions; check one value with --param instead');
   const A = opts.sweep, B = opts.sweep2;
-  const seed = opts.seed != null ? String(opts.seed) : Math.random().toString(36).slice(2, 10);
+  const seed = json.seed ? String(json.seed) : Math.random().toString(36).slice(2, 10);
   const r12 = v => Number(v.toPrecision(12));
   const grid = A.values.map(a => B.values.map(b => engine.runMonteCarlo(opts.runs, opts.steps,
     { seed, baseJSON: { ...json, params: { ...json.params, [A.name]: a, [B.name]: b } } })));
@@ -432,7 +432,7 @@ if (opts.sweep) {
   // two rows comes from the parameter, not from different luck.
   if (parsedAsserts.length) fail('--sweep does not check assertions; check one value with --param instead');
   const { name, values } = opts.sweep;
-  const seed = opts.seed != null ? String(opts.seed) : Math.random().toString(36).slice(2, 10);
+  const seed = json.seed ? String(json.seed) : Math.random().toString(36).slice(2, 10);
   const rows = values.map(v => ({ v: Number(v.toPrecision(12)), res: engine.runMonteCarlo(opts.runs, opts.steps,
     { seed, baseJSON: { ...json, params: { ...json.params, [name]: v } } }) }));
   const nodes = rows[0].res.nodes;
@@ -495,7 +495,7 @@ if (opts.sensitivity) {
   if (opts.sweep) fail('--sensitivity and --sweep do not combine; run them one at a time');
   if (opts.runs < 2) fail('--sensitivity needs --runs 2 or more to tell an effect from chance');
   if (parsedAsserts.length) fail('--sensitivity does not check assertions; check one value with --param instead');
-  const seed = opts.seed != null ? String(opts.seed) : Math.random().toString(36).slice(2, 10);
+  const seed = json.seed ? String(json.seed) : Math.random().toString(36).slice(2, 10);
   const delta = opts.sensitivity / 100;
   const all = Object.entries(json.params || {});
   const params = all.filter(([, v]) => isFinite(v) && v !== 0);
