@@ -4867,18 +4867,18 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     app._clearAll(); app._resetHistory();
     const s = d.addNode(new MNode(NodeType.SOURCE, 100, 100)), p = d.addNode(new MNode(NodeType.POOL, 300, 100));
     const c = d.addConnection(new MConnection(s.id, p.id)); c.rateMode = RateMode.DICE; c.dice = '2d6';
-    const local = JSON.stringify(app.engine.runMonteCarlo(40, 50, { seed: 'w' }));
+    const local = JSON.stringify(app.engine.runMonteCarlo(40, 50, { keepSeries: true, seed: 'w' }));
     const minWork = SimEngine.mcPool && SimEngine.mcPool.minWork;
     if (SimEngine.mcPool) SimEngine.mcPool.minWork = 0; // this batch is small; force it off-thread
     let progress = 0;
-    const pooled = JSON.stringify(await app.engine.runMonteCarloAsync(40, 50, { seed: 'w', onProgress: n => { progress = n; } }));
+    const pooled = JSON.stringify(await app.engine.runMonteCarloAsync(40, 50, { keepSeries: true, seed: 'w', onProgress: n => { progress = n; } }));
     let polls = 0;
     const cancelled = await app.engine.runMonteCarloAsync(400, 2000, { seed: 'w', shouldCancel: () => ++polls > 2 });
     const url = SimEngine.mcPool && SimEngine.mcPool.url;
     let fallback = null;
     if (url) {
       SimEngine.mcPool.url = 'js/workers/missing.js';
-      try { fallback = JSON.stringify(await app.engine.runMonteCarloAsync(40, 50, { seed: 'w' })); }
+      try { fallback = JSON.stringify(await app.engine.runMonteCarloAsync(40, 50, { keepSeries: true, seed: 'w' })); }
       finally { SimEngine.mcPool.url = url; }
     }
     if (SimEngine.mcPool) SimEngine.mcPool.minWork = minWork;
@@ -5387,6 +5387,14 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     if (other) { sel.value = other.value; sel.dispatchEvent(new Event('change')); }
     const after = document.querySelector('.mc-bands-svg')?.getAttribute('aria-label') || '';
     const area = !!document.querySelector('.mc-band-area')?.getAttribute('d');
+    const selected = document.querySelector('#mc-outcomes button.mc-bar:enabled');
+    selected?.click();
+    const followed = document.querySelectorAll('#mc-outcomes .mc-all-mean').length === app._mcLast.nodes.length;
+    const step = document.getElementById('mc-at');
+    step.value = '0'; step.dispatchEvent(new Event('change'));
+    const pinned = document.getElementById('mc-selection').textContent.includes('at step 80');
+    document.getElementById('mc-reset').click();
+    const reset = !document.querySelector('.mc-all-mean') && document.getElementById('mc-reset').hidden;
     document.getElementById('mc-close')?.click();
     app._clearAll();
     const d = app.diagram;
@@ -5397,10 +5405,10 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     const flat = !document.querySelector('.mc-bands');
     document.getElementById('mc-close')?.click();
     app._clearAll(); app._resetHistory();
-    return { before, after, area, flat };
+    return { before, after, area, flat, followed, pinned, reset };
   });
   if (/at step 80 the middle 80% of runs lie between/.test(bandsUI.before) && bandsUI.after && bandsUI.after !== bandsUI.before
-      && bandsUI.area && bandsUI.flat)
+      && bandsUI.area && bandsUI.flat && bandsUI.followed && bandsUI.pinned && bandsUI.reset)
     ok('batch: spread over time draws a fan chart per node, none for a deterministic model');
   else fail('batch bands: ' + JSON.stringify(bandsUI));
 

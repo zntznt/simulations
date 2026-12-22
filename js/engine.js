@@ -2563,7 +2563,7 @@ class SimEngine {
       ? Array.from({ length: pts }, (_, i) => Math.round(i * maxSteps / (pts - 1))) : [];
     // Nodes with an end condition: the batch reports which one ended each run.
     const goals = [...proto.nodes.values()].filter(n => n.endEnabled).map(n => ({ id: n.id, label: n.label || n.type }));
-    return { runs, maxSteps, base, seed: seeded ? String(opts.seed) : null, tracked, bandSteps, goals };
+    return { runs, maxSteps, base, seed: seeded ? String(opts.seed) : null, tracked, bandSteps, goals, keepSeries: !!opts.keepSeries };
   }
 
   // Trial r of the batch, on its own clone and engine. Returns the tracked
@@ -2636,7 +2636,12 @@ class SimEngine {
         const samples = trials.map(x => x.vals[i]);
         // Raw final values, one per run — lets the UI draw distributions.
         const out = { id: t.id, label: t.label, type: t.type, ...this._stats(samples), samples };
-        if (job.bandSteps && job.bandSteps.length && trials.every(x => x.series)) out.bands = this._bands(job.bandSteps, trials, i);
+        if (job.bandSteps && job.bandSteps.length && trials.every(x => x.series)) {
+          const series = trials.map(x => x.series[i]);
+          out.bands = SimEngine.seriesBands(job.bandSteps, series);
+          // Retain only the existing, budgeted samples for interactive batches.
+          if (job.keepSeries) out.series = series;
+        }
         return out;
       }),
       endedRate: ends.length / job.runs,
@@ -2674,12 +2679,17 @@ class SimEngine {
     return out.sort((a, b) => Math.abs(b.mean) - Math.abs(a.mean));
   }
 
-  // Node i's mean, p10, p50 and p90 across trials at each sampled step. A
+  // Rows stay in trial order, so the same indices work across nodes and steps.
+  static seriesColumn(series, k) {
+    return series.map(row => row[Math.min(k, row.length - 1)]);
+  }
+
+  // One node's mean, p10, p50 and p90 across trials at each sampled step. A
   // trial that ended early holds its last value, as the CLI's --bands does.
-  _bands(steps, trials, i) {
+  static seriesBands(steps, series) {
     const b = { steps, mean: [], p10: [], p50: [], p90: [] };
     steps.forEach((_, k) => {
-      const v = trials.map(t => { const ser = t.series[i]; return ser[Math.min(k, ser.length - 1)]; }).sort((x, y) => x - y);
+      const v = SimEngine.seriesColumn(series, k).sort((x, y) => x - y);
       const pct = p => quantile(v, p);
       b.mean.push(v.reduce((t, x) => t + x, 0) / v.length);
       b.p10.push(pct(0.1)); b.p50.push(pct(0.5)); b.p90.push(pct(0.9));
@@ -2688,17 +2698,21 @@ class SimEngine {
   }
 
   // Bucket samples into `bins` counts between min and max (for histograms).
-  static histogram(samples, bins = 12) {
+  // Optionally group trial indices in the same pass so bin edges never drift.
+  static histogram(samples, bins = 12, groupTrials = false) {
     if (!samples || !samples.length) return { counts: [], lo: 0, hi: 0 };
     let lo = Infinity, hi = -Infinity;
     for (const v of samples) { if (v < lo) lo = v; if (v > hi) hi = v; }
     const counts = new Array(bins).fill(0);
-    if (hi === lo) { counts[0] = samples.length; return { counts, lo, hi }; }
-    for (const v of samples) {
-      const b = Math.min(bins - 1, Math.floor(((v - lo) / (hi - lo)) * bins));
+    const groups = groupTrials ? Array.from({ length: bins }, () => []) : null;
+    const scale = Number.isFinite(hi - lo) ? 1 : 2;
+    for (let i = 0; i < samples.length; i++) {
+      const fraction = hi === lo ? 0 : (samples[i] / scale - lo / scale) / (hi / scale - lo / scale);
+      const b = Math.min(bins - 1, Math.floor(fraction * bins));
+      if (groups) groups[b].push(i);
       counts[b]++;
     }
-    return { counts, lo, hi };
+    return groups ? { counts, lo, hi, groups } : { counts, lo, hi };
   }
 
   _stats(arr) {

@@ -2576,6 +2576,22 @@ test('a batch reports each node\'s spread over time (mean, p10, p50, p90 per sam
   assert(b3.p90[b3.p90.length - 1] > b3.p10[b3.p10.length - 1], 'spread at the end');
 });
 
+test('selecting outcome bins preserves trial identities, boundaries and held values', () => {
+  const { groups } = SimEngine.histogram([4, 0, 1, 2], 2, true);
+  eq(SimEngine.histogram([-1e308, 0, 1e308], 2, true).groups[1].join(','), '1,2', 'wide range');
+  eq(JSON.stringify(groups), '[[1,2],[0,3]]', 'middle and max belong to upper bin');
+  const series = [[1, 2], [3], [4], [1, 8, 9]];
+  eq(SimEngine.seriesColumn(series, 2).join(','), '2,3,4,9', 'early stops held');
+  const b = SimEngine.seriesBands([0, 1, 2], groups[1].map(i => series[i]));
+  eq(b.mean.join(','), '1,5,5.5', 'same runs at every step');
+  const { d, e } = setup();
+  conn(d, node(d, NodeType.SOURCE), node(d, NodeType.POOL)).chance = 50;
+  const n = e.runMonteCarlo(20, 10, { seed: 'pair', keepSeries: true }).nodes[0];
+  eq(SimEngine.seriesColumn(n.series, 10).join(','), n.samples.join(','), 'trial order');
+  eq(e.runMonteCarlo(2, 2).nodes[0].series, undefined, 'off by default');
+  eq(e.runMonteCarlo(20, 10, { keepSeries: true, bandBudget: 1 }).nodes[0].series, undefined, 'budget enforced');
+});
+
 test('bands are left out when a batch would hold too many values', () => {
   const { d, e } = setup();
   const s = node(d, NodeType.SOURCE);
