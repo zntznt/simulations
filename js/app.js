@@ -205,6 +205,7 @@ class App {
   // Does the model contain any stochastic element? If so, a single run only
   // shows one sample and Monte Carlo (many runs) is worth surfacing.
   _hasRandomness() {
+    if (this.diagram.aiPlayer?.enabled && this.diagram.playerRules.some(r => r.mode === 'goal' && r.chance > 0)) return true;
     for (const c of this.diagram.connections.values()) {
       if (c.rateMode === RateMode.DICE || c.rateMode === RateMode.DISTRIBUTION) return true;
       if (Number(c.chance) < 100) return true;

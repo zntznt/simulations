@@ -313,6 +313,8 @@ function meanInterval(xs, z, share = true) {
   return { mean, sd, lo: mean === 0 ? 0 : Math.max(0, mid - half), hi: mean === 1 ? 1 : Math.min(1, mid + half), wilson };
 }
 
+const _poolFormulaNames = new Map();
+
 class SimEngine {
   // Optional off-thread runner for runMonteCarloAsync, set by js/mc-pool.js.
   static mcPool = null;
@@ -370,6 +372,7 @@ class SimEngine {
     // of each doStep. Condition/activator checks read it via _condValueOf so
     // decisions are synchronous (see that method). Null between steps.
     this._tickSnap = null;
+    this.playerDecisions = new Map();
     // This engine's own position in the random stream (see _withRng). Undefined
     // until reset() or restoreState() sets it: an engine that was never reset
     // draws straight from SimRandom, as callers who seed it by hand expect.
@@ -474,6 +477,7 @@ class SimEngine {
   }
 
   reset() {
+    this.playerDecisions.clear();
     this.stop();
     // Start this engine's stream from the diagram's run seed (or Math.random
     // when unset), so a seeded run is reproducible from its very first draw.
@@ -537,6 +541,7 @@ class SimEngine {
     }
     // Compute initial variable/register values so the display is correct
     // before the first step runs.
+    this._publishPoolReadings(new Set());
     this._sampleCustomVars('all');
     this._updateVariables();
     this._evalRegisters();
@@ -579,6 +584,7 @@ class SimEngine {
   }
 
   restoreState(state) {
+    this.playerDecisions.clear();
     this.stop();
     const s = structuredClone(state); // the stored checkpoint stays pristine
     this.diagram.loadJSON(s.json);
@@ -770,9 +776,10 @@ class SimEngine {
     // Artificial player: fire scheduled / conditional interactive nodes as if a
     // user clicked them, within this same tick (flows still commit atomically).
     const ai = d.aiPlayer;
-    if (ai && ai.enabled && Array.isArray(ai.rules) && ai.rules.length) {
+    if (this.playerDecisions.size) this.playerDecisions.clear();
+    if (ai && ai.enabled) {
       const aiQueue = [];
-      for (const rule of ai.rules) {
+      for (const rule of d.playerRules) {
         const node = d.nodes.get(rule.nodeId);
         if (!node || node.activation !== ActivationMode.INTERACTIVE) continue;
         if (this._aiRuleFires(rule)) aiQueue.push({ node, forced: true });
@@ -954,6 +961,36 @@ class SimEngine {
     }
   }
 
+  // Publish only names used by a formula. Unrelated models keep the same
+  // Watch panel, serialized variables and previous-step snapshot.
+  _publishPoolReadings(owned) {
+    const d = this.diagram;
+    let requested;
+    const read = f => {
+      if (typeof f !== 'string' || !(f.includes('_value') || f.includes('_capacity'))) return;
+      if (!requested) requested = new Set();
+      // Keep parsing out of the hot loop, including across batch trials.
+      let names = _poolFormulaNames.get(f);
+      if (!names) {
+        names = unknownFormulaNames(f, []).filter(k => k.endsWith('_value') || k.endsWith('_capacity'));
+        if (_poolFormulaNames.size >= 5000) _poolFormulaNames.delete(_poolFormulaNames.keys().next().value);
+        _poolFormulaNames.set(f, names);
+      }
+      for (const name of names) requested.add(name);
+    };
+    for (const n of d.nodes.values()) { read(n.formula); read(n.processFormula); }
+    for (const c of d.connections.values()) {
+      read(c.formula); read(c.weightFormula); read(c.condFormula); read(c.modFormula);
+    }
+    for (const v of d.customVars || []) if (v.kind === 'math') read(v.formula);
+    if (!requested) return;
+    for (const [name, { node, field }] of poolReadings(d)) {
+      if (!requested.has(name) || owned.has(name)) continue;
+      d.variables[name] = node[field];
+      owned.add(name);
+    }
+  }
+
   _updateVariables() {
     const d = this.diagram;
     // Every name the diagram still defines. The store is otherwise only ever
@@ -1017,6 +1054,8 @@ class SimEngine {
     for (const n of d.nodes.values()) {
       if (n.type === NodeType.REGISTER && n.label && VALID_IDENT.test(n.label)) owned.add(n.label);
     }
+
+    this._publishPoolReadings(owned);
 
     // `step` is the built-in clock unless the model defines that name itself.
     this._stepBuiltin = !owned.has('step');
@@ -2305,6 +2344,19 @@ class SimEngine {
   // Does an artificial-player rule fire this step? 'interval' fires every N
   // steps; 'condition' fires while a named variable satisfies the comparison.
   _aiRuleFires(rule) {
+    if (rule.mode === 'goal') {
+      const goal = this.diagram.nodes.get(rule.goalId);
+      const target = Number(rule.target), chance = Number(rule.chance);
+      if (!goal || !(target > 0) || !Number.isFinite(target) || !Number.isFinite(chance)) return false;
+      const value = this._condValueOf(goal);
+      const gap = Math.max(0, Math.min(1, 1 - value / target));
+      const percent = Math.max(0, Math.min(100, chance)) * gap;
+      // Certain decisions do not consume randomness. Record attempts, not
+      // transfers: contention can still block an action.
+      const attempt = percent === 100 || (percent > 0 && SimRandom.random() * 100 < percent);
+      this.playerDecisions.set(rule, { step: this.step, value, percent, attempt });
+      return attempt;
+    }
     if (rule.mode === 'condition') {
       const v = this.diagram.variables[rule.condVar] ?? 0;
       return this._evalCond(v, rule.condOp || '>=', Number(rule.condValue) || 0);
@@ -2528,7 +2580,7 @@ class SimEngine {
       ? Array.from({ length: pts }, (_, i) => Math.round(i * maxSteps / (pts - 1))) : [];
     // Nodes with an end condition: the batch reports which one ended each run.
     const goals = [...proto.nodes.values()].filter(n => n.endEnabled).map(n => ({ id: n.id, label: n.label || n.type }));
-    return { runs, maxSteps, base, seed: seeded ? String(opts.seed) : null, tracked, bandSteps, goals };
+    return { runs, maxSteps, base, seed: seeded ? String(opts.seed) : null, tracked, bandSteps, goals, keepSeries: !!opts.keepSeries };
   }
 
   // Trial r of the batch, on its own clone and engine. Returns the tracked
@@ -2601,7 +2653,12 @@ class SimEngine {
         const samples = trials.map(x => x.vals[i]);
         // Raw final values, one per run — lets the UI draw distributions.
         const out = { id: t.id, label: t.label, type: t.type, ...this._stats(samples), samples };
-        if (job.bandSteps && job.bandSteps.length && trials.every(x => x.series)) out.bands = this._bands(job.bandSteps, trials, i);
+        if (job.bandSteps && job.bandSteps.length && trials.every(x => x.series)) {
+          const series = trials.map(x => x.series[i]);
+          out.bands = SimEngine.seriesBands(job.bandSteps, series);
+          // Retain only the existing, budgeted samples for interactive batches.
+          if (job.keepSeries) out.series = series;
+        }
         return out;
       }),
       endedRate: ends.length / job.runs,
@@ -2639,12 +2696,17 @@ class SimEngine {
     return out.sort((a, b) => Math.abs(b.mean) - Math.abs(a.mean));
   }
 
-  // Node i's mean, p10, p50 and p90 across trials at each sampled step. A
+  // Rows stay in trial order, so the same indices work across nodes and steps.
+  static seriesColumn(series, k) {
+    return series.map(row => row[Math.min(k, row.length - 1)]);
+  }
+
+  // One node's mean, p10, p50 and p90 across trials at each sampled step. A
   // trial that ended early holds its last value, as the CLI's --bands does.
-  _bands(steps, trials, i) {
+  static seriesBands(steps, series) {
     const b = { steps, mean: [], p10: [], p50: [], p90: [] };
     steps.forEach((_, k) => {
-      const v = trials.map(t => { const ser = t.series[i]; return ser[Math.min(k, ser.length - 1)]; }).sort((x, y) => x - y);
+      const v = SimEngine.seriesColumn(series, k).sort((x, y) => x - y);
       const pct = p => quantile(v, p);
       b.mean.push(v.reduce((t, x) => t + x, 0) / v.length);
       b.p10.push(pct(0.1)); b.p50.push(pct(0.5)); b.p90.push(pct(0.9));
@@ -2653,17 +2715,21 @@ class SimEngine {
   }
 
   // Bucket samples into `bins` counts between min and max (for histograms).
-  static histogram(samples, bins = 12) {
+  // Optionally group trial indices in the same pass so bin edges never drift.
+  static histogram(samples, bins = 12, groupTrials = false) {
     if (!samples || !samples.length) return { counts: [], lo: 0, hi: 0 };
     let lo = Infinity, hi = -Infinity;
     for (const v of samples) { if (v < lo) lo = v; if (v > hi) hi = v; }
     const counts = new Array(bins).fill(0);
-    if (hi === lo) { counts[0] = samples.length; return { counts, lo, hi }; }
-    for (const v of samples) {
-      const b = Math.min(bins - 1, Math.floor(((v - lo) / (hi - lo)) * bins));
+    const groups = groupTrials ? Array.from({ length: bins }, () => []) : null;
+    const scale = Number.isFinite(hi - lo) ? 1 : 2;
+    for (let i = 0; i < samples.length; i++) {
+      const fraction = hi === lo ? 0 : (samples[i] / scale - lo / scale) / (hi / scale - lo / scale);
+      const b = Math.min(bins - 1, Math.floor(fraction * bins));
+      if (groups) groups[b].push(i);
       counts[b]++;
     }
-    return { counts, lo, hi };
+    return groups ? { counts, lo, hi, groups } : { counts, lo, hi };
   }
 
   _stats(arr) {

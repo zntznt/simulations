@@ -392,7 +392,10 @@ const KB_ARTICLES = [
       + 'place, such as a base income, a starting price or a difficulty multiplier. Change '
       + 'a parameter and every formula that uses it updates, so you can balance a '
       + 'design without hunting through individual nodes. Parameters are the dials '
-      + 'of your model.',
+      + 'of your model. With a parameter and a measurable node, choose Try settings '
+      + 'to compare seeded runs from reset. Mark outside conditions as Assumptions. '
+      + 'Apply controls resets the run and keeps only Control edits. Discard or leave '
+      + 'the panel to drop the preview. Roles apply to this preview only.',
   },
   {
     id: 'custom-vars', category: 'Values and formulas', title: 'Custom variables',
@@ -484,7 +487,11 @@ const KB_ARTICLES = [
       + 'if it has one, so a saved seed repeats batches as it does single runs). '
       + 'Batch run executes every trial and '
       + 'summarizes where each tracked node lands: mean, the 95% interval of the mean '
-      + '(more runs narrow it), sd, min, max and a histogram. Below the table, '
+      + '(more runs narrow it), sd, min, max and a histogram. Select a bar to follow '
+      + 'the same runs across nodes. When step samples are available, change Step to '
+      + 'look back at those runs. The statistics and spread chart follow the selection. '
+      + 'Histograms, goal counts, net flows and CSV still cover all runs. '
+      + 'Choose Show all runs to clear the selection. Below the table, '
       + 'Spread over time charts one node across the run: the band holds the middle '
       + '80% of runs (p10 to p90) at each step, with the median and the mean drawn '
       + 'through it, so you can see when outcomes split apart, not only where they end. '
@@ -717,15 +724,18 @@ const KB_ARTICLES = [
   },
   {
     id: 'artificial-player', category: 'Running and analysis', title: 'Artificial player',
-    keywords: 'artificial player actor bot scripted auto-click rule interval condition stress test interactive',
+    keywords: 'artificial player actor bot scripted auto-click rule interval condition stress test interactive profile goal target chance',
     body: 'The artificial player is a scripted actor that fires interactive nodes '
       + 'automatically during a run, so you can stress-test a design without '
       + 'clicking by hand. Turn on Enabled in the Artificial player panel and add rules, where each rule '
-      + 'picks an interactive node and sets when it fires: on a fixed interval or '
-      + 'while a named variable meets a condition such as gold being greater than '
-      + '100. Multiple rules run in order each step. It is how you simulate a '
-      + 'player who always buys a power-up when resources are plentiful, or one who '
-      + 'acts every five steps regardless of state.',
+      + 'picks an interactive node and sets when to try it. Fire on a fixed interval, '
+      + 'while a named variable meets a condition or at random toward a target. '
+      + 'For example, to slow buying as inventory fills, watch the inventory pool, '
+      + 'set a target of 10 and a base chance of 80%. At 5 items the chance is 40%, '
+      + 'at 10 it is zero and below 10 it rises again. Each rule reads the value '
+      + 'at the start of the step. An attempt is a click, not a guaranteed transfer. '
+      + 'Copy a profile to try different rules. Only the selected profile acts. '
+      + 'Reset with the same run seed to compare profiles from the same starting point.',
   },
   {
     id: 'live-vars', category: 'Running and analysis', title: 'Live variables',

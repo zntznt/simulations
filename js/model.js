@@ -132,6 +132,32 @@ function queueVarNames(label) {
   return VALID_IDENT.test(base) ? QUEUE_METRICS.map(k => `${base}_${k}`) : [];
 }
 
+// Only unique pool labels can supply shorthand names. Never guess between
+// "Fuel tank" and "Fuel_tank", or shadow an explicit model variable.
+function poolReadings(d) {
+  const pools = new Map(), taken = new Set(Object.keys(d.params || {}));
+  for (const n of d.nodes.values()) {
+    if (n.type === NodeType.REGISTER) taken.add(n.label);
+    if (n.type !== NodeType.POOL) continue;
+    const base = String(n.label || '').trim().replace(/[^A-Za-z0-9_$]+/g, '_').replace(/^_+|_+$/g, '');
+    if (VALID_IDENT.test(base)) pools.set(base, pools.has(base) ? null : n);
+  }
+  for (const c of d.connections.values())
+    if (c.type === ConnectionType.STATE) taken.add(c.variableName || c.label);
+  for (const v of d.customVars || []) {
+    taken.add(v.name);
+    if (v.kind === 'table') for (const [name] of tableFields(v)) taken.add(name);
+  }
+  const readings = new Map();
+  for (const [base, n] of pools) {
+    if (!n) continue;
+    if (!taken.has(base + '_value')) readings.set(base + '_value', { node: n, field: 'resources' });
+    if (Number.isFinite(n.capacity) && !taken.has(base + '_capacity'))
+      readings.set(base + '_capacity', { node: n, field: 'capacity' });
+  }
+  return readings;
+}
+
 // Safely evaluate a math expression against a set of variables.
 //
 // Formulas are evaluated with math.js when its bundle is loaded (the normal
@@ -1381,12 +1407,29 @@ class Diagram {
         : undefined,
       timeMode: this.timeMode !== 'sync' ? this.timeMode : undefined,
       seed: this.seed ? this.seed : undefined,
-      aiPlayer: (this.aiPlayer && this.aiPlayer.rules && this.aiPlayer.rules.length)
-        ? { enabled: !!this.aiPlayer.enabled, rules: this.aiPlayer.rules.map(r => ({ ...r })) }
-        : undefined,
+      aiPlayer: this.aiPlayer?.rules?.length || this.aiPlayer?.profiles?.length
+        ? Diagram.copyPlayer(this.aiPlayer) : undefined,
       assertions: this.assertions.length ? [...this.assertions] : undefined,
       meta: { ...this.meta },
     };
+  }
+
+  // Profile zero is the original rule list. Snapshots must not share edits
+  // to inactive profiles with the current diagram.
+  static copyPlayer(ai) {
+    const copy = rules => Array.isArray(rules) ? rules.map(r => ({ ...r })) : [];
+    const player = { enabled: !!ai?.enabled, rules: copy(ai?.rules) };
+    if (Array.isArray(ai?.profiles) && ai.profiles.length) {
+      player.profiles = ai.profiles.map(p => ({ name: String(p?.name || ''), rules: copy(p?.rules) }));
+      if (Number.isInteger(ai.active) && ai.active > 0 && ai.active <= player.profiles.length)
+        player.active = ai.active;
+    }
+    return player;
+  }
+
+  get playerRules() {
+    const ai = this.aiPlayer;
+    return ai?.profiles?.[ai.active - 1]?.rules || ai?.rules || [];
   }
 
   loadJSON(data) {
@@ -1410,9 +1453,7 @@ class Diagram {
       ...(Array.isArray(r.rows) ? { rows: r.rows.map(x => [...x]), columns: [...(r.columns || [])], weights: [...(r.weights || [])] } : {}) }));
     this.timeMode = data.timeMode || 'sync';
     this.seed = data.seed || '';
-    this.aiPlayer = data.aiPlayer
-      ? { enabled: !!data.aiPlayer.enabled, rules: (data.aiPlayer.rules || []).map(r => ({ ...r })) }
-      : { enabled: false, rules: [] };
+    this.aiPlayer = Diagram.copyPlayer(data.aiPlayer);
     this.assertions = [...(data.assertions || [])];
     this.meta = { ...Diagram.defaultMeta(), ...(data.meta || {}) };
     for (const nd of data.nodes) {

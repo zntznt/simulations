@@ -630,6 +630,57 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ok('selection handles paint above nodes, so the hot region is the visible one');
   else fail('handle layer: ' + JSON.stringify(handleTop));
 
+  const previewSettings = await page.evaluate(async () => {
+    const t = window.app;
+    t._clearAll();
+    t._closeFeature();
+    const d = t.diagram;
+    d.params = { price: 2, demand: 3, large: 1e308 };
+    d.seed = '<b id="not-markup">settings</b>';
+    const s = d.addNode(new MNode(NodeType.SOURCE, 100, 100));
+    const pool = d.addNode(new MNode(NodeType.POOL, 300, 100));
+    const c = d.addConnection(new MConnection(s.id, pool.id));
+    c.rateMode = RateMode.FORMULA;
+    c.formula = 'price * demand';
+    t._commit();
+    t.engine.reset();
+    t.engine.doStep();
+    t._toggleFeature('params');
+    const snapshot = t._snapshot(), depth = t._undoStack.length;
+    const $ = selector => document.querySelector(selector);
+    const tryIt = async () => {
+      $('#try-settings').click();
+      const set = (sel, value) => {
+        const field = $(sel);
+        field.value = value;
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+        field.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      set('#try-steps', 5);
+      set('[aria-label="Try large"]', 100);
+      set('[aria-label="Role of demand"]', 'Assumption');
+      set('[aria-label="Try demand"]', 100);
+      set('[aria-label="Try price"]', 50);
+      const out = $('.param-preview output');
+      for (let i = 0; i < 80 && !out.textContent.includes('Preview:'); i++)
+        await new Promise(requestAnimationFrame);
+      return out.textContent;
+    };
+    const reading = await tryIt();
+    const safe = !$('#not-markup');
+    $('.param-preview button:last-child').click();
+    const untouched = snapshot === t._snapshot() && t.engine.step === 1 && depth === t._undoStack.length;
+    const repeated = reading === await tryIt();
+    $('.param-preview .btn-primary').click();
+    const applied = safe && d.params.large === Number.MAX_VALUE && d.params.price === 3 && d.params.demand === 3 && t.engine.step === 0 && t._undoStack.length === depth + 1;
+    t.undo();
+    return { reading, untouched, repeated, applied, undone: d.params.price === 2 && d.params.demand === 3 };
+  });
+  if (previewSettings.reading.includes('Original: 30 at step 5') && previewSettings.reading.includes('Preview: 90 at step 5')
+      && previewSettings.reading.includes('Controls only: 45 at step 5') && Object.values(previewSettings).every(Boolean))
+    ok('parameter preview leaves the live run intact and applies only controls in one undo step');
+  else fail('parameter preview: ' + JSON.stringify(previewSettings));
+
   // Renaming a parameter onto an existing name overwrote the other and deleted
   // this one, silently collapsing two rows into one. The shared variable store
   // spans params, custom vars, register labels and named state connections, so
@@ -1112,7 +1163,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     document.getElementById('mc-runs').value = '20';
     document.getElementById('mc-steps').value = '10';
     document.getElementById('mc-run').click();
-    await new Promise(r => setTimeout(r, 150));
+    for (let i = 0; window.app._mcBusy && i < 500; i++) await new Promise(r => setTimeout(r, 10));
     // Node rows only: the net-per-step table below has no histograms.
     const rows = [...document.querySelectorAll('#mc-results table tbody tr')].filter(tr => !tr.closest('#mc-net')).length;
     const hists = document.querySelectorAll('#mc-results .mc-hist').length;
@@ -2274,6 +2325,26 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ok('P3 artificial player: panel renders and shows a rule');
   else fail('P3 artificial player: ' + JSON.stringify(p3ai));
 
+  const goalPlayer = await page.evaluate(() => {
+    const a = window.app, ai = a.diagram.aiPlayer;
+    const pick = (el, value) => {
+      el.value = value;
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const panel = document.getElementById('props-content');
+    [...panel.querySelectorAll('button')].find(b => b.textContent === 'Copy as new profile').click();
+    pick(panel.querySelectorAll('.ai-rule select')[1], 'goal');
+    pick(panel.querySelectorAll('.ai-rule select')[2], ai.rules[0].nodeId);
+    a.engine.reset();
+    a.engine.doStep();
+    const attempted = panel.querySelector('[data-decision]').textContent.includes('Attempted');
+    pick(panel.querySelector('select'), '0');
+    return attempted && a.diagram.playerRules[0].mode === 'interval'
+      && ai.profiles[0].rules[0].mode === 'goal';
+  });
+  if (goalPlayer) ok('player: copied profile can pursue a target without editing the original');
+  else fail('player: goal profile');
+
   // P3: CSV export builds a header + one row per recorded step.
   const p3csv = await page.evaluate(() => {
     window.app._clearAll();
@@ -3032,7 +3103,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     const d = window.app.diagram;
     d.params = { growth_rate: 0.1 };
     const s = d.addNode(new MNode(NodeType.SOURCE, 200, 200));
-    const p = d.addNode(new MNode(NodeType.POOL, 400, 200)); p.setCount(10);
+    const p = d.addNode(new MNode(NodeType.POOL, 400, 200)); p.setCount(10); p.label = 'Fuel tank'; p.capacity = 20;
     const c = d.addConnection(new MConnection(s.id, p.id));
     c.rateMode = RateMode.FORMULA; c.formula = 'growth_rate * 2';
     window.app.renderer.render();
@@ -3042,14 +3113,19 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     const tip = !!document.querySelector('#props-content .formula-tip');
     // Now make it invalid and confirm the field flags it.
     const inp = [...document.querySelectorAll('#props-content input')].find(i => i.value === 'growth_rate * 2');
+    inp.select();
+    document.querySelector('.pool-readings summary')?.click();
+    const reading = [...document.querySelectorAll('.pool-readings button')].find(b => b.textContent === 'Fuel_tank_capacity');
+    reading?.click();
+    const inserted = c.formula === 'Fuel_tank_capacity' && !inp.hasAttribute('aria-invalid');
     let invalidFlagged = false;
     if (inp) {
       inp.value = 'growth_rate * '; inp.dispatchEvent(new Event('input', { bubbles: true }));
       invalidFlagged = inp.classList.contains('invalid');
     }
-    return { hasHint: !!hint, listsParam: codes.includes('growth_rate'), tip, invalidFlagged };
+    return { inserted, hasHint: !!hint, listsParam: codes.includes('growth_rate'), tip, invalidFlagged };
   });
-  if (formulaHelp.hasHint && formulaHelp.listsParam && formulaHelp.tip && formulaHelp.invalidFlagged)
+  if (formulaHelp.inserted && formulaHelp.hasHint && formulaHelp.listsParam && formulaHelp.tip && formulaHelp.invalidFlagged)
     ok('UX: formula field lists in-scope variables + state-connection tip + invalid-formula flagging');
   else fail('UX formula help: ' + JSON.stringify(formulaHelp));
 
@@ -4811,18 +4887,18 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     app._clearAll(); app._resetHistory();
     const s = d.addNode(new MNode(NodeType.SOURCE, 100, 100)), p = d.addNode(new MNode(NodeType.POOL, 300, 100));
     const c = d.addConnection(new MConnection(s.id, p.id)); c.rateMode = RateMode.DICE; c.dice = '2d6';
-    const local = JSON.stringify(app.engine.runMonteCarlo(40, 50, { seed: 'w' }));
+    const local = JSON.stringify(app.engine.runMonteCarlo(40, 50, { keepSeries: true, seed: 'w' }));
     const minWork = SimEngine.mcPool && SimEngine.mcPool.minWork;
     if (SimEngine.mcPool) SimEngine.mcPool.minWork = 0; // this batch is small; force it off-thread
     let progress = 0;
-    const pooled = JSON.stringify(await app.engine.runMonteCarloAsync(40, 50, { seed: 'w', onProgress: n => { progress = n; } }));
+    const pooled = JSON.stringify(await app.engine.runMonteCarloAsync(40, 50, { keepSeries: true, seed: 'w', onProgress: n => { progress = n; } }));
     let polls = 0;
     const cancelled = await app.engine.runMonteCarloAsync(400, 2000, { seed: 'w', shouldCancel: () => ++polls > 2 });
     const url = SimEngine.mcPool && SimEngine.mcPool.url;
     let fallback = null;
     if (url) {
       SimEngine.mcPool.url = 'js/workers/missing.js';
-      try { fallback = JSON.stringify(await app.engine.runMonteCarloAsync(40, 50, { seed: 'w' })); }
+      try { fallback = JSON.stringify(await app.engine.runMonteCarloAsync(40, 50, { keepSeries: true, seed: 'w' })); }
       finally { SimEngine.mcPool.url = url; }
     }
     if (SimEngine.mcPool) SimEngine.mcPool.minWork = minWork;
@@ -5331,6 +5407,14 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     if (other) { sel.value = other.value; sel.dispatchEvent(new Event('change')); }
     const after = document.querySelector('.mc-bands-svg')?.getAttribute('aria-label') || '';
     const area = !!document.querySelector('.mc-band-area')?.getAttribute('d');
+    const selected = document.querySelector('#mc-outcomes button.mc-bar:enabled');
+    selected?.click();
+    const followed = document.querySelectorAll('#mc-outcomes .mc-all-mean').length === app._mcLast.nodes.length;
+    const step = document.getElementById('mc-at');
+    step.value = '0'; step.dispatchEvent(new Event('change'));
+    const pinned = document.getElementById('mc-selection').textContent.includes('at step 80');
+    document.getElementById('mc-reset').click();
+    const reset = !document.querySelector('.mc-all-mean') && document.getElementById('mc-reset').hidden;
     document.getElementById('mc-close')?.click();
     app._clearAll();
     const d = app.diagram;
@@ -5341,10 +5425,10 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     const flat = !document.querySelector('.mc-bands');
     document.getElementById('mc-close')?.click();
     app._clearAll(); app._resetHistory();
-    return { before, after, area, flat };
+    return { before, after, area, flat, followed, pinned, reset };
   });
   if (/at step 80 the middle 80% of runs lie between/.test(bandsUI.before) && bandsUI.after && bandsUI.after !== bandsUI.before
-      && bandsUI.area && bandsUI.flat)
+      && bandsUI.area && bandsUI.flat && bandsUI.followed && bandsUI.pinned && bandsUI.reset)
     ok('batch: spread over time draws a fan chart per node, none for a deterministic model');
   else fail('batch bands: ' + JSON.stringify(bandsUI));
 

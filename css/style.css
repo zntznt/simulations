@@ -1200,6 +1200,8 @@ input[type="range"] {
   /* Lets a line break between chips, which have no space between them. */
   display: inline-block; max-width: 100%; line-height: 1.4;
 }
+.pool-readings summary { cursor: pointer; }
+.pool-readings button { max-width: 100%; overflow-wrap: anywhere; font-family: var(--mono); }
 .formula-tip { color: var(--accent2); }
 .formula-hint-link {
   background: none; border: none; padding: 0; cursor: pointer;
@@ -1246,14 +1248,21 @@ input[type="range"] {
 .mc-hist-cell { min-width: 96px; }
 .mc-hist {
   display: flex; align-items: flex-end; gap: 1px;
-  height: 22px; width: 90px;
+  height: 30px; width: 154px;
   border-bottom: 1px solid var(--border);
 }
 .mc-bar {
-  flex: 1; min-height: 0; background: var(--accent); opacity: 0.75;
+  flex: 1; height: 100%; padding: 0; border: 0; min-width: 0;
+  background: linear-gradient(to top, var(--accent) var(--bar, 0%), transparent var(--bar, 0%));
+  opacity: 0.75;
   border-radius: 1px 1px 0 0;
 }
-.mc-bar:hover { opacity: 1; }
+button.mc-bar:enabled { cursor: pointer; }
+button.mc-bar:enabled:hover, .mc-bar[aria-pressed=true] {
+  opacity: 1; outline: 1px solid var(--text-bright); background-color: var(--accent-tint);
+}
+.mc-all-mean { display: block; color: var(--text-dim); }
+#mc-reset[hidden], #mc-selection[hidden] { display: none; }
 
 /* Chart visualization-style picker (chart properties panel). */
 .chart-type-chips { margin-bottom: 12px; flex-wrap: wrap; }
@@ -1678,3 +1687,12 @@ body.embed .sim-controls { flex-shrink: 0; }
 .fs-table td.fs-num { font-family: var(--mono); text-align: right; white-space: nowrap; }
 .fs-table tr.fs-net td { border-top: 1px solid var(--border-soft); color: var(--text-bright); }
 .fs-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+
+#try-settings { margin-bottom: 10px; }
+.param-preview output {
+  display: block; white-space: pre-line; padding: 10px; margin-bottom: 10px;
+  background: var(--accent-tint); color: var(--accent); border-radius: 6px;
+  font: 12px/1.6 var(--mono);
+}
+.param-preview .inline-row span { font: 12px var(--mono); overflow-wrap: anywhere; max-width: 48%; }
+.param-preview input[type="range"] { padding: 0; accent-color: var(--accent); }

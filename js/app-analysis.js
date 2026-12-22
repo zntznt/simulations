@@ -11,6 +11,7 @@ class AppAnalysis {
   // ── Monte Carlo ─────────────────────────────────────────────────────────────
 
   _openMonteCarlo() {
+    this._mcLast = null;
     this.engine.stop();
     this._syncRunButton();
     document.getElementById('mc-results').innerHTML =
@@ -92,6 +93,7 @@ class AppAnalysis {
   // progress updates only rewrite the text span, so the click handler survives.
   // Sets this._mcCancel, which every runner passes to the engine as shouldCancel.
   _mcBeginProgress(out, label) {
+    this._mcLast = null;
     this._mcCancel = false;
     // Mono status line + slim lime progress bar + a red-outline Cancel. The
     // block is rendered once; updates only touch the text and the bar width,
@@ -162,7 +164,7 @@ class AppAnalysis {
     try {
       const t0 = performance.now();
       const res = await this.engine.runMonteCarloAsync(runs, steps, {
-        seed: this._mcSeed() || null,
+        seed: this._mcSeed() || null, keepSeries: true,
         shouldCancel: () => this._mcCancel,
         onProgress: (done, total) => this._mcSetProgress(out, `Running… ${done} / ${total}`, done, total),
       });
@@ -187,34 +189,22 @@ class AppAnalysis {
           + this._goalCurve(res) + '</div>';
       }
 
-      // Deterministic model → every run is identical → no distribution. Say so,
-      // rather than leaving the user puzzling over min==max across the board.
-      const noSpread = res.nodes.length > 0 && res.nodes.every(n => n.min === n.max);
-      if (noSpread) {
-        html += '<p class="mc-stale-badge">All runs are identical. This model is '
-          + 'deterministic (no randomness). Add a Dice or Distribution rate, a chance %, '
-          + 'a probabilistic gate, or a random variable to see a distribution.</p>';
-      }
-
-      html += '<div class="mc-table-wrap"><table><thead><tr><th>Node</th><th>distribution</th><th>mean</th>'
+      const noSpread = res.nodes.every(n => n.min === n.max &&
+        (!n.series || n.bands.steps.every((_, k) => {
+          const v = SimEngine.seriesColumn(n.series, k);
+          return v.every(x => x === v[0]);
+        })));
+      const recorded = res.nodes[0].bands?.steps;
+      if (noSpread) html += '<p class="mc-stale-badge">No variation across runs at the recorded steps.</p>';
+      html += '<div class="mc-bands-head"><b>Outcomes</b>'
+        + (recorded ? '<label>Step <select id="mc-at">' + recorded.map(t => `<option${t === res.maxSteps ? ' selected' : ''}>${t}</option>`).join('')
+          + '</select></label>' : 'Final values only (batch too large for time samples)')
+        + '<button class="btn" id="mc-reset" hidden>Show all runs</button></div>'
+        + `<p class="mc-summary" id="mc-selection" role="status"${noSpread ? ' hidden' : ''}></p>`
+        + '<div class="mc-table-wrap"><table id="mc-outcomes"><thead><tr><th>Node</th><th>All runs</th><th>mean</th>'
         + '<th title="Where the true mean lies, 95% of the time. More runs narrow it.">95% interval</th>'
         + '<th title="Standard deviation: the typical distance of one run from the mean">sd</th><th>min</th>'
         + '<th>p10</th><th>p50</th><th>p90</th><th>max</th></tr></thead><tbody>';
-      for (const n of res.nodes) {
-        // Mini histogram of final values across all runs: where did this node
-        // actually land, not just its summary stats.
-        const { counts } = SimEngine.histogram(n.samples, 14);
-        const peak = Math.max(...counts, 1);
-        const bars = counts.map(c => {
-          const h = c === 0 ? 0 : Math.max(8, Math.round((c / peak) * 100));
-          return `<span class="mc-bar" style="height:${h}%" title="${c} runs"></span>`;
-        }).join('');
-        const hist = `<div class="mc-hist" role="img" aria-label="distribution of final values">${bars}</div>`;
-        html += `<tr><td>${this._esc(n.label || n.type)}</td>`
-          + `<td class="mc-hist-cell">${hist}</td>`
-          + `<td>${fmtStat(n.mean)}</td><td class="mc-ci">${fmtStat(n.lo)} to ${fmtStat(n.hi)}</td><td>${fmtStat(n.sd)}</td>`
-          + ['min', 'p10', 'p50', 'p90', 'max'].map(k => `<td>${fmtStat(n[k])}</td>`).join('') + '</tr>';
-      }
       html += '</tbody></table></div>';
       // Faucets minus sinks per resource, run by run: is it piling up?
       if (res.flows && res.flows.length) {
@@ -247,16 +237,102 @@ class AppAnalysis {
       out.innerHTML = html;
       document.getElementById('mc-export-raw')
         .addEventListener('click', () => this._exportMCRaw());
-      const bandSel = document.getElementById('mc-bands-node');
-      if (bandSel) {
-        const draw = () => this._drawBands(document.getElementById('mc-bands-chart'), res.nodes.find(n => n.id === bandSel.value));
-        bandSel.addEventListener('change', draw);
-        draw();
-      }
+      this._bindCohorts(out, res);
     } finally {
       this._mcBusy = false;
       this._mcSetRunning(false);
     }
+  }
+
+  // Histograms always show the full batch. Selecting a bar pins trial indices,
+  // not a threshold: the same runs stay selected when inspecting another step.
+  _bindCohorts(out, res) {
+    const table = out.querySelector('#mc-outcomes');
+    const step = out.querySelector('#mc-at');
+    const status = out.querySelector('#mc-selection');
+    const reset = out.querySelector('#mc-reset');
+    const node = out.querySelector('#mc-bands-node');
+    let selection = null;
+    const draw = () => {
+      if (!node) return;
+      const n = res.nodes.find(n => n.id === node.value);
+      const bands = selection
+        ? SimEngine.seriesBands(n.bands.steps, selection.ids.map(i => n.series[i]))
+        : n.bands;
+      this._drawBands(out.querySelector('#mc-bands-chart'), { ...n, bands });
+    };
+    const render = () => {
+      const k = step ? step.selectedIndex : -1;
+      const at = step ? Number(step.value) : res.maxSteps;
+      const bins = 14;
+      const columns = res.nodes.map(n => {
+        const values = at === res.maxSteps ? n.samples : SimEngine.seriesColumn(n.series, k);
+        const { groups, counts } = SimEngine.histogram(values, bins, true);
+        return { values, groups, peak: Math.max(...counts) };
+      });
+      table.tBodies[0].innerHTML = res.nodes.map((n, row) => {
+        const { values, groups, peak } = columns[row];
+        const bars = groups.map((ids, bin) => {
+          if (!ids.length) return '<span class="mc-bar"></span>';
+          const range = this._mcRange(ids, values);
+          const label = this._esc(`${n.label || n.type}: ${range}, ${ids.length} of ${res.runs} runs`);
+          const h = Math.max(8, Math.round(ids.length / peak * 100));
+          return `<button class="mc-bar" data-bin="${bin}" title="${label}" aria-label="${label}"`
+            + ` aria-pressed="false" style="--bar:${h}%" ${peak === res.runs ? 'disabled' : ''}></button>`;
+        }).join('');
+        return `<tr><td>${this._esc(n.label || n.type)}</td><td class="mc-hist-cell"><div class="mc-hist">${bars}</div></td></tr>`;
+      }).join('');
+
+      const update = () => {
+        reset.hidden = !selection;
+        status.textContent = selection
+          ? `${selection.ids.length} of ${res.runs} runs: ${selection.label}. Only the table statistics and spread chart follow this selection.`
+          : 'Select a bar to follow those runs across nodes and steps.';
+        table.querySelectorAll('[aria-pressed=true]').forEach(b => b.setAttribute('aria-pressed', 'false'));
+        if (selection && selection.k === k) {
+          table.tBodies[0].rows[selection.row].querySelector(`[data-bin="${selection.bin}"]`).setAttribute('aria-pressed', 'true');
+        }
+        columns.forEach(({ values }, row) => {
+          const tr = table.tBodies[0].rows[row];
+          while (tr.cells.length > 2) tr.deleteCell(2);
+          const all = at === res.maxSteps ? res.nodes[row] : this.engine._stats(values);
+          const stats = selection ? this.engine._stats(selection.ids.map(i => values[i])) : all;
+          const mean = tr.insertCell();
+          mean.textContent = fmtStat(stats.mean);
+          if (selection) {
+            const note = document.createElement('small');
+            note.className = 'mc-all-mean';
+            note.textContent = 'all ' + fmtStat(all.mean);
+            mean.appendChild(note);
+          }
+          const ci = tr.insertCell();
+          ci.className = 'mc-ci';
+          ci.textContent = selection ? 'n/a' : fmtStat(stats.lo) + ' to ' + fmtStat(stats.hi);
+          for (const key of ['sd', 'min', 'p10', 'p50', 'p90', 'max']) tr.insertCell().textContent = fmtStat(stats[key]);
+        });
+        draw();
+      };
+      table.onclick = event => {
+        const bar = event.target.closest('button[data-bin]');
+        if (!bar || bar.disabled) return;
+        const row = bar.closest('tr').sectionRowIndex, bin = Number(bar.dataset.bin);
+        const { groups, values } = columns[row], ids = groups[bin], n = res.nodes[row];
+        selection = bar.getAttribute('aria-pressed') === 'true' ? null : {
+          ids, row, bin, k, label: `${n.label || n.type} ${this._mcRange(ids, values)} at step ${at}`,
+        };
+        update();
+      };
+      reset.onclick = () => { selection = null; update(); (step || table.querySelector('button:enabled'))?.focus(); };
+      update();
+    };
+    if (step) step.onchange = render;
+    if (node) node.onchange = draw;
+    render();
+  }
+
+  _mcRange(ids, values) {
+    const samples = ids.map(i => values[i]), lo = Math.min(...samples), hi = Math.max(...samples);
+    return lo === hi ? String(lo) : `${lo} to ${hi}`;
   }
 
   // Share of all runs that had reached the goal by each step: a rising

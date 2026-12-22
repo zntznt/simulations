@@ -120,6 +120,43 @@ test('queueVarNames gives the names a queue publishes, matching the engine', () 
   for (const n of API.queueVarNames('Line 2')) assert(n in d.variables, 'engine publishes ' + n);
 });
 
+test('direct pool readings follow committed stock and finite capacity without a state link', () => {
+  const { d, e } = setup();
+  const p = node(d, NodeType.POOL); p.label = 'Fuel tank'; p.setCount(2); p.capacity = 12;
+  const r = node(d, NodeType.REGISTER); r.label = 'Free';
+  r.formula = 'Fuel_tank_capacity - Fuel_tank_value';
+  const flow = conn(d, node(d, NodeType.SOURCE), p);
+  flow.rateMode = RateMode.FORMULA; flow.formula = 'Fuel_tank_value';
+  e.reset();
+  eq(r.value, 10);
+  e.doStep();
+  eq(p.resources, 4);
+  eq(r.value, 8);
+  assert(detectLoops(d).loops.some(l => l.type === 'R'));
+  e.doStep();
+  eq(p.resources, 8);
+  eq(r.value, 4);
+  p.capacity = Infinity;
+  e.reset();
+  assert(!('Fuel_tank_capacity' in d.variables));
+});
+
+test('direct pool readings reject ambiguous labels, respect declarations and drop stale values', () => {
+  const { d, e } = setup();
+  const p = node(d, NodeType.POOL); p.label = 'Fuel tank'; p.setCount(3);
+  const r = node(d, NodeType.REGISTER); r.label = 'Read'; r.formula = 'Fuel_tank_value';
+  d.customVars = [{ name: 'first', kind: 'math', update: 'play', formula: r.formula }];
+  e.reset(); eq(d.variables.first, 3);
+  const q = node(d, NodeType.POOL); q.label = 'Fuel_tank';
+  e.doStep(); assert(!('Fuel_tank_value' in d.variables));
+  q.label = 'Other'; d.params.Fuel_tank_value = 42;
+  e.reset(); eq(r.value, 42);
+  delete d.params.Fuel_tank_value;
+  e.reset(); eq(r.value, 3);
+  p.label = 'New';
+  e.doStep(); assert(!('Fuel_tank_value' in d.variables));
+});
+
 test('source pushes a fixed rate into a pool', () => {
   const { d, e } = setup();
   const s = node(d, NodeType.SOURCE);
@@ -2539,6 +2576,22 @@ test('a batch reports each node\'s spread over time (mean, p10, p50, p90 per sam
   assert(b3.p90[b3.p90.length - 1] > b3.p10[b3.p10.length - 1], 'spread at the end');
 });
 
+test('selecting outcome bins preserves trial identities, boundaries and held values', () => {
+  const { groups } = SimEngine.histogram([4, 0, 1, 2], 2, true);
+  eq(SimEngine.histogram([-1e308, 0, 1e308], 2, true).groups[1].join(','), '1,2', 'wide range');
+  eq(JSON.stringify(groups), '[[1,2],[0,3]]', 'middle and max belong to upper bin');
+  const series = [[1, 2], [3], [4], [1, 8, 9]];
+  eq(SimEngine.seriesColumn(series, 2).join(','), '2,3,4,9', 'early stops held');
+  const b = SimEngine.seriesBands([0, 1, 2], groups[1].map(i => series[i]));
+  eq(b.mean.join(','), '1,5,5.5', 'same runs at every step');
+  const { d, e } = setup();
+  conn(d, node(d, NodeType.SOURCE), node(d, NodeType.POOL)).chance = 50;
+  const n = e.runMonteCarlo(20, 10, { seed: 'pair', keepSeries: true }).nodes[0];
+  eq(SimEngine.seriesColumn(n.series, 10).join(','), n.samples.join(','), 'trial order');
+  eq(e.runMonteCarlo(2, 2).nodes[0].series, undefined, 'off by default');
+  eq(e.runMonteCarlo(20, 10, { keepSeries: true, bandBudget: 1 }).nodes[0].series, undefined, 'budget enforced');
+});
+
 test('bands are left out when a batch would hold too many values', () => {
   const { d, e } = setup();
   const s = node(d, NodeType.SOURCE);
@@ -3305,6 +3358,59 @@ test('sync time mode (default) ignores per-node fireEvery', () => {
 
 // ── P3: artificial player ─────────────────────────────────────────────────────
 console.log('\nArtificial player');
+
+test('Goal rules follow the remaining gap and can switch back to the default player', () => {
+  const { d, e } = setup();
+  const p = node(d, NodeType.POOL); p.setCount(100);
+  p.activation = ActivationMode.INTERACTIVE;
+  const dr = node(d, NodeType.DRAIN);
+  conn(d, p, dr).rate = 1;
+  const rule = { nodeId: p.id, mode: 'goal', goalId: dr.id, chance: 100, target: 1 };
+  d.aiPlayer = { enabled: true, rules: [{ nodeId: p.id, every: 1 }],
+    profiles: [{ name: 'Saver', rules: [rule] }], active: 1 };
+  e.reset();
+  e.doStep(); eq(dr.drained, 1, 'empty goal triggers a certain action');
+  eq(e.playerDecisions.get(rule).value, 0, 'reads before transfers');
+  e.doStep(); eq(dr.drained, 1, 'stops at target');
+  eq(e.playerDecisions.get(rule).percent, 0, 'no chance left');
+  rule.target = 2;
+  e.doStep(); eq(e.playerDecisions.get(rule).percent, 50, 'halfway');
+  rule.goalId = 'gone';
+  const before = dr.drained;
+  e.doStep(); eq(dr.drained, before, 'missing goal does not fire');
+  eq(e.playerDecisions.size, 0, 'no stale decision');
+  delete d.aiPlayer.active;
+  e.doStep(); eq(dr.drained, before + 1, 'default rules are intact');
+});
+
+test('Goal profiles replay and keep action and goal bindings through JSON and .econ', () => {
+  const { d, e } = setup();
+  const p = node(d, NodeType.POOL); p.setCount(100);
+  p.activation = ActivationMode.INTERACTIVE;
+  const dr = node(d, NodeType.DRAIN);
+  conn(d, p, dr).rate = 1;
+  d.seed = 'goal-test';
+  d.aiPlayer = { enabled: true, rules: [], active: 1,
+    profiles: [{ name: 'Save some', rules: [{ nodeId: p.id, mode: 'goal', goalId: dr.id, chance: 65, target: 50 }] }] };
+  const json = d.toJSON();
+  const trace = eng => {
+    eng.reset();
+    return Array.from({ length: 30 }, () => {
+      eng.doStep();
+      return eng.playerDecisions.get(eng.diagram.playerRules[0]).attempt;
+    }).join(',');
+  };
+  const expected = trace(e);
+  assert(expected.includes('true') && expected.includes('false'), 'nontrivial random decisions');
+  eq(trace(e), expected, 'reset repeats the stream');
+  for (const data of [json, dslParse(dslSerialize(json))]) {
+    const copy = new Diagram(); copy.loadJSON(data);
+    eq(copy.aiPlayer.profiles[0].name, 'Save some', 'name preserved');
+    eq(trace(new SimEngine(copy)), expected, 'same actions on reload');
+    copy.playerRules[0].target = 2;
+    eq(json.aiPlayer.profiles[0].rules[0].target, 50, 'snapshot isolated');
+  }
+});
 
 test('AI player fires an interactive node on an interval', () => {
   const { d, e } = setup();

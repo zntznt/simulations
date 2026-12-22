@@ -855,6 +855,15 @@ class AppProps {
   _paramsEditor(panel) {
     this._info(panel, 'Named constants available to all formulas (e.g. growth_rate * pool).');
     const params = this.diagram.params;
+    const outcomes = [...this.diagram.nodes.values()].filter(n => n.type !== NodeType.SOURCE || n.limited);
+    if (outcomes.length && Object.keys(params).length && Object.values(params).every(Number.isFinite)) {
+      const preview = document.createElement('button');
+      preview.id = 'try-settings';
+      preview.className = 'btn';
+      preview.textContent = 'Try settings';
+      preview.onclick = () => this._previewParams(panel, outcomes);
+      panel.appendChild(preview);
+    }
     for (const [key] of Object.entries(params)) {
       const row = document.createElement('div');
       row.className = 'prop-row inline-row';
@@ -928,6 +937,128 @@ class AppProps {
       this._commit();
     });
     panel.appendChild(addBtn);
+  }
+
+
+  // A preview lives only in this panel. No parameter edits reach the diagram
+  // until Apply, and navigating away cancels any pending work.
+  _previewParams(panel, outcomes) {
+    const base = this.diagram.toJSON();
+    base.seed ||= 'preview';
+    panel.replaceChildren();
+    this._title(panel, 'Try settings', 'params');
+    const box = document.createElement('div');
+    panel.appendChild(box);
+    box.className = 'param-preview';
+    box.addEventListener('change', e => e.stopPropagation());
+    this._info(box, 'One run from reset per setting using seed ' + base.seed
+      + '. Leaving this panel discards the preview.');
+    box.insertAdjacentHTML('beforeend', `
+      <div class="prop-row"><label for="try-outcome">Outcome</label><select id="try-outcome"></select></div>
+      <div class="prop-row inline-row"><label for="try-steps">Steps</label>
+        <input id="try-steps" type="number" value="50" min="1" max="1000"></div>
+      <output aria-live="polite"></output>
+      <div class="prop-row inline-row">
+        <button class="btn btn-primary" disabled>Apply controls</button>
+        <button class="btn">Discard</button>
+      </div>`);
+    const outcome = box.querySelector('#try-outcome');
+    outcomes.forEach((n, i) => outcome.add(new Option((i + 1) + '. ' + (n.label || n.type), n.id)));
+    const steps = box.querySelector('#try-steps');
+    const result = box.querySelector('output');
+    const [apply, discard] = box.querySelectorAll('button');
+    this._info(box, 'Apply resets the run and saves only controls. Assumptions let you test outside conditions without saving them.');
+    const values = { ...base.params };
+    const roles = new Map();
+    for (const [key, start] of Object.entries(values)) {
+      this._section(box, key);
+      const row = document.createElement('div');
+      row.className = 'prop-row';
+      row.innerHTML = `<div class="prop-row inline-row"><select><option>Control</option><option>Assumption</option></select>
+        <span></span></div><input type="range" min="-100" max="100" value="0">`;
+      const role = row.querySelector('select');
+      role.setAttribute('aria-label', 'Role of ' + key);
+      roles.set(key, role);
+      const slider = row.querySelector('input');
+      const label = row.querySelector('span');
+      slider.setAttribute('aria-label', 'Try ' + key);
+      const update = () => {
+        const fraction = slider.valueAsNumber / 100;
+        const v = fraction ? Number((start + (Math.abs(start) || 10) * fraction).toPrecision(12)) : start;
+        values[key] = Math.max(-Number.MAX_VALUE, Math.min(Number.MAX_VALUE, v));
+        slider.setAttribute('aria-valuetext', String(values[key]));
+        label.textContent = start + ' → ' + values[key];
+      };
+      slider.addEventListener('input', update);
+      update();
+      box.appendChild(row);
+    }
+
+    // Split long comparisons across frames. Superseded previews never
+    // publish their results, even if a slider moves during the second run.
+    let frame;
+    const preview = () => {
+      cancelAnimationFrame(frame);
+      apply.disabled = true;
+      if (!steps.value || !steps.validity.valid) {
+        result.textContent = 'Choose 1 to 1000 steps.';
+        return;
+      }
+      const changed = Object.entries(values).filter(([k, v]) => v !== base.params[k]);
+      const controls = changed.filter(([k]) => !roles.get(k).selectedIndex);
+      const cases = [['Original', base.params], ['Preview', values]];
+      if (controls.length && controls.length < changed.length) {
+        cases.push(['Controls only', { ...base.params, ...Object.fromEntries(controls) }]);
+      }
+      const readings = [];
+      const limit = steps.valueAsNumber;
+      result.textContent = 'Comparing…';
+      let engine;
+      const advance = () => {
+        if (!box.isConnected) return;
+        if (!engine) {
+          const copy = new Diagram();
+          // Constructors allocate temporary IDs before loading the authored IDs.
+          const seq = _idSeq;
+          try { copy.loadJSON(structuredClone(base)); } finally { _idSeq = seq; }
+          copy.params = { ...cases[readings.length][1] };
+          engine = new SimEngine(copy);
+          engine.reset();
+          engine._checkEnd();
+        }
+        const until = performance.now() + 10;
+        while (!engine.ended && engine.step < limit) {
+          engine.doStep();
+          if (performance.now() > until) { frame = requestAnimationFrame(advance); return; }
+        }
+        const v = engine.diagram.nodes.get(outcome.value).chartValue;
+        const reading = Number(v.toPrecision(7)) + ' at step ' + engine.step;
+        readings.push(cases[readings.length][0] + ': ' + reading);
+        if (readings.length < cases.length) {
+          engine = null;
+          frame = requestAnimationFrame(advance);
+          return;
+        }
+        result.textContent = readings.join('\n');
+        apply.disabled = !controls.length;
+        apply.onclick = () => {
+          if (base.meta.modified !== this.diagram.meta.modified) {
+            this._toast('The model changed. Try the settings again.');
+            this._renderProps();
+            return;
+          }
+          for (const [k, value] of controls) this.diagram.params[k] = value;
+          document.getElementById('btn-reset').click();
+          this._commit();
+          document.getElementById('try-settings')?.focus();
+        };
+      };
+      frame = requestAnimationFrame(advance);
+    };
+    box.addEventListener('input', preview);
+    discard.onclick = () => this._renderPropsFocused(() => document.getElementById('try-settings'));
+    outcome.focus();
+    preview();
   }
 
   // Live variables readout (populated during a simulation run).
@@ -1033,12 +1164,83 @@ class AppProps {
     }
   }
 
-  // Artificial-player editor (shown in the diagram panel). Lets you script
-  // interactive nodes to fire on an interval or a variable condition.
+  _playerProfiles(panel, ai) {
+    const profiles = ai.profiles || [];
+    const current = profiles[ai.active - 1];
+    const refresh = () => { this._renderProps(); this._commit(); };
+    const select = this._select2(panel, 'Profile', ['0', ...profiles.map((_, i) => String(i + 1))],
+      String(ai.active || 0), v => {
+        if (+v) ai.active = +v;
+        else delete ai.active;
+        refresh();
+      });
+    select.options[0].textContent = 'Default';
+    profiles.forEach((p, i) => { select.options[i + 1].textContent = p.name || 'Profile ' + (i + 1); });
+    if (current) {
+      this._field(panel, 'Name', 'text', current.name, v => {
+        current.name = v;
+        select.selectedOptions[0].textContent = v || 'Profile ' + ai.active;
+      });
+    }
+    const copy = document.createElement('button');
+    copy.className = 'btn var-add-btn';
+    copy.textContent = 'Copy as new profile';
+    copy.onclick = () => {
+      const rules = this.diagram.playerRules.map(r => ({ ...r }));
+      ai.profiles = profiles;
+      ai.active = profiles.push({ name: 'Profile ' + (profiles.length + 1), rules });
+      refresh();
+    };
+    panel.appendChild(copy);
+    if (current) {
+      const remove = document.createElement('button');
+      remove.className = 'btn var-add-btn';
+      remove.textContent = 'Delete profile';
+      remove.onclick = () => {
+        profiles.splice(ai.active - 1, 1);
+        delete ai.active;
+        refresh();
+      };
+      panel.appendChild(remove);
+    }
+  }
+
+  _playerDecisionText(rule) {
+    const d = this.engine.playerDecisions.get(rule);
+    return d ? `Step ${d.step}: read ${d.value}, ${+d.percent.toFixed(2)}% chance. ${d.attempt ? 'Attempted' : 'Skipped'}.` : '';
+  }
+
+  _goalRule(box, rule, i) {
+    const nodes = [...this.diagram.nodes.values()];
+    const ids = nodes.map(n => n.id);
+    const goal = this._select2(box, 'Watch', ['', ...ids], ids.includes(rule.goalId) ? rule.goalId : '', v => {
+      rule.goalId = v;
+    });
+    goal.options[0].textContent = rule.goalId ? '(node deleted)' : 'Choose a node';
+    goal.options[0].disabled = true;
+    nodes.forEach((n, j) => { goal.options[j + 1].textContent = n.label || n.type; });
+
+    const target = this._field(box, 'Target', 'number', rule.target, v => { rule.target = Number(v); });
+    target.step = 'any';
+    const chance = this._field(box, 'Base %', 'number', rule.chance, v => {
+      rule.chance = Math.min(100, Math.max(0, Number(v)));
+    });
+    chance.min = 0; chance.max = 100; chance.step = 'any';
+    chance.onchange = () => { chance.value = rule.chance; };
+    this._info(box, 'Use a positive target. Chance falls from the base at zero to half at halfway and stops at the target. Each rule rolls separately.');
+    const status = document.createElement('p');
+    status.className = 'props-info';
+    status.dataset.decision = i;
+    status.textContent = this._playerDecisionText(rule);
+    box.appendChild(status);
+  }
+
   _diagramAI(panel) {
     const ai = this.diagram.aiPlayer || (this.diagram.aiPlayer = { enabled: false, rules: [] });
     this._checkRow(panel, 'Enabled', ai.enabled, v => { ai.enabled = v; this._commit(); });
-    this._info(panel, 'Scripted actor: fires interactive nodes automatically during a run, every N steps or when a variable condition holds.');
+    this._playerProfiles(panel, ai);
+    const rules = this.diagram.playerRules;
+    this._info(panel, 'Only the selected profile plays. Copy it to try different rules. Set a run seed to repeat random decisions from reset.');
 
     const interactives = [...this.diagram.nodes.values()]
       .filter(n => n.activation === ActivationMode.INTERACTIVE);
@@ -1046,7 +1248,7 @@ class AppProps {
       this._info(panel, 'Tip: set a node\'s Activation to "interactive" to make it scriptable.');
     }
 
-    ai.rules.forEach((rule, i) => {
+    rules.forEach((rule, i) => {
       const box = document.createElement('div');
       box.className = 'ai-rule';
 
@@ -1089,16 +1291,25 @@ class AppProps {
       const modeRow = document.createElement('div'); modeRow.className = 'prop-row';
       const ml = document.createElement('label'); ml.textContent = 'When';
       const ms = document.createElement('select');
-      for (const [v, t] of [['interval', 'Every N steps'], ['condition', 'Condition']]) {
+      for (const [v, t] of [['interval', 'Every N steps'], ['condition', 'Condition'], ['goal', 'Toward target']]) {
         const o = document.createElement('option');
         o.value = v; o.textContent = t;
         if (v === (rule.mode || 'interval')) o.selected = true;
         ms.appendChild(o);
       }
-      ms.addEventListener('change', () => { rule.mode = ms.value; this._renderProps(); this._commit(); });
+      ms.addEventListener('change', () => {
+        rule.mode = ms.value;
+        if (rule.mode === 'goal') {
+          rule.target ??= 10;
+          rule.chance ??= 100;
+        }
+        this._renderProps(); this._commit();
+      });
       modeRow.appendChild(ml); modeRow.appendChild(ms); box.appendChild(modeRow);
 
-      if ((rule.mode || 'interval') === 'condition') {
+      if (rule.mode === 'goal') {
+        this._goalRule(box, rule, i);
+      } else if (rule.mode === 'condition') {
         this._field(box, 'Variable', 'text', rule.condVar || '', v => { rule.condVar = v; }, 'variable name');
         const opRow = document.createElement('div'); opRow.className = 'prop-row inline-row';
         const ol = document.createElement('label'); ol.textContent = 'Op';
@@ -1122,7 +1333,7 @@ class AppProps {
       const delRow = document.createElement('div'); delRow.className = 'prop-row';
       const del = document.createElement('button');
       del.textContent = 'Delete rule'; del.className = 'btn'; del.style.flex = '1';
-      del.addEventListener('click', () => { ai.rules.splice(i, 1); this._renderProps(); this._commit(); });
+      del.addEventListener('click', () => { rules.splice(i, 1); this._renderProps(); this._commit(); });
       delRow.appendChild(del); box.appendChild(delRow);
 
       panel.appendChild(box);
@@ -1134,8 +1345,8 @@ class AppProps {
     add.addEventListener('click', () => {
       // A rule only fires while the player is enabled; the first rule turns it
       // on, or it silently did nothing until "Enabled" was found and ticked.
-      if (!ai.rules.length) ai.enabled = true;
-      ai.rules.push({
+      if (!rules.length) ai.enabled = true;
+      rules.push({
         nodeId: interactives[0] ? interactives[0].id : '',
         mode: 'interval', every: 5, condVar: '', condOp: '>=', condValue: 0,
       });
