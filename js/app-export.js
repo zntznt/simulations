@@ -88,8 +88,7 @@ class AppExport {
     // missing here falls back to the SVG defaults in the file: black, 16px, serif.
     const light = document.getElementById('canvas').classList.contains('light');
     style.textContent = [
-      `.n-count { fill: #fff; font-weight: 600; font-family: ${mono}; }`,
-      `.n-glyph { font-family: ${mono}; }`,
+      `.n-count { fill: #fff; font-weight: 600; font-family: ${mono}; paint-order: stroke; stroke: rgba(13,14,17,0.55); stroke-width: 3px; stroke-linejoin: round; }`,
       `.n-label, .n-badge, .grp-label, .n-caption, .conn-label { ${halo} }`,
       `.n-label { fill: ${light ? '#1b1e25' : tok('--text-bright')}; font-size: 12.5px; font-weight: 500; font-family: ${font}; }`,
       `.n-badge { fill: ${light ? '#4a5162' : tok('--text-dim')}; font-size: 11px; font-family: ${font}; }`,

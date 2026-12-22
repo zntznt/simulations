@@ -5480,7 +5480,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     const add = (type, x, y, o = {}) => d.addNode(Object.assign(new MNode(type, x, y), o));
     const link = (a, b, o = {}) => d.addConnection(Object.assign(new MConnection(a.id, b.id), o));
     const part = (n, sel) => r._nodeEls.get(n.id).querySelector(sel);
-    const level = n => 1 - parseFloat(part(n, '.lvl-body').getAttribute('transform').split(',')[1]) / 54;
+    const level = n => 1 - parseFloat(part(n, '.lvl-body').getAttribute('transform').split(',')[1]) / 62;
     const sig = c => r._connEls.get(c.id).classList.contains('flowing');
 
     // A pool at exactly its capacity used to draw as empty.

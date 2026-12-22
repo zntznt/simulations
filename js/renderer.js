@@ -106,13 +106,19 @@ const NODE_PTS = {
   converter: [[-28, -28], [28, -28], [28, 28], [-28, 28]],
   delay: [[-31, -32], [31, -32], [19, 0], [31, 32], [-31, 32], [-19, 0]],
 };
-// The solid planes inside a shape that has a before and an after: what a converter
-// makes, a gate's two ways out, the lower bulb of a delay. A third number is that
-// corner's radius.
+// Every node is drawn by the same rule: a dark body, solid planes that show what it
+// does, one outline, one number. These are the planes: the lit face of a source and
+// a drain, a gate's two ways out, what a converter makes, a delay's lower bulb, a
+// trader's two sides, a register's formula tab. A pool's level and a queue's places
+// are planes too, cut to the outline. A third number is that corner's radius.
 const NODE_FACETS = {
+  source: [[[0, -43], [3, -39], [37.5, 20], [38, 22.5, 3], [0, 23]]],
+  drain: [[[0, 43], [3, 39], [37.5, -20], [38, -22.5, 3], [0, -23]]],
   converter: [[[25, -25], [27, -21], [27, 27, 8], [-21, 27], [-25, 25]]],
   gate: [[[0, 0], [0, -36], [6, -33], [33, -6], [36, 0]], [[0, 0], [36, 0], [33, 6], [6, 33], [0, 36]]],
   delay: [[[-20, 0], [-21.3, 6], [-29.4, 31, 7], [29.4, 31, 7], [21.3, 6], [20, 0]]],
+  trader: [[[0, 0], [-32, 0], [-17.5, -28, 5], [0, -28]], [[0, 0], [32, 0], [17.5, 28, 5], [0, 28]]],
+  register: [[[-40, -19, 6], [-20, -19], [-20, 19], [-40, 19, 6]]],
 };
 // Where each label sits, measured from its own silhouette rather than one fixed
 // line, so a flat register does not leave its name floating.
@@ -659,8 +665,10 @@ class Renderer {
 
     // Every pool's level is drawn inside this one circle.
     const poolClip = svgEl('clipPath', { id: 'pool-clip' });
-    poolClip.appendChild(svgEl('circle', { r: '27' }));
-    defs.appendChild(poolClip);
+    poolClip.appendChild(svgEl('circle', { r: '31' }));
+    const queueClip = svgEl('clipPath', { id: 'queue-clip' });
+    queueClip.appendChild(svgEl('path', { d: boxD(42, 20, 20) }));
+    defs.append(poolClip, queueClip);
 
     // Glow
     const filt = svgEl('filter', { id: 'glow', x: '-40%', y: '-40%', width: '180%', height: '180%' });
@@ -2149,7 +2157,6 @@ class Renderer {
     const g = svgEl('g', { 'data-id': node.id, cursor: 'pointer' }), T = node.type;
     const hue = NODE_STROKE[T] || '#4a9eff', soft = mixHex(hue, '#ffffff', 0.25);
     const deco = (tag, attrs, to = g) => to.appendChild(svgEl(tag, { 'pointer-events': 'none', ...attrs }));
-    const motif = (d, attrs = {}, to = g) => deco('path', { class: 'nd', d, fill: 'none', stroke: soft, 'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', ...attrs }, to);
 
     // The silhouette says what the node is. What is drawn inside it is the
     // mechanism, and any resource color inside belongs to what it holds.
@@ -2157,29 +2164,18 @@ class Renderer {
     for (const f of NODE_FACETS[T] || []) deco('path', { class: 'n-facet', d: roundPoly(f, 0) });
 
     if (T === NodeType.POOL) {
-      // A basin inside the wall: the gap between them closes when it is full.
       const meter = deco('g', { class: 'lvl', 'clip-path': 'url(#pool-clip)' });
       const body = svgEl('g', { class: 'lvl-body' });
-      body.append(svgEl('rect', { class: 'lvl-fill', x: '-28', y: '-27', width: '56', height: '56', opacity: '0.45' }),
-        svgEl('rect', { class: 'lvl-line', x: '-28', y: '-27', width: '56', height: '1.75' }));
-      meter.append(body, svgEl('rect', { class: 'lvl-trail', x: '-28', width: '56', opacity: '0' }));
-      deco('circle', { class: 'ns-color-ring', r: '27', fill: 'none' });
-    } else if (T === NodeType.SOURCE) {
-      const t = deco('text', { class: 'n-glyph', 'text-anchor': 'middle', y: '18', 'font-size': '26', fill: soft });
-      t.textContent = '∞';
-    } else if (T === NodeType.DRAIN) {
-      const x = deco('g', { class: 'n-glyph' });
-      motif('M-6,-12 L6,0 M6,-12 L-6,0', { 'stroke-width': '2.25' }, x);
-    } else if (T === NodeType.REGISTER) {
-      motif('M-20,-19 V19', { stroke: mixHex(hue, INK.body, 0.6), 'stroke-width': '1.25' });
-      const t = deco('text', { class: 'n-glyph-tab', 'text-anchor': 'middle', 'dominant-baseline': 'central', x: '-30.5', y: '0.5', 'font-size': '11', 'font-family': MONO, fill: hue });
-      t.textContent = 'ƒx';
+      body.append(svgEl('rect', { class: 'lvl-fill', x: '-32', y: '-31', width: '64', height: '64' }));
+      meter.append(body, svgEl('rect', { class: 'lvl-trail', x: '-32', width: '64', opacity: '0' }));
+      deco('circle', { class: 'ns-color-ring', r: '29', fill: 'none', 'stroke-width': '4' });
     } else if (T === NodeType.QUEUE) {
       // Five places in line, filled from the front by what is waiting.
-      const line = deco('g', { class: 'q-line' });
-      for (let i = 0; i < 5; i++) line.appendChild(svgEl('rect', { x: String(16.5 - i * 10), y: '7', width: '7', height: '5', rx: '1.5' }));
-    } else if (T === NodeType.TRADER) {
-      motif('M-10,10 H9 M5.5,6.5 L9,10 L5.5,13.5 M10,18 H-9 M-5.5,14.5 L-9,18 L-5.5,21.5');
+      const line = deco('g', { class: 'q-line', 'clip-path': 'url(#queue-clip)' });
+      for (let i = 0; i < 5; i++) line.appendChild(svgEl('rect', { x: String(25.8 - i * 17.2), y: '-21', width: '16', height: '42' }));
+    } else if (T === NodeType.REGISTER) {
+      const t = deco('text', { class: 'n-glyph-tab', 'text-anchor': 'middle', 'dominant-baseline': 'central', x: '-30', y: '0.5', 'font-size': '11', 'font-family': MONO, 'font-weight': '600', fill: soft });
+      t.textContent = 'ƒx';
     }
 
     // Selection: the node's own outline again, one step out.
@@ -2188,7 +2184,7 @@ class Renderer {
       transform: T === NodeType.REGISTER || T === NodeType.QUEUE ? '' : `scale(${k})`,
       fill: 'none', 'stroke-width': String(1.75 / (T === NodeType.REGISTER || T === NodeType.QUEUE ? 1 : k)), 'pointer-events': 'none', visibility: 'hidden' }));
 
-    const cy = { source: 10, drain: -7, trader: -6, queue: -5 }[T] || 0;
+    const cy = { source: 7, drain: -6 }[T] || 0;
     deco('text', { class: 'n-count', 'text-anchor': 'middle', 'dominant-baseline': 'central', x: T === NodeType.REGISTER ? '10' : '0', y: String(cy) });
     if (T === NodeType.POOL || T === NodeType.SOURCE) deco('g', { class: 'n-icon' });
     const ly = LABEL_Y[T] || 48;
@@ -2227,21 +2223,22 @@ class Renderer {
       const p = scaled ? Math.max(0, Math.min(1, val / limit)) : 0;
       const full = scaled && val > 0 && limit - val < 1;   // no room for one more unit
       setAttr($('.lvl'), 'visibility', scaled ? 'visible' : 'hidden');
+      // The body leans towards what is held, so a nearly empty or limitless pool
+      // still says what is in it.
+      if (held && !uncolored(held)) setAttr(el._ns[0], 'fill', mixHex(INK.body, onNode(held), scaled ? 0.2 : 0.34));
       if (scaled) {
-        const lvl = $('.lvl-body'), to = +(54 * (1 - p)).toFixed(1), from = lvl._y ?? 54;
+        const lvl = $('.lvl-body'), to = +(62 * (1 - p)).toFixed(1), from = lvl._y ?? 62;
         // The level itself snaps to the exact value. What lingers is the band
         // between the old level and the new one.
         if (this._pulse && Math.abs(from - to) >= 1) {
           const trail = $('.lvl-trail');
-          setAttr(trail, 'y', -27 + Math.min(from, to));
+          setAttr(trail, 'y', -31 + Math.min(from, to));
           setAttr(trail, 'height', Math.abs(from - to));
           setAttr(trail, 'fill', to < from ? '#ffffff' : color);
           this._replay(trail, [{ opacity: to < from ? 0.4 : 0.26 }, { opacity: 0 }], FX.TRAIL);
         }
         setAttr(lvl, 'transform', `translate(0,${to})`); lvl._y = to;
-        setAttr($('.lvl-fill'), 'fill', color);
-        setAttr($('.lvl-line'), 'fill', edge);
-        setAttr($('.lvl-line'), 'opacity', p > 0.02 && !full ? '1' : '0');
+        setAttr($('.lvl-fill'), 'fill', mixHex(body, color, 0.5));
       }
       // On a fast run a pool that fills and empties would strobe. Its light holds a
       // little longer instead; the level and the number stay exact.
@@ -2249,20 +2246,20 @@ class Renderer {
       if (full) el._fullAt = now;
       const lit = full || (this._steady && now - (el._fullAt ?? -1e9) < FX.FULL_HOLD);
       const ring = $('.ns-color-ring');
-      setAttr(ring, 'r', lit ? '29' : '27');
-      setAttr(ring, 'stroke-width', lit ? '4' : '1.75');
-      setAttr(ring, 'stroke', lit ? edge : held ? edge : 'none');
-      setAttr(ring, 'opacity', lit ? '1' : scaled ? '0' : '0.8');
+      setAttr(ring, 'stroke', edge);
+      setAttr(ring, 'opacity', lit ? '1' : '0');
       const dt = this._steady || this.still ? 0 : this._deltaOf(node.id);
       cap = lit ? 'full' : fmtDelta(dt);
       capColor = lit ? legible(color) : dt < 0 ? ink('down') : ink('up');
     } else if (T === NodeType.SOURCE) {
-      if (node.resourceColor && !uncolored(node.resourceColor)) setAttr($('.ns'), 'fill', mixHex(INK.body, node.resourceColor, 0.42));
-      if (txt === '∞') txt = '';
-      setAttr($('.n-glyph'), 'opacity', txt ? '0' : '1');
+      const made = uncolored(node.resourceColor) ? hue : node.resourceColor;
+      setAttr(el._ns[0], 'fill', mixHex(INK.body, made, 0.24)); setAttr(facets()[0], 'fill', mixHex(INK.body, made, 0.5));
     } else if (T === NodeType.DRAIN) {
-      if (txt === '0') txt = '';
-      setAttr($('.n-glyph'), 'opacity', txt ? '0' : '1');
+      setAttr(facets()[0], 'fill', mixHex(INK.body, hue, 0.36));
+    } else if (T === NodeType.TRADER) {
+      for (const f of facets()) setAttr(f, 'fill', mixHex(INK.body, hue, 0.4));
+    } else if (T === NodeType.REGISTER) {
+      setAttr(facets()[0], 'fill', mixHex(INK.body, hue, 0.36));
     } else if (T === NodeType.GATE) {
       const [up, down] = facets();
       setAttr(up, 'fill', mixHex(INK.body, hue, 0.5)); setAttr(down, 'fill', mixHex(INK.body, hue, 0.3));
@@ -2279,13 +2276,13 @@ class Renderer {
         ? node.inputRecipe.reduce((n, r) => n + (Number(r.amount) || 0), 0) : (Number(node.inputAmount) || 1);
       cap = `${inN}:1`;
     } else if (T === NodeType.QUEUE) {
-      [...$('.q-line').children].forEach((r, i) => setAttr(r, 'fill', i < val ? '#a9adff' : mixHex(INK.body, hue, 0.32)));
+      [...$('.q-line').children].forEach((r, i) => setAttr(r, 'fill', mixHex(INK.body, hue, i < val ? 0.6 : 0.2)));
     }
 
     const countEl = $('.n-count');
     setText(countEl, txt);
     const wide = T === NodeType.REGISTER || T === NodeType.QUEUE, tight = T === NodeType.SOURCE || T === NodeType.DRAIN || T === NodeType.GATE || T === NodeType.TRADER;
-    const px = `${Math.min(17, Math.floor((wide ? 54 : tight ? 42 : 46) / (Math.max(1, txt.length) * 0.6)))}px`;
+    const px = txt === '∞' ? '25px' : `${Math.min(17, Math.floor((wide ? 54 : tight ? 42 : 46) / (Math.max(1, txt.length) * 0.6)))}px`;
     if (countEl.style.fontSize !== px) countEl.style.fontSize = px;
 
     const iconEl = $('.n-icon');
@@ -2298,7 +2295,7 @@ class Renderer {
         iconEl.replaceChildren();
         if (icon) iconEl.appendChild(resourceIconEl(icon, onNode(color), T === NodeType.SOURCE ? 16 : 14));
       }
-      setAttr(iconEl, 'transform', T === NodeType.POOL ? 'translate(0,-16)' : 'translate(0,-13)');
+      setAttr(iconEl, 'transform', T === NodeType.POOL ? 'translate(0,-16)' : 'translate(0,-15)');
       if (T === NodeType.POOL) setAttr(countEl, 'y', icon ? '3' : '0');
     }
 
