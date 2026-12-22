@@ -94,39 +94,48 @@ function fmtDelta(v) {
   return n === '0' ? '' : (v > 0 ? '+' : '\u2212') + n;
 }
 
-const NODE_R = { pool: 32, source: 40, drain: 40, gate: 40, converter: 36, register: 32, delay: 33, queue: 32, trader: 33 };
+const NODE_R = { pool: 32, source: 40, drain: 40, gate: 40, converter: 34, register: 32, delay: 36, queue: 32, trader: 33 };
 // Every type has its own silhouette, and all of them cover about the same area
-// (3,000 to 3,200 square units), so none reads as more important than another. Straight-edged ones are listed here once
+// (2,900 to 3,300 square units), so none reads as more important than another. Straight-edged ones are listed here once
 // and drawn, clipped against and lit from the same points.
 const NODE_PTS = {
   source: [[0, -47], [41, 24], [-41, 24]],
   drain: [[0, 47], [-41, -24], [41, -24]],
   gate: [[0, -40], [40, 0], [0, 40], [-40, 0]],
   trader: [[-18, -29], [18, -29], [34, 0], [18, 29], [-18, 29], [-34, 0]],
+  converter: [[-28, -28], [28, -28], [28, 28], [-28, 28]],
+  delay: [[-31, -32], [31, -32], [19, 0], [31, 32], [-31, 32], [-19, 0]],
+};
+// The solid planes inside a shape that has a before and an after: what a converter
+// makes, a gate's two ways out, the lower bulb of a delay. A third number is that
+// corner's radius.
+const NODE_FACETS = {
+  converter: [[[25, -25], [27, -21], [27, 27, 8], [-21, 27], [-25, 25]]],
+  gate: [[[0, 0], [0, -36], [6, -33], [33, -6], [36, 0]], [[0, 0], [36, 0], [33, 6], [6, 33], [0, 36]]],
+  delay: [[[-20, 0], [-21.3, 6], [-29.4, 31, 7], [29.4, 31, 7], [21.3, 6], [20, 0]]],
 };
 // Where each label sits, measured from its own silhouette rather than one fixed
 // line, so a flat register does not leave its name floating.
-const LABEL_Y = { pool: 51, source: 42, drain: 63, gate: 57, converter: 42, register: 39, delay: 52, queue: 40, trader: 48 };
+const LABEL_Y = { pool: 51, source: 42, drain: 63, gate: 57, converter: 46, register: 39, delay: 50, queue: 40, trader: 48 };
 // Half width, height above and height below the center, for keeping labels clear.
-const NODE_BOX = { pool: [32, 32, 32], source: [41, 47, 24], drain: [41, 24, 47], gate: [40, 40, 40], converter: [38, 24, 24], register: [41, 20, 20], delay: [35, 35, 35], queue: [43, 21, 21], trader: [34, 29, 29] };
+const NODE_BOX = { pool: [32, 32, 32], source: [41, 47, 24], drain: [41, 24, 47], gate: [40, 40, 40], converter: [28, 28, 28], register: [41, 20, 20], delay: [31, 32, 32], queue: [43, 21, 21], trader: [34, 29, 29] };
 const WIRE_GAP = 4;   // an arrow stops this far short of the outline; a wire starts on it
 
-// A closed polygon with its corners rounded to r.
+// A closed polygon with its corners rounded to r, or to a corner's own radius.
 function roundPoly(pts, r) {
   return pts.map((p, i) => {
-    const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
-    const to = q => { const l = Math.hypot(q[0] - p[0], q[1] - p[1]); return [p[0] + (q[0] - p[0]) * r / l, p[1] + (q[1] - p[1]) * r / l].map(v => v.toFixed(1)); };
-    return `${i ? 'L' : 'M'}${to(a)} Q${p} ${to(b)}`;
+    const q = p[2] ?? r, a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+    const to = e => { const l = Math.hypot(e[0] - p[0], e[1] - p[1]); return [p[0] + (e[0] - p[0]) * q / l, p[1] + (e[1] - p[1]) * q / l].map(v => v.toFixed(1)); };
+    return `${i ? 'L' : 'M'}${to(a)} Q${p[0]},${p[1]} ${to(b)}`;
   }).join(' ') + ' Z';
 }
-const LOBE_L = 'M0,-19.5 A24,24 0 1 0 0,19.5', LOBE_R = 'M0,-19.5 A24,24 0 1 1 0,19.5';
 const circleD = r => `M${-r},0 A${r},${r} 0 1 1 ${r},0 A${r},${r} 0 1 1 ${-r},0 Z`;
 const boxD = (w, h, r) => `M${-w + r},${-h} H${w - r} A${r},${r} 0 0 1 ${w},${-h + r} V${h - r} A${r},${r} 0 0 1 ${w - r},${h} H${-w + r} A${r},${r} 0 0 1 ${-w},${h - r} V${-h + r} A${r},${r} 0 0 1 ${-w + r},${-h} Z`;
 const NODE_D = {
-  pool: circleD(32), delay: circleD(28), register: boxD(41, 20, 7), queue: boxD(43, 21, 21),
+  pool: circleD(32), register: boxD(41, 20, 7), queue: boxD(43, 21, 21),
   source: roundPoly(NODE_PTS.source, 11), drain: roundPoly(NODE_PTS.drain, 11),
   gate: roundPoly(NODE_PTS.gate, 9), trader: roundPoly(NODE_PTS.trader, 7),
-  converter: LOBE_L + ' A24,24 0 1 0 0,-19.5 Z',
+  converter: roundPoly(NODE_PTS.converter, 9), delay: roundPoly(NODE_PTS.delay, 8),
 };
 
 function nodeEdgeDist(type, nx, ny) {
@@ -137,24 +146,22 @@ function nodeEdgeDist(type, nx, ny) {
       const ex = bx - ax, ey = by - ay, den = nx * ey - ny * ex;
       if (Math.abs(den) < 1e-9) continue;
       const t = (ax * ey - ay * ex) / den, u = (ax * ny - ay * nx) / den;
-      if (t > 0 && u >= -1e-6 && u <= 1 + 1e-6) return t;
+      // A delay's waist is rounded outward, a little past its sharp corner.
+      if (t > 0 && u >= -1e-6 && u <= 1 + 1e-6) return type === NodeType.DELAY ? Math.max(t, 20.3) : t;
     }
   }
   if (type === NodeType.REGISTER) return Math.min(41 / (Math.abs(nx) || 1e-3), 20 / (Math.abs(ny) || 1e-3));
-  // Two circles side by side (converter), or a capsule (queue).
-  const lobe = type === NodeType.CONVERTER ? [14, 24] : type === NodeType.QUEUE ? [22, 21] : null;
-  if (lobe) {
-    const [c, r] = lobe, flat = r / (Math.abs(ny) || 1e-3);
-    if (type === NodeType.QUEUE && flat * Math.abs(nx) <= c) return flat;
-    return c * Math.abs(nx) + Math.sqrt(Math.max(0, r * r - c * c * ny * ny));
+  if (type === NodeType.QUEUE) {
+    const c = 22, q = 21, flat = q / (Math.abs(ny) || 1e-3);
+    return flat * Math.abs(nx) <= c ? flat : c * Math.abs(nx) + Math.sqrt(Math.max(0, q * q - c * c * ny * ny));
   }
-  return type === NodeType.DELAY ? 28 : 32;
+  return 32;
 }
 
 function nodeBoundaryPoint(node, tx, ty, gap = WIRE_GAP) {
   const dx = tx - node.x, dy = ty - node.y;
   const dist = Math.hypot(dx, dy) || 1;
-  const nx = dx / dist, ny = dy / dist, t = nodeEdgeDist(node.type, nx, ny) + (gap && node.type === NodeType.DELAY ? gap + 5 : gap);   // clears the dial's ticks
+  const nx = dx / dist, ny = dy / dist, t = nodeEdgeDist(node.type, nx, ny) + gap;
   return { x: node.x + nx * t, y: node.y + ny * t };
 }
 
@@ -2146,10 +2153,8 @@ class Renderer {
 
     // The silhouette says what the node is. What is drawn inside it is the
     // mechanism, and any resource color inside belongs to what it holds.
-    if (T === NodeType.CONVERTER) {
-      g.appendChild(svgEl('path', { class: 'ns ns-in', d: LOBE_L }));
-      g.appendChild(svgEl('path', { class: 'ns ns-out', d: LOBE_R }));
-    } else g.appendChild(svgEl('path', { class: 'ns', d: NODE_D[T] || NODE_D.pool }));
+    g.appendChild(svgEl('path', { class: 'ns', d: NODE_D[T] || NODE_D.pool }));
+    for (const f of NODE_FACETS[T] || []) deco('path', { class: 'n-facet', d: roundPoly(f, 0) });
 
     if (T === NodeType.POOL) {
       // A basin inside the wall: the gap between them closes when it is full.
@@ -2165,16 +2170,10 @@ class Renderer {
     } else if (T === NodeType.DRAIN) {
       const x = deco('g', { class: 'n-glyph' });
       motif('M-6,-12 L6,0 M6,-12 L-6,0', { 'stroke-width': '2.25' }, x);
-    } else if (T === NodeType.GATE) {
-      const fork = deco('g', { class: 'n-fork' });
-      motif('M-9,0 H-3 L6,-6 M-3,0 L6,6 M2.5,-6.6 L6,-6 L4.6,-2.6 M2.5,6.6 L6,6 L4.6,2.6', {}, fork);
     } else if (T === NodeType.REGISTER) {
       motif('M-20,-19 V19', { stroke: mixHex(hue, INK.body, 0.6), 'stroke-width': '1.25' });
       const t = deco('text', { class: 'n-glyph-tab', 'text-anchor': 'middle', 'dominant-baseline': 'central', x: '-30.5', y: '0.5', 'font-size': '11', 'font-family': MONO, fill: hue });
       t.textContent = 'ƒx';
-    } else if (T === NodeType.DELAY) {
-      // A dial: twelve ticks standing outside the rim.
-      deco('circle', { class: 'nd', r: '33', fill: 'none', stroke: hue, 'stroke-width': '4', 'stroke-dasharray': '2 15.28', 'stroke-dashoffset': '1' });
     } else if (T === NodeType.QUEUE) {
       // Five places in line, filled from the front by what is waiting.
       const line = deco('g', { class: 'q-line' });
@@ -2184,12 +2183,12 @@ class Renderer {
     }
 
     // Selection: the node's own outline again, one step out.
-    const k = T === NodeType.SOURCE || T === NodeType.DRAIN ? 1.24 : T === NodeType.DELAY ? 1.42 : 1.18;
+    const k = T === NodeType.SOURCE || T === NodeType.DRAIN ? 1.24 : 1.18;
     g.appendChild(svgEl('path', { class: 'sel-orbit', d: T === NodeType.REGISTER ? boxD(47, 26, 12) : T === NodeType.QUEUE ? boxD(49, 27, 27) : NODE_D[T] || NODE_D.pool,
       transform: T === NodeType.REGISTER || T === NodeType.QUEUE ? '' : `scale(${k})`,
       fill: 'none', 'stroke-width': String(1.75 / (T === NodeType.REGISTER || T === NodeType.QUEUE ? 1 : k)), 'pointer-events': 'none', visibility: 'hidden' }));
 
-    const cy = { source: 10, drain: -7, gate: -4, trader: -6, queue: -5 }[T] || 0;
+    const cy = { source: 10, drain: -7, trader: -6, queue: -5 }[T] || 0;
     deco('text', { class: 'n-count', 'text-anchor': 'middle', 'dominant-baseline': 'central', x: T === NodeType.REGISTER ? '10' : '0', y: String(cy) });
     if (T === NodeType.POOL || T === NodeType.SOURCE) deco('g', { class: 'n-icon' });
     const ly = LABEL_Y[T] || 48;
@@ -2213,6 +2212,8 @@ class Renderer {
       setAttr(p, 'stroke', mixHex(hue, INK.body, 0.12));
       setAttr(p, 'stroke-width', '2');
     }
+
+    const facets = () => el._facets || (el._facets = [...el.querySelectorAll('.n-facet')]);
 
     // The shown value: the replayed step's, or the live one.
     const snap = this._scrubSnap && node.id in this._scrubSnap ? this._scrubSnap[node.id] : null;
@@ -2263,13 +2264,17 @@ class Renderer {
       if (txt === '0') txt = '';
       setAttr($('.n-glyph'), 'opacity', txt ? '0' : '1');
     } else if (T === NodeType.GATE) {
-      if (txt === '0') txt = '';
-      setAttr($('.n-fork'), 'transform', txt ? 'translate(1,16) scale(0.85)' : 'scale(1.6) translate(1,0)');
+      const [up, down] = facets();
+      setAttr(up, 'fill', mixHex(INK.body, hue, 0.5)); setAttr(down, 'fill', mixHex(INK.body, hue, 0.3));
+    } else if (T === NodeType.DELAY) {
+      // What waits inside sits in the lower bulb, in its own color.
+      const held = dominantColor(node.colorMap);
+      setAttr(facets()[0], 'fill', held && !uncolored(held) ? mixHex(INK.body, onNode(held), 0.5) : mixHex(INK.body, hue, 0.36));
     } else if (T === NodeType.CONVERTER) {
-      // Left lobe wears what it holds, right lobe what it makes.
+      // One half wears what it holds, the other what it makes.
       const inC = dominantColor(node.colorMap);
-      if (inC) setAttr($('.ns-in'), 'fill', mixHex(INK.body, inC, 0.4));
-      if (node.outputColor) setAttr($('.ns-out'), 'fill', mixHex(INK.body, node.outputColor, 0.52));
+      if (inC) setAttr(el._ns[0], 'fill', mixHex(INK.body, inC, 0.4));
+      setAttr(facets()[0], 'fill', mixHex(INK.body, node.outputColor || hue, 0.6));
       const inN = node.inputRecipe && node.inputRecipe.length
         ? node.inputRecipe.reduce((n, r) => n + (Number(r.amount) || 0), 0) : (Number(node.inputAmount) || 1);
       cap = `${inN}:1`;

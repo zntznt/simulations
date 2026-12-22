@@ -1732,8 +1732,8 @@ body.embed .sim-controls { flex-shrink: 0; }
 .grp-label, .conn-amt {
   paint-order: stroke; stroke: var(--cv, var(--canvas)); stroke-width: 4px; stroke-linejoin: round;
 }
-/* Numbers sit over a level, so they carry a dark edge. */
-.n-pool .n-count { paint-order: stroke; stroke: rgba(13,14,17,0.55); stroke-width: 3px; stroke-linejoin: round; }
+/* Numbers over a level or a facet carry a dark edge. */
+.n-pool .n-count, .n-converter .n-count, .n-gate .n-count, .n-delay .n-count { paint-order: stroke; stroke: rgba(13,14,17,0.55); stroke-width: 3px; stroke-linejoin: round; }
 
 .conn-amt { font-family: var(--mono); font-weight: 600; }
 .sel-orbit { stroke: var(--accent); }
