@@ -3359,6 +3359,59 @@ test('sync time mode (default) ignores per-node fireEvery', () => {
 // ── P3: artificial player ─────────────────────────────────────────────────────
 console.log('\nArtificial player');
 
+test('Goal rules follow the remaining gap and can switch back to the default player', () => {
+  const { d, e } = setup();
+  const p = node(d, NodeType.POOL); p.setCount(100);
+  p.activation = ActivationMode.INTERACTIVE;
+  const dr = node(d, NodeType.DRAIN);
+  conn(d, p, dr).rate = 1;
+  const rule = { nodeId: p.id, mode: 'goal', goalId: dr.id, chance: 100, target: 1 };
+  d.aiPlayer = { enabled: true, rules: [{ nodeId: p.id, every: 1 }],
+    profiles: [{ name: 'Saver', rules: [rule] }], active: 1 };
+  e.reset();
+  e.doStep(); eq(dr.drained, 1, 'empty goal triggers a certain action');
+  eq(e.playerDecisions.get(rule).value, 0, 'reads before transfers');
+  e.doStep(); eq(dr.drained, 1, 'stops at target');
+  eq(e.playerDecisions.get(rule).percent, 0, 'no chance left');
+  rule.target = 2;
+  e.doStep(); eq(e.playerDecisions.get(rule).percent, 50, 'halfway');
+  rule.goalId = 'gone';
+  const before = dr.drained;
+  e.doStep(); eq(dr.drained, before, 'missing goal does not fire');
+  eq(e.playerDecisions.size, 0, 'no stale decision');
+  delete d.aiPlayer.active;
+  e.doStep(); eq(dr.drained, before + 1, 'default rules are intact');
+});
+
+test('Goal profiles replay and keep action and goal bindings through JSON and .econ', () => {
+  const { d, e } = setup();
+  const p = node(d, NodeType.POOL); p.setCount(100);
+  p.activation = ActivationMode.INTERACTIVE;
+  const dr = node(d, NodeType.DRAIN);
+  conn(d, p, dr).rate = 1;
+  d.seed = 'goal-test';
+  d.aiPlayer = { enabled: true, rules: [], active: 1,
+    profiles: [{ name: 'Save some', rules: [{ nodeId: p.id, mode: 'goal', goalId: dr.id, chance: 65, target: 50 }] }] };
+  const json = d.toJSON();
+  const trace = eng => {
+    eng.reset();
+    return Array.from({ length: 30 }, () => {
+      eng.doStep();
+      return eng.playerDecisions.get(eng.diagram.playerRules[0]).attempt;
+    }).join(',');
+  };
+  const expected = trace(e);
+  assert(expected.includes('true') && expected.includes('false'), 'nontrivial random decisions');
+  eq(trace(e), expected, 'reset repeats the stream');
+  for (const data of [json, dslParse(dslSerialize(json))]) {
+    const copy = new Diagram(); copy.loadJSON(data);
+    eq(copy.aiPlayer.profiles[0].name, 'Save some', 'name preserved');
+    eq(trace(new SimEngine(copy)), expected, 'same actions on reload');
+    copy.playerRules[0].target = 2;
+    eq(json.aiPlayer.profiles[0].rules[0].target, 50, 'snapshot isolated');
+  }
+});
+
 test('AI player fires an interactive node on an interval', () => {
   const { d, e } = setup();
   const p = node(d, NodeType.POOL); p.setCount(100);

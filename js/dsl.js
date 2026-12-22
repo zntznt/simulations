@@ -207,6 +207,23 @@ function _econColorRef(color, types) {
   return t && t.name ? _econName(t.name) : color;
 }
 
+// The parser assigns fresh ids in declaration order. Remap both ends of
+// every player rule, including inactive profiles. A deleted target must
+// stay unavailable even if another node takes its old id.
+function _econPlayer(json) {
+  if (!json.aiPlayer?.rules?.length && !json.aiPlayer?.profiles?.length) return;
+  const player = Diagram.copyPlayer(json.aiPlayer);
+  const ids = new Map((json.nodes || []).map((n, i) => [n.id, 'n' + (i + 1)]));
+  for (const profile of [player, ...(player.profiles || [])]) {
+    for (const rule of profile.rules) {
+      for (const key of ['nodeId', 'goalId']) {
+        if (rule[key]) rule[key] = ids.get(rule[key]) || 'missing';
+      }
+    }
+  }
+  return player;
+}
+
 function dslSerialize(json) {
   const out = [];
   const types = json.resourceTypes || [];
@@ -237,10 +254,13 @@ function dslSerialize(json) {
     if ((rv.update || 'step') !== 'step') parts.push(`per=${rv.update}`);
     out.push(parts.join(' '));
   }
-  if (json.aiPlayer && (json.aiPlayer.rules || []).length) {
+  const player = _econPlayer(json);
+  if (player) {
     const parts = ['player'];
     if (json.aiPlayer.enabled) parts.push('enabled');
-    parts.push(`rules=${JSON.stringify(json.aiPlayer.rules)}`);
+    parts.push(`rules=${JSON.stringify(player.rules)}`);
+    if (player.profiles) parts.push(`profiles=${JSON.stringify(player.profiles)}`);
+    if (player.active) parts.push(`active=${player.active}`);
     out.push(parts.join(' '));
   }
   for (const a of json.assertions || []) out.push(`assert ${_econQuote(a)}`);
@@ -1039,7 +1059,8 @@ function normalizeEconJSON(json) {
   if ((src.customVars || []).length) out.customVars = src.customVars.map(rv => { const d = { ...rv }; delete d.value; return d; });
   if (src.timeMode && src.timeMode !== 'sync') out.timeMode = src.timeMode;
   if (src.seed) out.seed = String(src.seed);
-  if (src.aiPlayer && (src.aiPlayer.rules || []).length) out.aiPlayer = src.aiPlayer;
+  const player = _econPlayer(src);
+  if (player) out.aiPlayer = player;
   if ((src.assertions || []).length) out.assertions = src.assertions;
   const m = src.meta || {};
   const meta = {};

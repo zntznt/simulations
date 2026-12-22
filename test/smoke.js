@@ -2325,6 +2325,26 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ok('P3 artificial player: panel renders and shows a rule');
   else fail('P3 artificial player: ' + JSON.stringify(p3ai));
 
+  const goalPlayer = await page.evaluate(() => {
+    const a = window.app, ai = a.diagram.aiPlayer;
+    const pick = (el, value) => {
+      el.value = value;
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const panel = document.getElementById('props-content');
+    [...panel.querySelectorAll('button')].find(b => b.textContent === 'Copy as new profile').click();
+    pick(panel.querySelectorAll('.ai-rule select')[1], 'goal');
+    pick(panel.querySelectorAll('.ai-rule select')[2], ai.rules[0].nodeId);
+    a.engine.reset();
+    a.engine.doStep();
+    const attempted = panel.querySelector('[data-decision]').textContent.includes('Attempted');
+    pick(panel.querySelector('select'), '0');
+    return attempted && a.diagram.playerRules[0].mode === 'interval'
+      && ai.profiles[0].rules[0].mode === 'goal';
+  });
+  if (goalPlayer) ok('player: copied profile can pursue a target without editing the original');
+  else fail('player: goal profile');
+
   // P3: CSV export builds a header + one row per recorded step.
   const p3csv = await page.evaluate(() => {
     window.app._clearAll();

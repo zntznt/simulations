@@ -372,6 +372,7 @@ class SimEngine {
     // of each doStep. Condition/activator checks read it via _condValueOf so
     // decisions are synchronous (see that method). Null between steps.
     this._tickSnap = null;
+    this.playerDecisions = new Map();
     // This engine's own position in the random stream (see _withRng). Undefined
     // until reset() or restoreState() sets it: an engine that was never reset
     // draws straight from SimRandom, as callers who seed it by hand expect.
@@ -476,6 +477,7 @@ class SimEngine {
   }
 
   reset() {
+    this.playerDecisions.clear();
     this.stop();
     // Start this engine's stream from the diagram's run seed (or Math.random
     // when unset), so a seeded run is reproducible from its very first draw.
@@ -582,6 +584,7 @@ class SimEngine {
   }
 
   restoreState(state) {
+    this.playerDecisions.clear();
     this.stop();
     const s = structuredClone(state); // the stored checkpoint stays pristine
     this.diagram.loadJSON(s.json);
@@ -773,9 +776,10 @@ class SimEngine {
     // Artificial player: fire scheduled / conditional interactive nodes as if a
     // user clicked them, within this same tick (flows still commit atomically).
     const ai = d.aiPlayer;
-    if (ai && ai.enabled && Array.isArray(ai.rules) && ai.rules.length) {
+    if (this.playerDecisions.size) this.playerDecisions.clear();
+    if (ai && ai.enabled) {
       const aiQueue = [];
-      for (const rule of ai.rules) {
+      for (const rule of d.playerRules) {
         const node = d.nodes.get(rule.nodeId);
         if (!node || node.activation !== ActivationMode.INTERACTIVE) continue;
         if (this._aiRuleFires(rule)) aiQueue.push({ node, forced: true });
@@ -2340,6 +2344,19 @@ class SimEngine {
   // Does an artificial-player rule fire this step? 'interval' fires every N
   // steps; 'condition' fires while a named variable satisfies the comparison.
   _aiRuleFires(rule) {
+    if (rule.mode === 'goal') {
+      const goal = this.diagram.nodes.get(rule.goalId);
+      const target = Number(rule.target), chance = Number(rule.chance);
+      if (!goal || !(target > 0) || !Number.isFinite(target) || !Number.isFinite(chance)) return false;
+      const value = this._condValueOf(goal);
+      const gap = Math.max(0, Math.min(1, 1 - value / target));
+      const percent = Math.max(0, Math.min(100, chance)) * gap;
+      // Certain decisions do not consume randomness. Record attempts, not
+      // transfers: contention can still block an action.
+      const attempt = percent === 100 || (percent > 0 && SimRandom.random() * 100 < percent);
+      this.playerDecisions.set(rule, { step: this.step, value, percent, attempt });
+      return attempt;
+    }
     if (rule.mode === 'condition') {
       const v = this.diagram.variables[rule.condVar] ?? 0;
       return this._evalCond(v, rule.condOp || '>=', Number(rule.condValue) || 0);

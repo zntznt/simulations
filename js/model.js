@@ -1407,12 +1407,29 @@ class Diagram {
         : undefined,
       timeMode: this.timeMode !== 'sync' ? this.timeMode : undefined,
       seed: this.seed ? this.seed : undefined,
-      aiPlayer: (this.aiPlayer && this.aiPlayer.rules && this.aiPlayer.rules.length)
-        ? { enabled: !!this.aiPlayer.enabled, rules: this.aiPlayer.rules.map(r => ({ ...r })) }
-        : undefined,
+      aiPlayer: this.aiPlayer?.rules?.length || this.aiPlayer?.profiles?.length
+        ? Diagram.copyPlayer(this.aiPlayer) : undefined,
       assertions: this.assertions.length ? [...this.assertions] : undefined,
       meta: { ...this.meta },
     };
+  }
+
+  // Profile zero is the original rule list. Snapshots must not share edits
+  // to inactive profiles with the current diagram.
+  static copyPlayer(ai) {
+    const copy = rules => Array.isArray(rules) ? rules.map(r => ({ ...r })) : [];
+    const player = { enabled: !!ai?.enabled, rules: copy(ai?.rules) };
+    if (Array.isArray(ai?.profiles) && ai.profiles.length) {
+      player.profiles = ai.profiles.map(p => ({ name: String(p?.name || ''), rules: copy(p?.rules) }));
+      if (Number.isInteger(ai.active) && ai.active > 0 && ai.active <= player.profiles.length)
+        player.active = ai.active;
+    }
+    return player;
+  }
+
+  get playerRules() {
+    const ai = this.aiPlayer;
+    return ai?.profiles?.[ai.active - 1]?.rules || ai?.rules || [];
   }
 
   loadJSON(data) {
@@ -1436,9 +1453,7 @@ class Diagram {
       ...(Array.isArray(r.rows) ? { rows: r.rows.map(x => [...x]), columns: [...(r.columns || [])], weights: [...(r.weights || [])] } : {}) }));
     this.timeMode = data.timeMode || 'sync';
     this.seed = data.seed || '';
-    this.aiPlayer = data.aiPlayer
-      ? { enabled: !!data.aiPlayer.enabled, rules: (data.aiPlayer.rules || []).map(r => ({ ...r })) }
-      : { enabled: false, rules: [] };
+    this.aiPlayer = Diagram.copyPlayer(data.aiPlayer);
     this.assertions = [...(data.assertions || [])];
     this.meta = { ...Diagram.defaultMeta(), ...(data.meta || {}) };
     for (const nd of data.nodes) {

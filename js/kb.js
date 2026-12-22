@@ -717,15 +717,18 @@ const KB_ARTICLES = [
   },
   {
     id: 'artificial-player', category: 'Running and analysis', title: 'Artificial player',
-    keywords: 'artificial player actor bot scripted auto-click rule interval condition stress test interactive',
+    keywords: 'artificial player actor bot scripted auto-click rule interval condition stress test interactive profile goal target chance',
     body: 'The artificial player is a scripted actor that fires interactive nodes '
       + 'automatically during a run, so you can stress-test a design without '
       + 'clicking by hand. Turn on Enabled in the Artificial player panel and add rules, where each rule '
-      + 'picks an interactive node and sets when it fires: on a fixed interval or '
-      + 'while a named variable meets a condition such as gold being greater than '
-      + '100. Multiple rules run in order each step. It is how you simulate a '
-      + 'player who always buys a power-up when resources are plentiful, or one who '
-      + 'acts every five steps regardless of state.',
+      + 'picks an interactive node and sets when to try it. Fire on a fixed interval, '
+      + 'while a named variable meets a condition or at random toward a target. '
+      + 'For example, to slow buying as inventory fills, watch the inventory pool, '
+      + 'set a target of 10 and a base chance of 80%. At 5 items the chance is 40%, '
+      + 'at 10 it is zero and below 10 it rises again. Each rule reads the value '
+      + 'at the start of the step. An attempt is a click, not a guaranteed transfer. '
+      + 'Copy a profile to try different rules. Only the selected profile acts. '
+      + 'Reset with the same run seed to compare profiles from the same starting point.',
   },
   {
     id: 'live-vars', category: 'Running and analysis', title: 'Live variables',

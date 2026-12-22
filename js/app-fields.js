@@ -534,6 +534,12 @@ class AppFields {
   }
 
   _refreshResourceCount() {
+    if (this._activeFeature === 'player') {
+      const rules = this.diagram.playerRules;
+      for (const el of document.querySelectorAll('#props-content [data-decision]')) {
+        el.textContent = this._scrubIndex == null ? this._playerDecisionText(rules[el.dataset.decision]) : '';
+      }
+    }
     // A diagram-rail feature (Parameters, Custom variables, Artificial player,
     // Design tests) borrows the properties panel without clearing the node
     // selection, so this used to keep running and write the node's live count
