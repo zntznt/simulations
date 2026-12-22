@@ -62,6 +62,26 @@ thousands of Monte‑Carlo trials, and share the whole diagram in a URL.
 
 ---
 
+## Try an experiment
+
+Open [restock.econ](docs/restock.econ) in the editor. The shop sells two units
+per step. The emptier the shelf, the more likely the shop is to order a delivery.
+
+1. In **Parameters → Try settings**, choose **EmptySteps** as the outcome.
+   Change `delivery` as a control and `demand` as an assumption. Compare the
+   preview with the controls-only run. **Discard** leaves the live model alone.
+2. Run a **Monte Carlo** batch of 100 runs for 50 steps. Select a bar for low
+   **Sales**, then choose an earlier step. The statistics and spread chart
+   follow those same runs. Histograms, goals, net flows and CSV still cover
+   the whole batch. Very large batches offer final values only.
+3. In **Artificial player**, switch from **Top up** to **Default** to order
+   every other step instead. Run the batch again. Which policy leaves the
+   shelf empty more often?
+
+The register counts empty steps using `Shelf_value`. Try
+`Shelf_capacity - Shelf_value` in a new register to track space instead.
+See [pool readings](docs/CONCEPTS.md#8-variables--registers) for naming rules.
+
 ## Feature overview
 
 ### Nodes
@@ -105,7 +125,7 @@ thousands of Monte‑Carlo trials, and share the whole diagram in a URL.
 
 ### Time & agents
 - **Time modes** — `sync` (turn‑based: every automatic node fires each step) or `async` (real‑time: each automatic node fires on its own *fire every* / *phase* rhythm).
-- **Artificial player** — a scripted actor that fires interactive nodes during a run, on a fixed interval or while a named‑variable condition holds.
+- **Artificial player**: a scripted actor that fires interactive nodes during a run, on a fixed interval, while a condition holds or with a chance that falls as a target approaches. Switch profiles to compare rules. An attempted action does not guarantee a transfer.
 
 ### Editor
 Place / select / move / delete; click‑ or drag‑to‑connect; pan & zoom (wheel,

@@ -1163,7 +1163,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     document.getElementById('mc-runs').value = '20';
     document.getElementById('mc-steps').value = '10';
     document.getElementById('mc-run').click();
-    await new Promise(r => setTimeout(r, 150));
+    for (let i = 0; window.app._mcBusy && i < 500; i++) await new Promise(r => setTimeout(r, 10));
     // Node rows only: the net-per-step table below has no histograms.
     const rows = [...document.querySelectorAll('#mc-results table tbody tr')].filter(tr => !tr.closest('#mc-net')).length;
     const hists = document.querySelectorAll('#mc-results .mc-hist').length;

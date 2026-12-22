@@ -392,7 +392,10 @@ const KB_ARTICLES = [
       + 'place, such as a base income, a starting price or a difficulty multiplier. Change '
       + 'a parameter and every formula that uses it updates, so you can balance a '
       + 'design without hunting through individual nodes. Parameters are the dials '
-      + 'of your model.',
+      + 'of your model. With a parameter and a measurable node, choose Try settings '
+      + 'to compare seeded runs from reset. Mark outside conditions as Assumptions. '
+      + 'Apply controls resets the run and keeps only Control edits. Discard or leave '
+      + 'the panel to drop the preview. Roles apply to this preview only.',
   },
   {
     id: 'custom-vars', category: 'Values and formulas', title: 'Custom variables',
@@ -484,7 +487,11 @@ const KB_ARTICLES = [
       + 'if it has one, so a saved seed repeats batches as it does single runs). '
       + 'Batch run executes every trial and '
       + 'summarizes where each tracked node lands: mean, the 95% interval of the mean '
-      + '(more runs narrow it), sd, min, max and a histogram. Below the table, '
+      + '(more runs narrow it), sd, min, max and a histogram. Select a bar to follow '
+      + 'the same runs across nodes. When step samples are available, change Step to '
+      + 'look back at those runs. The statistics and spread chart follow the selection. '
+      + 'Histograms, goal counts, net flows and CSV still cover all runs. '
+      + 'Choose Show all runs to clear the selection. Below the table, '
       + 'Spread over time charts one node across the run: the band holds the middle '
       + '80% of runs (p10 to p90) at each step, with the median and the mean drawn '
       + 'through it, so you can see when outcomes split apart, not only where they end. '

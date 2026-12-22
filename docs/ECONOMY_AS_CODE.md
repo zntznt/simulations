@@ -72,8 +72,14 @@ Warehouse ~> Score name=warehouse
 | `param rate = 3` | a diagram parameter (repeatable) |
 | `type Wood = #8d6e63 icon=log` | named resource type; the name is usable wherever a color is. `icon=` is optional: a built-in name (`coin`, `gem`, `log`, …) or an SVG data URL |
 | `var luck = dice(2d6) gaussian` | custom variable; kinds `interval(min,max)`, `array(1,2,3)`, `dice(XdY)`, `math(expr)`, `table(attr d; 6 2 x3; 4 1)` (draws one row, weighted by `xN`, and publishes each column as `name_column`: `luck_attr`, `luck_d`); modifiers `gaussian` and `per=play` |
-| `player enabled rules=[…]` | artificial-player rules (JSON) |
+| `player enabled rules=[…] profiles=[…] active=1` | Default rules and optional named profiles (JSON). Omit `active` for the default or use a one-based profile number. |
 | `assert "always gold < 500"` | a saved design test (see Assertions below; run with `--check`) |
+
+A profile is `{"name":"Top up","rules":[…]}`. A rule like
+`{"nodeId":"n1","mode":"goal","goalId":"n2","target":15,"chance":95}`
+tries the first node (interactive) with a 95% chance when the second is empty.
+The chance falls linearly to zero as the reading reaches 15. The number in
+`n1` refers to declaration order, starting at 1. See [restock.econ](restock.econ).
 
 ### Nodes
 
