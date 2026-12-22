@@ -186,6 +186,42 @@ test('capacity caps inflow without losing extra into the void', () => {
   eq(p.resources, 5, 'pool clamps to capacity');
 });
 
+test('a blocked delay never makes units: it holds what it was given, no more', () => {
+  const { d, e } = setup();
+  const mine = Object.assign(node(d, NodeType.SOURCE), { limited: true }); mine.setCount(40);
+  const belt = Object.assign(node(d, NodeType.DELAY), { delay: 3, capacity: 12 }), shelf = Object.assign(node(d, NodeType.POOL), { capacity: 6 }), shop = node(d, NodeType.DRAIN);
+  const c = (a, b, o) => d.addConnection(Object.assign(new MConnection(a.id, b.id), o));
+  c(mine, belt, { rate: 4 }); c(belt, shelf, { rate: 4 }); c(shelf, shop, { rate: 1, interval: 3 });
+  for (let i = 0; i < 400; i++) {
+    e.doStep();
+    eq(belt._queue.reduce((s, b) => s + b.amount, 0), belt.resources, `step ${i + 1}: the batches inside add up to the shown amount`);
+    eq(mine.resources + belt.resources + shelf.resources + shop.drained, 40, `step ${i + 1}: nothing made or lost`);
+  }
+  eq(shop.drained, 40, 'all of it arrives in the end');
+});
+
+test('delays and gates in any arrangement neither make nor lose units', () => {
+  for (let seed = 1; seed <= 60; seed++) {
+    let s = seed * 7919; const rnd = n => (s = (s * 48271) % 2147483647) % n;
+    const { d, e } = setup();
+    const src = Object.assign(node(d, NodeType.SOURCE), { limited: true }); src.setCount(60);
+    const mids = Array.from({ length: 3 }, () => rnd(2)
+      ? Object.assign(node(d, NodeType.DELAY), { delay: 1 + rnd(4), capacity: 3 + rnd(12) })
+      : Object.assign(node(d, NodeType.GATE), { gateMode: ['deterministic', 'priority', 'least'][rnd(3)] }));
+    const ends = Array.from({ length: 3 }, () => Object.assign(node(d, NodeType.POOL), { capacity: 4 + rnd(30) }));
+    const c = (a, b, o) => d.addConnection(Object.assign(new MConnection(a.id, b.id), o));
+    c(src, mids[0], { rate: 1 + rnd(5) }); c(src, mids[1], { rate: 1 + rnd(3) });
+    mids.forEach((m, i) => { for (const t of ends) if (rnd(3)) c(m, t, { rate: 1 + rnd(4), weight: 1 + rnd(4) }); if (i < 2) c(m, mids[2], { rate: 1 + rnd(3), weight: 1 + rnd(3) }); });
+    const drain = node(d, NodeType.DRAIN); c(ends[0], drain, { rate: 1, interval: 1 + rnd(4) });
+    for (let i = 0; i < 80; i++) {
+      e.doStep();
+      const held = [src, ...mids, ...ends].reduce((x, n) => x + n.resources, 0) + drain.drained;
+      eq(held, 60, `arrangement ${seed}, step ${i + 1}: total`);
+      for (const m of mids) if (m.type === NodeType.DELAY) eq((m._queue || []).reduce((x, b) => x + b.amount, 0), m.resources, `arrangement ${seed}, step ${i + 1}: batches match the count`);
+    }
+  }
+});
+
 test('color filter only passes matching resources', () => {
   const { d, e } = setup();
   const s = node(d, NodeType.SOURCE); s.resourceColor = '#ff0000';

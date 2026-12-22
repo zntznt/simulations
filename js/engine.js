@@ -1539,6 +1539,13 @@ class SimEngine {
     // each carry is within one), so the bound only matters when float rounding of
     // a huge total leaves a rem past 2^53, where rem-- no longer changes it.
     for (let k = 0; rem > 0 && k < 2 * order.length; k++, rem--) shares[order[k % order.length]]++;
+    // What is owed from earlier steps can also push the shares past the total. Take
+    // that back, smallest remainder first: a share is a claim on units that exist,
+    // and a delay hands out (and keeps) exactly what its shares say.
+    for (let k = order.length - 1, spare = 2 * order.length; rem < 0 && spare > 0; k = (k || order.length) - 1, spare--) {
+      const i = order[k];
+      if (shares[i] > 0) { shares[i]--; rem++; }
+    }
     // What each output is still owed stays within one unit either way, so an
     // output that was full does not bank a flood for when it opens.
     const settle = taken => this._splitCredit.set(key, exact.map((x, i) => Math.max(-1, Math.min(1, x - taken[i]))));
