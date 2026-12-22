@@ -3687,8 +3687,8 @@ test('recoloring a resource moves everything of that color and changes no result
   const build = () => {
     const { d, e } = setup();
     d.resourceTypes = [{ name: 'Ore', color: '#90A4AE' }, { name: 'Coal', color: '#455a64' }];
-    const s = node(d, NodeType.SOURCE, { resourceColor: '#90a4ae' }), delay = node(d, NodeType.DELAY), pool = node(d, NodeType.POOL);
-    const conv = node(d, NodeType.CONVERTER, { outputColor: '#ffd700', inputRecipe: [{ color: '#90a4ae', amount: 2 }] }), out = node(d, NodeType.POOL);
+    const s = Object.assign(node(d, NodeType.SOURCE), { resourceColor: '#90a4ae' }), delay = node(d, NodeType.DELAY), pool = node(d, NodeType.POOL);
+    const conv = Object.assign(node(d, NodeType.CONVERTER), { outputColor: '#ffd700', inputRecipe: [{ color: '#90a4ae', amount: 2 }] }), out = node(d, NodeType.POOL);
     pool.setCount(5, '#90a4ae'); pool.addResources(3, '#455a64');
     d.addConnection(new MConnection(s.id, delay.id)); d.addConnection(new MConnection(delay.id, pool.id));
     const f = d.addConnection(new MConnection(pool.id, conv.id)); f.colorFilter = '#90a4ae'; f.rate = 2;
