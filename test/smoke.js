@@ -2797,33 +2797,25 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ok('P2 chart: bar-chart hover snaps to the correct slot (slot-based, not edge-spaced)');
   else fail('P2 chart bar hover: ' + JSON.stringify(barHover));
 
-  // Live flow readout: a step that moves resources flashes a "+N" badge on the
-  // connection; the Flow toggle suppresses and clears it.
+  // Live flow readout: the amount a step really moved stands beside the wire when
+  // it differs from the setting, and lights the setting up when they agree. The
+  // toggle hides it.
   const flow = await page.evaluate(() => {
-    window.app._clearAll(); window.app._resetHistory();
-    const d = window.app.diagram;
-    const s = d.addNode(new MNode(NodeType.SOURCE, 150, 150));
-    const p = d.addNode(new MNode(NodeType.POOL, 380, 150));
-    const c = d.addConnection(new MConnection(s.id, p.id)); c.rate = 2;
-    window.app.renderer.render();
-    const btnExists = !!document.getElementById('btn-flow');
-
-    window.app._flowReadout = true;
-    window.app.engine.reset();
-    window.app.engine.doStep();
-    const layer = window.app.renderer.flowLayer;
-    const badgeCount = layer.childElementCount;
-    const txt = [...layer.querySelectorAll('text')].map(t => t.textContent).join(',');
-
-    // Toggle off clears existing badges and suppresses future ones.
-    window.app._flowReadout = false;
-    window.app.renderer.flowFx.clear();
-    window.app.engine.doStep();
-    const afterOff = window.app.renderer.flowLayer.childElementCount;
-    return { btnExists, badgeCount, txt, afterOff };
+    const app = window.app; app._clearAll();
+    const d = app.diagram, s = d.addNode(new MNode(NodeType.SOURCE, 200, 200)), p = d.addNode(new MNode(NodeType.POOL, 480, 200)), q = d.addNode(new MNode(NodeType.DRAIN, 760, 200));
+    s.limited = true; s.setCount(5);
+    const a = d.addConnection(new MConnection(s.id, p.id)), b = d.addConnection(new MConnection(p.id, q.id)); a.rate = 9; b.rate = 2;
+    p.setCount(4); app.renderer.render();
+    app.engine.doStep();
+    const amt = c => app.renderer._connEls.get(c.id)._labelG.querySelector('.conn-amt').textContent;
+    const out = { short: amt(a), same: amt(b) };
+    const btn = document.getElementById('btn-flow');
+    btn.click(); out.off = amt(a); btn.click(); out.on = amt(a);
+    app._clearAll(); app._resetHistory();
+    return out;
   });
-  if (flow.btnExists && flow.badgeCount >= 1 && /2/.test(flow.txt) && flow.afterOff === 0)
-    ok('flow readout: step flashes a flow badge on the connection; toggle suppresses it');
+  if (flow.short === '5' && flow.same === '' && flow.off === '' && flow.on === '5')
+    ok('flow readout: shows what moved when it differs from the rate, and toggles off');
   else fail('flow readout: ' + JSON.stringify(flow));
 
   // History scrubbing: after a run, the slider previews past node values on the
@@ -3365,6 +3357,8 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     const ep = await ctx.newPage();
     await ep.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
     await ep.goto(src.replace(/&amp;/g, '&'), { waitUntil: 'networkidle' });
+    // The link is unpacked asynchronously; on a busy machine that outlasts the load.
+    await ep.waitForFunction(() => window.app.engine.running, null, { timeout: 5000 }).catch(() => {});
     const r = await ep.evaluate(() => ({
       embed: document.body.classList.contains('embed'),
       nodes: window.app.diagram.nodes.size,
@@ -5196,8 +5190,8 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   if (small.canvas[0] === small.canvas[1] && small.canvas[2]) ok('running at 1400px keeps the canvas where it was');
   else fail('toolbar wrap: ' + JSON.stringify(small.canvas));
   if (small.title === 'Forge' && small.held && small.register.join() === '12,ƒx k*4' && small.rng
-    && small.paramLive.value === 20 && small.paramLive.text.includes('ƒx 20')
-    && small.paramGone.value === 0 && small.paramGone.text.includes('ƒx 0'))
+    && small.paramLive.value === 20 && small.paramLive.text.includes('ƒx20')
+    && small.paramGone.value === 0 && small.paramGone.text.includes('ƒx0'))
     ok('properties readouts follow edits: title, held inputs, register value and formula, and parameter edits reach the canvas');
   else fail('stale readouts: ' + JSON.stringify(small));
   if (small.tour.join() === '3,4,smoke-field') ok('tour rate step advances as the rate is typed, not while it is empty');
@@ -5478,6 +5472,103 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   if (/Half of all runs reach it by step \d+/.test(goalUI.summary) && /up to [\d.]+% at step 150/.test(goalUI.curve))
     ok('batch: time to goal reports the median step over all runs and draws the reached-by-step curve');
   else fail('batch time to goal: ' + JSON.stringify(goalUI));
+
+  // The canvas shows what the engine holds, in every state it can be looked at.
+  const truth = await page.evaluate(async () => {
+    const app = window.app, r = app.renderer, d = app.diagram, out = {};
+    const fresh = () => { app._clearAll(); app._closeFeature(); r.balls.clear(); };
+    const add = (type, x, y, o = {}) => d.addNode(Object.assign(new MNode(type, x, y), o));
+    const link = (a, b, o = {}) => d.addConnection(Object.assign(new MConnection(a.id, b.id), o));
+    const part = (n, sel) => r._nodeEls.get(n.id).querySelector(sel);
+    const level = n => 1 - parseFloat(part(n, '.lvl-body').getAttribute('transform').split(',')[1]) / 54;
+    const sig = c => r._connEls.get(c.id).classList.contains('flowing');
+
+    // A pool at exactly its capacity used to draw as empty.
+    fresh();
+    const full = add(NodeType.POOL, 200, 200, { capacity: 20 }); full.setCount(20); r.render();
+    out.full = level(full) === 1 && part(full, '.n-caption').textContent === 'full';
+
+    // A step that moves nothing still changes a register.
+    fresh();
+    const reg = add(NodeType.REGISTER, 200, 200, { formula: 'step * 2' }); r.render();
+    document.getElementById('btn-step').click(); document.getElementById('btn-step').click();
+    out.quietStep = part(reg, '.n-count').textContent === '4';
+
+    // Replay moves numbers, levels and wires together; a jump shows its last step.
+    fresh();
+    const s = add(NodeType.SOURCE, 200, 200), p = add(NodeType.POOL, 460, 200, { capacity: 100 }), q = add(NodeType.DRAIN, 720, 200);
+    const a = link(s, p, { rate: 5 }), b = link(p, q, { rate: 3, interval: 4 });
+    r.render(); app._jumpSteps(5);   // the interval sends on steps 1 and 5
+    out.jump = part(p, '.n-caption').textContent === '+2' && sig(a) && sig(b);
+    app._scrubTo(1);
+    out.replay = part(p, '.n-count').textContent === '5' && Math.abs(level(p) - 0.05) < 0.01 && sig(a) && !sig(b);
+    app._exitScrub();
+    out.live = part(p, '.n-count').textContent === '22' && Math.abs(level(p) - 0.22) < 0.01;
+
+    // What travels on a wire follows it when a node moves, and goes with the wire.
+    const off = () => Math.max(...r.balls._balls.map(x => { const w = r.connPolyline(x.connId).at(-1), z = x.pts.at(-1); return Math.hypot(w.x - z.x, w.y - z.y); }));
+    r.balls.clear(); app.engine.doStep();
+    const travelling = r.balls._balls.length;
+    p.x += 80; p.y += 120; r.renderItems([p.id]);
+    out.follows = travelling > 1 && off() < 0.01;
+    d.removeConnection(a.id); r.render();
+    out.wireGone = !r.balls._balls.some(x => x.connId === a.id);
+
+    // Every wire starts on its own node's outline.
+    out.gap = 0;
+    for (const t of app._templates) {
+      app._installTemplate(t);
+      for (const c of d.connections.values()) {
+        const n = d.nodes.get(c.sourceId), z = r.connPolyline(c.id)[0], dx = z.x - n.x, dy = z.y - n.y, D = Math.hypot(dx, dy);
+        out.gap = Math.max(out.gap, Math.abs(D - nodeEdgeDist(n.type, dx / D, dy / D)));
+      }
+    }
+
+    // A partner pays a trader back against the arrow.
+    fresh();
+    const A = add(NodeType.POOL, 200, 200), T = add(NodeType.TRADER, 400, 200), B = add(NodeType.POOL, 600, 200);
+    link(A, T); const back = link(T, B); r.render();
+    out.trader = r.flowPolyline(back.id)[0].x > r.flowPolyline(back.id).at(-1).x;
+
+    // A chart keeps negative values inside its box.
+    fresh();
+    const debt = add(NodeType.REGISTER, 200, 200, { formula: '0 - step * 9' });
+    const chart = d.addChart(new MChart(300, 300, 300, 160)); chart.nodeIds = [debt.id]; r.render();
+    for (let i = 0; i < 6; i++) app.engine.doStep();
+    const ys = r._chartEls.get(chart.id).querySelector('polyline').getAttribute('points').split(' ').map(q => +q.split(',')[1]);
+    out.negative = Math.min(...ys) >= 300 && Math.max(...ys) <= 460 && Math.max(...ys) - Math.min(...ys) > 40;
+
+    // An exported picture does not depend on the moment, nor on CSS variables.
+    fresh(); app._demoFactory(); for (let i = 0; i < 12; i++) app.engine.doStep();
+    const file = () => new XMLSerializer().serializeToString(app._buildExportSVG().svg);
+    const lit = file(); r.clearStep(); r.render();
+    out.exported = lit === file() && !lit.includes('var(');
+    fresh(); app._resetHistory();
+    return out;
+  });
+  if (truth.gap < 0.01 && Object.entries(truth).every(([k, v]) => k === 'gap' || v === true))
+    ok('canvas truth: full pools, quiet steps, replay, jumps, moved nodes, trades, negative charts and exports');
+  else fail('canvas truth: ' + JSON.stringify(truth));
+
+  // Recoloring a resource type brings its resource along, and never onto a color
+  // another resource uses. Dots are on until turned off, and the choice sticks.
+  const recolor = await page.evaluate(() => {
+    const app = window.app, d = app.diagram; app._clearAll();
+    d.resourceTypes = [{ name: 'Food', color: '#7cb342', icon: 'leaf' }, { name: 'Gold', color: '#fdd835' }];
+    const s = d.addNode(new MNode(NodeType.SOURCE, 200, 200)), p = d.addNode(new MNode(NodeType.POOL, 460, 200)); s.resourceColor = '#7cb342';
+    d.addConnection(new MConnection(s.id, p.id)); app.renderer.render(); app.engine.doStep();
+    app._toggleFeature('resources');
+    const set = v => { const e = document.querySelector('#props-content input[type=color]'); e.value = v; for (const t of ['input', 'change']) e.dispatchEvent(new Event(t, { bubbles: true })); return e.value; };
+    const refused = set('#fdd835') === '#7cb342' && s.resourceColor === '#7cb342';
+    set('#e91e63');
+    const moved = s.resourceColor === '#e91e63' && Object.keys(p.colorMap).join() === '#e91e63' && d.resourceTypeName('#e91e63') === 'Food';
+    const btn = document.getElementById('btn-dots'), on = app._flowDots && btn.getAttribute('aria-checked') === 'true';
+    btn.click(); const off = !app._flowDots && localStorage.getItem('sim_flow_dots') === '0'; btn.click();
+    app._closeFeature(); app._clearAll(); app._resetHistory();
+    return { refused, moved, on, off };
+  });
+  if (Object.values(recolor).every(Boolean)) ok('resource types: a new color moves the resource with it, a taken one is refused; flow dots toggle and persist');
+  else fail('recolor: ' + JSON.stringify(recolor));
 
   if (errors.length) {
     console.log(`\n  \x1b[31mConsole/page errors:\x1b[0m`);

@@ -192,12 +192,26 @@ for whole-diagram swaps).
   hardcoded hex. Every numeric value renders in `--mono`. Text on a lime fill is
   always `--accent-ink` (dark), never white — that pairing is what passes WCAG AA.
   Fonts are vendored in `vendor/fonts/` (no Google Fonts requests at runtime).
+- **Type, space, radius and control sizes** follow the one scale noted above `:root`.
+  Anything that takes the accent uses `var(--accent)` or `--accent-tint` (SVG
+  attributes accept them too); a 2D canvas asks `accentColor()` in `charts.js`. A
+  hardcoded lime breaks the other color schemes.
+- **Node shapes come from one table** (`NODE_PTS` / `NODE_D` in `renderer.js`). The
+  silhouette, where wires attach, hit testing, selection and label clearance all
+  read it, and all types cover about the same area. The palette, panel and welcome
+  symbols in `index.html` are copies of it: change both.
+- **On the canvas, outline = node type, color inside or on a wire = resource.** Values
+  and levels are always exact and never eased; only light may linger (`FX`). Drive
+  activity from units moved (`transfers`), not from the engine's `fired` list.
+- **A resource's color is its identity.** Never change a type's color directly: go
+  through `App._recolorType`, which moves its units, filters, recipes, ledger,
+  checkpoints and branches with it.
 - **Shared App helpers:** `_faIcon(name)` (Font Awesome `<i aria-hidden>`),
   `_toast(msg)`, and `_confirmGuard(message, title)` (Promise-based styled confirm —
   use instead of `confirm()`).
 - **localStorage keys:** `sim_library`, `sim_components`, `sim_autosave`,
   `sim_palette_sections`, `sim_seen_welcome`, `sim_seen_tour`, `sim_seen_mc_hint`,
-  `sim_seen_tl_compare`.
+  `sim_seen_tl_compare`, `sim_flow_dots`.
 - **User-facing copy: no em dashes (`—`), ever.** Every string a user reads on screen
   (labels, tooltips, hints, toasts, placeholders, knowledge-base and demo text in
   `index.html`, `js/kb.js`, `js/app*.js`, `renderer`/`editor`/`charts`) must be written

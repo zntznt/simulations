@@ -5,7 +5,7 @@ const COLOR_SCHEMES = {
   forest:  { label: 'Forest',          accent: '#66bb6a', accent2: '#ffca28' },
   sunset:  { label: 'Sunset',          accent: '#ff7043', accent2: '#ab47bc' },
   candy:   { label: 'Candy',           accent: '#ec407a', accent2: '#26c6da' },
-  royal:   { label: 'Royal',           accent: '#7e57c2', accent2: '#ffd54f' },
+  royal:   { label: 'Royal',           accent: '#9f7fe0', accent2: '#ffd54f' },
   mono:    { label: 'Monochrome',      accent: '#90a4ae', accent2: '#cfd8dc' },
 };
 
@@ -62,6 +62,7 @@ class App {
     this._scrubPlayTimer = null;
 
     this._activeFeature = null; // which diagram-rail feature occupies the props panel
+    try { this._flowDots = localStorage.getItem('sim_flow_dots') !== '0'; } catch { this._flowDots = true; }
     this._flowReadout = true;   // transient "+N" flow badges on connections during a run
     this._runTarget = null;     // step a "run N steps" run pauses at
     this._tour = null;          // { idx, base } while the interactive tour is running
@@ -82,6 +83,7 @@ class App {
     this._branches = [];     // { id, name, history, visible }
     this._cpSeq = 0;
     this._branchSeq = 0;
+    this.renderer.onChartHover = (step) => this.timeline.setMirror(step);
     this.timeline.getBranches = () => this._branches;
     // Spike attribution: clicking a point on the timeline explains the change
     // at that step (breakdown popover + canvas spotlight, app-analysis.js).
@@ -98,41 +100,19 @@ class App {
     this.engine.onStep = (step, fired, transfers) => {
       document.getElementById('step-counter').textContent = `Step ${step}`;
 
-      // Animate balls for each transfer
-      const ballDur = Math.max(150, Math.min(1200, 700 / this.engine.speed));
-      for (const { connId, color, amount } of transfers) {
-        const pts = this.renderer.connPolyline(connId);
-        if (pts) this.renderer.balls.spawn(pts, amount, color, ballDur, this.diagram.resourceTypeIcon(color));
-      }
-
-      // Live flow readout: a transient "+N" badge per connection showing the
-      // actual amount that moved this step (the static label only shows the
-      // configured rate). Amounts are summed across colours; the badge takes the
-      // colour of the largest contributor.
-      if (this._flowReadout) {
-        const agg = new Map(); // connId -> { amount, color, top }
+      // Send one packet per transfer down its wire. When steps come faster than
+      // a packet can travel, the wire's own width and glow carry the amount.
+      const stepMs = this.engine.running ? 1000 / this.engine.speed : 500;
+      const share = this._flowDots ? Math.max(1, Math.floor(BallSystem.MAX_LIVE / Math.max(1, transfers.length))) : 0;
+      if (share || stepMs >= FX.STEADY_MS) {
+        const dur = Math.max(share ? 90 : 180, Math.min(900, stepMs * 0.7));
         for (const { connId, color, amount } of transfers) {
-          if (!(amount > 0)) continue;
-          const e = agg.get(connId) || { amount: 0, color, top: 0 };
-          e.amount += amount;
-          if (amount > e.top) { e.top = amount; e.color = color; }
-          agg.set(connId, e);
-        }
-        const flowDur = Math.max(450, Math.min(1400, 900 / this.engine.speed));
-        for (const [connId, e] of agg) {
-          const pts = this.renderer.connPolyline(connId);
-          if (pts) this.renderer.flowFx.flash(pts, this._fmtFlow(e.amount), e.color, flowDur);
+          const pts = this.renderer.flowPolyline(connId);
+          if (pts) this.renderer.balls.spawn(pts, amount, color, dur, this.diagram.resourceTypeIcon(color), share, connId);
         }
       }
 
-      // Dash-march the connections that actually carried resources this step.
-      this.renderer.setFlowing(transfers.filter(t => t.amount > 0).map(t => t.connId));
-
-      if (fired.length) this.renderer.setFiring(fired);
-      // ponytail: a tick with no fires and no transfers changes no node value, so
-      // render() would only re-walk the DOM to repaint identical numbers. Skip it.
-      // Keep rendering when charts exist — their x-axis still extends at rest.
-      else if (transfers.length || this.diagram.charts.size) this.renderer.render();
+      this.renderer.strike(step, transfers, stepMs);
 
       this._updateSparklines();
       if (this._timelineVisible) this.timeline.update();
@@ -712,7 +692,6 @@ class App {
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
         this.renderer.balls.clear();
-        this.renderer.flowFx.clear();
       } else {
         this.renderer.render();
       }
@@ -840,7 +819,6 @@ class App {
     this._syncRunButton();
     document.getElementById('sim-status').textContent = '';
     this.renderer.balls.clear();
-    this.renderer.flowFx.clear();
     this._clearSparklines();
     this.editor._select(null, null);
     this.renderer.render();
@@ -917,7 +895,7 @@ class App {
     i = Math.max(0, Math.min(hist.length - 1, i));
     this._scrubIndex = i;
     const entry = hist[i];
-    this.renderer.setScrub(entry.snap);
+    this.renderer.setScrub(entry.snap, i);
     if (this._timelineVisible) this.timeline.setScrub(entry.step);
     document.getElementById('step-counter').textContent = `Step ${entry.step} (replay)`;
     this._refreshResourceCount();
@@ -940,11 +918,17 @@ class App {
     this._leaveReplayForRun();
     if (this.engine.running) { this.engine.stop(); this._runTarget = null; }
     const onStep = this.engine.onStep;
+    // Only the last step is shown, so only that one is watched.
+    let last = null;
     this.engine.onStep = null;
     const t0 = performance.now(), target = this.engine.step + n;
     let timedOut = false;
     try {
       while (this.engine.step < target && !this.engine.ended) {
+        if (this.engine.step === target - 1) {
+          this.renderer.primeStep();
+          this.engine.onStep = (step, fired, transfers) => { last = { step, transfers }; };
+        }
         this.engine.doStep();
         if (performance.now() - t0 > 3000) { timedOut = this.engine.step < target; break; }
       }
@@ -953,8 +937,8 @@ class App {
     }
     document.getElementById('step-counter').textContent = `Step ${this.engine.step}`;
     this.renderer.balls.clear();
-    this.renderer.flowFx.clear();
-    this.renderer.render();
+    if (last) this.renderer.strike(last.step, last.transfers, 1000);
+    else { this.renderer.clearStep(); this.renderer.render(); }
     this._updateSparklines();
     if (this._timelineVisible) this.timeline.update();
     this._refreshResourceCount();
@@ -1060,7 +1044,6 @@ class App {
     this._syncRunButton();
     document.getElementById('sim-status').textContent = '';
     this.renderer.balls.clear();
-    this.renderer.flowFx.clear();
     this._clearSparklines();
     this.timeline.clearSelection();
     this.editor._select(null, null);
@@ -1141,7 +1124,6 @@ class App {
     this._applyMeta();
     this.engine.reset();
     this.renderer.balls.clear();
-    this.renderer.flowFx.clear();
     this._clearSparklines();
     this.editor._select(null, null);
     this.renderer.render();
@@ -1181,7 +1163,6 @@ class App {
       this._applyMeta();
       this.engine.reset();
       this.renderer.balls.clear();
-      this.renderer.flowFx.clear();
       this._clearSparklines();
       this.editor._select(null, null);
       this.renderer.render();
@@ -1392,7 +1373,6 @@ class App {
     this._applyMeta();
     this.engine.reset();
     this.renderer.balls.clear();
-    this.renderer.flowFx.clear();
     this._clearSparklines();
     this.editor._select(null, null);
     this.renderer.render();
@@ -1786,7 +1766,6 @@ _scrollRails() {
       this._syncRunButton();
       document.getElementById('sim-status').textContent = '';
       this.renderer.balls.clear();
-      this.renderer.flowFx.clear();
       this._clearSparklines();
       // Clearing destroys the selected node's sparkline canvas, and nothing
       // else rebuilds it, so without this the properties panel lost its chart
@@ -1836,6 +1815,11 @@ _scrollRails() {
       btn.addEventListener('click', () => this._activateTool(btn.dataset.tool));
     });
 
+    document.getElementById('doc-name').addEventListener('click', () => {
+      this.editor._select(null, null);
+      if (this._activeFeature) this._toggleFeature(this._activeFeature);
+      document.querySelector('#props-content .wide-input')?.focus();
+    });
     document.getElementById('btn-new').addEventListener('click', async () => {
       if (!await this._confirmGuard('Start a new diagram? Your current diagram will be replaced (Ctrl+Z to undo).', 'New diagram')) return;
       const prev = this._snapshot();
@@ -1870,7 +1854,18 @@ _scrollRails() {
       this._flowReadout = !this._flowReadout;
       flowBtn.classList.toggle('active', this._flowReadout);
       flowBtn.setAttribute('aria-checked', String(this._flowReadout));
-      if (!this._flowReadout) this.renderer.flowFx.clear();
+      this.renderer.flowReadout = this._flowReadout;
+      this.renderer.render();
+    });
+
+    const dotsBtn = document.getElementById('btn-dots');
+    const syncDots = () => { dotsBtn.classList.toggle('active', this._flowDots); dotsBtn.setAttribute('aria-checked', String(this._flowDots)); };
+    syncDots();
+    dotsBtn.addEventListener('click', () => {
+      this._flowDots = !this._flowDots;
+      try { localStorage.setItem('sim_flow_dots', this._flowDots ? '1' : '0'); } catch { /* blocked storage: lasts this visit */ }
+      this.renderer.balls.clear();
+      syncDots();
     });
 
     const mapBtn = document.getElementById('btn-minimap');
@@ -1940,7 +1935,6 @@ _scrollRails() {
             this._applyMeta();
             this.engine.reset();
             this.renderer.balls.clear();
-            this.renderer.flowFx.clear();
             this._clearSparklines();
             this.editor._select(null, null);
             this.renderer.render();

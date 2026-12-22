@@ -3647,6 +3647,31 @@ test('resource types are copied, not aliased, on load', () => {
   eq(d.resourceTypes[0].name, 'Gold', 'source diagram unaffected by mutating the loaded copy');
 });
 
+test('recoloring a resource moves everything of that color and changes no result', () => {
+  const build = () => {
+    const { d, e } = setup();
+    d.resourceTypes = [{ name: 'Ore', color: '#90A4AE' }, { name: 'Coal', color: '#455a64' }];
+    const s = node(d, NodeType.SOURCE, { resourceColor: '#90a4ae' }), delay = node(d, NodeType.DELAY), pool = node(d, NodeType.POOL);
+    const conv = node(d, NodeType.CONVERTER, { outputColor: '#ffd700', inputRecipe: [{ color: '#90a4ae', amount: 2 }] }), out = node(d, NodeType.POOL);
+    pool.setCount(5, '#90a4ae'); pool.addResources(3, '#455a64');
+    d.addConnection(new MConnection(s.id, delay.id)); d.addConnection(new MConnection(delay.id, pool.id));
+    const f = d.addConnection(new MConnection(pool.id, conv.id)); f.colorFilter = '#90a4ae'; f.rate = 2;
+    d.addConnection(new MConnection(conv.id, out.id));
+    return { d, e, f, pool, delay, conv, s, out };
+  };
+  const plain = build(), re = build();
+  for (let i = 0; i < 6; i++) { plain.e.doStep(); re.e.doStep(); }
+  assert(re.d.usesColor('#90a4ae') && !re.d.usesColor('#e91e63'), 'knows which colors are taken');
+  re.d.recolorResource('#90A4AE', '#e91e63');
+  assert(![re.s, re.pool, re.delay, re.conv].some(n => JSON.stringify([n.resourceColor, n.colorMap, n._initialColorMap, n._queue, n.inputRecipe]).toLowerCase().includes('#90a4ae')), 'no node keeps the old color');
+  eq(re.f.colorFilter, '#e91e63', 'filter follows');
+  eq(Object.keys(re.pool.colorMap).join(), Object.keys(plain.pool.colorMap).join().replace('#90a4ae', '#e91e63'), 'other colors and their order untouched');
+  for (let i = 0; i < 12; i++) { plain.e.doStep(); re.e.doStep(); }
+  for (const k of ['pool', 'delay', 'conv', 'out']) eq(re[k].resources, plain[k].resources, `${k} runs on exactly as before`);
+  re.e.reset();
+  eq(re.pool.colorMap['#e91e63'], 5, 'Reset returns to the starting amount in the new color');
+});
+
 test('default diagram omits resourceTypes from JSON', () => {
   const { d } = setup();
   node(d, NodeType.POOL);

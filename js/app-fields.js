@@ -390,6 +390,8 @@ class AppFields {
       ts.addEventListener('change', () => {
         if (ts.value) { picker.value = ts.value; onChange(ts.value); }
       });
+      // Picking a raw color leaves the type (or lands on one); the list says so.
+      picker.addEventListener('input', () => { ts.value = [...ts.options].find(o => o.value.toLowerCase() === picker.value)?.value ?? ''; });
       trow.appendChild(tl); trow.appendChild(ts);
       panel.appendChild(trow);
     }

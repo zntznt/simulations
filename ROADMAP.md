@@ -477,6 +477,23 @@ problems across the 11 templates, and the smallest fit zoom was 0.34.
       granaries feed food as wired, and the notes for Food Web and Civilization
       describe what actually happens.
 
+## ✅ Visual redesign: canvas, shell and live feedback
+
+- [x] **Nine silhouettes, one visual weight.** Pools, delays, queues and traders were
+      the same circle and a source had 44% of a pool's area. Shape and outline now
+      say the type, color inside says the resource.
+- [x] **Wires carry the reading.** Color is the resource, thickness the amount, and
+      the exact figure stands beside the wire. Each wire starts on its node.
+      Flow as dots (view menu) switches between dots and one pulse per wire.
+- [x] **What is drawn is what the engine holds**: full pools, steps with no transfer,
+      replay, jumps, moved nodes, trades and negative charts.
+- [x] **Label placement** finds the nearest free spot on either side of a wire, so
+      templates no longer pin label positions by hand.
+- [x] **Recoloring a resource type** moves its resource with it.
+- [ ] Replay colors a wire by its latest resource, since history keeps no color per
+      flow. "Blocked" and "idle" look the same: the engine does not record why a wire
+      sent nothing.
+
 ## ✅ Sensitivity analysis
 
 - [x] **Parameter sensitivity heatmap.** From the Monte Carlo modal, "Run

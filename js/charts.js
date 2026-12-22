@@ -1,3 +1,10 @@
+// The accent as a color a 2D canvas understands (it cannot read CSS variables),
+// optionally translucent.
+function accentColor(alpha = 1) {
+  const hex = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#b6e94d';
+  return alpha >= 1 ? hex : hex + Math.round(alpha * 255).toString(16).padStart(2, '0');
+}
+
 // Minimal sparkline chart for node history
 class Sparkline {
   constructor(container, nodeId, engine) {
@@ -26,8 +33,13 @@ class Sparkline {
     if (!drawable) return;
     const values = history.map(h => h.snap[this.nodeId] ?? 0);
     const ctx = this.canvas.getContext('2d');
-    const w = this.canvas.width, h = this.canvas.height;
+    // Drawn at the size it is shown, on the screen's own pixels: the old fixed
+    // bitmap was stretched to fit and came out soft.
+    const w = this.canvas.clientWidth || 240, h = 64, dpr = window.devicePixelRatio || 1, top = 18;
+    if (this.canvas.width !== Math.round(w * dpr)) { this.canvas.width = Math.round(w * dpr); this.canvas.height = Math.round(h * dpr); }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
+    const accent = accentColor();
 
     // The scale has to span zero. Mapping v/max put anything below zero at
     // y > h, off the bottom of the canvas: a register holding a net or deficit,
@@ -42,23 +54,20 @@ class Sparkline {
     const max = Math.max(rawMax, 0);
     const min = Math.min(rawMin, 0);
     const range = (max - min) || 1;
-    const yOf = (v) => h - ((v - min) / range) * (h - 4) - 2;
-
-    ctx.fillStyle = '#0d0e11';
-    ctx.fillRect(0, 0, w, h);
+    const yOf = (v) => h - 3 - ((v - min) / range) * (h - top - 6);
 
     // Reference line: the zero crossing once the series goes negative, where it
     // actually means something, otherwise the midpoint as before.
-    const yRef = rawMin < 0 ? yOf(0) : h / 2;
+    const yRef = yOf(0);
     ctx.strokeStyle = '#22252e';
     ctx.lineWidth = 1;
     ctx.beginPath(); ctx.moveTo(0, yRef); ctx.lineTo(w, yRef); ctx.stroke();
 
-    const step = w / (values.length - 1);
+    const step = (w - 4) / (values.length - 1);
 
     ctx.beginPath();
-    ctx.strokeStyle = '#b6e94d';
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.75; ctx.lineJoin = 'round';
     values.forEach((v, i) => {
       const x = i * step;
       const y = yOf(v);
@@ -72,18 +81,18 @@ class Sparkline {
     ctx.lineTo((values.length - 1) * step, yBase);
     ctx.lineTo(0, yBase);
     ctx.closePath();
-    ctx.fillStyle = 'rgba(182,233,77,0.10)';
-    ctx.fill();
+    ctx.globalAlpha = 0.1; ctx.fillStyle = accent;
+    ctx.fill(); ctx.globalAlpha = 1;
+    ctx.beginPath(); ctx.arc((values.length - 1) * step, yOf(values[values.length - 1]), 2.5, 0, 7); ctx.fill();
 
     // Labels use the real extremes, not the zero-extended ones: an all-negative
     // series reading "max: 0" would be as wrong as the old "max: 1".
     const fmt = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(2));
-    ctx.fillStyle = '#b6e94d';
-    ctx.font = "11px 'JetBrains Mono', monospace";
-    const last = values[values.length - 1];
-    ctx.fillText(`${fmt(last)}`, w - 30, 12);
+    // The current value is already the big number above, so only the range is
+    // printed, on its own line clear of the trace.
+    ctx.font = "10.5px 'JetBrains Mono', monospace";
     ctx.fillStyle = '#8a90a0';
-    ctx.fillText(rawMin < 0 ? `${fmt(rawMin)} to ${fmt(rawMax)}` : `max: ${fmt(rawMax)}`, 4, 12);
+    ctx.fillText(rawMin < 0 ? `${fmt(rawMin)} to ${fmt(rawMax)}` : `peak ${fmt(rawMax)}`, 0, 9);
   }
 
   destroy() { this.canvas.remove(); }
@@ -295,6 +304,13 @@ class TimelineChart {
     if ((step ?? null) === (this._scrubStep ?? null)) return;
     this._scrubStep = step;
     this.update();
+  }
+
+  // A step hovered on an on-canvas chart, mirrored here (null clears it).
+  setMirror(step) {
+    if (step === this._mirror) return;
+    this._mirror = step;
+    if (this.canvas.clientWidth) this.update();
   }
 
   setScale(mode) {
@@ -609,14 +625,18 @@ class TimelineChart {
     // Live series on top
     if (hist.length >= 2) for (const node of nodes) drawSeries(hist, node, 1.5);
 
+    if (this._mirror != null) {
+      const px = xAt(Math.min(maxStep, this._mirror));
+      ctx.strokeStyle = 'rgba(255,255,255,0.28)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(px, padT); ctx.lineTo(px, padT + plotH); ctx.stroke();
+    }
+
     // Scrub playhead: a solid accent line marking the step being previewed.
     if (this._scrubStep != null) {
       const px = xAt(Math.max(0, Math.min(maxStep, this._scrubStep)));
-      ctx.strokeStyle = '#b6e94d'; ctx.lineWidth = 1.5;
-      ctx.setLineDash([3, 3]);
+      ctx.strokeStyle = accentColor(); ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.moveTo(px, padT); ctx.lineTo(px, padT + plotH); ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.fillStyle = '#b6e94d';
+      ctx.fillStyle = accentColor();
       ctx.beginPath();
       ctx.moveTo(px - 4, padT); ctx.lineTo(px + 4, padT); ctx.lineTo(px, padT + 5);
       ctx.closePath(); ctx.fill();
@@ -626,9 +646,9 @@ class TimelineChart {
     if (this._drag && this._drag.moved) {
       const l = Math.max(padL, Math.min(padL + plotW, Math.min(this._drag.x0, this._drag.x1)));
       const r = Math.max(padL, Math.min(padL + plotW, Math.max(this._drag.x0, this._drag.x1)));
-      ctx.fillStyle = 'rgba(182,233,77,0.10)';
+      ctx.fillStyle = accentColor(0.10);
       ctx.fillRect(l, padT, r - l, plotH);
-      ctx.strokeStyle = 'rgba(182,233,77,0.6)'; ctx.lineWidth = 1;
+      ctx.strokeStyle = accentColor(0.6); ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(l, padT); ctx.lineTo(l, padT + plotH);
       ctx.moveTo(r, padT); ctx.lineTo(r, padT + plotH);
@@ -646,15 +666,15 @@ class TimelineChart {
         ctx.fillStyle = 'rgba(8,10,15,0.55)';
         ctx.fillRect(padL, padT, l - padL, plotH);
         ctx.fillRect(r, padT, padL + plotW - r, plotH);
-        ctx.fillStyle = 'rgba(182,233,77,0.08)';
+        ctx.fillStyle = accentColor(0.08);
         ctx.fillRect(l, padT, r - l, plotH);
-        ctx.strokeStyle = '#b6e94d'; ctx.lineWidth = 1.5;
+        ctx.strokeStyle = accentColor(); ctx.lineWidth = 1.5;
         ctx.beginPath();
         ctx.moveTo(xa, padT); ctx.lineTo(xa, padT + plotH);
         ctx.moveTo(xb, padT); ctx.lineTo(xb, padT + plotH);
         ctx.stroke();
         ctx.font = "10px 'JetBrains Mono', monospace"; ctx.textBaseline = 'top'; ctx.textAlign = 'center';
-        ctx.fillStyle = '#b6e94d';
+        ctx.fillStyle = accentColor();
         ctx.fillText('A·' + snapA.step, Math.max(padL + 12, Math.min(padL + plotW - 12, xa)), padT + 1);
         ctx.fillText('B·' + snapB.step, Math.max(padL + 12, Math.min(padL + plotW - 12, xb)), padT + 1);
         this._drawComparePanel(ctx, w, h, padL, padT, plotW, plotH, l, r, snapA, snapB, nodes);

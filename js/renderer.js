@@ -30,25 +30,132 @@ function resourceIconSvg(icon, color, size) {
   return svg;
 }
 
-const NODE_R = { pool: 32, source: 32, drain: 32, gate: 34, converter: 36, register: 32, delay: 32, queue: 32, trader: 32 };
+// ── Live feedback constants ────────────────────────────────────────────────
+// One loudness scale for the whole canvas, so a wire and a node hit by the same
+// amount look equally strong. Logarithmic over three
+// decades: 1 → 0.10, 12 → 0.37, 100 → 0.67, 1000 and up → 1.
+const FX = {
+  DECADES: 3,
+  GLOW: 600,         // ms, a wire settling from the strike to its held glow
+  HIT: 420,          // ms, a node's outline fading after units moved through it
+  TRAIL: 500,        // ms, the band between a pool's old and new level fading
+  WIRE_W: [1.75, 5.25],    // px, wire width at signal 0 and what full signal adds
+  STEADY_MS: 400,    // steps shorter than this (above 2.5 a second) hold a steady light, no pulses
+  FULL_HOLD: 800,    // ms, at speed the full light outlasts the step that filled it
+  MAX_HITS: 60,      // more wires than this at once hold a steady light: that many flickers are only noise
+};
+function signalOf(amount) { return amount > 0 ? Math.min(1, Math.log10(1 + amount) / FX.DECADES) : 0; }
+// Resource colors are the user's. The ones too close to the canvas to read as a
+// 2px line are moved away from it: dark ones up on a dark canvas, pale ones down
+// on a light one.
+let canvasIsLight = false;
+function luminance(hex) {
+  const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255).map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+function legible(hex) {
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) return hex;
+  for (let i = 0; i < 6 && (canvasIsLight ? luminance(hex) > 0.26 : luminance(hex) < 0.14); i++) hex = mixHex(hex, canvasIsLight ? '#000000' : '#ffffff', 0.2);
+  return hex;
+}
+// The same color, one notch further from the canvas: for small text and pulses.
+const lift = (hex, by = 0.2) => mixHex(hex, canvasIsLight ? '#000000' : '#ffffff', by);
+// '#rrggbb' a blended t of the way towards b.
+const _mixed = new Map();   // the same few blends are asked for on every element, every step
+function mixHex(a, b, t) {
+  const key = a + b + t, hit = _mixed.get(key);
+  if (hit) return hit;
+  if (_mixed.size > 4000) _mixed.clear();
+  const out = _mixHex(a, b, t);
+  _mixed.set(key, out);
+  return out;
+}
+function _mixHex(a, b, t) {
+  const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  if (!/^#[0-9a-f]{6}$/i.test(a) || !/^#[0-9a-f]{6}$/i.test(b)) return a;
+  const x = p(a), y = p(b);
+  return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join('');
+}
+const INK = { body: '#15181e', dim: '#8a90a0' };
+// Quiet inks per canvas: a silent wire, a state wire, a label.
+const ink = k => ({ silent: ['#5d6578', '#8f96a6'], state: ['#6f778c', '#79809a'], plain: ['#7b8399', '#6b7285'], label: ['#aab0bf', '#4a5162'], up: ['#8fe08f', '#2e7d32'], down: ['#ff9e9c', '#c62828'], dim: ['#8a90a0', '#5b6274'] })[k][canvasIsLight ? 1 : 0];
+// Node bodies are dark on any canvas, so what sits on one is only ever lifted.
+const onNode = hex => { for (let i = 0; i < 6 && /^#[0-9a-f]{6}$/i.test(hex) && luminance(hex) < 0.14; i++) hex = mixHex(hex, '#ffffff', 0.2); return hex; };
+const SEL = 'var(--accent)';
+const accentTint = pct => `color-mix(in srgb, var(--accent) ${pct}%, transparent)`;
+const uncolored = c => !c || c === '#ffa726' || c === '#9e9e9e';
+const MONO = "'JetBrains Mono', monospace";
+const _motionPref = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
+const reducedMotion = () => !!_motionPref && _motionPref.matches;
+// A child of a canvas element, looked up once: these elements never change shape.
+const part = (el, q) => (el._parts || (el._parts = {}))[q] || (el._parts[q] = el.querySelector(q));
+function fmtDelta(v) {
+  const a = Math.abs(v), n = a >= 100000 ? `${Math.round(a / 1000)}k` : String(+a.toFixed(a < 10 ? 2 : 0));
+  return n === '0' ? '' : (v > 0 ? '+' : '\u2212') + n;
+}
 
-function nodeBoundaryPoint(node, tx, ty) {
+const NODE_R = { pool: 32, source: 40, drain: 40, gate: 40, converter: 36, register: 32, delay: 33, queue: 32, trader: 33 };
+// Every type has its own silhouette, and all of them cover about the same area
+// (3,000 to 3,200 square units), so none reads as more important than another. Straight-edged ones are listed here once
+// and drawn, clipped against and lit from the same points.
+const NODE_PTS = {
+  source: [[0, -47], [41, 24], [-41, 24]],
+  drain: [[0, 47], [-41, -24], [41, -24]],
+  gate: [[0, -40], [40, 0], [0, 40], [-40, 0]],
+  trader: [[-18, -29], [18, -29], [34, 0], [18, 29], [-18, 29], [-34, 0]],
+};
+// Where each label sits, measured from its own silhouette rather than one fixed
+// line, so a flat register does not leave its name floating.
+const LABEL_Y = { pool: 51, source: 42, drain: 63, gate: 57, converter: 42, register: 39, delay: 52, queue: 40, trader: 48 };
+// Half width, height above and height below the center, for keeping labels clear.
+const NODE_BOX = { pool: [32, 32, 32], source: [41, 47, 24], drain: [41, 24, 47], gate: [40, 40, 40], converter: [38, 24, 24], register: [41, 20, 20], delay: [35, 35, 35], queue: [43, 21, 21], trader: [34, 29, 29] };
+const WIRE_GAP = 4;   // an arrow stops this far short of the outline; a wire starts on it
+
+// A closed polygon with its corners rounded to r.
+function roundPoly(pts, r) {
+  return pts.map((p, i) => {
+    const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+    const to = q => { const l = Math.hypot(q[0] - p[0], q[1] - p[1]); return [p[0] + (q[0] - p[0]) * r / l, p[1] + (q[1] - p[1]) * r / l].map(v => v.toFixed(1)); };
+    return `${i ? 'L' : 'M'}${to(a)} Q${p} ${to(b)}`;
+  }).join(' ') + ' Z';
+}
+const LOBE_L = 'M0,-19.5 A24,24 0 1 0 0,19.5', LOBE_R = 'M0,-19.5 A24,24 0 1 1 0,19.5';
+const circleD = r => `M${-r},0 A${r},${r} 0 1 1 ${r},0 A${r},${r} 0 1 1 ${-r},0 Z`;
+const boxD = (w, h, r) => `M${-w + r},${-h} H${w - r} A${r},${r} 0 0 1 ${w},${-h + r} V${h - r} A${r},${r} 0 0 1 ${w - r},${h} H${-w + r} A${r},${r} 0 0 1 ${-w},${h - r} V${-h + r} A${r},${r} 0 0 1 ${-w + r},${-h} Z`;
+const NODE_D = {
+  pool: circleD(32), delay: circleD(28), register: boxD(41, 20, 7), queue: boxD(43, 21, 21),
+  source: roundPoly(NODE_PTS.source, 11), drain: roundPoly(NODE_PTS.drain, 11),
+  gate: roundPoly(NODE_PTS.gate, 9), trader: roundPoly(NODE_PTS.trader, 7),
+  converter: LOBE_L + ' A24,24 0 1 0 0,-19.5 Z',
+};
+
+function nodeEdgeDist(type, nx, ny) {
+  const pts = NODE_PTS[type];
+  if (pts) {
+    for (let i = 0; i < pts.length; i++) {
+      const [ax, ay] = pts[i], [bx, by] = pts[(i + 1) % pts.length];
+      const ex = bx - ax, ey = by - ay, den = nx * ey - ny * ex;
+      if (Math.abs(den) < 1e-9) continue;
+      const t = (ax * ey - ay * ex) / den, u = (ax * ny - ay * nx) / den;
+      if (t > 0 && u >= -1e-6 && u <= 1 + 1e-6) return t;
+    }
+  }
+  if (type === NodeType.REGISTER) return Math.min(41 / (Math.abs(nx) || 1e-3), 20 / (Math.abs(ny) || 1e-3));
+  // Two circles side by side (converter), or a capsule (queue).
+  const lobe = type === NodeType.CONVERTER ? [14, 24] : type === NodeType.QUEUE ? [22, 21] : null;
+  if (lobe) {
+    const [c, r] = lobe, flat = r / (Math.abs(ny) || 1e-3);
+    if (type === NodeType.QUEUE && flat * Math.abs(nx) <= c) return flat;
+    return c * Math.abs(nx) + Math.sqrt(Math.max(0, r * r - c * c * ny * ny));
+  }
+  return type === NodeType.DELAY ? 28 : 32;
+}
+
+function nodeBoundaryPoint(node, tx, ty, gap = WIRE_GAP) {
   const dx = tx - node.x, dy = ty - node.y;
   const dist = Math.hypot(dx, dy) || 1;
-  const nx = dx / dist, ny = dy / dist;
-
-  if (node.type === NodeType.REGISTER) {
-    const hw = 42, hh = 30;
-    const t = Math.min(hw / (Math.abs(nx) || 0.001), hh / (Math.abs(ny) || 0.001));
-    return { x: node.x + nx * t, y: node.y + ny * t };
-  }
-  if (node.type === NodeType.GATE) {
-    const r = 36;
-    const t = r / ((Math.abs(nx) + Math.abs(ny)) || 1);
-    return { x: node.x + nx * t, y: node.y + ny * t };
-  }
-  const r = NODE_R[node.type] || 32;
-  return { x: node.x + nx * r, y: node.y + ny * r };
+  const nx = dx / dist, ny = dy / dist, t = nodeEdgeDist(node.type, nx, ny) + (gap && node.type === NodeType.DELAY ? gap + 5 : gap);   // clears the dial's ticks
+  return { x: node.x + nx * t, y: node.y + ny * t };
 }
 
 // Auto quadratic control-point: perpendicular nudge off the midpoint.
@@ -126,7 +233,7 @@ function orthoCenterPoints(conn, src, tgt) {
 function orthoClippedPoints(conn, src, tgt) {
   const O = orthoCenterPoints(conn, src, tgt);
   if (O.length < 2) return O;
-  O[0] = nodeBoundaryPoint(src, O[1].x, O[1].y);
+  O[0] = nodeBoundaryPoint(src, O[1].x, O[1].y, 0);
   O[O.length - 1] = nodeBoundaryPoint(tgt, O[O.length - 2].x, O[O.length - 2].y);
   return O;
 }
@@ -163,19 +270,24 @@ function orthoDragSegment(conn, base, segIndex, dx, dy) {
   conn.waypoints = wp;
 }
 
+// The four points of the small loop a node draws to itself: out on its upper
+// left, back in on its upper right, both on the outline.
+function selfLoopPts(node) {
+  const { x, y } = node, a = nodeBoundaryPoint(node, x - 0.56, y - 0.83, 0), e = nodeBoundaryPoint(node, x + 0.56, y - 0.83);
+  return [[a.x, a.y], [x - 52, a.y - 56], [x + 52, a.y - 56], [e.x, e.y]];
+}
+
 function connPathD(conn, src, tgt) {
   if (src.id === tgt.id) {
     // Self-loop: a small loop above the node (used by self state modifiers).
-    const r = NODE_R[src.type] || 32;
-    const x = src.x, y = src.y;
-    return `M ${x - r * 0.55},${y - r * 0.8} C ${x - r * 1.6},${y - r * 2.6} `
-         + `${x + r * 1.6},${y - r * 2.6} ${x + r * 0.55},${y - r * 0.8}`;
+    const [a, b, c, e] = selfLoopPts(src);
+    return `M ${a} C ${b} ${c} ${e}`;
   }
 
   const style = conn.pathStyle || 'curve';
 
   if (style === 'straight') {
-    const p1 = nodeBoundaryPoint(src, tgt.x, tgt.y);
+    const p1 = nodeBoundaryPoint(src, tgt.x, tgt.y, 0);
     const p2 = nodeBoundaryPoint(tgt, src.x, src.y);
     return `M ${p1.x},${p1.y} L ${p2.x},${p2.y}`;
   }
@@ -187,51 +299,10 @@ function connPathD(conn, src, tgt) {
   }
 
   // curve (default)
-  const p1 = nodeBoundaryPoint(src, tgt.x, tgt.y);
+  const p1 = nodeBoundaryPoint(src, tgt.x, tgt.y, 0);
   const p2 = nodeBoundaryPoint(tgt, src.x, src.y);
   const cp = connCP(conn, p1, p2);
   return `M ${p1.x},${p1.y} Q ${cp.x},${cp.y} ${p2.x},${p2.y}`;
-}
-
-function connLabelPos(conn, src, tgt) {
-  if (src.id === tgt.id) {
-    const r = NODE_R[src.type] || 32;
-    return { x: src.x, y: src.y - r * 2.2 };
-  }
-
-  const t = (conn.labelT != null) ? conn.labelT : 0.5;
-  const style = conn.pathStyle || 'curve';
-
-  if (style === 'straight') {
-    const p1 = nodeBoundaryPoint(src, tgt.x, tgt.y);
-    const p2 = nodeBoundaryPoint(tgt, src.x, src.y);
-    return { x: p1.x + t * (p2.x - p1.x), y: p1.y + t * (p2.y - p1.y) };
-  }
-
-  if (style === 'ortho') {
-    const O = orthoClippedPoints(conn, src, tgt);
-    if (O.length < 2) return { x: (src.x + tgt.x) / 2, y: (src.y + tgt.y) / 2 };
-    let totalLen = 0;
-    for (let i = 0; i < O.length - 1; i++)
-      totalLen += Math.hypot(O[i+1].x - O[i].x, O[i+1].y - O[i].y);
-    let target = t * totalLen, walked = 0;
-    for (let i = 0; i < O.length - 1; i++) {
-      const segLen = Math.hypot(O[i+1].x - O[i].x, O[i+1].y - O[i].y);
-      if (walked + segLen >= target || i === O.length - 2) {
-        const u = segLen > 0 ? (target - walked) / segLen : 0;
-        return { x: O[i].x + u * (O[i+1].x - O[i].x), y: O[i].y + u * (O[i+1].y - O[i].y) };
-      }
-      walked += segLen;
-    }
-    return { x: O[0].x, y: O[0].y };
-  }
-
-  // curve (quadratic bezier): evaluate at t
-  const p1 = nodeBoundaryPoint(src, tgt.x, tgt.y);
-  const p2 = nodeBoundaryPoint(tgt, src.x, src.y);
-  const cp = connCP(conn, p1, p2);
-  const mt = 1 - t;
-  return { x: mt*mt*p1.x + 2*mt*t*cp.x + t*t*p2.x, y: mt*mt*p1.y + 2*mt*t*cp.y + t*t*p2.y };
 }
 
 // The drawn path of a connection as a polyline: exact for straight and ortho
@@ -242,8 +313,7 @@ function connLabelPos(conn, src, tgt) {
 function connPolyline(conn, src, tgt) {
   const N = 24;
   if (src.id === tgt.id) {
-    const r = NODE_R[src.type] || 32, x = src.x, y = src.y;
-    const P = [[x - r * 0.55, y - r * 0.8], [x - r * 1.6, y - r * 2.6], [x + r * 1.6, y - r * 2.6], [x + r * 0.55, y - r * 0.8]];
+    const P = selfLoopPts(src);
     const pts = [];
     for (let i = 0; i <= N; i++) {
       const t = i / N, mt = 1 - t;
@@ -257,7 +327,7 @@ function connPolyline(conn, src, tgt) {
     const O = orthoClippedPoints(conn, src, tgt);
     return O.length < 2 ? [{ x: src.x, y: src.y }, { x: tgt.x, y: tgt.y }] : O;
   }
-  const p1 = nodeBoundaryPoint(src, tgt.x, tgt.y);
+  const p1 = nodeBoundaryPoint(src, tgt.x, tgt.y, 0);
   const p2 = nodeBoundaryPoint(tgt, src.x, src.y);
   if (style === 'straight') return [p1, p2];
   const cp = connCP(conn, p1, p2);
@@ -293,6 +363,20 @@ function polyPointAt(pts, dist) {
 
 // ── Ball animation system ─────────────────────────────────────────────────
 
+// A resource's own icon, moving on its own. A canvas-colored edge around the
+// icon's shape keeps it apart from the wire it rides, which has the same color.
+function travellingIcon(icon, color, size) {
+  const g = svgEl('g', { opacity: '0', 'pointer-events': 'none' });
+  const face = resourceIconEl(icon, color, size);
+  if (face.tagName === 'path') {
+    const edge = face.cloneNode();
+    for (const [k, v] of [['fill', 'var(--cv)'], ['stroke', 'var(--cv)'], ['stroke-width', 5 * 24 / size], ['stroke-linejoin', 'round']]) edge.setAttribute(k, v);
+    g.appendChild(edge);
+  }
+  g.appendChild(face);
+  return g;
+}
+
 class BallSystem {
   constructor(layer) {
     this.layer = layer;
@@ -304,11 +388,12 @@ class BallSystem {
   static get MAX_LIVE() { return 240; }
 
   // `pts` is the connection's polyline (Renderer.connPolyline).
-  spawn(pts, amount, color, durationMs, icon = null) {
+  // `dots` is how many dots this transfer may use; 0 draws one pulse instead.
+  spawn(pts, amount, color, durationMs, icon = null, dots = 0, connId = null) {
     if (!pts || pts.length < 2) return;
     // Respect the user's motion preference: transfers still happen, the
     // travelling-ball animation is simply skipped.
-    if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (reducedMotion()) return;
     // Nothing to animate for, and nothing that would ever clear it. Cleanup runs
     // from requestAnimationFrame, which a browser suspends in a hidden tab while
     // it keeps the setInterval that drives the steps running (throttled). So a
@@ -321,40 +406,63 @@ class BallSystem {
     // frame. A big model at the top of the speed slider used to hold 1,500 at
     // once and drag the page to about 17fps.
     if (this._balls.length >= BallSystem.MAX_LIVE) return;
-    const capped = Math.min(amount, 12, BallSystem.MAX_LIVE - this._balls.length);
-    const pathLen = polyLength(pts);
+    if (!(amount > 0)) return;
+    const pathLen = polyLength(pts) - 10;   // stops at the arrowhead
     if (pathLen < 1) return;
-
-    const now = performance.now();
-    const stagger = Math.min(durationMs * 0.07, 80);
 
     // Uncolored/default flows travel as warm amber dots (the design's #ffd27a);
     // explicitly typed resources keep their own color so the type still reads.
-    if (color === '#ffa726' || color === '#9e9e9e') color = '#ffd27a';
+    color = lift(legible(uncolored(color) ? '#ffb74d' : color), 0.45);
 
-    for (let i = 0; i < capped; i++) {
-      let el;
-      if (icon) {
-        // A typed resource with an icon travels as a small token: the icon on
-        // a dark disc ringed in its color, so it reads on any line.
-        el = svgEl('g', { opacity: '0', 'pointer-events': 'none' });
-        el.appendChild(svgEl('circle', { r: '7', fill: '#14151a', stroke: color, 'stroke-width': '1.2' }));
-        el.appendChild(resourceIconEl(icon, color, 10));
-      } else {
-        el = svgEl('circle', { r: '3.5', fill: color, opacity: '0', 'pointer-events': 'none' });
-        // Darker stroke so balls are visible against light backgrounds
-        el.setAttribute('stroke', this._darken(color));
-        el.setAttribute('stroke-width', '1');
-      }
-      this.layer.appendChild(el);
-      this._balls.push({ el, icon: !!icon, pts, pathLen, start: now + i * stagger, dur: durationMs });
+    const s = signalOf(amount), now = performance.now();
+    const add = (el, tail, tailLen, start) => {
+      if (tail) this.layer.append(tail);
+      this.layer.append(el);
+      this._balls.push({ el, tail, tailLen, icon: !!icon, pts, pathLen, start, dur: durationMs, connId });
+    };
+    if (dots) {
+      // One mark per unit, up to the wire's share of the ceiling, so a busy step
+      // spreads its dots over every wire instead of spending them on the first few.
+      const n = Math.max(1, Math.min(12, Math.round(amount), dots, Math.floor(pathLen / (icon ? 16 : 10)), BallSystem.MAX_LIVE - this._balls.length));
+      const stagger = durationMs * (icon ? 16 : 10) / pathLen;   // one mark's width apart
+      for (let i = 0; i < n; i++)
+        add(icon ? travellingIcon(icon, color, 13) : svgEl('circle', { r: '3.25', fill: color, stroke: 'var(--cv)', 'stroke-width': '1.5', opacity: '0', 'pointer-events': 'none' }), null, 0, now + i * stagger);
+    } else {
+      // One pulse per transfer. Its width and the length of its tail carry the
+      // amount, so 12 and 1000 no longer look the same and cost the same.
+      const tailLen = Math.min(pathLen * 0.6, 12 + 46 * s);
+      const tail = svgEl('polyline', {
+        points: pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '),
+        fill: 'none', stroke: color, 'stroke-width': String(FX.WIRE_W[0] + 0.75 + FX.WIRE_W[1] * s), 'stroke-linecap': 'round',
+        'stroke-linejoin': 'round', 'stroke-dasharray': `${tailLen} ${pathLen * 2}`,
+        'stroke-dashoffset': String(tailLen), opacity: '0', 'pointer-events': 'none',
+      });
+      add(icon ? travellingIcon(icon, color, 15 + 5 * s) : svgEl('g'), tail, tailLen, now);
     }
 
     if (!this._running) this._loop();
   }
 
+  // The wire moved under what is travelling on it (a node being dragged, a bend
+  // being reshaped): carry on from the same fraction of the new route. Without a
+  // route the wire is gone, and so is its traffic.
+  reroute(connId, pts) {
+    if (!this._balls.length) return;
+    const pathLen = pts ? polyLength(pts) - 10 : 0, gone = pathLen < 1;
+    this._balls = this._balls.filter(b => {
+      if (b.connId !== connId) return true;
+      if (gone) { b.el.remove(); b.tail?.remove(); return false; }
+      b.pts = pts; b.pathLen = pathLen;
+      if (b.tail) {
+        b.tail.setAttribute('points', pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' '));
+        b.tail.setAttribute('stroke-dasharray', `${b.tailLen} ${pathLen * 2}`);
+      }
+      return true;
+    });
+  }
+
   clear() {
-    for (const b of this._balls) b.el.remove();
+    for (const b of this._balls) { b.el.remove(); b.tail?.remove(); }
     this._balls = [];
   }
 
@@ -364,94 +472,20 @@ class BallSystem {
       this._balls = this._balls.filter(b => {
         const t = (now - b.start) / b.dur;
         if (t < 0) { return true; }  // not started yet
-        if (t >= 1) { b.el.remove(); return false; }
-        const pt = polyPointAt(b.pts, t * b.pathLen);
-        if (b.icon) b.el.setAttribute('transform', `translate(${pt.x},${pt.y})`);
-        else { b.el.setAttribute('cx', pt.x); b.el.setAttribute('cy', pt.y); }
-        b.el.setAttribute('opacity', String(0.9 - Math.pow(t - 0.5, 2) * 0.4));
+        if (t >= 1) { b.el.remove(); b.tail?.remove(); return false; }
+        // A pulse leaves hard and arrives soft; dots keep an even pace and spacing.
+        const at = (b.tail ? 1 - Math.pow(1 - t, 1.6) : t) * b.pathLen;
+        const pt = polyPointAt(b.pts, at);
+        const fade = String(t > 0.85 ? (1 - t) / 0.15 : 1);
+        if (b.tail) {
+          b.tail.setAttribute('stroke-dashoffset', String(b.tailLen - at));
+          b.tail.setAttribute('opacity', fade);
+        }
+        if (b.icon || !b.tail) b.el.setAttribute('transform', `translate(${pt.x},${pt.y})`);
+        b.el.setAttribute('opacity', fade);
         return true;
       });
       if (this._balls.length > 0) requestAnimationFrame(tick);
-      else this._running = false;
-    };
-    requestAnimationFrame(tick);
-  }
-
-  _darken(hex) {
-    try {
-      const n = parseInt(hex.replace('#', ''), 16);
-      const r = Math.max(0, (n >> 16) - 60);
-      const g = Math.max(0, ((n >> 8) & 0xff) - 60);
-      const b = Math.max(0, (n & 0xff) - 60);
-      return `rgb(${r},${g},${b})`;
-    } catch { return '#000'; }
-  }
-}
-
-// ── Live flow readout ──────────────────────────────────────────────────────
-// Transient "+N" badges that pulse on a connection's midpoint each step,
-// showing the actual amount that flowed (the static label only shows the
-// configured rate). Each badge fades in, drifts off the line, and fades out.
-class FlowFx {
-  constructor(layer) {
-    this.layer = layer;
-    this._items = [];
-    this._running = false;
-    this._reduce = typeof matchMedia === 'function'
-      && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  }
-
-  // `pts` is the connection's polyline (Renderer.connPolyline).
-  flash(pts, text, color, durationMs) {
-    if (!pts || pts.length < 2) return;
-    const pathLen = polyLength(pts);
-    if (pathLen < 1) return;
-
-    // Midpoint and an upward-ish normal, so the badge sits clear of the line
-    // and the static rate label that lives at the midpoint.
-    const p = polyPointAt(pts, pathLen * 0.5);
-    let nx = -p.dy, ny = p.dx;
-    if (ny > 0) { nx = -nx; ny = -ny; }  // prefer the upward normal
-
-    const g = svgEl('g', { 'pointer-events': 'none', opacity: '0' });
-    // Live readout pill: opaque lime-tint fill so it stays readable over lines.
-    const rect = svgEl('rect', { rx: '9', ry: '9', fill: '#242d18', stroke: color, 'stroke-width': '1' });
-    const t = svgEl('text', {
-      'text-anchor': 'middle', 'dominant-baseline': 'central',
-      'font-size': '11', 'font-family': "'JetBrains Mono', monospace", 'font-weight': '600', fill: color,
-    });
-    t.textContent = text;
-    g.appendChild(rect); g.appendChild(t);
-    this.layer.appendChild(g);
-    // Sized from the text, not getBBox (a forced layout per badge): an 11px
-    // monospace glyph is 0.6em wide, centred on the origin.
-    const w = String(text).length * 6.6, h = 14, px = 6, py = 3;
-    rect.setAttribute('x', -w / 2 - px); rect.setAttribute('y', -h / 2 - py);
-    rect.setAttribute('width', w + px * 2); rect.setAttribute('height', h + py * 2);
-
-    const off = 13;
-    this._items.push({
-      g, nx, ny, baseX: p.x + nx * off, baseY: p.y + ny * off,
-      start: performance.now(), dur: durationMs,
-    });
-    if (!this._running) this._loop();
-  }
-
-  clear() { for (const it of this._items) it.g.remove(); this._items = []; }
-
-  _loop() {
-    this._running = true;
-    const tick = (now) => {
-      this._items = this._items.filter(it => {
-        const t = (now - it.start) / it.dur;
-        if (t >= 1) { it.g.remove(); return false; }
-        const op = t < 0.2 ? t / 0.2 : t > 0.6 ? (1 - t) / 0.4 : 1;
-        const drift = this._reduce ? 0 : t * 11;
-        it.g.setAttribute('opacity', String(Math.max(0, op)));
-        it.g.setAttribute('transform', `translate(${it.baseX + it.nx * drift},${it.baseY + it.ny * drift})`);
-        return true;
-      });
-      if (this._items.length) requestAnimationFrame(tick);
       else this._running = false;
     };
     requestAnimationFrame(tick);
@@ -533,9 +567,10 @@ class Minimap {
   _drawViewport(ctx, vp, scale, offX, offY) {
     const x = vp.x0 * scale + offX, y = vp.y0 * scale + offY;
     const w = (vp.x1 - vp.x0) * scale, h = (vp.y1 - vp.y0) * scale;
-    ctx.fillStyle = 'rgba(182,233,77,0.08)';
+    const accent = accentColor();
+    ctx.globalAlpha = 0.08; ctx.fillStyle = accent;
     ctx.fillRect(x, y, w, h);
-    ctx.strokeStyle = '#b6e94d'; ctx.lineWidth = 1.2;
+    ctx.globalAlpha = 1; ctx.strokeStyle = accent; ctx.lineWidth = 1.2;
     ctx.strokeRect(x, y, w, h);
   }
 
@@ -565,10 +600,10 @@ class Renderer {
     this.engine = engine;          // for live on-canvas charts (reads history)
     this.selectedId = null;        // primary selection (node or connection)
     this.selectedIds = new Set();  // multi-selected node ids
-    this._firing = new Set();
-    this._flowing = new Set();     // conn ids that carried flow this step (dash-march)
-    this._flowingTimer = null;
-    this._firingTimer = null;      // pending setFiring clear (see setFiring)
+    this._flow = null;             // connId -> { amount, color } moved in the shown step, null before a run
+    this._delta = new Map();       // nodeId -> change in the last live step
+    this._stepVals = new Map();    // nodeId -> value after the last live step
+    this._scrubAt = null;          // history index being replayed
     this._nodeEls = new Map();
     this._connEls = new Map();
     this._groupEls = new Map();
@@ -594,7 +629,8 @@ class Renderer {
 
     this._setup();
     this.balls = new BallSystem(this.ballLayer);
-    this.flowFx = new FlowFx(this.flowLayer);
+    this._loose = new Set();    // wires whose label needs a place
+    this._edited = new Set();   // wires whose source changed since the shown step
   }
 
   _setup() {
@@ -603,8 +639,8 @@ class Renderer {
     // Grid — kept fixed to the viewport but its patternTransform tracks the
     // pan/zoom (see _updateTransform), so it visually moves and scales with the
     // content while always covering the screen.
-    const pat = svgEl('pattern', { id: 'grid', width: '26', height: '26', patternUnits: 'userSpaceOnUse' });
-    pat.appendChild(svgEl('path', { d: 'M26 0L0 0 0 26', fill: 'none', stroke: '#1a1c22', 'stroke-width': '1' }));
+    const pat = svgEl('pattern', { id: 'grid', x: '-13', y: '-13', width: '26', height: '26', patternUnits: 'userSpaceOnUse' });
+    pat.appendChild(svgEl('circle', { cx: '13', cy: '13', r: '1', fill: '#262a33' }));
     defs.appendChild(pat);
     this._gridPat = pat;
 
@@ -614,17 +650,10 @@ class Renderer {
     defs.appendChild(pat2);
     this._dotPat = pat2;
 
-    // Arrow markers. userSpaceOnUse keeps arrowheads a constant size regardless
-    // of each path's stroke width.
-    const mkArrow = (id, color) => {
-      const m = svgEl('marker', { id, markerUnits: 'userSpaceOnUse', markerWidth: '9', markerHeight: '9', refX: '6.5', refY: '4.5', orient: 'auto' });
-      m.appendChild(svgEl('path', { d: 'M0,1 L8,4.5 L0,8 Z', fill: color }));
-      defs.appendChild(m);
-    };
-    mkArrow('arrow-resource', '#ffa726');
-    mkArrow('arrow-state', '#7f879c');
-    mkArrow('arrow-trigger', '#7f879c');
-    mkArrow('arrow-sel', '#b6e94d');
+    // Every pool's level is drawn inside this one circle.
+    const poolClip = svgEl('clipPath', { id: 'pool-clip' });
+    poolClip.appendChild(svgEl('circle', { r: '27' }));
+    defs.appendChild(poolClip);
 
     // Glow
     const filt = svgEl('filter', { id: 'glow', x: '-40%', y: '-40%', width: '180%', height: '180%' });
@@ -696,10 +725,9 @@ class Renderer {
     // connection's own group they were painted over by every ball that
     // travelled the line, so a running diagram hid its own rates and names.
     this.labelLayer = svgEl('g');
-    this.flowLayer = svgEl('g');
     this.tempLayer = svgEl('g');
     this.root.append(this.groupLayer, this.connLayer, this.nodeLayer,
-                     this.chartLayer, this.noteLayer, this.ballLayer, this.labelLayer, this.handleLayer, this.flowLayer, this.tempLayer);
+                     this.chartLayer, this.noteLayer, this.ballLayer, this.labelLayer, this.handleLayer, this.tempLayer);
     this.svg.appendChild(this.root);
 
     this._updateTransform();
@@ -718,7 +746,10 @@ class Renderer {
       const lum = 0.299 * (v >> 16 & 255) + 0.587 * (v >> 8 & 255) + 0.114 * (v & 255);
       light = lum > 140;
     }
-    if (this._gridStroke) this._gridStroke.setAttribute('stroke', light ? 'rgba(0,0,0,0.13)' : '#1a1c22');
+    if (this._gridStroke) this._gridStroke.setAttribute('fill', light ? 'rgba(0,0,0,0.18)' : '#262a33');
+    if (light !== canvasIsLight) { canvasIsLight = light; this.requestRender(); }
+    this.svg.style.setProperty('--cv', bg);
+    this.svg.classList.toggle('light', light);
   }
 
   _updateTransform() {
@@ -816,70 +847,195 @@ class Renderer {
   connPolyline(connId) {
     const d = this.diagram, c = d.connections.get(connId);
     const src = c && d.nodes.get(c.sourceId), tgt = c && d.nodes.get(c.targetId);
-    return src && tgt ? connPolyline(c, src, tgt) : null;
+    return src && tgt ? this._geometry(c, src, tgt).pts : null;
   }
 
-  // Mark connections that carried resources this step: they get the dash-march
-  // animation until the next step replaces the set (empty array clears it).
-  setFlowing(ids) {
-    this._flowing = new Set(ids);
-    clearTimeout(this._flowingTimer);
-    // Fade the march out if the run stops feeding new steps. Only those
-    // connections change, so only they are redrawn.
-    this._flowingTimer = setTimeout(() => {
-      const ids = [...this._flowing];
-      this._flowing.clear();
-      this.renderItems([], ids);
-    }, 900);
+  // A wire's route, worked out again only when something that shapes it changed.
+  _geometry(conn, src, tgt) {
+    const el = this._connEls.get(conn.id), w = conn.waypoints;
+    const key = `${src.x},${src.y},${src.type},${tgt.x},${tgt.y},${tgt.type},${conn.pathStyle},${conn.cpDx},${conn.cpDy},${conn.bendPct},${w && w.length ? w.map(p => p.x + ':' + p.y).join() : ''},${src === tgt}`;
+    if (el?._geo?.key === key) return el._geo;
+    const pts = connPolyline(conn, src, tgt), geo = { key, d: connPathD(conn, src, tgt), pts, len: polyLength(pts) };
+    if (el) el._geo = geo;
+    return geo;
   }
 
-  static get MAX_FIRE_RINGS() { return 60; }
+  // The route resources take along a wire. A trader's partner pays it back, so on
+  // a wire leaving a trader they travel against the arrow.
+  flowPolyline(connId) {
+    const pts = this.connPolyline(connId), c = this.diagram.connections.get(connId);
+    return pts && this.diagram.nodes.get(c.sourceId)?.type === NodeType.TRADER ? pts.slice().reverse() : pts;
+  }
 
-  setFiring(ids) {
-    this._firing = new Set(ids);
-    this.render();
-    // 18e: besides the white flash (CSS), each firing node emits a brief
-    // expanding ring. Skipped under prefers-reduced-motion.
-    const reduce = typeof matchMedia === 'function'
-      && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (!reduce) {
-      // Decoration, so capped like the flow dots: hundreds of animated rings a
-      // step on a big diagram cost more to paint than the step itself.
-      const rings = [];
-      for (const id of this._firing) {
-        if (rings.length >= Renderer.MAX_FIRE_RINGS) break;
-        const node = this.diagram.nodes.get(id);
-        if (!node) continue;
-        const r = (NODE_R[node.type] || 32) + 2;
-        const ring = svgEl('circle', {
-          class: 'fire-ring', cx: node.x, cy: node.y, r: String(r),
-          fill: 'none', stroke: '#fff', 'stroke-width': '2', 'pointer-events': 'none',
-          style: `transform-origin:${node.x}px ${node.y}px`,
-        });
-        this.ballLayer.appendChild(ring);
-        rings.push(ring);
-      }
-      if (rings.length) setTimeout(() => { for (const ring of rings) ring.remove(); }, 300);
+  // Show one live step: what each wire carried, how much moved through each node,
+  // and how far each pool moved. Wires hold a dimmer glow at the same width until
+  // the next step replaces them, so a paused run still shows its last step.
+  // Always renders: a step that moved nothing can still change a register or a
+  // pool driven by a modifier.
+  strike(step, transfers, stepMs) {
+    const d = this.diagram, blank = step === 0 && !transfers.length;
+    if (blank) { this._stepVals.clear(); this._delta.clear(); }
+    this._flow = blank ? null : new Map();
+    this._edited.clear();
+    // Units moved, not the engine's fired list: that one includes nodes that
+    // moved nothing and leaves out delays, queues and drains that are pushed to.
+    const through = new Map();   // nodeId -> [in, out]
+    const add = (id, side, n) => { const t = through.get(id) || [0, 0]; t[side] += n; through.set(id, t); };
+    for (const { connId, color, amount } of transfers) {
+      if (!(amount > 0)) continue;
+      const f = this._flow.get(connId) || { amount: 0, color, top: 0 };
+      f.amount += amount;
+      if (amount > f.top) { f.top = amount; f.color = color; }
+      this._flow.set(connId, f);
+      const c = d.connections.get(connId);
+      if (c) { add(c.sourceId, 1, amount); add(c.targetId, 0, amount); }
     }
-    // Cancel the previous flash's timer so a stale one can't clear this set early.
-    clearTimeout(this._firingTimer);
-    this._firingTimer = setTimeout(() => {
-      const ids = [...this._firing];
-      this._firing.clear();
-      this.renderItems(ids, []);
-    }, 250);
+    for (const n of d.nodes.values()) {
+      if (n.type !== NodeType.POOL) continue;
+      this._delta.set(n.id, n.resources - (this._stepVals.get(n.id) ?? n._initialResources ?? 0));
+      this._stepVals.set(n.id, n.resources);
+    }
+    const quiet = reducedMotion() || (typeof document !== 'undefined' && document.hidden);
+    const steady = !quiet && stepMs < FX.STEADY_MS;
+    this.svg.classList.toggle('steady', steady);
+    this._steady = steady;
+    const busy = !!this._flow && this._flow.size > FX.MAX_HITS;
+    this._pulse = !quiet && !steady && !blank && !busy;   // read by the pool trail
+    this.render();
+    this._pulse = false;
+
+    clearTimeout(this._steadyTimer);
+    if (steady || (busy && !quiet)) {
+      this._setLit(through);
+      this._steadyTimer = setTimeout(() => {
+        this._setLit(new Map());
+        this.svg.classList.remove('steady');
+        this._steady = false;
+        this.render();
+      }, Math.max(stepMs * 2.5, 250));
+      return;
+    }
+    this._setLit(new Map());
+    if (quiet) return;
+    for (const id of this._flow ? this._flow.keys() : []) {
+      this._replay(this._connEls.has(id) ? part(this._connEls.get(id), '.conn-sig') : null, [{ opacity: 1 }, { opacity: 0.68 }], FX.GLOW);
+    }
+    for (const [id, t] of through) {
+      const s = signalOf(Math.max(t[0], t[1]));
+      this._replay(this._hitEl(id), [
+        { opacity: 0.25 + 0.75 * s, strokeWidth: `${2.5 + 5 * s}px` },
+        { opacity: 0, strokeWidth: '2.5px' },
+      ], FX.HIT);
+    }
   }
 
-  // Preview a recorded history snapshot ({ nodeId: value }) on the nodes, or
+  // Answer a click on an interactive node. It may have nothing to send, so this is
+  // fainter than the light of units moving and is there even then.
+  tap(id) {
+    if (!reducedMotion()) this._replay(this._hitEl(id), [{ opacity: 0.45, strokeWidth: '3px' }, { opacity: 0, strokeWidth: '3px' }], FX.HIT);
+  }
+
+  // Fast runs: every node in `through` holds a steady light, the rest go out.
+  // Only nodes whose light changed are written.
+  _setLit(through) {
+    const lit = this._lit || (this._lit = new Set());
+    for (const id of lit) if (!through.has(id)) {
+      const el = this._hitEl(id);
+      if (el) el.style.opacity = '0';
+      lit.delete(id);
+    }
+    for (const [id, t] of through) {
+      const el = this._hitEl(id), s = signalOf(Math.max(t[0], t[1]));
+      if (!el) continue;
+      const o = (0.2 + 0.5 * s).toFixed(2), w = `${(2.5 + 3 * s).toFixed(1)}px`;
+      if (el.style.opacity !== o) el.style.opacity = o;
+      if (el.style.strokeWidth !== w) el.style.strokeWidth = w;
+      lit.add(id);
+    }
+  }
+
+  // The user changed what these nodes send. The last step's color no longer says
+  // anything about them, so their wires go back to their resting look until the
+  // next step (see `silent` in _updateConnEl).
+  forgetFlowFrom(...nodeIds) {
+    if (!this._flow) return;
+    for (const c of this.diagram.connections.values()) if (nodeIds.includes(c.sourceId)) { this._flow.delete(c.id); this._edited.add(c.id); }
+  }
+
+  // A resource type took a new color: the shown step wears it too.
+  recolorFlow(from, to) {
+    for (const f of this._flow ? this._flow.values() : []) if (f.color.toLowerCase() === from) f.color = to;
+    this.balls.clear();
+  }
+
+  // Restart a finite animation in place. The browser drops it when it ends, so
+  // nothing here needs a frame loop or a cleanup timer.
+  _replay(el, frames, duration) {
+    if (!el || !el.animate) return;
+    if (el._anim) el._anim.cancel();
+    el._anim = el.animate(frames, { duration, easing: 'ease-out' });
+  }
+
+  // The light on a node's own outline, a tinted copy of its shape made on first use.
+  _hitEl(id) {
+    const el = this._nodeEls.get(id), node = this.diagram.nodes.get(id);
+    if (!el || !node) return null;
+    const shapes = el._ns || (el._ns = [...el.querySelectorAll('.ns')]);
+    let hit = part(el, '.n-hit');
+    if (!hit) {
+      hit = svgEl('g', { class: 'n-hit', fill: 'none', 'pointer-events': 'none' });
+      for (const shape of shapes) {
+        const c = shape.cloneNode();
+        for (const k of ['class', 'fill', 'stroke-width']) c.removeAttribute(k);
+        hit.appendChild(c);
+      }
+      el.insertBefore(hit, el.querySelector('.sel-orbit'));
+    }
+    // A source or converter can wear its resource's color, so read it each time.
+    shapes.forEach((shape, i) => setAttr(hit.children[i], 'stroke', mixHex(shape.getAttribute('stroke'), '#ffffff', 0.3)));
+    return hit;
+  }
+
+  // Preview history entry i on the canvas (values, levels, wires, playhead), or
   // pass null to return to live values. Used by the timeline scrubber.
-  setScrub(snap) {
+  setScrub(snap, i = null) {
     // Leaving a replay that was never entered (every Step and Run press) used
     // to cost a full redraw.
     if (!snap && !this._scrubSnap) return;
     this._scrubSnap = snap || null;
+    this._scrubAt = snap ? i : null;
     this.svg.classList.toggle('scrubbing', !!this._scrubSnap);
     this.render();
   }
+
+  // What each wire carried in the shown step: the live one, or the replayed
+  // entry's average per step (an entry can span several steps on a long run).
+  _flowOf(conn) {
+    if (this._scrubAt == null) return this._flow?.get(conn.id) || null;
+    const h = this.engine.history, e = h[this._scrubAt], prev = h[this._scrubAt - 1];
+    const sum = e?.flows?.conns[conn.id];
+    if (!(sum > 0) || !prev) return null;
+    // shortcut: history keeps no color per flow, so replay uses the live one.
+    const span = Math.max(1, e.step - prev.step);
+    return { amount: sum / span, average: span > 1, color: this._flow?.get(conn.id)?.color || this._connEls.get(conn.id)?._lastColor || '#ffb74d' };
+  }
+
+  // How far a pool moved in the shown step. Long runs keep every Nth step, and the
+  // change across several steps is not a change per step, so those show nothing.
+  _deltaOf(id) {
+    if (this._scrubAt == null) return this._delta.get(id) || 0;
+    const h = this.engine.history, e = h[this._scrubAt], prev = h[this._scrubAt - 1];
+    return prev && e.step - prev.step === 1 ? (e.snap[id] ?? 0) - (prev.snap[id] ?? 0) : 0;
+  }
+
+  // Before a step that will be shown on its own (the last one of a jump): note
+  // where every pool stands, so its change is that step's and not the whole jump's.
+  primeStep() {
+    for (const n of this.diagram.nodes.values()) if (n.type === NodeType.POOL) this._stepVals.set(n.id, n.resources);
+  }
+
+  // Forget the shown step: wires go back to rest and pools show no change.
+  clearStep() { this._flow = null; this._delta.clear(); this._edited.clear(); this._setLit(new Map()); }
 
   // Run fn with render() deferred, then render once if anything asked to.
   // Undo, load and friends each reached render() three or four times.
@@ -920,6 +1076,7 @@ class Renderer {
       if (this.selectedId === id) for (const h of this.handleLayer.querySelectorAll('.conn-handles')) h.remove();
       this._updateConnEl(el, conn, src, tgt);
     }
+    this._placeLabels(false);
     if (this.onRender) this.onRender();
   }
 
@@ -933,6 +1090,8 @@ class Renderer {
     this._renderNodes();
     this._renderCharts();
     this._renderNotes();
+    this._placeLabels(this._nodesMoved);
+    this._nodesMoved = false;
     this._applyEmphasis();
 
     const d = this.diagram;
@@ -993,8 +1152,8 @@ class Renderer {
 
   _makeGroupEl(group) {
     const g = svgEl('g', { 'data-id': group.id, cursor: 'pointer' });
-    g.appendChild(svgEl('rect', { class: 'grp-bg', rx: '8', 'stroke-dasharray': '6,4' }));
-    g.appendChild(svgEl('text', { class: 'grp-label', 'font-size': '11', 'font-family': 'var(--font)', 'font-weight': '600', 'pointer-events': 'none' }));
+    g.appendChild(svgEl('rect', { class: 'grp-bg', rx: '14' }));
+    g.appendChild(svgEl('text', { class: 'grp-label', 'font-size': '12.5', 'font-family': 'var(--font)', 'font-weight': '600', 'pointer-events': 'none' }));
     return g;
   }
 
@@ -1007,16 +1166,16 @@ class Renderer {
     rect.setAttribute('y', group.y);
     rect.setAttribute('width', group.w);
     rect.setAttribute('height', group.h);
-    rect.setAttribute('fill', this._hexToRgba(color, 0.07));
-    rect.setAttribute('stroke', color);
-    rect.setAttribute('stroke-width', isSel ? '2.5' : '1.5');
+    rect.setAttribute('fill', this._hexToRgba(color, canvasIsLight ? 0.09 : 0.045));
+    rect.setAttribute('stroke', this._hexToRgba(color, isSel ? 1 : canvasIsLight ? 0.5 : 0.2));
+    rect.setAttribute('stroke-width', isSel ? '2' : '1');
     if (isSel) rect.setAttribute('filter', 'url(#glow)');
     else rect.removeAttribute('filter');
     const lbl = el.querySelector('.grp-label');
-    lbl.setAttribute('x', String(group.x + 12));
-    lbl.setAttribute('y', String(group.y + 16));
+    lbl.setAttribute('x', String(group.x + 16));
+    lbl.setAttribute('y', String(group.y + 24));
     lbl.textContent = group.label || '';
-    lbl.setAttribute('fill', color);
+    lbl.setAttribute('fill', mixHex(color, canvasIsLight ? '#14161b' : '#d5d8e0', 0.4));
     this._updateResizeHandles(el, group, isSel);
   }
 
@@ -1035,7 +1194,8 @@ class Renderer {
 
   _makeNoteEl(note) {
     const g = svgEl('g', { 'data-id': note.id, cursor: 'pointer' });
-    g.appendChild(svgEl('rect', { class: 'note-bg', rx: '4', 'stroke-width': '1.5' }));
+    g.appendChild(svgEl('rect', { class: 'note-bg', rx: '8', 'stroke-width': '1' }));
+    g.appendChild(svgEl('rect', { class: 'note-edge', width: '2.5', rx: '1.25', 'pointer-events': 'none' }));
     // Clip the text to the note. Wrapping alone cannot guarantee a fit: it
     // counts characters against a width, so wide glyphs and CJK overrun a line
     // the wrapper believes fits. Unclipped, that text painted outside the note
@@ -1061,25 +1221,27 @@ class Renderer {
     rect.setAttribute('y', note.y);
     rect.setAttribute('width', note.w);
     rect.setAttribute('height', note.h);
-    rect.setAttribute('fill', color);
-    rect.setAttribute('stroke', this._darkenHex(color));
+    rect.setAttribute('fill', canvasIsLight ? mixHex('#ffffff', color, 0.55) : mixHex('#14161b', color, 0.09));
+    rect.setAttribute('stroke', 'none');
+    const edge = el.querySelector('.note-edge');
+    for (const [k, v] of [['x', note.x + 10], ['y', note.y + 12], ['height', Math.max(0, note.h - 24)], ['fill', color]]) edge.setAttribute(k, v);
     if (isSel) rect.setAttribute('filter', 'url(#glow)');
     else rect.removeAttribute('filter');
 
     const textEl = el.querySelector('.note-text');
     while (textEl.firstChild) textEl.removeChild(textEl.firstChild);
-    const maxChars = Math.max(8, Math.floor((note.w - 16) / 6.5));
-    const maxLines = Math.max(1, Math.floor((note.h - 12) / 15));
+    const maxChars = Math.max(8, Math.floor((note.w - 34) / 5.7));
+    const maxLines = Math.max(1, Math.floor((note.h - 14) / 15.5));
     const lines = this._wrapNoteText(note.text || '', maxChars);
     lines.slice(0, maxLines).forEach((line, i) => {
       if (!line) return;
       const ts = document.createElementNS(SVG_NS, 'tspan');
-      ts.setAttribute('x', String(note.x + 8));
-      ts.setAttribute('y', String(note.y + 16 + i * 15));
+      ts.setAttribute('x', String(note.x + 22));
+      ts.setAttribute('y', String(note.y + 21 + i * 15.5));
       ts.textContent = line;
       textEl.appendChild(ts);
     });
-    textEl.setAttribute('fill', '#1a1a1a');
+    textEl.setAttribute('fill', canvasIsLight ? '#2a2e38' : '#c3c8d4');
     const clipRect = el.querySelector('.note-clip-rect');
     if (clipRect) {
       clipRect.setAttribute('x', String(note.x));
@@ -1119,16 +1281,6 @@ class Renderer {
     return result;
   }
 
-  _darkenHex(hex) {
-    try {
-      const n = parseInt((hex || '#000').replace('#', ''), 16);
-      const r = Math.max(0, (n >> 16) - 60);
-      const g = Math.max(0, ((n >> 8) & 0xff) - 60);
-      const b = Math.max(0, (n & 0xff) - 60);
-      return `rgb(${r},${g},${b})`;
-    } catch { return '#000'; }
-  }
-
   _hexToRgba(hex, alpha) {
     try {
       const n = parseInt((hex || '#4a9eff').replace('#', ''), 16);
@@ -1145,7 +1297,7 @@ class Renderer {
     if (w > 5 && h > 5) {
       this.tempLayer.appendChild(svgEl('rect', {
         x, y, width: w, height: h, rx: '8',
-        fill: 'rgba(182,233,77,0.06)', stroke: '#b6e94d',
+        fill: accentTint(6), stroke: SEL,
         'stroke-width': '1.5', 'stroke-dasharray': '6,4', 'pointer-events': 'none',
       }));
     }
@@ -1166,8 +1318,8 @@ class Renderer {
 
   _makeChartEl(chart) {
     const g = svgEl('g', { 'data-id': chart.id, cursor: 'pointer' });
-    g.appendChild(svgEl('rect', { class: 'chart-bg', rx: '6', 'stroke-width': '1.5' }));
-    g.appendChild(svgEl('text', { class: 'chart-title', 'font-size': '11', 'font-family': 'var(--font)', 'font-weight': '600', 'pointer-events': 'none' }));
+    g.appendChild(svgEl('rect', { class: 'chart-bg', rx: '10', 'stroke-width': '1' }));
+    g.appendChild(svgEl('text', { class: 'chart-title', 'font-size': '12', 'font-family': 'var(--font)', 'font-weight': '600', 'pointer-events': 'none' }));
     g.appendChild(svgEl('g', { class: 'chart-plot', 'pointer-events': 'none' }));
     // Hover overlay (crosshair + value readout), painted above the plot. The
     // background rect is the only pointer target, so mousemove bubbles to here.
@@ -1179,12 +1331,13 @@ class Renderer {
       if (!ctx || ctx.n < 2) return;
       const p = this.svgPoint(e.clientX, e.clientY);
       this._chartHover = { id: cid, idx: this._chartIndexAtPoint(ctx, p) };
-      this._drawChartHover(g);
+      this._redrawChartHovers();
+      if (this.onChartHover) this.onChartHover(ctx.hist[this._chartHover.idx]?.step ?? null);
     });
     g.addEventListener('mouseleave', () => {
       if (this._chartHover && this._chartHover.id === cid) this._chartHover = null;
-      const hov = g.querySelector('.chart-hover');
-      while (hov.firstChild) hov.removeChild(hov.firstChild);
+      this._redrawChartHovers();
+      if (this.onChartHover) this.onChartHover(null);
     });
     return g;
   }
@@ -1204,15 +1357,15 @@ class Renderer {
     bg.setAttribute('y', chart.y);
     bg.setAttribute('width', chart.w);
     bg.setAttribute('height', chart.h);
-    bg.setAttribute('fill', '#0d0e11');
-    bg.setAttribute('stroke', isSel ? '#b6e94d' : '#2a2e38');
-    bg.setAttribute('stroke-dasharray', isSel ? '5,4' : '');
+    bg.setAttribute('fill', '#111318');
+    bg.setAttribute('stroke', isSel ? SEL : '#22252e');
 
     const title = el.querySelector('.chart-title');
-    title.setAttribute('x', String(chart.x + 8));
-    title.setAttribute('y', String(chart.y + 14));
-    title.textContent = chart.label || 'Chart';
-    title.setAttribute('fill', '#8a90a0');
+    title.setAttribute('x', String(chart.x + 14));
+    title.setAttribute('y', String(chart.y + 21));
+    const fits = Math.max(4, Math.floor((chart.w - 28) / 6.3)), name = chart.label || 'Chart';
+    title.textContent = name.length > fits ? name.slice(0, fits - 1).trimEnd() + '…' : name;
+    title.setAttribute('fill', '#c3c8d4');
 
     this._updateResizeHandles(el, chart, isSel);
 
@@ -1229,7 +1382,7 @@ class Renderer {
       clearPlot();
       const t = svgEl('text', {
         x: String(chart.x + chart.w / 2), y: String(chart.y + chart.h / 2 + 6),
-        'text-anchor': 'middle', 'font-size': '10', 'font-family': 'var(--font)', fill: '#818797',
+        'text-anchor': 'middle', 'font-size': '11', 'font-family': 'var(--font)', fill: '#818797',
       });
       t.textContent = msg;
       plot.appendChild(t);
@@ -1254,11 +1407,21 @@ class Renderer {
     clearPlot();
 
     // Plot geometry (relative to the chart box).
-    const padL = 28, padT = 22, padB = 10, padR = 8;
+    // The right gutter names each line where it ends, so nothing is printed on
+    // the plot and no separate legend is needed.
+    const nameOf = id => { const q = this.diagram.nodes.get(id); return (q && (q.label || q.type)) || ''; };
+    const type = chart.chartType || 'line';
+    const gutter = chart.w >= 250 && type !== 'phase';
+    const maxName = Math.min(12, Math.max(...ids.map(id => nameOf(id).length)));
+    const padL = 36, padT = 38, padB = 22, padR = type === 'phase' ? 16 : gutter ? 44 + maxName * 5.9 : 40;
     const x0 = chart.x + padL, y0 = chart.y + padT;
     const plotW = Math.max(10, chart.w - padL - padR);
     const plotH = Math.max(10, chart.h - padT - padB);
-    const type = chart.chartType || 'line';
+    const TICK = { 'font-size': '9.5', 'font-family': MONO, fill: '#7d8394', 'dominant-baseline': 'central' };
+    const put = (x, y, text, extra = {}) => {
+      const t = svgEl('text', { x: x.toFixed(1), y: y.toFixed(1), ...TICK, ...extra });
+      t.textContent = text; plot.appendChild(t); return t;
+    };
 
     // Phase portrait: state space instead of time. The first tracked node is
     // the x axis, the second the y axis; the run traces a trajectory whose
@@ -1284,21 +1447,15 @@ class Renderer {
 
       plot.appendChild(svgEl('path', {
         d: `M ${x0},${y0} L ${x0},${baseY} L ${x0 + plotW},${baseY}`,
-        fill: 'none', stroke: '#22252e', 'stroke-width': '1',
+        fill: 'none', stroke: '#2a2e38', 'stroke-width': '1',
       }));
       // Axis extents (raw data range) and axis-node labels in series colors.
-      const lbl = (x, y, text, fill, anchor = 'start') => {
-        const t = svgEl('text', { x: String(x), y: String(y), 'font-size': '8', 'font-family': 'monospace', fill, 'text-anchor': anchor });
-        t.textContent = text;
-        plot.appendChild(t);
-      };
-      lbl(chart.x + 3, y0 + 6, fmtv(rawY[1]), '#818797');
-      lbl(chart.x + 3, baseY, fmtv(rawY[0]), '#818797');
-      lbl(x0, baseY + 8, fmtv(rawX[0]), '#818797');
-      lbl(x0 + plotW, baseY + 8, fmtv(rawX[1]), '#818797', 'end');
-      const xNode = this.diagram.nodes.get(xId), yNode = this.diagram.nodes.get(yId);
-      lbl(x0 + plotW, baseY - 4, (xNode && (xNode.label || xNode.type)) || '', xColor, 'end');
-      lbl(x0 + 4, y0 + 6, (yNode && (yNode.label || yNode.type)) || '', yColor);
+      put(x0 - 6, y0 + 4, fmtv(rawY[1]), { 'text-anchor': 'end' });
+      put(x0 - 6, baseY - 3, fmtv(rawY[0]), { 'text-anchor': 'end' });
+      put(x0, baseY + 11, fmtv(rawX[0]));
+      put(x0 + plotW, baseY + 11, fmtv(rawX[1]), { 'text-anchor': 'end' });
+      put(x0 + plotW / 2, baseY + 11, nameOf(xId), { 'text-anchor': 'middle', fill: xColor, 'font-family': 'var(--font)', 'font-size': '10.5' });
+      put(x0 + 6, y0 + 3, nameOf(yId), { fill: yColor, 'font-family': 'var(--font)', 'font-size': '10.5' });
 
       // Trajectory in ~12 chunks with rising opacity, so time direction reads
       // at a glance without per-segment elements.
@@ -1309,7 +1466,7 @@ class Renderer {
         if (to <= from) break;
         const seg = pts.slice(from, to + 1).map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ');
         plot.appendChild(svgEl('polyline', {
-          points: seg, fill: 'none', stroke: yColor, 'stroke-width': '1.5',
+          points: seg, fill: 'none', stroke: yColor, 'stroke-width': '1.75', 'stroke-linejoin': 'round',
           opacity: String((0.18 + 0.72 * ((c + 1) / chunks)).toFixed(2)),
         }));
       }
@@ -1322,29 +1479,29 @@ class Renderer {
       return;
     }
 
-    let max = 1;
-    for (const snap of hist) for (const id of ids) max = Math.max(max, snap.snap[id] ?? 0);
+    let max = 1, min = 0;
+    for (const h of hist) for (const id of ids) { const v = h.snap[id] ?? 0; if (v > max) max = v; if (v < min) min = v; }
+    // Round gridlines: the plot runs to the last one, so a line never leaves it.
+    const raw = (max - min) / 3, mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    const stepV = [1, 2, 2.5, 5, 10].map(m => m * mag).find(v => v >= raw * 0.999) || raw;
+    const lo = Math.floor(min / stepV + 1e-9) * stepV, hi = Math.ceil(max / stepV - 1e-9) * stepV;
 
     const n = hist.length;
     const xAt = i => x0 + (n <= 1 ? 0 : (i / (n - 1)) * plotW);
-    const yAt = v => y0 + plotH - (v / max) * plotH;
-
-    // Axes (left + baseline) with min/max labels.
-    const axis = svgEl('path', {
-      d: `M ${x0},${y0} L ${x0},${y0 + plotH} L ${x0 + plotW},${y0 + plotH}`,
-      fill: 'none', stroke: '#22252e', 'stroke-width': '1',
-    });
-    plot.appendChild(axis);
-    const maxLbl = svgEl('text', { x: String(chart.x + 3), y: String(y0 + 6), 'font-size': '8', 'font-family': 'monospace', fill: '#818797' });
-    maxLbl.textContent = String(+max.toFixed(max < 10 ? 1 : 0));
-    plot.appendChild(maxLbl);
-    const zeroLbl = svgEl('text', { x: String(chart.x + 3), y: String(y0 + plotH), 'font-size': '8', 'font-family': 'monospace', fill: '#818797' });
-    zeroLbl.textContent = '0';
-    plot.appendChild(zeroLbl);
+    const yAt = v => y0 + plotH - ((v - lo) / (hi - lo)) * plotH;
+    const short = v => Math.abs(v) >= 1e6 ? +(v / 1e6).toFixed(1) + 'M' : Math.abs(v) >= 1e4 ? +(v / 1e3).toFixed(1) + 'k' : String(+v.toFixed(Math.abs(v) < 10 ? 2 : 0));
+    const every = plotH < 60 ? 2 : 1;
+    for (let v = lo, k = 0; v <= hi + stepV * 1e-6; v += stepV, k++) {
+      const y = yAt(v), zero = Math.abs(v) < stepV * 1e-6;
+      plot.appendChild(svgEl('line', { x1: x0, x2: x0 + plotW, y1: y.toFixed(1), y2: y.toFixed(1), stroke: zero ? '#343945' : '#1e2129', 'stroke-width': '1' }));
+      if (k % every === 0) put(x0 - 7, y, short(zero ? 0 : v), { 'text-anchor': 'end' });
+    }
+    put(x0, y0 + plotH + 12, String(hist[0].step));
+    put(x0 + plotW, y0 + plotH + 12, `step ${hist[n - 1].step}`, { 'text-anchor': 'end' });
 
     // One series per tracked node, drawn in the chart's visualization style,
     // plus a live end-value label.
-    const baseY = y0 + plotH;
+    const baseY = yAt(0), ends = [];
     ids.forEach((id, idx) => {
       const color = colorOf(id, idx);
       const vals = hist.map(snap => snap.snap[id] ?? 0);
@@ -1354,11 +1511,11 @@ class Renderer {
         const slot = plotW / n;
         const bw = Math.max(1, (slot * 0.8) / ids.length);
         vals.forEach((v, i) => {
-          const h = (v / max) * plotH;
+          const h = Math.abs(yAt(v) - baseY);
           if (h <= 0) return;
           plot.appendChild(svgEl('rect', {
             x: (x0 + i * slot + slot * 0.1 + idx * bw).toFixed(1),
-            y: (baseY - h).toFixed(1),
+            y: (v > 0 ? baseY - h : baseY).toFixed(1),
             width: bw.toFixed(1), height: h.toFixed(1),
             fill: color, opacity: '0.85',
           }));
@@ -1368,30 +1525,42 @@ class Renderer {
         let dPath = `M ${xAt(0).toFixed(1)},${yAt(vals[0]).toFixed(1)}`;
         for (let i = 1; i < n; i++)
           dPath += ` H ${xAt(i).toFixed(1)} V ${yAt(vals[i]).toFixed(1)}`;
-        plot.appendChild(svgEl('path', { d: dPath, fill: 'none', stroke: color, 'stroke-width': '1.5' }));
+        plot.appendChild(svgEl('path', { d: dPath, fill: 'none', stroke: color, 'stroke-width': '1.75', 'stroke-linejoin': 'round' }));
       } else {
         // line + area share the polyline; area adds a translucent fill below.
         const pts = vals.map((v, i) => `${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`).join(' ');
-        if (type === 'area') {
+        if (type === 'area' || ids.length <= 2) {
           const poly = `${xAt(0).toFixed(1)},${baseY.toFixed(1)} ${pts} ${xAt(n - 1).toFixed(1)},${baseY.toFixed(1)}`;
-          plot.appendChild(svgEl('polygon', { points: poly, fill: color, opacity: '0.18', stroke: 'none' }));
+          plot.appendChild(svgEl('polygon', { points: poly, fill: color, opacity: type === 'area' ? '0.2' : '0.07', stroke: 'none' }));
         }
-        plot.appendChild(svgEl('polyline', { points: pts, fill: 'none', stroke: color, 'stroke-width': '1.5' }));
+        plot.appendChild(svgEl('polyline', { points: pts, fill: 'none', stroke: color, 'stroke-width': '1.75', 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }));
       }
 
       const last = vals[vals.length - 1];
-      const lbl = svgEl('text', {
-        x: String(x0 + plotW), y: String(Math.max(y0 + 7, yAt(last) - 2)),
-        'text-anchor': 'end', 'font-size': '8', 'font-family': 'monospace', fill: color,
-      });
-      lbl.textContent = String(+Number(last).toFixed(max < 10 ? 1 : 0));
-      plot.appendChild(lbl);
+      if (type !== 'bars') plot.appendChild(svgEl('circle', { cx: (x0 + plotW).toFixed(1), cy: yAt(last).toFixed(1), r: '2.75', fill: color }));
+      ends.push({ y: yAt(last), color, last, id });
     });
+    // End labels keep their order and never overlap. When there are more than
+    // fit, the ones that would leave the plot are dropped.
+    ends.sort((a, b) => a.y - b.y);
+    const room = Math.floor((plotH + 12) / 12), shown = ends.slice(0, Math.max(1, room));
+    shown.forEach((e, k) => { e.ty = Math.max(e.y, k ? shown[k - 1].ty + 12 : y0); });
+    for (let k = shown.length - 1, cap = y0 + plotH; k >= 0; k--, cap -= 12) shown[k].ty = Math.min(shown[k].ty, cap);
+    for (const e of shown) {
+      const t = put(x0 + plotW + 8, e.ty, '', { fill: e.color });
+      const num = svgEl('tspan', { 'font-weight': '600', 'font-size': '10.5' }); num.textContent = short(e.last);
+      t.appendChild(num);
+      if (gutter) {
+        const nm = nameOf(e.id), ts = svgEl('tspan', { dx: '5', 'font-family': 'var(--font)', 'font-size': '10.5', fill: '#aab0bf' });
+        ts.textContent = nm.length > 12 ? nm.slice(0, 11) + '…' : nm;
+        t.appendChild(ts);
+      }
+    }
 
     // Stash the plot geometry so the hover handler can map cursor → step and
     // read values without recomputing, then refresh the overlay in case this
     // chart is the one currently hovered.
-    el._chartCtx = { x0, y0, plotW, plotH, max, n: hist.length, ids, colors: ids.map(colorOf), hist, chart, type };
+    el._chartCtx = { x0, y0, plotW, plotH, max, yAt, n: hist.length, ids, colors: ids.map(colorOf), hist, chart, type };
     this._drawChartHover(el);
   }
 
@@ -1424,6 +1593,23 @@ class Renderer {
     return ctx.x0 + (ctx.n <= 1 ? 0 : (i / (ctx.n - 1)) * ctx.plotW);
   }
 
+  // The replayed step on this chart, drawn like the timeline's playhead. `ghost`
+  // is the fainter mirror of a hover on another chart.
+  _drawPlayhead(hov, ctx, i, ghost = false) {
+    i = Math.max(0, Math.min(ctx.n - 1, i));
+    const color = ghost ? 'rgba(255,255,255,0.28)' : SEL;
+    if (ctx.isPhase) {
+      const [x, y] = ctx.pts[i];
+      hov.appendChild(svgEl('circle', { cx: x.toFixed(1), cy: y.toFixed(1), r: '4.5', fill: 'none', stroke: color, 'stroke-width': '1.5' }));
+      return;
+    }
+    const x = this._chartXAtIndex(ctx, i);
+    hov.appendChild(svgEl('line', { x1: x.toFixed(1), y1: ctx.y0, x2: x.toFixed(1), y2: ctx.y0 + ctx.plotH, stroke: color, 'stroke-width': ghost ? '1' : '1.5' }));
+    if (!ghost) hov.appendChild(svgEl('path', { d: `M${x - 4},${ctx.y0} h8 l-4,5 z`, fill: color }));
+  }
+
+  _redrawChartHovers() { for (const el of this._chartEls.values()) this._drawChartHover(el); }
+
   // Crosshair + per-series value readout for the on-canvas chart at the hovered
   // step. Reads el._chartCtx (set by _updateChartEl) and this._chartHover.
   _drawChartHover(el) {
@@ -1432,7 +1618,11 @@ class Renderer {
     while (hov.firstChild) hov.removeChild(hov.firstChild);
 
     const ctx = el._chartCtx, hover = this._chartHover;
-    if (!ctx || !hover || hover.id !== el.getAttribute('data-id') || ctx.n < 2) return;
+    if (!ctx || ctx.n < 2) return;
+    if (this._scrubAt != null) this._drawPlayhead(hov, ctx, this._scrubAt);
+    if (!hover) return;
+    // Hovering any chart marks the same step on all of them.
+    if (hover.id !== el.getAttribute('data-id')) { this._drawPlayhead(hov, ctx, hover.idx, true); return; }
 
     const i = Math.max(0, Math.min(ctx.n - 1, hover.idx));
     const snap = ctx.hist[i];
@@ -1457,7 +1647,7 @@ class Renderer {
       });
     } else {
       cx = this._chartXAtIndex(ctx, i);
-      const yAt = v => ctx.y0 + ctx.plotH - (v / ctx.max) * ctx.plotH;
+      const yAt = ctx.yAt;
       const fmt = v => String(+Number(v).toFixed(ctx.max < 10 ? 1 : 0));
 
       // Crosshair at the hovered step.
@@ -1477,7 +1667,7 @@ class Renderer {
     }
 
     // Tooltip box, flipped to the left edge if it would overflow the chart.
-    const lh = 11, padX = 5, padY = 4, charW = 4.9;
+    const lh = 15, padX = 9, padY = 6, charW = 6.1;
     const tw = Math.max(...rows.map(r => r.t.length)) * charW + padX * 2;
     const th = rows.length * lh + padY * 2;
     let tx = cx + 8;
@@ -1486,13 +1676,13 @@ class Renderer {
     const ty = ctx.y0;
 
     hov.appendChild(svgEl('rect', {
-      x: tx.toFixed(1), y: ty.toFixed(1), width: tw.toFixed(1), height: th.toFixed(1), rx: '3',
-      fill: 'rgba(13,14,17,0.94)', stroke: '#2a2e38', 'stroke-width': '1',
+      x: tx.toFixed(1), y: ty.toFixed(1), width: tw.toFixed(1), height: th.toFixed(1), rx: '6',
+      fill: 'rgba(29,32,39,0.97)', stroke: '#2a2e38', 'stroke-width': '1',
     }));
     rows.forEach((r, k) => {
       const t = svgEl('text', {
-        x: (tx + padX).toFixed(1), y: (ty + padY + lh * k + 8).toFixed(1),
-        'font-size': '8', 'font-family': 'monospace', fill: r.color,
+        x: (tx + padX).toFixed(1), y: (ty + padY + lh * k + 11).toFixed(1),
+        'font-size': '10', 'font-family': MONO, fill: r.color,
       });
       t.textContent = r.t;
       hov.appendChild(t);
@@ -1504,7 +1694,7 @@ class Renderer {
   _renderConns() {
     const d = this.diagram;
     for (const [id, el] of this._connEls)
-      if (!d.connections.has(id)) { el.remove(); el._labelG?.remove(); this._connEls.delete(id); }
+      if (!d.connections.has(id)) { el.remove(); el._labelG?.remove(); this._connEls.delete(id); this.balls.reroute(id, null); }
 
     for (const conn of d.connections.values()) {
       const src = d.nodes.get(conn.sourceId), tgt = d.nodes.get(conn.targetId);
@@ -1521,11 +1711,17 @@ class Renderer {
     // cursor shows exactly where a click selects the line.
     g.appendChild(svgEl('path', { class: 'conn-hitbox', fill: 'none', stroke: 'transparent', 'stroke-width': '24', 'vector-effect': 'non-scaling-stroke', cursor: 'pointer' }));
     g.appendChild(svgEl('path', { class: 'conn-path', fill: 'none', 'stroke-width': '2' }));
+    g.appendChild(svgEl('path', { class: 'conn-head', d: 'M0.5,0 L-9,-4.5 L-9,4.5 Z', 'stroke-width': '1.5', 'stroke-linejoin': 'round', 'pointer-events': 'none' }));
+    // What the wire carried in the shown step, drawn over the line and stopping
+    // short of the arrowhead.
+    g.appendChild(svgEl('path', { class: 'conn-sig', fill: 'none', 'pointer-events': 'none' }));
     const lg = svgEl('g', { class: 'conn-label-g', 'data-conn-id': conn.id, cursor: 'grab' });
-    lg.appendChild(svgEl('rect', { class: 'conn-label-bg', rx: '11', ry: '11', 'pointer-events': 'all' }));
-    lg.appendChild(svgEl('text', { class: 'conn-label', 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': '11', 'pointer-events': 'none' }));
+    lg.appendChild(svgEl('rect', { class: 'conn-label-bg', rx: '4', fill: 'transparent', 'pointer-events': 'all' }));
+    lg.appendChild(svgEl('text', { class: 'conn-label', 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': '10.5', 'pointer-events': 'none' }));
+    lg.appendChild(svgEl('text', { class: 'conn-amt', 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': '11.5', 'pointer-events': 'none' }));
     this.labelLayer.appendChild(lg);
     g._labelG = lg;
+    g.appendChild(svgEl('circle', { class: 'conn-root', r: '5', 'pointer-events': 'none' }));
     // State-role badge (✷ trigger / ⊢ activator / Δ modifier), sitting on the
     // line just before the arrowhead.
     g.appendChild(svgEl('g', { class: 'conn-role', 'pointer-events': 'none' }));
@@ -1538,13 +1734,20 @@ class Renderer {
     const isActivator = !isRes && conn.activator;
     const isModifier = !isRes && conn.modifier;
     const isSel = this.selectedId === conn.id;
-    const d = connPathD(conn, src, tgt);
-    const lp = connLabelPos(conn, src, tgt);
 
-    // One line language: resource = solid orange 2.5px, state = dashed slate
-    // 2px (role carried by the badge, not the line color), selected = lime.
-    const baseColor = isRes ? '#ffa726' : '#7f879c';
-    const color = isSel ? '#b6e94d' : baseColor;
+    // One line language: a resource wire is solid and wears what it carries, a
+    // state wire is thin, dashed and neutral, and the selected one is the accent.
+    const { d, pts, len } = this._geometry(conn, src, tgt);
+    const flow = isRes && !this.still ? this._flowOf(conn) : null;
+    // Once a run has a step to show, a wire that carried nothing goes quiet.
+    const silent = isRes && !flow && !this.still && !this._edited.has(conn.id) && (this._flow || this._scrubAt != null);
+    const tone = c => legible(uncolored(c) ? '#ffb74d' : c);
+    const flowColor = flow && tone(flow.color);
+    // Before a run a wire already wears what its source will send.
+    // A node that holds nothing yet promises no resource, so its wire stays plain.
+    const sends = isRes ? conn.colorFilter || src.outputColor || src.resourceColor || dominantColor(src.colorMap) : null;
+    const rest = isRes ? (sends ? mixHex(tone(sends), canvasIsLight ? '#ffffff' : INK.body, 0.3) : ink('plain')) : null;
+    const color = isSel ? SEL : isRes ? (flow ? flowColor : silent ? ink('silent') : rest) : ink('state');
 
     // Pull mode: the target draws resources along this connection, so the line
     // reads as fine dots driven from the far end, and the pill says so.
@@ -1558,34 +1761,56 @@ class Renderer {
       try { isBlocked = !this.engine._nodeEnabled(src, true); } catch (_) {}
     }
 
-    setAttr(el.querySelector('.conn-hitbox'), 'd', d);
+    setAttr(part(el, '.conn-hitbox'), 'd', d);
+    // The wire's root: half of it shows past the outline, in the node's own color,
+    // so it is plain which node the wire belongs to.
+    const root = part(el, '.conn-root'), at0 = pts[0];
+    setAttr(root, 'cx', at0.x); setAttr(root, 'cy', at0.y);
+    setAttr(root, 'fill', isSel ? SEL : mixHex(NODE_STROKE[src.type] || '#4a9eff', INK.body, 0.12));
+    setAttr(root, 'r', isRes ? 5 : 3.5);
 
-    const path = el.querySelector('.conn-path');
-    setAttr(path, 'd', d);
+    const path = part(el, '.conn-path');
+    if (path.getAttribute('d') !== d) {
+      path.setAttribute('d', d);
+      // The glow too, even on a wire that is only fading out.
+      part(el, '.conn-sig').setAttribute('d', d);
+      this.balls.reroute(conn.id, this.flowPolyline(conn.id));
+      this._loose.add(conn.id);
+    }
     setAttr(path, 'stroke', color);
-    setAttr(path, 'stroke-width', isRes ? '2.5' : '2');
-    if (this._flowing && this._flowing.has(conn.id)) setAttr(path, 'stroke-dasharray', '6,5');
-    else if (!isRes) setAttr(path, 'stroke-dasharray', '5,4');
+    setAttr(path, 'stroke-width', isRes ? '1.75' : '1.5');
+    if (!isRes) setAttr(path, 'stroke-dasharray', '4,4');
     else path.removeAttribute('stroke-dasharray');
-    const marker = isSel ? 'arrow-sel' : (isRes ? 'arrow-resource' : 'arrow-state');
-    setAttr(path, 'marker-end', `url(#${marker})`);
+    const head = part(el, '.conn-head'), tip = polyPointAt(pts, len);
+    setAttr(head, 'transform', `translate(${tip.x.toFixed(1)},${tip.y.toFixed(1)}) rotate(${(Math.atan2(tip.dy, tip.dx) * 180 / Math.PI).toFixed(1)})`);
+    setAttr(head, 'fill', color); setAttr(head, 'stroke', color);
     // Runtime states (11a): pull = fine dots driven by the target; blocked =
     // the line falls back to 30% while an activator holds the source shut.
-    if (isPull && !isSel) { setAttr(path, 'stroke-dasharray', '2.5,4'); setAttr(path, 'opacity', '0.55'); }
-    else if (isBlocked && !isSel) setAttr(path, 'opacity', '0.3');
-    else path.removeAttribute('opacity');
+    if (isPull && !isSel) setAttr(path, 'stroke-dasharray', '1.5,4.5');
+    for (const part of [path, head]) setAttr(part, 'opacity', isSel ? '1' : isBlocked ? '0.3' : isPull ? '0.8' : '1');
+
+    if (this._edited.has(conn.id)) setAttr(part(el, '.conn-sig'), 'stroke', color);   // fades out in the new color
+    if (flow) {
+      const sigEl = part(el, '.conn-sig'), s = signalOf(flow.amount);
+      el._lastColor = flowColor;
+      setAttr(sigEl, 'stroke', color);
+      setAttr(sigEl, 'stroke-dasharray', `${Math.max(0, len - 8)} ${len}`);
+      const w = `${(FX.WIRE_W[0] + FX.WIRE_W[1] * s).toFixed(2)}px`;
+      if (sigEl.style.strokeWidth !== w) sigEl.style.strokeWidth = w;
+    }
 
     // Role badge: a small stamped circle 16px before the arrowhead.
-    const roleG = el.querySelector('.conn-role');
+    const roleG = part(el, '.conn-role');
     const role = isTrigger ? { glyph: '✷', color: '#ffd27a' }
       : isActivator ? { glyph: '⊢', color: '#8fe08f' }
       : isModifier ? { glyph: 'Δ', color: '#7cc7ff' }
       : null;
     let p = null;
     if (role) {
-      const pts = connPolyline(conn, src, tgt);
-      const len = polyLength(pts);
-      if (len > 40) p = polyPointAt(pts, len - 16);
+      // The label already opens with the glyph; repeating it on the wire only
+      // crowds the arrowhead. A trigger with nothing to say still needs its stamp.
+      const said = isModifier || isActivator || conn.label || (conn.triggerEvery || 1) > 1 || (conn.triggerChance ?? 100) < 100;
+      if (len > 40 && !said) p = polyPointAt(pts, len - 21);
     }
     // Rebuilt only when it would look different.
     const roleKey = role && p ? `${role.glyph}${isSel}${p.x},${p.y}` : '';
@@ -1594,12 +1819,12 @@ class Renderer {
       while (roleG.firstChild) roleG.removeChild(roleG.firstChild);
       if (roleKey) {
         roleG.appendChild(svgEl('circle', {
-          cx: p.x, cy: p.y, r: '9',
-          fill: '#0d0e11', stroke: isSel ? '#b6e94d' : role.color, 'stroke-width': '1.5',
+          cx: p.x, cy: p.y, r: '7.5',
+          fill: 'var(--cv)', stroke: isSel ? SEL : mixHex(role.color, INK.body, 0.35), 'stroke-width': '1.25',
         }));
         const t = svgEl('text', {
           x: p.x, y: p.y, 'text-anchor': 'middle', 'dominant-baseline': 'central',
-          'font-size': '10', 'font-family': "'JetBrains Mono', monospace", fill: role.color,
+          'font-size': '9', 'font-family': MONO, fill: role.color,
         });
         t.textContent = role.glyph;
         roleG.appendChild(t);
@@ -1607,15 +1832,15 @@ class Renderer {
     }
 
     const labelG = el._labelG;
-    const label = labelG.querySelector('.conn-label');
-    const labelBg = labelG.querySelector('.conn-label-bg');
+    const label = part(labelG, '.conn-label');
+    const labelBg = part(labelG, '.conn-label-bg');
     let txt = conn.label || '';
     // Pill segments: the rate value first, then one glyph per modifier, each in
     // its fixed color (interval cyan, chance purple, condition amber, formula
     // green, modifier blue) so a pill reads the same everywhere (11a).
     const SEG = {
-      base: '#e8ebf2', interval: '#26c6da', chance: '#ba68c8',
-      cond: '#ffd27a', formula: '#8fe08f', modifier: '#7cc7ff', dim: '#8a90a0',
+      base: ink('label'), interval: legible('#26c6da'), chance: legible('#ba68c8'),
+      cond: legible('#ffd27a'), formula: legible('#8fe08f'), modifier: legible('#7cc7ff'), dim: ink('dim'),
     };
     let segs = null;   // [{ t, color }] — set for resource pills below
     if (isRes) {
@@ -1696,12 +1921,12 @@ class Renderer {
       if (conn.modFormula) {
         const f = conn.modFormula.length > 16 ? conn.modFormula.slice(0, 15) + '…' : conn.modFormula;
         txt = mode === 'pulse' ? `${f} ✷`
-          : mode === 'step' ? `+${f}`
+          : mode === 'step' ? `Δ +${f}`
           : mode === 'delta' ? `${f}×Δ` : `Δ ${f}×`;
       } else {
         const sign = conn.modFactor > 0 ? '+' : '';
         if (mode === 'pulse') txt = `${sign}${conn.modFactor} ✷`;
-        else if (mode === 'step') txt = `${sign}${conn.modFactor}`;
+        else if (mode === 'step') txt = `Δ ${sign}${conn.modFactor}`;
         else if (mode === 'delta') txt = `${sign}${conn.modFactor}×Δ`;
         else txt = `Δ ${sign}${conn.modFactor}×`;
       }
@@ -1714,52 +1939,34 @@ class Renderer {
     } else {
       txt = conn.variableName || conn.label || '';
     }
-    if (txt) {
-      labelG.style.display = '';
-      // Multi-color pills: one tspan per segment. Selection and blocked states
-      // override every segment with a single voice (lime / muted).
-      const renderSegs = (segs && segs.length) ? segs : [{ t: txt, color: SEG.base }];
-      const fills = renderSegs.map(s => isSel ? '#b6e94d' : (isBlocked ? '#565c68' : s.color));
-      const segKey = renderSegs.map((s, i) => s.t + '\u0000' + fills[i]).join('\u0001');
-      if (label._segKey !== segKey) {
-        label._segKey = segKey;
-        while (label.firstChild) label.removeChild(label.firstChild);
-        renderSegs.forEach((s, i) => {
-          const ts = document.createElementNS(SVG_NS, 'tspan');
-          setText(ts, (i ? ' ' : '') + s.t);
-          setAttr(ts, 'fill', fills[i]);
-          label.appendChild(ts);
-        });
-      }
-      setAttr(label, 'x', lp.x);
-      setAttr(label, 'y', lp.y);
-      try {
-        // ponytail: getBBox() forces a synchronous layout flush; the label's size
-        // depends only on its text (anchor=middle/central, so it's centred on lp).
-        // Cache size keyed on text and reflow only when the string changes.
-        let sz = label._sizeCache;
-        if (!sz || sz.txt !== txt) {
-          const bb = label.getBBox();
-          sz = label._sizeCache = { txt, w: bb.width, h: bb.height };
-        }
-        // 22px-tall pill, radius 11, always opaque and painted above the line.
-        const px = 8, h = 22;
-        setAttr(labelBg, 'x', lp.x - sz.w / 2 - px);
-        setAttr(labelBg, 'y', lp.y - h / 2);
-        setAttr(labelBg, 'width', sz.w + px * 2);
-        setAttr(labelBg, 'height', h);
-        setAttr(labelBg, 'fill', isSel ? '#242d18' : (isBlocked ? '#16181d' : '#1d2027'));
-        setAttr(labelBg, 'stroke', isSel ? '#b6e94d' : (isBlocked ? '#22252e' : '#2a2e38'));
-        setAttr(labelBg, 'stroke-width', '1');
-      } catch (_) {}
-    } else {
-      label._segKey = '';
-      setText(label, '');
-      labelG.style.display = 'none';
+    // The setting sits on one side of the wire, what really moved on the other,
+    // so the wire itself is never covered. When they agree, the setting lights up.
+    const amtEl = part(labelG, '.conn-amt');
+    let amt = flow && this.flowReadout !== false ? (flow.average ? '~' : '') + fmtDelta(flow.amount).replace('+', '') : '';
+    const renderSegs = segs && segs.length ? segs : txt ? [{ t: txt, color: SEG.base }] : [];
+    const agrees = amt && renderSegs.length && renderSegs[0].t === amt;
+    if (agrees) amt = '';
+    labelG.style.display = txt || amt ? '' : 'none';
+    const fills = renderSegs.map((s, i) => isSel ? SEL : isBlocked ? ink('silent') : agrees && !i ? lift(flowColor) : s.color);
+    const segKey = renderSegs.map((s, i) => s.t + '\u0000' + fills[i]).join('\u0001');
+    if (label._segKey !== segKey) {
+      label._segKey = segKey;
+      label.replaceChildren(...renderSegs.map((s, i) => {
+        const ts = svgEl('tspan', { fill: fills[i] });
+        ts.textContent = (i ? ' ' : '') + s.t;
+        return ts;
+      }));
     }
+    setText(amtEl, amt);
+    if (amt) setAttr(amtEl, 'fill', lift(flowColor));
+    // Sized from the text, not getBBox, which forces a layout: a monospace glyph
+    // is 0.6em wide.
+    const shape = `${txt.length}|${conn.labelT ?? ''}`;
+    if (el._shape !== shape) { el._shape = shape; this._loose.add(conn.id); }
+    el._wire = { pts, len, w: txt.length * 6.3, amtW: Math.max(3, amt.length) * 6.9, half: flow ? (FX.WIRE_W[0] + FX.WIRE_W[1] * signalOf(flow.amount)) / 2 : 1, self: src.id === tgt.id, pinned: conn.labelT !== 0.5 ? conn.labelT : null };   // 0.5 is the default: nobody moved it
+    if (el._place) this._layLabel(el);
 
-    const isFlowing = this._flowing && this._flowing.has(conn.id);
-    setAttr(el, 'class', `conn${isSel ? ' selected' : ''}${isFlowing ? ' flowing' : ''}`);
+    setAttr(el, 'class', `conn${isSel ? ' selected' : ''}${flow ? ' flowing' : ''}`);
 
     // Reshape handles — shown only while selected (and never on a self-loop).
     // Drawn into handleLayer for the same reason as the resize handles above.
@@ -1769,10 +1976,87 @@ class Renderer {
       for (const h of this.getConnHandles(conn.id)) {
         hg.appendChild(svgEl('circle', {
           class: 'conn-cp-handle', r: '6', cx: h.x, cy: h.y,
-          fill: 'rgba(182,233,77,0.25)', stroke: '#b6e94d', 'stroke-width': '1.5', cursor: 'move',
+          fill: accentTint(25), stroke: SEL, 'stroke-width': '1.5', cursor: 'move',
         }));
       }
     }
+  }
+
+  // Where a wire's label box goes for a place on it: `t` along the wire, `side`
+  // 1 above (or right of) it, -1 the other. Far enough out for the box to clear it.
+  _labelSpot({ pts, len, half, self }, w, t, side) {
+    const at = polyPointAt(pts, len * t);
+    if (self) return { x: at.x, y: at.y - side * 12 };
+    let nx = -at.dy, ny = at.dx;
+    if (ny > 0.05 || (Math.abs(ny) <= 0.05 && nx < 0)) { nx = -nx; ny = -ny; }
+    const out = side * (Math.abs(nx) * w / 2 + Math.abs(ny) * 6.5 + 4 + half);
+    return { x: at.x + nx * out, y: at.y + ny * out };
+  }
+
+  // Write the label and the live amount at the wire's chosen place: the setting on
+  // one side, what really moved on the other.
+  _layLabel(el) {
+    const W = el._wire, { t, side } = el._place, g = el._labelG;
+    const label = part(g, '.conn-label'), bg = part(g, '.conn-label-bg'), amt = part(g, '.conn-amt');
+    const p = this._labelSpot({ ...W, half: 3 }, W.w, t, side);
+    el._labelBox = W.w ? { l: p.x - W.w / 2 - 3, t: p.y - 8, r: p.x + W.w / 2 + 3, b: p.y + 8 } : null;
+    setAttr(label, 'x', p.x.toFixed(1)); setAttr(label, 'y', p.y.toFixed(1));
+    setAttr(bg, 'x', (p.x - W.w / 2 - 3).toFixed(1)); setAttr(bg, 'y', (p.y - 8).toFixed(1));
+    setAttr(bg, 'width', W.w ? (W.w + 6).toFixed(1) : 0); setAttr(bg, 'height', 16);
+    if (!amt.textContent) return;
+    const q = this._labelSpot(W, W.amtW, W.self ? 0.5 : t, -side);
+    setAttr(amt, 'x', q.x.toFixed(1)); setAttr(amt, 'y', q.y.toFixed(1));
+  }
+
+  // Find each loose label a place: the middle of its wire if that is free, or the
+  // nearest spot, on either side, that covers no node, note, chart or other label.
+  // `_loose` holds the wires whose route or text changed. A full render also
+  // rechecks every label once nodes have moved; a drag only its own wires, so
+  // labels across the canvas do not hop about under the pointer.
+  _placeLabels(all) {
+    if (all) for (const id of this._connEls.keys()) this._loose.add(id);
+    if (!this._loose.size) return;
+    const CELL = 120, grid = new Map();
+    const cells = (b, fn) => { for (let x = Math.floor(b.l / CELL); x <= Math.floor(b.r / CELL); x++) for (let y = Math.floor(b.t / CELL); y <= Math.floor(b.b / CELL); y++) fn(`${x},${y}`); };
+    const put = (b, cost) => cells(b, k => (grid.get(k) || grid.set(k, []).get(k)).push([b, cost]));
+    const cost = b => {
+      const seen = new Set(); let sum = 0;
+      cells(b, k => { for (const e of grid.get(k) || []) if (!seen.has(e) && b.l < e[0].r && e[0].l < b.r && b.t < e[0].b && e[0].t < b.b) { seen.add(e); sum += e[1]; } });
+      return sum;
+    };
+    for (const n of this.diagram.nodes.values()) {
+      const [w, up, down] = NODE_BOX[n.type] || NODE_BOX.pool, ly = LABEL_Y[n.type] || 51, half = (n.label || '').length * 3.5;
+      put({ l: n.x - w, t: n.y - up, r: n.x + w, b: n.y + down }, 4);
+      put({ l: n.x - half, t: n.y + ly - 11, r: n.x + half, b: n.y + ly + 17 }, 3);
+    }
+    for (const b of [...this.diagram.notes.values(), ...this.diagram.charts.values()]) put({ l: b.x, t: b.y, r: b.x + b.w, b: b.y + b.h }, 3);
+    for (const g of this.diagram.groups.values()) put({ l: g.x + 12, t: g.y + 10, r: g.x + 20 + (g.label || '').length * 7, b: g.y + 30 }, 2);
+    for (const [id, el] of this._connEls) if (!this._loose.has(id) && el._labelBox) put(el._labelBox, 3);
+    // Crossing another wire is a lesser evil than covering a node, so it costs
+    // less. shortcut: skipped above 300 wires, where it would slow a drag.
+    if (this._connEls.size <= 300)
+      for (const el of this._connEls.values()) for (let s = 14; el._wire && s < el._wire.len - 8; s += 14) {
+        const p = polyPointAt(el._wire.pts, s);
+        put({ l: p.x - 1, t: p.y - 1, r: p.x + 1, b: p.y + 1 }, 0.4);
+      }
+    const box = (p, w, h) => ({ l: p.x - w / 2, t: p.y - h, r: p.x + w / 2, b: p.y + h });
+    for (const id of this._loose) {
+      const el = this._connEls.get(id), W = el?._wire;
+      if (!W) continue;
+      const ts = W.pinned != null ? [W.pinned] : W.self ? [0.5] : [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74, 0.18, 0.82, 0.1, 0.9];
+      let best = null;
+      for (const t of ts) for (const side of [1, -1]) {
+        const flat = { ...W, half: 3 };
+        const c = (W.w ? cost(box(this._labelSpot(flat, W.w, t, side), W.w + 6, 8)) : 0)
+          + 0.2 * cost(box(this._labelSpot(flat, 24, t, -side), 24, 7))
+          + Math.abs(t - 0.5) + (side < 0 ? 0.2 : 0);
+        if (!best || c < best.c) best = { t, side, c };
+      }
+      el._place = best;
+      this._layLabel(el);
+      if (el._labelBox) put(el._labelBox, 3);
+    }
+    this._loose.clear();
   }
 
   // Draggable reshape handles for a connection, in world coords. Each carries a
@@ -1787,7 +2071,7 @@ class Renderer {
     const style = conn.pathStyle || 'curve';
     if (style === 'straight') return [];
     if (style === 'curve') {
-      const p1 = nodeBoundaryPoint(src, tgt.x, tgt.y);
+      const p1 = nodeBoundaryPoint(src, tgt.x, tgt.y, 0);
       const p2 = nodeBoundaryPoint(tgt, src.x, src.y);
       const cp = connCP(conn, p1, p2);
       return [{ x: cp.x, y: cp.y, kind: 'cp', segIndex: 0 }];
@@ -1835,7 +2119,7 @@ class Renderer {
       hg.appendChild(svgEl('rect', {
         class: 'resize-handle', 'data-corner': c.corner,
         x: c.x - 5, y: c.y - 5, width: '10', height: '10', rx: '2',
-        fill: 'rgba(182,233,77,0.9)', stroke: '#14151a', 'stroke-width': '1.5', cursor,
+        fill: SEL, stroke: '#14151a', 'stroke-width': '1.5', cursor,
       }));
     }
   }
@@ -1855,235 +2139,175 @@ class Renderer {
   }
 
   _makeNodeEl(node) {
-    const g = svgEl('g', { 'data-id': node.id, cursor: 'pointer' });
-    // nd = node-decoration: functional motif, pointer-events off, never overridden by _updateNodeEl
-    // Sculpted-shape identity (3a): mono glyphs in a lighter tint of each
-    // node's stroke color, fill-level arcs on pools, fading dots on queues.
-    const glyph = (txt, attrs) => {
-      const t = svgEl('text', {
-        class: 'n-glyph nd', 'text-anchor': 'middle', 'pointer-events': 'none', ...attrs,
-      });
-      t.textContent = txt;
-      return t;
-    };
+    const g = svgEl('g', { 'data-id': node.id, cursor: 'pointer' }), T = node.type;
+    const hue = NODE_STROKE[T] || '#4a9eff', soft = mixHex(hue, '#ffffff', 0.25);
+    const deco = (tag, attrs, to = g) => to.appendChild(svgEl(tag, { 'pointer-events': 'none', ...attrs }));
+    const motif = (d, attrs = {}, to = g) => deco('path', { class: 'nd', d, fill: 'none', stroke: soft, 'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', ...attrs }, to);
 
-    if (node.type === NodeType.POOL) {
-      g.appendChild(svgEl('circle', { class: 'ns', r: '32' }));
-      // Fill-level chord segment: how full the pool is, at a glance.
-      g.appendChild(svgEl('path', { class: 'ns-fill nd', d: '', 'pointer-events': 'none' }));
-      g.appendChild(svgEl('circle', { class: 'ns-color-ring', r: '26', fill: 'none', 'stroke-width': '4', opacity: '0.5' }));
-    } else if (node.type === NodeType.SOURCE) {
-      g.appendChild(svgEl('polygon', { class: 'ns', points: '0,-32 28,16 -28,16', 'stroke-linejoin': 'round' }));
-      g.appendChild(glyph('∞', { y: '10', 'font-size': '20', fill: '#8fe08f' }));
-    } else if (node.type === NodeType.DRAIN) {
-      g.appendChild(svgEl('polygon', { class: 'ns', points: '0,32 -28,-16 28,-16', 'stroke-linejoin': 'round' }));
-      g.appendChild(glyph('×', { y: '10', 'font-size': '20', fill: '#ff9e9c' }));
-    } else if (node.type === NodeType.GATE) {
-      g.appendChild(svgEl('polygon', { class: 'ns', points: '0,-34 34,0 0,34 -34,0', 'stroke-linejoin': 'round' }));
-      g.appendChild(glyph('%', { y: '5', 'font-size': '15', fill: '#d79ce2' }));
-    } else if (node.type === NodeType.CONVERTER) {
-      g.appendChild(svgEl('circle', { class: 'ns ns-back', cx: '-14', r: '24' }));
-      g.appendChild(svgEl('circle', { class: 'ns', cx: '14', r: '24' }));
-      // Transform motif: small arrow between the overlapping cells (in → out).
-      g.appendChild(svgEl('path', { class: 'nd', d: 'M -6,14 H 4 M 1,11 L 4,14 L 1,17',
-        fill: 'none', stroke: '#ffd27a', 'stroke-width': '2',
-        'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'pointer-events': 'none' }));
-      // Recipe caption (e.g. 2:1) under the label.
-      g.appendChild(svgEl('text', { class: 'n-caption nd', 'text-anchor': 'middle', y: '64', 'pointer-events': 'none' }));
-    } else if (node.type === NodeType.REGISTER) {
-      g.appendChild(svgEl('rect', { class: 'ns', x: '-44', y: '-30', width: '88', height: '60', rx: '9' }));
-    } else if (node.type === NodeType.DELAY) {
-      g.appendChild(svgEl('circle', { class: 'ns', r: '32' }));
-      g.appendChild(svgEl('circle', { class: 'delay-ring', r: '24', fill: 'none', 'stroke-dasharray': '5,3', 'stroke-width': '1.5' }));
-      // Clock motif: pivot dot + two hands (resources deferred over time)
-      g.appendChild(svgEl('circle', { class: 'nd', cx: '0', cy: '14', r: '1.8',
-        fill: NODE_STROKE.delay, 'pointer-events': 'none' }));
-      g.appendChild(svgEl('path', { class: 'nd', d: 'M 0,14 V 8 M 0,14 L 5,18',
-        fill: 'none', stroke: NODE_STROKE.delay, 'stroke-width': '2',
-        'stroke-linecap': 'round', 'pointer-events': 'none' }));
-    } else if (node.type === NodeType.QUEUE) {
-      g.appendChild(svgEl('circle', { class: 'ns', r: '32' }));
-      // FIFO motif: three fading dots — the line itself.
-      [1, 0.7, 0.4].forEach((op, i) => {
-        g.appendChild(svgEl('circle', { class: 'q-dot nd', cx: String(-8 + i * 8), cy: '14', r: '2.8',
-          fill: '#a9adff', opacity: String(op), 'pointer-events': 'none' }));
-      });
-    } else if (node.type === NodeType.TRADER) {
-      g.appendChild(svgEl('circle', { class: 'ns', r: '32' }));
-      // Exchange motif (⇄): two opposing arrows
-      const tc = '#ffa8c5';
-      g.appendChild(svgEl('path', { class: 'nd', d: 'M -11,11 H 9 M 5,7 L 9,11 L 5,15',
-        fill: 'none', stroke: tc, 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'pointer-events': 'none' }));
-      g.appendChild(svgEl('path', { class: 'nd', d: 'M 11,19 H -9 M -5,15 L -9,19 L -5,23',
-        fill: 'none', stroke: tc, 'stroke-width': '2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'pointer-events': 'none' }));
+    // The silhouette says what the node is. What is drawn inside it is the
+    // mechanism, and any resource color inside belongs to what it holds.
+    if (T === NodeType.CONVERTER) {
+      g.appendChild(svgEl('path', { class: 'ns ns-in', d: LOBE_L }));
+      g.appendChild(svgEl('path', { class: 'ns ns-out', d: LOBE_R }));
+    } else g.appendChild(svgEl('path', { class: 'ns', d: NODE_D[T] || NODE_D.pool }));
+
+    if (T === NodeType.POOL) {
+      // A basin inside the wall: the gap between them closes when it is full.
+      const meter = deco('g', { class: 'lvl', 'clip-path': 'url(#pool-clip)' });
+      const body = svgEl('g', { class: 'lvl-body' });
+      body.append(svgEl('rect', { class: 'lvl-fill', x: '-28', y: '-27', width: '56', height: '56', opacity: '0.45' }),
+        svgEl('rect', { class: 'lvl-line', x: '-28', y: '-27', width: '56', height: '1.75' }));
+      meter.append(body, svgEl('rect', { class: 'lvl-trail', x: '-28', width: '56', opacity: '0' }));
+      deco('circle', { class: 'ns-color-ring', r: '27', fill: 'none' });
+    } else if (T === NodeType.SOURCE) {
+      const t = deco('text', { class: 'n-glyph', 'text-anchor': 'middle', y: '18', 'font-size': '26', fill: soft });
+      t.textContent = '∞';
+    } else if (T === NodeType.DRAIN) {
+      const x = deco('g', { class: 'n-glyph' });
+      motif('M-6,-12 L6,0 M6,-12 L-6,0', { 'stroke-width': '2.25' }, x);
+    } else if (T === NodeType.GATE) {
+      const fork = deco('g', { class: 'n-fork' });
+      motif('M-9,0 H-3 L6,-6 M-3,0 L6,6 M2.5,-6.6 L6,-6 L4.6,-2.6 M2.5,6.6 L6,6 L4.6,2.6', {}, fork);
+    } else if (T === NodeType.REGISTER) {
+      motif('M-20,-19 V19', { stroke: mixHex(hue, INK.body, 0.6), 'stroke-width': '1.25' });
+      const t = deco('text', { class: 'n-glyph-tab', 'text-anchor': 'middle', 'dominant-baseline': 'central', x: '-30.5', y: '0.5', 'font-size': '11', 'font-family': MONO, fill: hue });
+      t.textContent = 'ƒx';
+    } else if (T === NodeType.DELAY) {
+      // A dial: twelve ticks standing outside the rim.
+      deco('circle', { class: 'nd', r: '33', fill: 'none', stroke: hue, 'stroke-width': '4', 'stroke-dasharray': '2 15.28', 'stroke-dashoffset': '1' });
+    } else if (T === NodeType.QUEUE) {
+      // Five places in line, filled from the front by what is waiting.
+      const line = deco('g', { class: 'q-line' });
+      for (let i = 0; i < 5; i++) line.appendChild(svgEl('rect', { x: String(16.5 - i * 10), y: '7', width: '7', height: '5', rx: '1.5' }));
+    } else if (T === NodeType.TRADER) {
+      motif('M-10,10 H9 M5.5,6.5 L9,10 L5.5,13.5 M10,18 H-9 M-5.5,14.5 L-9,18 L-5.5,21.5');
     }
 
-    // Selection = dashed lime orbit around the node (no glow, no halo).
-    const orbitR = (NODE_R[node.type] || 32) + 7;
-    const orbit = node.type === NodeType.REGISTER
-      ? svgEl('rect', { class: 'sel-orbit', x: '-51', y: '-37', width: '102', height: '74', rx: '14' })
-      : svgEl('circle', { class: 'sel-orbit', r: String(orbitR) });
-    orbit.setAttribute('fill', 'none');
-    orbit.setAttribute('stroke', '#b6e94d');
-    orbit.setAttribute('stroke-width', '1.8');
-    orbit.setAttribute('stroke-dasharray', '5,4');
-    orbit.setAttribute('pointer-events', 'none');
-    orbit.setAttribute('visibility', 'hidden');
-    g.appendChild(orbit);
+    // Selection: the node's own outline again, one step out.
+    const k = T === NodeType.SOURCE || T === NodeType.DRAIN ? 1.24 : T === NodeType.DELAY ? 1.42 : 1.18;
+    g.appendChild(svgEl('path', { class: 'sel-orbit', d: T === NodeType.REGISTER ? boxD(47, 26, 12) : T === NodeType.QUEUE ? boxD(49, 27, 27) : NODE_D[T] || NODE_D.pool,
+      transform: T === NodeType.REGISTER || T === NodeType.QUEUE ? '' : `scale(${k})`,
+      fill: 'none', 'stroke-width': String(1.75 / (T === NodeType.REGISTER || T === NodeType.QUEUE ? 1 : k)), 'pointer-events': 'none', visibility: 'hidden' }));
 
-    g.appendChild(svgEl('text', { class: 'n-count', 'text-anchor': 'middle', 'dominant-baseline': 'central', 'pointer-events': 'none' }));
-    // Slot for the held (pool) or produced (source) resource type's icon.
-    if (node.type === NodeType.POOL || node.type === NodeType.SOURCE)
-      g.appendChild(svgEl('g', { class: 'n-icon', 'pointer-events': 'none' }));
-    g.appendChild(svgEl('text', { class: 'n-label', 'text-anchor': 'middle', y: '50', 'pointer-events': 'none' }));
-    g.appendChild(svgEl('text', { class: 'n-badge', 'text-anchor': 'middle', y: '-42', 'pointer-events': 'none' }));
+    const cy = { source: 10, drain: -7, gate: -4, trader: -6, queue: -5 }[T] || 0;
+    deco('text', { class: 'n-count', 'text-anchor': 'middle', 'dominant-baseline': 'central', x: T === NodeType.REGISTER ? '10' : '0', y: String(cy) });
+    if (T === NodeType.POOL || T === NodeType.SOURCE) deco('g', { class: 'n-icon' });
+    const ly = LABEL_Y[T] || 48;
+    deco('text', { class: 'n-label', 'text-anchor': 'middle', y: String(ly) });
+    deco('text', { class: 'n-caption', 'text-anchor': 'middle', y: String(ly + 14) });
+    deco('text', { class: 'n-badge', 'text-anchor': 'middle', y: { register: '-28', queue: '-29', source: '-54', drain: '-32', gate: '-48' }[T] || '-42' });
     return g;
   }
 
   _updateNodeEl(el, node) {
-    setAttr(el, 'transform', `translate(${node.x},${node.y})`);
-
+    const T = node.type, $ = q => part(el, q);
+    const spot = `translate(${node.x},${node.y})`;
+    if (el.getAttribute('transform') !== spot || el._label !== node.label) { setAttr(el, 'transform', spot); el._label = node.label; this._nodesMoved = true; }
     const isSel = this.selectedId === node.id || this.selectedIds.has(node.id);
-    const isFiring = this._firing.has(node.id);
-    setAttr(el, 'class', ['node', `n-${node.type}`, isSel && 'selected', isFiring && 'firing']
-      .filter(Boolean).join(' '));
+    setAttr(el, 'class', ['node', `n-${T}`, isSel && 'selected'].filter(Boolean).join(' '));
+    setAttr($('.sel-orbit'), 'visibility', isSel ? 'visible' : 'hidden');
 
-    const fill = NODE_FILL[node.type] || '#10233f';
-    const stroke = NODE_STROKE[node.type] || '#4a9eff';
-    for (const s of el.querySelectorAll('.ns')) {
-      setAttr(s, 'fill', fill);
-      setAttr(s, 'stroke', stroke);
-      setAttr(s, 'stroke-width', '2.5');
+    const hue = NODE_STROKE[T] || '#4a9eff', body = mixHex(INK.body, hue, 0.13);
+    for (const p of el._ns || (el._ns = [...el.querySelectorAll('.ns')])) {
+      setAttr(p, 'fill', body);
+      setAttr(p, 'stroke', mixHex(hue, INK.body, 0.12));
+      setAttr(p, 'stroke-width', '2');
     }
-    // Selection = dashed lime orbit (no glow filter, no halo).
-    const orbit = el.querySelector('.sel-orbit');
-    if (orbit) setAttr(orbit, 'visibility', isSel ? 'visible' : 'hidden');
 
-    // Pool fill level: a chord segment whose height tracks resources/capacity.
-    if (node.type === NodeType.POOL) {
-      const fillPath = el.querySelector('.ns-fill');
-      if (fillPath) {
-        const cap = node.capacity;
-        let p = (isFinite(cap) && cap > 0) ? node.resources / cap : 0;
-        p = Math.max(0, Math.min(1, p));
-        if (p > 0.02) {
-          const r = 32;
-          const dy = r - 2 * r * p;                       // chord height (down = +)
-          const w = Math.sqrt(Math.max(0, r * r - dy * dy));
-          const largeArc = p > 0.5 ? 1 : 0;
-          setAttr(fillPath, 'd', `M ${-w},${dy} A ${r},${r} 0 ${largeArc} 0 ${w},${dy} Z`);
-          setAttr(fillPath, 'fill', this._hexToRgba(node.displayColor || stroke, 0.22));
-        } else {
-          setAttr(fillPath, 'd', '');
+    // The shown value: the replayed step's, or the live one.
+    const snap = this._scrubSnap && node.id in this._scrubSnap ? this._scrubSnap[node.id] : null;
+    const val = snap ?? (T === NodeType.POOL || T === NodeType.QUEUE ? node.resources : null);
+    let txt = String(snap === null ? node.displayCount : Number.isInteger(snap) ? snap : +Number(snap).toFixed(2));
+    let cap = '', capColor = ink('dim');
+
+    if (T === NodeType.POOL) {
+      const limit = node.capacity, scaled = isFinite(limit) && limit > 0;
+      const held = node.displayColor, color = held || hue, edge = onNode(color);
+      const p = scaled ? Math.max(0, Math.min(1, val / limit)) : 0;
+      const full = scaled && val > 0 && limit - val < 1;   // no room for one more unit
+      setAttr($('.lvl'), 'visibility', scaled ? 'visible' : 'hidden');
+      if (scaled) {
+        const lvl = $('.lvl-body'), to = +(54 * (1 - p)).toFixed(1), from = lvl._y ?? 54;
+        // The level itself snaps to the exact value. What lingers is the band
+        // between the old level and the new one.
+        if (this._pulse && Math.abs(from - to) >= 1) {
+          const trail = $('.lvl-trail');
+          setAttr(trail, 'y', -27 + Math.min(from, to));
+          setAttr(trail, 'height', Math.abs(from - to));
+          setAttr(trail, 'fill', to < from ? '#ffffff' : color);
+          this._replay(trail, [{ opacity: to < from ? 0.4 : 0.26 }, { opacity: 0 }], FX.TRAIL);
         }
+        setAttr(lvl, 'transform', `translate(0,${to})`); lvl._y = to;
+        setAttr($('.lvl-fill'), 'fill', color);
+        setAttr($('.lvl-line'), 'fill', edge);
+        setAttr($('.lvl-line'), 'opacity', p > 0.02 && !full ? '1' : '0');
       }
+      // On a fast run a pool that fills and empties would strobe. Its light holds a
+      // little longer instead; the level and the number stay exact.
+      const now = performance.now();
+      if (full) el._fullAt = now;
+      const lit = full || (this._steady && now - (el._fullAt ?? -1e9) < FX.FULL_HOLD);
+      const ring = $('.ns-color-ring');
+      setAttr(ring, 'r', lit ? '29' : '27');
+      setAttr(ring, 'stroke-width', lit ? '4' : '1.75');
+      setAttr(ring, 'stroke', lit ? edge : held ? edge : 'none');
+      setAttr(ring, 'opacity', lit ? '1' : scaled ? '0' : '0.8');
+      const dt = this._steady || this.still ? 0 : this._deltaOf(node.id);
+      cap = lit ? 'full' : fmtDelta(dt);
+      capColor = lit ? legible(color) : dt < 0 ? ink('down') : ink('up');
+    } else if (T === NodeType.SOURCE) {
+      if (node.resourceColor && !uncolored(node.resourceColor)) setAttr($('.ns'), 'fill', mixHex(INK.body, node.resourceColor, 0.42));
+      if (txt === '∞') txt = '';
+      setAttr($('.n-glyph'), 'opacity', txt ? '0' : '1');
+    } else if (T === NodeType.DRAIN) {
+      if (txt === '0') txt = '';
+      setAttr($('.n-glyph'), 'opacity', txt ? '0' : '1');
+    } else if (T === NodeType.GATE) {
+      if (txt === '0') txt = '';
+      setAttr($('.n-fork'), 'transform', txt ? 'translate(1,16) scale(0.85)' : 'scale(1.6) translate(1,0)');
+    } else if (T === NodeType.CONVERTER) {
+      // Left lobe wears what it holds, right lobe what it makes.
+      const inC = dominantColor(node.colorMap);
+      if (inC) setAttr($('.ns-in'), 'fill', mixHex(INK.body, inC, 0.4));
+      if (node.outputColor) setAttr($('.ns-out'), 'fill', mixHex(INK.body, node.outputColor, 0.52));
+      const inN = node.inputRecipe && node.inputRecipe.length
+        ? node.inputRecipe.reduce((n, r) => n + (Number(r.amount) || 0), 0) : (Number(node.inputAmount) || 1);
+      cap = `${inN}:1`;
+    } else if (T === NodeType.QUEUE) {
+      [...$('.q-line').children].forEach((r, i) => setAttr(r, 'fill', i < val ? '#a9adff' : mixHex(INK.body, hue, 0.32)));
     }
 
-    // Color ring on pool showing dominant resource color
-    const ring = el.querySelector('.ns-color-ring');
-    if (ring) {
-      const dc = node.displayColor;
-      setAttr(ring, 'stroke', dc || 'transparent');
-      setAttr(ring, 'opacity', dc ? '0.6' : '0');
-    }
+    const countEl = $('.n-count');
+    setText(countEl, txt);
+    const wide = T === NodeType.REGISTER || T === NodeType.QUEUE, tight = T === NodeType.SOURCE || T === NodeType.DRAIN || T === NodeType.GATE || T === NodeType.TRADER;
+    const px = `${Math.min(17, Math.floor((wide ? 54 : tight ? 42 : 46) / (Math.max(1, txt.length) * 0.6)))}px`;
+    if (countEl.style.fontSize !== px) countEl.style.fontSize = px;
 
-    const delayRing = el.querySelector('.delay-ring');
-    if (delayRing) setAttr(delayRing, 'stroke', stroke);
-
-    // Source: tint triangle with resource color
-    if (node.type === NodeType.SOURCE) {
-      const shape = el.querySelector('.ns');
-      if (shape && node.resourceColor) {
-        setAttr(shape, 'fill', this._tintFill(NODE_FILL.source, node.resourceColor, 0.35));
-        setAttr(shape, 'stroke', node.resourceColor);
-      }
-    }
-
-    // Converter: left circle = held input color, right circle = output color
-    if (node.type === NodeType.CONVERTER) {
-      const back = el.querySelector('.ns-back');
-      const front = [...el.querySelectorAll('.ns')].find(s => !s.classList.contains('ns-back'));
-      const inColor = dominantColor(node.colorMap);
-      if (back && inColor) setAttr(back, 'fill', this._tintFill(NODE_FILL.converter, inColor, 0.25));
-      if (front && node.outputColor) {
-        setAttr(front, 'fill', this._tintFill(NODE_FILL.converter, node.outputColor, 0.25));
-        setAttr(front, 'stroke', node.outputColor);
-      }
-    }
-
-    // During history scrubbing, show the recorded value for this step instead
-    // of the live count (falls back to the live count for nodes not recorded,
-    // e.g. unlimited sources).
-    const countEl = el.querySelector('.n-count');
-    let countTxt;
-    if (this._scrubSnap && node.id in this._scrubSnap) {
-      const v = this._scrubSnap[node.id];
-      countTxt = String(Number.isInteger(v) ? v : +Number(v).toFixed(2));
-    } else {
-      countTxt = String(node.displayCount);
-    }
-    // Glyph-bearing shapes show their identity glyph (∞ × %) until there is a
-    // live number worth reading; then the number takes the spot.
-    const glyphEl = el.querySelector('.n-glyph');
-    if (node.type === NodeType.SOURCE) {
-      if (countTxt === '∞') countTxt = '';
-    } else if (node.type === NodeType.DRAIN || node.type === NodeType.GATE) {
-      if (countTxt === '0') countTxt = '';
-    } else if (node.type === NodeType.REGISTER && countTxt) {
-      countTxt = `ƒx ${countTxt}`;
-    }
-    if (glyphEl) setAttr(glyphEl, 'opacity', countTxt ? '0' : '1');
-    setText(countEl, countTxt);
-
-    const iconEl = el.querySelector('.n-icon');
+    const iconEl = $('.n-icon');
     if (iconEl) {
-      const color = node.type === NodeType.POOL ? node.displayColor : node.resourceColor;
+      const color = T === NodeType.POOL ? node.displayColor : node.resourceColor;
       const icon = color ? this.diagram.resourceTypeIcon(color) : null;
       const key = icon ? `${icon.length > 64 ? icon.length + icon.slice(-32) : icon}|${color}` : '';
       if (iconEl.getAttribute('data-key') !== key) {
         iconEl.setAttribute('data-key', key);
         iconEl.replaceChildren();
-        if (icon) iconEl.appendChild(resourceIconEl(icon, color, 15));
+        if (icon) iconEl.appendChild(resourceIconEl(icon, onNode(color), T === NodeType.SOURCE ? 16 : 14));
       }
-      setAttr(iconEl, 'transform', node.type === NodeType.POOL ? 'translate(0,-17)' : 'translate(0,-6)');
+      setAttr(iconEl, 'transform', T === NodeType.POOL ? 'translate(0,-16)' : 'translate(0,-13)');
+      if (T === NodeType.POOL) setAttr(countEl, 'y', icon ? '3' : '0');
     }
 
-    const lbl = el.querySelector('.n-label');
-    setText(lbl, node.label);
+    setText($('.n-label'), node.label);
+    const capEl = $('.n-caption');
+    setText(capEl, cap);
+    if (capEl.style.fill !== capColor) capEl.style.fill = capColor;
 
-    // Converter recipe caption (e.g. 2:1) in mono under the label.
-    if (node.type === NodeType.CONVERTER) {
-      const cap = el.querySelector('.n-caption');
-      if (cap) {
-        const inN = (node.inputRecipe && node.inputRecipe.length)
-          ? node.inputRecipe.reduce((s, r) => s + (Number(r.amount) || 0), 0)
-          : (Number(node.inputAmount) || 1);
-        setText(cap, `${inN}:1`);
-      }
-    }
-
-    const badge = el.querySelector('.n-badge');
     const bMap = { passive: 'P', interactive: '▶', starting: '1×', automatic: '' };
     let b = bMap[node.activation] ?? '';
     if (node.flowMode === 'pull') b = '↤' + (b ? ' ' + b : '');
-    if (node.type === NodeType.QUEUE && (node.servers || 1) > 1) b = (b ? b + ' ' : '') + `×${node.servers}`;
+    if (T === NodeType.QUEUE && (node.servers || 1) > 1) b = (b ? b + ' ' : '') + `×${node.servers}`;
     if (node.endEnabled) b = (b ? b + ' ' : '') + '🏁';
-    setText(badge, b);
-  }
-
-  // Blend fill color with tint
-  _tintFill(base, tint, amount) {
-    try {
-      const parse = h => [
-        parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)
-      ];
-      const [br, bg, bb] = parse(base);
-      const [tr, tg, tb] = parse(tint);
-      const r = Math.round(br * (1 - amount) + tr * amount);
-      const g = Math.round(bg * (1 - amount) + tg * amount);
-      const b = Math.round(bb * (1 - amount) + tb * amount);
-      return `rgb(${r},${g},${b})`;
-    } catch { return base; }
+    setText($('.n-badge'), b);
   }
 
   // ── Temp connection line ─────────────────────────────────────────────────
@@ -2128,7 +2352,7 @@ class Renderer {
   setMarquee(x0, y0, x1, y1) {
     if (!this._marqueeEl) {
       this._marqueeEl = svgEl('rect', {
-        fill: 'rgba(182,233,77,0.10)', stroke: '#b6e94d',
+        fill: accentTint(10), stroke: SEL,
         'stroke-width': '1', 'stroke-dasharray': '4,3', 'pointer-events': 'none',
       });
       this.tempLayer.appendChild(this._marqueeEl);
@@ -2181,16 +2405,7 @@ class Renderer {
       const node = this.diagram.nodes.get(id);
       if (!node) continue;
       const dx = x - node.x, dy = y - node.y;
-      let hit = false;
-      if (node.type === NodeType.REGISTER) {
-        hit = Math.abs(dx) <= 46 && Math.abs(dy) <= 32;
-      } else if (node.type === NodeType.GATE) {
-        hit = Math.abs(dx) + Math.abs(dy) <= 38;
-      } else if (node.type === NodeType.CONVERTER) {
-        hit = Math.hypot(dx - 14, dy) <= 28 || Math.hypot(dx + 14, dy) <= 28;
-      } else {
-        hit = Math.hypot(dx, dy) <= 36;
-      }
+      const dist = Math.hypot(dx, dy), hit = dist < 12 || dist <= nodeEdgeDist(node.type, dx / dist, dy / dist) + 5;
       if (hit) return { type: 'node', id };
     }
 
@@ -2212,6 +2427,11 @@ class Renderer {
         const dist = Math.hypot(x - (a.x + u * sx), y - (a.y + u * sy));
         if (dist <= bestD) { bestD = dist; bestConn = id; }
       }
+    }
+    // A label stands beside its wire, outside the band, and still picks it.
+    if (!bestConn) for (const [id, el] of this._connEls) {
+      const b = el._labelBox;
+      if (b && x >= b.l && x <= b.r && y >= b.t && y <= b.b) { bestConn = id; break; }
     }
     if (bestConn) return { type: 'conn', id: bestConn };
 

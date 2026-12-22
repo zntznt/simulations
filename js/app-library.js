@@ -449,7 +449,6 @@ class AppLibrary {
       this._applyMeta();
       this.engine.reset();
       this.renderer.balls.clear();
-      this.renderer.flowFx.clear();
       this._clearSparklines();
       this.editor._select(null, null);
       this.renderer.render();

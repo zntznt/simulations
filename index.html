@@ -27,6 +27,7 @@
         <circle cx="16" cy="16" r="3.4" fill="currentColor"/>
       </svg>
       <span class="logo-word">Simulations</span>
+      <button type="button" id="doc-name" title="Name this simulation"></button>
     </div>
 
     <div class="sim-controls">
@@ -35,12 +36,14 @@
         <button class="btn" id="btn-step" title="Advance one step"><i class="fa-solid fa-forward-step" aria-hidden="true"></i> Step</button>
         <button class="btn" id="btn-reset" title="Reset to initial state"><i class="fa-solid fa-arrows-rotate" aria-hidden="true"></i> Reset</button>
       </div>
+      <div class="transport">
+        <button type="button" id="step-counter" class="tb-chip" popovertarget="run-steps" title="Run a set number of steps">Step 0</button>
+      </div>
       <div class="speed-cluster" role="group" aria-label="Simulation speed">
         <i class="fa-solid fa-gauge-high speed-icon" aria-hidden="true"></i>
         <input type="range" id="sim-speed" min="0.25" max="10" step="0.25" value="2" title="Simulation speed" aria-label="Simulation speed">
         <span id="speed-label">2×</span>
       </div>
-      <button type="button" id="step-counter" class="tb-chip" popovertarget="run-steps" title="Run a set number of steps">Step 0</button>
       <div id="run-steps" popover role="dialog" aria-label="Run a set number of steps">
         <form>
           <label for="run-steps-count">Steps to run</label>
@@ -57,6 +60,7 @@
       <span id="sim-status" role="status"></span>
     </div>
 
+    <div class="tb-right">
     <div class="analysis-controls">
       <div class="menu" id="menu-analysis">
         <button class="btn" id="btn-analysis-menu" aria-haspopup="true" aria-expanded="false"
@@ -66,22 +70,14 @@
           <button class="menu-item" role="menuitem" id="btn-batch"><i class="fa-solid fa-dice" aria-hidden="true"></i> Batch (Monte Carlo), sweep and sensitivity…</button>
         </div>
       </div>
-      <span class="tb-sep" aria-hidden="true"></span>
-      <div class="zoom-cluster" role="group" aria-label="Zoom controls">
-        <button class="btn zoom-btn" id="btn-zoom-out" title="Zoom out" aria-label="Zoom out"><i class="fa-solid fa-minus" aria-hidden="true"></i></button>
-        <button class="btn zoom-level" id="btn-zoom-level" title="Reset to 100%" aria-label="Current zoom. Click to reset to 100%">100%</button>
-        <button class="btn zoom-btn" id="btn-zoom-in" title="Zoom in" aria-label="Zoom in"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
-        <button class="btn" id="btn-fit" title="Fit diagram to view (Ctrl+0)" aria-label="Fit diagram to view"><i class="fa-solid fa-expand" aria-hidden="true"></i></button>
-        <button class="btn" id="btn-minimap" title="Toggle minimap overview" aria-label="Toggle minimap overview" aria-pressed="false"><i class="fa-solid fa-map" aria-hidden="true"></i></button>
-      </div>
-      <span class="tb-sep" aria-hidden="true"></span>
       <div class="menu" id="menu-view">
         <button class="btn" id="btn-view-menu" aria-haspopup="true" aria-expanded="false"
-                title="View options (grid snap, auto-select, flow readout)" aria-label="View options"><i class="fa-solid fa-sliders" aria-hidden="true"></i> <i class="fa-solid fa-caret-down" aria-hidden="true"></i></button>
+                title="View options (grid snap, auto-select, flow readout, dots)" aria-label="View options"><i class="fa-solid fa-sliders" aria-hidden="true"></i> <i class="fa-solid fa-caret-down" aria-hidden="true"></i></button>
         <div class="menu-popup align-left hidden" role="menu" aria-label="View options">
           <button class="menu-item menu-item-toggle" role="menuitemcheckbox" id="btn-snap" aria-checked="false" title="Align nodes to the grid as you place and drag them"><i class="fa-solid fa-border-all" aria-hidden="true"></i> Snap to grid</button>
           <button class="menu-item menu-item-toggle" role="menuitemcheckbox" id="btn-autoselect" aria-checked="true" title="After placing a node, switch back to the Select tool"><i class="fa-solid fa-arrow-pointer" aria-hidden="true"></i> Auto-select after place</button>
           <button class="menu-item menu-item-toggle" role="menuitemcheckbox" id="btn-flow" aria-checked="true" title="Show live flow amounts on connections during a run"><i class="fa-solid fa-water" aria-hidden="true"></i> Flow readout</button>
+          <button class="menu-item menu-item-toggle" role="menuitemcheckbox" id="btn-dots" aria-checked="false" title="Show moving resources as separate dots instead of one pulse per wire"><i class="fa-solid fa-ellipsis" aria-hidden="true"></i> Flow as dots</button>
         </div>
       </div>
     </div>
@@ -89,13 +85,13 @@
     <div class="file-controls">
       <button class="btn" id="btn-undo" title="Undo (Ctrl+Z)" aria-label="Undo"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i></button>
       <button class="btn" id="btn-redo" title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i></button>
-      <button class="btn" id="btn-new" title="New diagram">New</button>
       <button class="btn" id="btn-library" title="Templates &amp; saved diagrams"><i class="fa-solid fa-book" aria-hidden="true"></i> Library</button>
 
       <div class="menu" id="menu-file">
         <button class="btn" id="btn-file-menu" aria-haspopup="true" aria-expanded="false"
                 title="File (open, save, export, share)">File <i class="fa-solid fa-caret-down" aria-hidden="true"></i></button>
         <div class="menu-popup hidden" role="menu" aria-label="File">
+          <button class="menu-item" role="menuitem" id="btn-new">New diagram</button>
           <button class="menu-item" role="menuitem" id="btn-load">Open file…</button>
           <div class="menu-sep" role="separator"></div>
           <button class="menu-item" role="menuitem" id="btn-save">Save as JSON</button>
@@ -113,6 +109,8 @@
       </div>
 
       <button class="btn" id="btn-help" title="Shortcuts &amp; gestures (?)" aria-label="Help"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></button>
+    </div>
+
     </div>
 
     <!-- Touch layout only: everything the collapsed topbar hides lives here. -->
@@ -174,89 +172,63 @@
 
       <button data-tool="place-pool" title="Pool stores a resource amount (a container)">
         <div class="tool-icon">
-          <svg viewBox="0 0 100 100" fill="none">
-            <circle cx="50" cy="50" r="40" fill="#10233f" stroke="#4a9eff" stroke-width="6"/>
-            <path d="M14,62 A40,40 0 0 0 86,62 Z" fill="rgba(74,158,255,0.25)"/>
-          </svg>
+          <svg viewBox="-55 -46 110 92" fill="none" aria-hidden="true"><path d="M-32,0 A32,32 0 1 1 32,0 A32,32 0 1 1 -32,0 Z" fill="#20334b" stroke="#4a9eff" stroke-width="4.5" stroke-linejoin="round"/><path d="M-25,6 A25.7,25.7 0 0 0 25,6 Z" fill="#4a9eff" opacity=".55"/></svg>
         </div>
         Pool
       </button>
 
       <button data-tool="place-source" title="Source produces resources (a faucet)">
         <div class="tool-icon">
-          <svg viewBox="0 0 100 100" fill="none">
-            <polygon points="50,10 92,88 8,88" fill="#10240f" stroke="#4caf50" stroke-width="6" stroke-linejoin="round"/>
-          </svg>
+          <svg viewBox="-55 -56 110 92" fill="none" aria-hidden="true"><path d="M-5.5,-37.5 Q0,-47 5.5,-37.5 L35.5,14.5 Q41,24 30.0,24.0 L-30.0,24.0 Q-41,24 -35.5,14.5 Z" fill="#203628" stroke="#4caf50" stroke-width="4.5" stroke-linejoin="round"/></svg>
         </div>
         Source
       </button>
 
       <button data-tool="place-drain" title="Drain consumes resources (a sink)">
         <div class="tool-icon">
-          <svg viewBox="0 0 100 100" fill="none">
-            <polygon points="50,90 8,12 92,12" fill="#2b0f0f" stroke="#ef5350" stroke-width="6" stroke-linejoin="round"/>
-          </svg>
+          <svg viewBox="-55 -36 110 92" fill="none" aria-hidden="true"><path d="M5.5,37.5 Q0,47 -5.5,37.5 L-35.5,-14.5 Q-41,-24 -30.0,-24.0 L30.0,-24.0 Q41,-24 35.5,-14.5 Z" fill="#412428" stroke="#ef5350" stroke-width="4.5" stroke-linejoin="round"/></svg>
         </div>
         Drain
       </button>
 
       <button data-tool="place-gate" title="Gate splits incoming flow across its outputs">
         <div class="tool-icon">
-          <svg viewBox="0 0 100 100" fill="none">
-            <polygon points="50,8 92,50 50,92 8,50" fill="#23102f" stroke="#ba68c8" stroke-width="6" stroke-linejoin="round"/>
-          </svg>
+          <svg viewBox="-55 -46 110 92" fill="none" aria-hidden="true"><path d="M-6.4,-33.6 Q0,-40 6.4,-33.6 L33.6,-6.4 Q40,0 33.6,6.4 L6.4,33.6 Q0,40 -6.4,33.6 L-33.6,6.4 Q-40,0 -33.6,-6.4 Z" fill="#362840" stroke="#ba68c8" stroke-width="4.5" stroke-linejoin="round"/><path d="M-14,0 H-4 L9,-9 M-4,0 L9,9" fill="none" stroke="#cb8ed6" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </div>
         Gate
       </button>
 
       <button data-tool="place-converter" title="Converter turns N input resources into a new output">
         <div class="tool-icon">
-          <svg viewBox="0 0 100 100" fill="none">
-            <circle cx="34" cy="50" r="30" fill="#2b1a05" stroke="#ffa726" stroke-width="5"/>
-            <circle cx="66" cy="50" r="30" fill="#2b1a05" stroke="#ffa726" stroke-width="5"/>
-          </svg>
+          <svg viewBox="-55 -46 110 92" fill="none" aria-hidden="true"><path d="M0,-19.5 A24,24 0 1 0 0,19.5" fill="#382d1f" stroke="#ffa726" stroke-width="4.5" stroke-linejoin="round"/><path d="M0,-19.5 A24,24 0 1 1 0,19.5" fill="#8a6022" stroke="#ffa726" stroke-width="4.5" stroke-linejoin="round"/></svg>
         </div>
         Converter
       </button>
 
       <button data-tool="place-register" title="Register is a value computed live from a formula">
         <div class="tool-icon">
-          <svg viewBox="0 0 100 100" fill="none">
-            <rect x="6" y="28" width="88" height="44" rx="14" fill="#161b21" stroke="#90a4bc" stroke-width="5"/>
-            <text x="50" y="61" text-anchor="middle" fill="#dfe5ec" font-size="30" font-family="'JetBrains Mono', monospace">ƒx</text>
-          </svg>
+          <svg viewBox="-55 -46 110 92" fill="none" aria-hidden="true"><path d="M-34,-20 H34 A7,7 0 0 1 41,-13 V13 A7,7 0 0 1 34,20 H-34 A7,7 0 0 1 -41,13 V-13 A7,7 0 0 1 -34,-20 Z" fill="#2e343e" stroke="#90a4bc" stroke-width="4.5" stroke-linejoin="round"/><path d="M-19,-22 V22" stroke="#90a4bc" stroke-width="3" opacity=".6"/><path d="M-2,0 H27" fill="none" stroke="#acbbcd" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </div>
         Register
       </button>
 
       <button data-tool="place-delay" title="Delay holds a batch, then releases it after N steps">
         <div class="tool-icon">
-          <svg viewBox="0 0 100 100" fill="none">
-            <circle cx="50" cy="50" r="40" fill="#06262a" stroke="#26c6da" stroke-width="6"/>
-            <circle cx="50" cy="50" r="26" fill="none" stroke="#26c6da" stroke-width="3" stroke-dasharray="7,7"/>
-          </svg>
+          <svg viewBox="-55 -46 110 92" fill="none" aria-hidden="true"><path d="M-28,0 A28,28 0 1 1 28,0 A28,28 0 1 1 -28,0 Z" fill="#183b44" stroke="#26c6da" stroke-width="4.5" stroke-linejoin="round"/><circle r="33" fill="none" stroke="#26c6da" stroke-width="7" stroke-dasharray="4 13.28" stroke-dashoffset="2"/><path d="M0,-11 V0 L8,5" fill="none" stroke="#5cd4e3" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </div>
         Delay
       </button>
 
       <button data-tool="place-queue" title="Queue serves one item at a time, FIFO (a line)">
         <div class="tool-icon">
-          <svg viewBox="0 0 100 100" fill="none">
-            <circle cx="50" cy="50" r="40" fill="#141632" stroke="#7c83ff" stroke-width="6"/>
-            <circle cx="32" cy="50" r="5" fill="#a9adff"/>
-            <circle cx="50" cy="50" r="5" fill="#a9adff" opacity="0.7"/>
-            <circle cx="68" cy="50" r="5" fill="#a9adff" opacity="0.4"/>
-          </svg>
+          <svg viewBox="-55 -46 110 92" fill="none" aria-hidden="true"><path d="M-22,-21 H22 A21,21 0 0 1 43,0 V0 A21,21 0 0 1 22,21 H-22 A21,21 0 0 1 -43,0 V0 A21,21 0 0 1 -22,-21 Z" fill="#2a2d4b" stroke="#7c83ff" stroke-width="4.5" stroke-linejoin="round"/><rect x="15" y="-5" width="10" height="10" rx="3" fill="#a9adff" opacity="1"/><rect x="0" y="-5" width="10" height="10" rx="3" fill="#a9adff" opacity="0.7"/><rect x="-15" y="-5" width="10" height="10" rx="3" fill="#a9adff" opacity="0.4"/></svg>
         </div>
         Queue
       </button>
 
       <button data-tool="place-trader" title="Trader swaps resources between two partners (an exchange)">
         <div class="tool-icon">
-          <svg viewBox="0 0 100 100" fill="none">
-            <circle cx="50" cy="50" r="40" fill="#2d0f1c" stroke="#f06292" stroke-width="6"/>
-            <path d="M32,40 H68 M59,31 L68,40 L59,49 M68,62 H32 M41,53 L32,62 L41,71" stroke="#ffa8c5" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
+          <svg viewBox="-55 -46 110 92" fill="none" aria-hidden="true"><path d="M-21.4,-22.9 Q-18,-29 -11.0,-29.0 L11.0,-29.0 Q18,-29 21.4,-22.9 L30.6,-6.1 Q34,0 30.6,6.1 L21.4,22.9 Q18,29 11.0,29.0 L-11.0,29.0 Q-18,29 -21.4,22.9 L-30.6,6.1 Q-34,0 -30.6,-6.1 Z" fill="#412735" stroke="#f06292" stroke-width="4.5" stroke-linejoin="round"/><path d="M-13,-7 H12 M7,-12 L12,-7 L7,-2 M13,8 H-12 M-7,3 L-12,8 L-7,13" fill="none" stroke="#f489ad" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </div>
         Trader
       </button>
@@ -270,32 +242,21 @@
 
       <button data-tool="place-group" title="Draw a container group (drag to size)">
         <div class="tool-icon">
-          <svg viewBox="0 0 32 32" fill="none">
-            <rect x="3" y="3" width="26" height="26" rx="4" stroke="#4a9eff" stroke-width="2" stroke-dasharray="5,3"/>
-            <text x="16" y="22" text-anchor="middle" fill="#4a9eff" font-size="8" font-family="monospace">Grp</text>
-          </svg>
+          <svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="3" y="5" width="26" height="22" rx="6" fill="currentColor" fill-opacity=".1" stroke="currentColor" stroke-width="2"/><path d="M8,11 H16" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/></svg>
         </div>
         Group
       </button>
 
       <button data-tool="place-note" title="Place a sticky note">
         <div class="tool-icon">
-          <svg viewBox="0 0 32 32" fill="none">
-            <rect x="4" y="4" width="24" height="24" rx="2" fill="#f6e05e" stroke="#c8a000" stroke-width="2"/>
-            <line x1="9" y1="12" x2="23" y2="12" stroke="#555" stroke-width="1.5"/>
-            <line x1="9" y1="17" x2="23" y2="17" stroke="#555" stroke-width="1.5"/>
-            <line x1="9" y1="22" x2="17" y2="22" stroke="#555" stroke-width="1.5"/>
-          </svg>
+          <svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><rect x="4" y="5" width="24" height="22" rx="5" fill="#f6e05e" fill-opacity=".14"/><path d="M9,10 V22" stroke="#f6e05e" stroke-width="2.5" stroke-linecap="round"/><path d="M14,12 H23 M14,17 H23 M14,22 H19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
         </div>
         Note
       </button>
 
       <button data-tool="place-chart" title="Place a live chart on the canvas">
         <div class="tool-icon">
-          <svg viewBox="0 0 32 32" fill="none">
-            <rect x="3" y="4" width="26" height="24" rx="2" fill="#0d0e11" stroke="#2a2e38" stroke-width="2"/>
-            <polyline points="6,22 12,15 17,18 26,8" fill="none" stroke="#b6e94d" stroke-width="2"/>
-          </svg>
+          <svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M5,6 V26 H28" stroke="currentColor" stroke-opacity=".5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M9,21 L14,14 L19,17 L26,8" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </div>
         Chart
       </button>
@@ -313,6 +274,13 @@
              canvas and a screen reader has nothing to announce. Tab and Shift+Tab
              write what they landed on here instead. -->
         <div id="canvas-live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+        <div class="zoom-cluster" role="group" aria-label="Zoom controls">
+          <button class="btn zoom-btn" id="btn-zoom-out" title="Zoom out" aria-label="Zoom out"><i class="fa-solid fa-minus" aria-hidden="true"></i></button>
+          <button class="btn zoom-level" id="btn-zoom-level" title="Reset to 100%" aria-label="Current zoom. Click to reset to 100%">100%</button>
+          <button class="btn zoom-btn" id="btn-zoom-in" title="Zoom in" aria-label="Zoom in"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
+          <button class="btn" id="btn-fit" title="Fit diagram to view (Ctrl+0)" aria-label="Fit diagram to view"><i class="fa-solid fa-expand" aria-hidden="true"></i></button>
+          <button class="btn" id="btn-minimap" title="Toggle minimap overview" aria-label="Toggle minimap overview" aria-pressed="false"><i class="fa-solid fa-map" aria-hidden="true"></i></button>
+        </div>
         <div id="minimap" class="hidden" aria-hidden="true">
           <canvas id="minimap-canvas"></canvas>
         </div>
@@ -649,16 +617,16 @@
         <div class="welcome-col">
           <h3>The building blocks</h3>
           <dl>
-            <dt>Pool</dt><dd>stores a resource amount</dd>
-            <dt>Source</dt><dd>produces resources</dd>
-            <dt>Drain</dt><dd>consumes resources</dd>
-            <dt>Gate</dt><dd>splits flow across outputs</dd>
-            <dt>Converter</dt><dd>turns N in into a new output</dd>
-            <dt>Register</dt><dd>a value computed from a formula</dd>
-            <dt>Delay</dt><dd>holds a batch, releases it after N steps</dd>
-            <dt>Queue</dt><dd>serves items one at a time (FIFO)</dd>
-            <dt>Trader</dt><dd>swaps resources between two partners</dd>
-            <dt>Connections</dt><dd>move resources (Resource) or carry a value (State)</dd>
+            <dt><svg viewBox="-55 -46 110 92" fill="none" aria-hidden="true"><path d="M-32,0 A32,32 0 1 1 32,0 A32,32 0 1 1 -32,0 Z" fill="#20334b" stroke="#4a9eff" stroke-width="4.5" stroke-linejoin="round"/><path d="M-25,6 A25.7,25.7 0 0 0 25,6 Z" fill="#4a9eff" opacity=".55"/></svg>Pool</dt><dd>stores a resource amount</dd>
+            <dt><svg viewBox="-55 -56 110 92" fill="none" aria-hidden="true"><path d="M-5.5,-37.5 Q0,-47 5.5,-37.5 L35.5,14.5 Q41,24 30.0,24.0 L-30.0,24.0 Q-41,24 -35.5,14.5 Z" fill="#203628" stroke="#4caf50" stroke-width="4.5" stroke-linejoin="round"/></svg>Source</dt><dd>produces resources</dd>
+            <dt><svg viewBox="-55 -36 110 92" fill="none" aria-hidden="true"><path d="M5.5,37.5 Q0,47 -5.5,37.5 L-35.5,-14.5 Q-41,-24 -30.0,-24.0 L30.0,-24.0 Q41,-24 35.5,-14.5 Z" fill="#412428" stroke="#ef5350" stroke-width="4.5" stroke-linejoin="round"/></svg>Drain</dt><dd>consumes resources</dd>
+            <dt><svg viewBox="-55 -46 110 92" fill="none" aria-hidden="true"><path d="M-6.4,-33.6 Q0,-40 6.4,-33.6 L33.6,-6.4 Q40,0 33.6,6.4 L6.4,33.6 Q0,40 -6.4,33.6 L-33.6,6.4 Q-40,0 -33.6,-6.4 Z" fill="#362840" stroke="#ba68c8" stroke-width="4.5" stroke-linejoin="round"/><path d="M-14,0 H-4 L9,-9 M-4,0 L9,9" fill="none" stroke="#cb8ed6" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>Gate</dt><dd>splits flow across outputs</dd>
+            <dt><svg viewBox="-55 -46 110 92" fill="none" aria-hidden="true"><path d="M0,-19.5 A24,24 0 1 0 0,19.5" fill="#382d1f" stroke="#ffa726" stroke-width="4.5" stroke-linejoin="round"/><path d="M0,-19.5 A24,24 0 1 1 0,19.5" fill="#8a6022" stroke="#ffa726" stroke-width="4.5" stroke-linejoin="round"/></svg>Converter</dt><dd>turns N in into a new output</dd>
+            <dt><svg viewBox="-55 -46 110 92" fill="none" aria-hidden="true"><path d="M-34,-20 H34 A7,7 0 0 1 41,-13 V13 A7,7 0 0 1 34,20 H-34 A7,7 0 0 1 -41,13 V-13 A7,7 0 0 1 -34,-20 Z" fill="#2e343e" stroke="#90a4bc" stroke-width="4.5" stroke-linejoin="round"/><path d="M-19,-22 V22" stroke="#90a4bc" stroke-width="3" opacity=".6"/><path d="M-2,0 H27" fill="none" stroke="#acbbcd" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>Register</dt><dd>a value computed from a formula</dd>
+            <dt><svg viewBox="-55 -46 110 92" fill="none" aria-hidden="true"><path d="M-28,0 A28,28 0 1 1 28,0 A28,28 0 1 1 -28,0 Z" fill="#183b44" stroke="#26c6da" stroke-width="4.5" stroke-linejoin="round"/><circle r="33" fill="none" stroke="#26c6da" stroke-width="7" stroke-dasharray="4 13.28" stroke-dashoffset="2"/><path d="M0,-11 V0 L8,5" fill="none" stroke="#5cd4e3" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/></svg>Delay</dt><dd>holds a batch, releases it after N steps</dd>
+            <dt><svg viewBox="-55 -46 110 92" fill="none" aria-hidden="true"><path d="M-22,-21 H22 A21,21 0 0 1 43,0 V0 A21,21 0 0 1 22,21 H-22 A21,21 0 0 1 -43,0 V0 A21,21 0 0 1 -22,-21 Z" fill="#2a2d4b" stroke="#7c83ff" stroke-width="4.5" stroke-linejoin="round"/><rect x="15" y="-5" width="10" height="10" rx="3" fill="#a9adff" opacity="1"/><rect x="0" y="-5" width="10" height="10" rx="3" fill="#a9adff" opacity="0.7"/><rect x="-15" y="-5" width="10" height="10" rx="3" fill="#a9adff" opacity="0.4"/></svg>Queue</dt><dd>serves items one at a time (FIFO)</dd>
+            <dt><svg viewBox="-55 -46 110 92" fill="none" aria-hidden="true"><path d="M-21.4,-22.9 Q-18,-29 -11.0,-29.0 L11.0,-29.0 Q18,-29 21.4,-22.9 L30.6,-6.1 Q34,0 30.6,6.1 L21.4,22.9 Q18,29 11.0,29.0 L-11.0,29.0 Q-18,29 -21.4,22.9 L-30.6,6.1 Q-34,0 -30.6,-6.1 Z" fill="#412735" stroke="#f06292" stroke-width="4.5" stroke-linejoin="round"/><path d="M-13,-7 H12 M7,-12 L12,-7 L7,-2 M13,8 H-12 M-7,3 L-12,8 L-7,13" fill="none" stroke="#f489ad" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg>Trader</dt><dd>swaps resources between two partners</dd>
+            <dt><svg viewBox="-48 -40 96 80" fill="none" aria-hidden="true"><path d="M-36,0 H24" stroke="#ffa726" stroke-width="6" stroke-linecap="round"/><path d="M18,-13 L38,0 L18,13 Z" fill="#ffa726" stroke="#ffa726" stroke-width="4" stroke-linejoin="round"/></svg>Wires</dt><dd>move resources, or carry a value</dd>
           </dl>
         </div>
       </div>

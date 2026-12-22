@@ -52,9 +52,9 @@ window.__layoutLint = function () {
   for (const p of pills) for (const B of blocks) if (hit(p.box, B.box)) P.push(`pill-on-${B.kind}: "${p.text}" / ${name(B.o)}`);
   // 6 notes: text must fit, and the box should not be mostly empty.
   for (const N of notes) {
-    const n = N.o, maxChars = Math.max(8, Math.floor((n.w - 16) / 6.5));
+    const n = N.o, maxChars = Math.max(8, Math.floor((n.w - 34) / 5.7));
     const lines = R._wrapNoteText(n.text || '', maxChars).length;
-    const fits = Math.max(1, Math.floor((n.h - 12) / 15));
+    const fits = Math.max(1, Math.floor((n.h - 14) / 15.5));
     if (lines > fits) P.push(`note-text-clipped: ${name(n)} (${lines} lines, room for ${fits})`);
     else if (lines * 15 + 24 < n.h * 0.6) P.push(`note-too-tall: ${name(n)} (${lines} lines in ${n.h}px)`);
   }

@@ -609,6 +609,24 @@ const KB_ARTICLES = [
       + 'or right-click and choose Delete.',
   },
   {
+    id: 'reading-canvas', category: 'Building diagrams', title: 'Reading the canvas',
+    keywords: 'shape color wire thickness light dots pulse level full change glow amount flow readout animation speed',
+    body: 'A node\'s shape and outline tell you its type. Color inside it, and along '
+      + 'a wire, is the resource it holds or carries. A pool with a capacity fills '
+      + 'to its exact level and lights its rim when there is no room for one more '
+      + 'unit. The number under a pool is how much it changed in the last step. '
+      + 'When a step moves resources, the wire lights up in their color and gets '
+      + 'thicker with the amount. Thickness grows slowly, since amounts can range '
+      + 'from one to thousands, and stops at about a thousand. The number beside '
+      + 'the wire is the exact figure. A wire '
+      + 'that carried nothing goes gray. Dots travel along the wire, or the '
+      + 'resource\'s own icon if its type has one, up to twelve at a time. Turn '
+      + 'off Flow as dots in the view menu to see one pulse per wire instead. At '
+      + 'more than 2.5 steps per second lights stay on rather than blink, and '
+      + 'changes per step are hidden because they pass too fast to read. While '
+      + 'you replay a long run, ~ marks an average over the steps in between.',
+  },
+  {
     id: 'groups-notes', category: 'Building diagrams', title: 'Groups and notes',
     keywords: 'group container label boundary annotate note sticky comment region resize corner',
     body: 'A group is a labeled container you place over a region of the canvas to '
@@ -623,10 +641,10 @@ const KB_ARTICLES = [
     id: 'navigation', category: 'Building diagrams', title: 'Navigation and zoom',
     keywords: 'pan zoom scroll wheel fit minimap overview touch pinch drag middle button alt space navigate view',
     body: 'Scroll the mouse wheel to zoom in and out, or use the plus and minus '
-      + 'buttons in the toolbar. Click the zoom level readout to reset to 100%, or '
+      + 'buttons at the bottom left of the canvas. Click the zoom level readout to reset to 100%, or '
       + 'press Ctrl+0 to fit the whole diagram in view. Pan by dragging with the '
       + 'middle mouse button, or hold Alt or Space and drag with the left button. '
-      + 'The minimap button in the toolbar toggles a scaled-down overview of the whole '
+      + 'The minimap button beside them toggles a scaled-down overview of the whole '
       + 'canvas; click or drag inside it to jump to any area. On a touchscreen, pinch '
       + 'with two fingers to zoom and drag with two fingers to pan; a single finger '
       + 'selects and moves elements.',
@@ -680,7 +698,10 @@ const KB_ARTICLES = [
       + 'color and appears as a row in any node’s property panel, live-updating as '
       + 'the simulation runs. Types do not change how the engine moves or routes '
       + 'resources (that still works by color), but they make the diagram easier '
-      + 'to read and give you a clear breakdown of what each pool holds. A type '
+      + 'to read and give you a clear breakdown of what each pool holds. Give a '
+      + 'type a new color and everything of that type changes with it; a color '
+      + 'another resource already uses is refused, so two resources never merge '
+      + 'by accident. A type '
       + 'can also carry an icon: pick a built-in one (coin, gem, heart, bolt and '
       + 'more) or upload your own SVG file under its row. Its resources then travel '
       + 'along connections as that icon, and pools and sources holding it show it.',
