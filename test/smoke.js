@@ -630,6 +630,57 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ok('selection handles paint above nodes, so the hot region is the visible one');
   else fail('handle layer: ' + JSON.stringify(handleTop));
 
+  const previewSettings = await page.evaluate(async () => {
+    const t = window.app;
+    t._clearAll();
+    t._closeFeature();
+    const d = t.diagram;
+    d.params = { price: 2, demand: 3, large: 1e308 };
+    d.seed = '<b id="not-markup">settings</b>';
+    const s = d.addNode(new MNode(NodeType.SOURCE, 100, 100));
+    const pool = d.addNode(new MNode(NodeType.POOL, 300, 100));
+    const c = d.addConnection(new MConnection(s.id, pool.id));
+    c.rateMode = RateMode.FORMULA;
+    c.formula = 'price * demand';
+    t._commit();
+    t.engine.reset();
+    t.engine.doStep();
+    t._toggleFeature('params');
+    const snapshot = t._snapshot(), depth = t._undoStack.length;
+    const $ = selector => document.querySelector(selector);
+    const tryIt = async () => {
+      $('#try-settings').click();
+      const set = (sel, value) => {
+        const field = $(sel);
+        field.value = value;
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+        field.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      set('#try-steps', 5);
+      set('[aria-label="Try large"]', 100);
+      set('[aria-label="Role of demand"]', 'Assumption');
+      set('[aria-label="Try demand"]', 100);
+      set('[aria-label="Try price"]', 50);
+      const out = $('.param-preview output');
+      for (let i = 0; i < 80 && !out.textContent.includes('Preview:'); i++)
+        await new Promise(requestAnimationFrame);
+      return out.textContent;
+    };
+    const reading = await tryIt();
+    const safe = !$('#not-markup');
+    $('.param-preview button:last-child').click();
+    const untouched = snapshot === t._snapshot() && t.engine.step === 1 && depth === t._undoStack.length;
+    const repeated = reading === await tryIt();
+    $('.param-preview .btn-primary').click();
+    const applied = safe && d.params.large === Number.MAX_VALUE && d.params.price === 3 && d.params.demand === 3 && t.engine.step === 0 && t._undoStack.length === depth + 1;
+    t.undo();
+    return { reading, untouched, repeated, applied, undone: d.params.price === 2 && d.params.demand === 3 };
+  });
+  if (previewSettings.reading.includes('Original: 30 at step 5') && previewSettings.reading.includes('Preview: 90 at step 5')
+      && previewSettings.reading.includes('Controls only: 45 at step 5') && Object.values(previewSettings).every(Boolean))
+    ok('parameter preview leaves the live run intact and applies only controls in one undo step');
+  else fail('parameter preview: ' + JSON.stringify(previewSettings));
+
   // Renaming a parameter onto an existing name overwrote the other and deleted
   // this one, silently collapsing two rows into one. The shared variable store
   // spans params, custom vars, register labels and named state connections, so

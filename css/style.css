@@ -1680,3 +1680,12 @@ body.embed .sim-controls { flex-shrink: 0; }
 .fs-table td.fs-num { font-family: var(--mono); text-align: right; white-space: nowrap; }
 .fs-table tr.fs-net td { border-top: 1px solid var(--border-soft); color: var(--text-bright); }
 .fs-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+
+#try-settings { margin-bottom: 10px; }
+.param-preview output {
+  display: block; white-space: pre-line; padding: 10px; margin-bottom: 10px;
+  background: var(--accent-tint); color: var(--accent); border-radius: 6px;
+  font: 12px/1.6 var(--mono);
+}
+.param-preview .inline-row span { font: 12px var(--mono); overflow-wrap: anywhere; max-width: 48%; }
+.param-preview input[type="range"] { padding: 0; accent-color: var(--accent); }

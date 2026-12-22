@@ -855,6 +855,15 @@ class AppProps {
   _paramsEditor(panel) {
     this._info(panel, 'Named constants available to all formulas (e.g. growth_rate * pool).');
     const params = this.diagram.params;
+    const outcomes = [...this.diagram.nodes.values()].filter(n => n.type !== NodeType.SOURCE || n.limited);
+    if (outcomes.length && Object.keys(params).length && Object.values(params).every(Number.isFinite)) {
+      const preview = document.createElement('button');
+      preview.id = 'try-settings';
+      preview.className = 'btn';
+      preview.textContent = 'Try settings';
+      preview.onclick = () => this._previewParams(panel, outcomes);
+      panel.appendChild(preview);
+    }
     for (const [key] of Object.entries(params)) {
       const row = document.createElement('div');
       row.className = 'prop-row inline-row';
@@ -928,6 +937,128 @@ class AppProps {
       this._commit();
     });
     panel.appendChild(addBtn);
+  }
+
+
+  // A preview lives only in this panel. No parameter edits reach the diagram
+  // until Apply, and navigating away cancels any pending work.
+  _previewParams(panel, outcomes) {
+    const base = this.diagram.toJSON();
+    base.seed ||= 'preview';
+    panel.replaceChildren();
+    this._title(panel, 'Try settings', 'params');
+    const box = document.createElement('div');
+    panel.appendChild(box);
+    box.className = 'param-preview';
+    box.addEventListener('change', e => e.stopPropagation());
+    this._info(box, 'One run from reset per setting using seed ' + base.seed
+      + '. Leaving this panel discards the preview.');
+    box.insertAdjacentHTML('beforeend', `
+      <div class="prop-row"><label for="try-outcome">Outcome</label><select id="try-outcome"></select></div>
+      <div class="prop-row inline-row"><label for="try-steps">Steps</label>
+        <input id="try-steps" type="number" value="50" min="1" max="1000"></div>
+      <output aria-live="polite"></output>
+      <div class="prop-row inline-row">
+        <button class="btn btn-primary" disabled>Apply controls</button>
+        <button class="btn">Discard</button>
+      </div>`);
+    const outcome = box.querySelector('#try-outcome');
+    outcomes.forEach((n, i) => outcome.add(new Option((i + 1) + '. ' + (n.label || n.type), n.id)));
+    const steps = box.querySelector('#try-steps');
+    const result = box.querySelector('output');
+    const [apply, discard] = box.querySelectorAll('button');
+    this._info(box, 'Apply resets the run and saves only controls. Assumptions let you test outside conditions without saving them.');
+    const values = { ...base.params };
+    const roles = new Map();
+    for (const [key, start] of Object.entries(values)) {
+      this._section(box, key);
+      const row = document.createElement('div');
+      row.className = 'prop-row';
+      row.innerHTML = `<div class="prop-row inline-row"><select><option>Control</option><option>Assumption</option></select>
+        <span></span></div><input type="range" min="-100" max="100" value="0">`;
+      const role = row.querySelector('select');
+      role.setAttribute('aria-label', 'Role of ' + key);
+      roles.set(key, role);
+      const slider = row.querySelector('input');
+      const label = row.querySelector('span');
+      slider.setAttribute('aria-label', 'Try ' + key);
+      const update = () => {
+        const fraction = slider.valueAsNumber / 100;
+        const v = fraction ? Number((start + (Math.abs(start) || 10) * fraction).toPrecision(12)) : start;
+        values[key] = Math.max(-Number.MAX_VALUE, Math.min(Number.MAX_VALUE, v));
+        slider.setAttribute('aria-valuetext', String(values[key]));
+        label.textContent = start + ' → ' + values[key];
+      };
+      slider.addEventListener('input', update);
+      update();
+      box.appendChild(row);
+    }
+
+    // Split long comparisons across frames. Superseded previews never
+    // publish their results, even if a slider moves during the second run.
+    let frame;
+    const preview = () => {
+      cancelAnimationFrame(frame);
+      apply.disabled = true;
+      if (!steps.value || !steps.validity.valid) {
+        result.textContent = 'Choose 1 to 1000 steps.';
+        return;
+      }
+      const changed = Object.entries(values).filter(([k, v]) => v !== base.params[k]);
+      const controls = changed.filter(([k]) => !roles.get(k).selectedIndex);
+      const cases = [['Original', base.params], ['Preview', values]];
+      if (controls.length && controls.length < changed.length) {
+        cases.push(['Controls only', { ...base.params, ...Object.fromEntries(controls) }]);
+      }
+      const readings = [];
+      const limit = steps.valueAsNumber;
+      result.textContent = 'Comparing…';
+      let engine;
+      const advance = () => {
+        if (!box.isConnected) return;
+        if (!engine) {
+          const copy = new Diagram();
+          // Constructors allocate temporary IDs before loading the authored IDs.
+          const seq = _idSeq;
+          try { copy.loadJSON(structuredClone(base)); } finally { _idSeq = seq; }
+          copy.params = { ...cases[readings.length][1] };
+          engine = new SimEngine(copy);
+          engine.reset();
+          engine._checkEnd();
+        }
+        const until = performance.now() + 10;
+        while (!engine.ended && engine.step < limit) {
+          engine.doStep();
+          if (performance.now() > until) { frame = requestAnimationFrame(advance); return; }
+        }
+        const v = engine.diagram.nodes.get(outcome.value).chartValue;
+        const reading = Number(v.toPrecision(7)) + ' at step ' + engine.step;
+        readings.push(cases[readings.length][0] + ': ' + reading);
+        if (readings.length < cases.length) {
+          engine = null;
+          frame = requestAnimationFrame(advance);
+          return;
+        }
+        result.textContent = readings.join('\n');
+        apply.disabled = !controls.length;
+        apply.onclick = () => {
+          if (base.meta.modified !== this.diagram.meta.modified) {
+            this._toast('The model changed. Try the settings again.');
+            this._renderProps();
+            return;
+          }
+          for (const [k, value] of controls) this.diagram.params[k] = value;
+          document.getElementById('btn-reset').click();
+          this._commit();
+          document.getElementById('try-settings')?.focus();
+        };
+      };
+      frame = requestAnimationFrame(advance);
+    };
+    box.addEventListener('input', preview);
+    discard.onclick = () => this._renderPropsFocused(() => document.getElementById('try-settings'));
+    outcome.focus();
+    preview();
   }
 
   // Live variables readout (populated during a simulation run).
