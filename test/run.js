@@ -120,6 +120,43 @@ test('queueVarNames gives the names a queue publishes, matching the engine', () 
   for (const n of API.queueVarNames('Line 2')) assert(n in d.variables, 'engine publishes ' + n);
 });
 
+test('direct pool readings follow committed stock and finite capacity without a state link', () => {
+  const { d, e } = setup();
+  const p = node(d, NodeType.POOL); p.label = 'Fuel tank'; p.setCount(2); p.capacity = 12;
+  const r = node(d, NodeType.REGISTER); r.label = 'Free';
+  r.formula = 'Fuel_tank_capacity - Fuel_tank_value';
+  const flow = conn(d, node(d, NodeType.SOURCE), p);
+  flow.rateMode = RateMode.FORMULA; flow.formula = 'Fuel_tank_value';
+  e.reset();
+  eq(r.value, 10);
+  e.doStep();
+  eq(p.resources, 4);
+  eq(r.value, 8);
+  assert(detectLoops(d).loops.some(l => l.type === 'R'));
+  e.doStep();
+  eq(p.resources, 8);
+  eq(r.value, 4);
+  p.capacity = Infinity;
+  e.reset();
+  assert(!('Fuel_tank_capacity' in d.variables));
+});
+
+test('direct pool readings reject ambiguous labels, respect declarations and drop stale values', () => {
+  const { d, e } = setup();
+  const p = node(d, NodeType.POOL); p.label = 'Fuel tank'; p.setCount(3);
+  const r = node(d, NodeType.REGISTER); r.label = 'Read'; r.formula = 'Fuel_tank_value';
+  d.customVars = [{ name: 'first', kind: 'math', update: 'play', formula: r.formula }];
+  e.reset(); eq(d.variables.first, 3);
+  const q = node(d, NodeType.POOL); q.label = 'Fuel_tank';
+  e.doStep(); assert(!('Fuel_tank_value' in d.variables));
+  q.label = 'Other'; d.params.Fuel_tank_value = 42;
+  e.reset(); eq(r.value, 42);
+  delete d.params.Fuel_tank_value;
+  e.reset(); eq(r.value, 3);
+  p.label = 'New';
+  e.doStep(); assert(!('Fuel_tank_value' in d.variables));
+});
+
 test('source pushes a fixed rate into a pool', () => {
   const { d, e } = setup();
   const s = node(d, NodeType.SOURCE);

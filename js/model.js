@@ -132,6 +132,32 @@ function queueVarNames(label) {
   return VALID_IDENT.test(base) ? QUEUE_METRICS.map(k => `${base}_${k}`) : [];
 }
 
+// Only unique pool labels can supply shorthand names. Never guess between
+// "Fuel tank" and "Fuel_tank", or shadow an explicit model variable.
+function poolReadings(d) {
+  const pools = new Map(), taken = new Set(Object.keys(d.params || {}));
+  for (const n of d.nodes.values()) {
+    if (n.type === NodeType.REGISTER) taken.add(n.label);
+    if (n.type !== NodeType.POOL) continue;
+    const base = String(n.label || '').trim().replace(/[^A-Za-z0-9_$]+/g, '_').replace(/^_+|_+$/g, '');
+    if (VALID_IDENT.test(base)) pools.set(base, pools.has(base) ? null : n);
+  }
+  for (const c of d.connections.values())
+    if (c.type === ConnectionType.STATE) taken.add(c.variableName || c.label);
+  for (const v of d.customVars || []) {
+    taken.add(v.name);
+    if (v.kind === 'table') for (const [name] of tableFields(v)) taken.add(name);
+  }
+  const readings = new Map();
+  for (const [base, n] of pools) {
+    if (!n) continue;
+    if (!taken.has(base + '_value')) readings.set(base + '_value', { node: n, field: 'resources' });
+    if (Number.isFinite(n.capacity) && !taken.has(base + '_capacity'))
+      readings.set(base + '_capacity', { node: n, field: 'capacity' });
+  }
+  return readings;
+}
+
 // Safely evaluate a math expression against a set of variables.
 //
 // Formulas are evaluated with math.js when its bundle is loaded (the normal

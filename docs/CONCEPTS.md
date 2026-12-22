@@ -246,6 +246,15 @@ The shared store is rebuilt each tick: first seeded from the diagram's **paramet
 every state connection's published **variable**, then by every **register** value
 (published under the register's label if it's a valid identifier).
 
+**Pool readings.** A formula can use a uniquely labeled pool without drawing a
+state connection. For a pool labeled `Fuel tank`, try `Fuel_tank_capacity - Fuel_tank_value`
+to read free space. The value follows the same timing as a named state connection.
+Capacity is available only for a finite limit. The formula editor lists the exact
+names under **Insert a pool reading**. Spaces and punctuation become underscores;
+if two pool labels map to the same name, rename one. Explicit variables take
+precedence. Only readings used in formulas enter the shared store. Renaming a pool
+does not rewrite formulas that reference it.
+
 Registers are evaluated in **dependency order**, so a register that references
 another register's label resolves correctly in a single tick, regardless of creation
 order. Each register outside a cycle is evaluated **once per step**: a random formula

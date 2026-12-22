@@ -3032,7 +3032,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     const d = window.app.diagram;
     d.params = { growth_rate: 0.1 };
     const s = d.addNode(new MNode(NodeType.SOURCE, 200, 200));
-    const p = d.addNode(new MNode(NodeType.POOL, 400, 200)); p.setCount(10);
+    const p = d.addNode(new MNode(NodeType.POOL, 400, 200)); p.setCount(10); p.label = 'Fuel tank'; p.capacity = 20;
     const c = d.addConnection(new MConnection(s.id, p.id));
     c.rateMode = RateMode.FORMULA; c.formula = 'growth_rate * 2';
     window.app.renderer.render();
@@ -3042,14 +3042,19 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     const tip = !!document.querySelector('#props-content .formula-tip');
     // Now make it invalid and confirm the field flags it.
     const inp = [...document.querySelectorAll('#props-content input')].find(i => i.value === 'growth_rate * 2');
+    inp.select();
+    document.querySelector('.pool-readings summary')?.click();
+    const reading = [...document.querySelectorAll('.pool-readings button')].find(b => b.textContent === 'Fuel_tank_capacity');
+    reading?.click();
+    const inserted = c.formula === 'Fuel_tank_capacity' && !inp.hasAttribute('aria-invalid');
     let invalidFlagged = false;
     if (inp) {
       inp.value = 'growth_rate * '; inp.dispatchEvent(new Event('input', { bubbles: true }));
       invalidFlagged = inp.classList.contains('invalid');
     }
-    return { hasHint: !!hint, listsParam: codes.includes('growth_rate'), tip, invalidFlagged };
+    return { inserted, hasHint: !!hint, listsParam: codes.includes('growth_rate'), tip, invalidFlagged };
   });
-  if (formulaHelp.hasHint && formulaHelp.listsParam && formulaHelp.tip && formulaHelp.invalidFlagged)
+  if (formulaHelp.inserted && formulaHelp.hasHint && formulaHelp.listsParam && formulaHelp.tip && formulaHelp.invalidFlagged)
     ok('UX: formula field lists in-scope variables + state-connection tip + invalid-formula flagging');
   else fail('UX formula help: ' + JSON.stringify(formulaHelp));
 

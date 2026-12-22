@@ -113,6 +113,10 @@ function detectLoops(diagram, opts = {}) {
     if (name && d.nodes.has(c.sourceId)) pub.set(name, c.sourceId);
   }
 
+  // Capacity is a setting, not a causal link from current stock.
+  for (const [name, { node, field }] of poolReadings(d))
+    if (field === 'resources') pub.set(name, node.id);
+
   // Neutral variable snapshot for probing: every published/param name at its
   // current value where one exists, 1 otherwise (set per formula below).
   const baseVars = {};

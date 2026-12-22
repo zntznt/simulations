@@ -313,6 +313,8 @@ function meanInterval(xs, z, share = true) {
   return { mean, sd, lo: mean === 0 ? 0 : Math.max(0, mid - half), hi: mean === 1 ? 1 : Math.min(1, mid + half), wilson };
 }
 
+const _poolFormulaNames = new Map();
+
 class SimEngine {
   // Optional off-thread runner for runMonteCarloAsync, set by js/mc-pool.js.
   static mcPool = null;
@@ -537,6 +539,7 @@ class SimEngine {
     }
     // Compute initial variable/register values so the display is correct
     // before the first step runs.
+    this._publishPoolReadings(new Set());
     this._sampleCustomVars('all');
     this._updateVariables();
     this._evalRegisters();
@@ -954,6 +957,36 @@ class SimEngine {
     }
   }
 
+  // Publish only names used by a formula. Unrelated models keep the same
+  // Watch panel, serialized variables and previous-step snapshot.
+  _publishPoolReadings(owned) {
+    const d = this.diagram;
+    let requested;
+    const read = f => {
+      if (typeof f !== 'string' || !(f.includes('_value') || f.includes('_capacity'))) return;
+      if (!requested) requested = new Set();
+      // Keep parsing out of the hot loop, including across batch trials.
+      let names = _poolFormulaNames.get(f);
+      if (!names) {
+        names = unknownFormulaNames(f, []).filter(k => k.endsWith('_value') || k.endsWith('_capacity'));
+        if (_poolFormulaNames.size >= 5000) _poolFormulaNames.delete(_poolFormulaNames.keys().next().value);
+        _poolFormulaNames.set(f, names);
+      }
+      for (const name of names) requested.add(name);
+    };
+    for (const n of d.nodes.values()) { read(n.formula); read(n.processFormula); }
+    for (const c of d.connections.values()) {
+      read(c.formula); read(c.weightFormula); read(c.condFormula); read(c.modFormula);
+    }
+    for (const v of d.customVars || []) if (v.kind === 'math') read(v.formula);
+    if (!requested) return;
+    for (const [name, { node, field }] of poolReadings(d)) {
+      if (!requested.has(name) || owned.has(name)) continue;
+      d.variables[name] = node[field];
+      owned.add(name);
+    }
+  }
+
   _updateVariables() {
     const d = this.diagram;
     // Every name the diagram still defines. The store is otherwise only ever
@@ -1017,6 +1050,8 @@ class SimEngine {
     for (const n of d.nodes.values()) {
       if (n.type === NodeType.REGISTER && n.label && VALID_IDENT.test(n.label)) owned.add(n.label);
     }
+
+    this._publishPoolReadings(owned);
 
     // `step` is the built-in clock unless the model defines that name itself.
     this._stepBuiltin = !owned.has('step');

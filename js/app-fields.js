@@ -270,12 +270,11 @@ class AppFields {
   }
 
   // A formula text input with live validity feedback and an inline list of the
-  // variable names currently in scope — plus the non-obvious tip that a node's
-  // value only reaches a formula via a *named* state connection. (Usability
-  // study: this was the #1 power-user blocker.)
+  // variable names currently in scope and optional direct pool readings.
   _formulaField(panel, value, onChange, opts = {}) {
     const isBad = v => v.trim() !== '' && !validateFormula(v);
     const vars = this._availableVars();
+    const readings = [...poolReadings(this.diagram).keys()].sort();
     // A formula naming something undefined evaluates to 0 as a whole, so say
     // which name is the problem instead of letting the run quietly do nothing.
     const unknown = document.createElement('p');
@@ -284,9 +283,9 @@ class AppFields {
     const check = v => {
       inp.classList.toggle('invalid', isBad(v));
       // step is built in: never undefined, but not listed as a model name.
-      const names = unknownFormulaNames(v, ['step', ...vars]);
+      const names = unknownFormulaNames(v, ['step', ...vars, ...readings]);
       // An invalid formula says why: a typo'd function is the common case.
-      const problem = isBad(v) ? formulaProblem(v, ['step', ...vars]) : null;
+      const problem = isBad(v) ? formulaProblem(v, ['step', ...vars, ...readings]) : null;
       const fn = problem && problem.startsWith('unknown function ') ? problem.slice(17) : null;
       const said = fn ? `Unknown function: ${fn}. This formula evaluates to 0.`
         : names.length ? `Not defined: ${names.join(', ')}. This formula evaluates to 0 until ${names.length > 1 ? 'they exist' : 'it exists'}.`
@@ -330,10 +329,31 @@ class AppFields {
     }
     panel.appendChild(hint);
 
+    if (readings.length) {
+      const list = document.createElement('details');
+      list.className = 'formula-hint pool-readings';
+      const summary = document.createElement('summary');
+      summary.textContent = 'Insert a pool reading';
+      list.appendChild(summary);
+      for (const name of readings) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'formula-hint-link';
+        button.textContent = name;
+        button.addEventListener('click', () => {
+          inp.setRangeText(name, inp.selectionStart, inp.selectionEnd, 'end');
+          inp.dispatchEvent(new Event('input', { bubbles: true }));
+          inp.focus();
+        });
+        list.append(button, ' ');
+      }
+      panel.appendChild(list);
+    }
+
     if (opts.showTip !== false) {
       const tip = document.createElement('p');
       tip.className = 'formula-hint formula-tip';
-      tip.textContent = 'Tip: to use a node’s value, draw a State connection from it and give it a name.';
+      tip.textContent = 'Tip: give pools unique labels for direct readings or name a State connection to publish a value.';
       panel.appendChild(tip);
     }
     return inp;
