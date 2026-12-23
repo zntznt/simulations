@@ -117,6 +117,7 @@ methods are copied onto `App.prototype`:
 | `js/app-library.js` | Library, components, starter templates |
 | `js/app-clipboard.js` | Copy/paste/duplicate + right-click context menu |
 | `js/app-export.js` | SVG/PNG/CSV export + shareable-URL encoding |
+| `js/app-replay.js` | One run of a batch on a canvas of its own (`TrialReplay`) |
 
 The mixin pattern at the bottom of each file:
 

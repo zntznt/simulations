@@ -5622,7 +5622,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
       document.getElementById('mc-runs').value = '20'; document.getElementById('mc-steps').value = '10'; await app._runMonteCarlo();
       document.querySelector('#mc-outcomes button.mc-bar:enabled').click();   // shows the reset button too
       const edge = document.getElementById('mc-modal').getBoundingClientRect().right;
-      return Math.max(...[...document.getElementById('mc-who').closest('.mc-bands-head').children, ...document.querySelectorAll('.mc-pick *')].map(c => c.getBoundingClientRect().right)) - edge;
+      return Math.max(...[...document.getElementById('mc-who').closest('.mc-bands-head').children, ...document.querySelectorAll('.mc-pick *, .mc-follow *')].map(c => c.getBoundingClientRect().right)) - edge;
     });
     await ctx.close();
     return over;
@@ -5720,6 +5720,47 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   });
   if (Object.values(kept).every(v => v === true) && Object.keys(kept).length === 22) ok('batch: the last result is kept, says when the rules changed, and can be run again exactly');
   else fail('kept result: ' + JSON.stringify(kept));
+
+  // One run of a batch on its own canvas: the right run and values at any step, checked
+  // against the batch, with the user's model, history and result left alone.
+  const replayed = await page.evaluate(async () => {
+    const app = window.app, out = {}, $ = id => document.getElementById(id), set = (id, v) => { $(id).value = String(v); $(id).dispatchEvent(new Event('change')); };
+    const until = async f => { for (let i = 0; i < 400 && !f(); i++) await new Promise(r => setTimeout(r, 10)); return !!f(); }, checked = () => until(() => /^(Matches|Differs)/.test($('run-check').textContent));
+    app._clearAll(); app.diagram.loadJSON(dslParse('economy v1\nsource A @ 100,100\npool X @ 300,100 goal >= 20\nA -> X : 1d6')); app._resetHistory(); app.engine.reset(); app.renderer.render();
+    app.engine.doStep(); app.engine.doStep(); app._openMonteCarlo();
+    $('mc-runs').value = '100'; $('mc-steps').value = '30'; $('mc-seed').value = 'one'; await app._runMonteCarlo(); const res = app._mcLast, X = res.nodes[0];
+    let saved = null; try { saved = localStorage.getItem('sim_autosave'); } catch (e) { /* blocked */ }
+    const mine = () => JSON.stringify([{ ...app.diagram.toJSON(), _idSeq: 0 }, app.engine.step, app.engine.history, app._undoStack.length, $('mc-outcomes').innerText, $('step-counter').textContent]), before = mine();
+    const shown = () => Number($('run-canvas').querySelectorAll('.n-count')[1]?.textContent ?? $('run-canvas').querySelector('.n-count').textContent), run = () => Number($('run-no').value) - 1, step = () => Number($('run-step').value);
+    // The runs that ended highest, opened where the table looks.
+    [...$('mc-outcomes').querySelectorAll('button')].at(-1).click(); const top = Math.max(...X.samples), ids = X.samples.flatMap((v, i) => (v === top ? [i] : [])), mineNow = mine();
+    $('mc-open-run').focus(); $('mc-open-run').click(); await checked();
+    out.opens = $('run-check').textContent === 'Matches the batch' && run() === ids[0] && step() === res.endAt[ids[0]] && shown() === top && $('run-end').textContent === `X reached ${top} at step ${step()}`;
+    out.any = [3, 1, 2, 0].every(k => { set('run-step', k); return step() === k && shown() === X.series[ids[0]][k]; });
+    $('run-forward').click(); out.forward = step() === 1 && shown() === X.series[ids[0]][1]; $('run-back').click(); out.back = step() === 0;
+    $('run-next').click(); await checked(); out.next = run() === ids[1 % ids.length] && step() === 0; $('run-prev').click(); await checked(); out.prev = run() === ids[0];
+    const other = X.samples.findIndex(v => v !== top); set('run-no', other + 1); await checked(); set('run-step', 99);
+    out.typed = run() === other && $('run-picked').textContent === 'not selected' && step() === res.endAt[other] && shown() === X.samples[other];
+    $('run-range').value = '1'; $('run-range').dispatchEvent(new Event('input')); out.slid = await until(() => step() === 1) && shown() === X.series[other][1]; set('run-step', 99);
+    app.engine.speed = 50; $('run-play').click(); out.playing = $('run-play').title === 'Pause' && step() === 0; out.played = await until(() => $('run-play').title === 'Play') && step() === res.endAt[other]; app.engine.speed = 2;
+    // Escape closes only the replay, back to the button and the same result.
+    $('run-range').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    out.closed = $('run-overlay').classList.contains('hidden') && !$('mc-overlay').classList.contains('hidden') && document.activeElement === $('mc-open-run');
+    out.mine = mine() === mineNow; $('mc-reset').click(); out.same = mine() === before; try { out.unsaved = localStorage.getItem('sim_autosave') === saved; } catch (e) { out.unsaved = true; }
+    // A step in the middle, from every run; closed while still checking.
+    set('mc-at', '2'); $('mc-open-run').click(); await checked(); out.at = run() === 0 && step() === 2 && $('run-picked').textContent === ''; $('run-next').click(); app._hideModal('run-overlay');
+    await new Promise(r => setTimeout(r, 60)); out.dropped = app._runView.run === null && !$('run-canvas').querySelector('.node, .conn');
+    // The model as it was, after the rules changed.
+    app._hideModal('mc-overlay'); [...app.diagram.connections.values()][0].dice = '3d6'; app._commit(); app._openMonteCarlo(); $('mc-open-run').click(); await checked();
+    out.old = !$('run-old').hidden && $('run-check').textContent === 'Matches the batch' && [...app._runView.run.diagram.connections.values()][0].dice === '1d6'; app._hideModal('run-overlay');
+    // Something other than the seed had a say: it is not passed off as the batch's run.
+    const drop = SimEngine.use({ onStepEnd(e) { if (e.step === 2) [...e.diagram.nodes.values()][1].setCount(1); } });
+    $('mc-open-run').click(); await checked(); out.differs = $('run-check').textContent === 'Differs from the batch at step 2' && $('run-check').className === 'bad'; drop(); app._hideModal('run-overlay');
+    app._hideModal('mc-overlay'); app._clearAll(); app._resetHistory();
+    return out;
+  });
+  if (Object.values(replayed).every(v => v === true) && Object.keys(replayed).length === 18) ok('run replay: any run and any step of a batch, checked against it, and the open model is left alone');
+  else fail('run replay: ' + JSON.stringify(replayed));
 
   // Find a setting: searches, explains, applies one value as one undo step, and says
   // so when nothing works.

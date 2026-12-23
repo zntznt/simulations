@@ -34,7 +34,7 @@ function loadEngine() {
     'let demos; const App = { _mixin(c) { demos = c.prototype; } };\n' +
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
-    ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,' +
+    ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,' +
     ' MARK_COLUMNS, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
@@ -44,7 +44,7 @@ const API = loadEngine();
 const { goalSummary, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange } = API;
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
-  MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,
+  MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,
   dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF,
 } = API;
 
@@ -6733,6 +6733,65 @@ test('modelKey changes with the rules, not with layout or a run in progress', ()
   change('the player in use', () => { d.aiPlayer.active = 1; }, () => { delete d.aiPlayer.active; });
   change('a state connection name, which can be a variable', () => { state.label = 'tide'; }, () => { state.label = ''; });
   change('a parameter', () => { d.params.extra = 1; }, () => { delete d.params.extra; });
+});
+
+// A batch, with every tracked value of every step as it really happened.
+function watchedBatch(d, runs, steps, opts = {}) {
+  const seen = Array.from({ length: runs }, () => []), base = d.toJSON();
+  const res = new SimEngine(d).runMonteCarlo(runs, steps, { seed: 'watch', keepSeries: true, baseJSON: base, ...opts,
+    perStep(e, i) { seen[i][e.step] = [...e.diagram.nodes.values()].map(n => n.chartValue); } });
+  return { base, res, seen };
+}
+const finish = replay => { const p = replay.play(); let r; do r = p.next(); while (!r.done); return r.value; };
+
+test('TrialReplay plays a run of any demo again, step for step, from any direction', () => {
+  for (const name of Object.getOwnPropertyNames(API.demos).filter(n => n.startsWith('_demo'))) {
+    const { base, res, seen } = watchedBatch(buildDemo(name), 3, 40);
+    for (let i = 0; i < 3; i++) {
+      const r = new TrialReplay(base, res, i);
+      eq(finish(r), null, `${name}, run ${i + 1}: matches the batch`);
+      eq(r.last, seen[i].length - 1, `${name}: last step`);
+      for (const k of [0, r.last, 7, 8, 7, 33, 1, 16, 15].map(k => Math.min(k, r.last))) {
+        r.seek(k);
+        eq(r.engine.step, k, `${name}: at step ${k}`);
+        assert([...r.diagram.nodes.values()].every((n, j) => Object.is(n.chartValue, seen[i][k][j])), `${name}, run ${i + 1}: values at step ${k}`);
+      }
+    }
+  }
+});
+
+test('TrialReplay keeps a one-step event that a long history drops', () => {
+  const d = new Diagram();
+  d.loadJSON(dslParse('source A\npool Spike\ndrain Out\nregister Now = "step == 701 ? 1 : 0"\nA -> Spike : 1d6\nSpike -> Out : 1d6'));
+  const { base, res, seen } = watchedBatch(d, 1, 1500), r = new TrialReplay(base, res, 0), now = [...r.diagram.nodes.keys()][3];
+  eq(finish(r), null);
+  assert(!r.engine.history.some(h => h.step === 701), 'the history has no step 701');
+  const at = k => { r.seek(k); return r.diagram.nodes.get(now).value; };
+  eq([at(700), at(701), at(702), at(1500), at(701)].join(), [700, 701, 702, 1500, 701].map(k => seen[0][k][3]).join());
+  eq(at(701) + at(702) + at(700), 1, 'and it lasts one step');
+  eq(r.seek(701).reduce((t, m) => t + m.amount, 0), r.seek(701).reduce((t, m) => t + m.amount, 0), 'what moved is the same each time');
+  assert(r.seek(700).length > 0 && r.seek(0).length === 0, 'a step says what moved, the start says nothing');
+});
+
+test('TrialReplay stops where the run did, and says when it differs from the batch', () => {
+  const d = new Diagram();
+  d.loadJSON(dslParse('source Roll\npool Score goal >= 10\nRoll -> Score : 1d6'));
+  const { base, res } = watchedBatch(d, 30, 20), i = res.endAt.findIndex(e => e === 4), of = (r, b = base) => finish(new TrialReplay(b, r, i));
+  const r = new TrialReplay(base, res, i);
+  eq(finish(r), null); eq(r.last, 4); r.seek(99); eq([r.engine.step, r.engine.ended.label].join(), '4,Score');
+  eq(new TrialReplay(base, res, i).last, 4, 'known before it is played');
+  eq(of({ ...res, seed: 'other' }) > 0, true, 'other luck');
+  const nodes = res.nodes.map(n => ({ ...n, series: n.series.map((s, j) => (j === i ? s.map((v, k) => (k === 2 ? v + 1 : v)) : s)) }));
+  eq(of({ ...res, nodes }), 2, 'one value, at its step');
+  eq(of({ ...res, endAt: res.endAt.map((e, j) => (j === i ? 6 : e)) }), 4, 'ended early');
+  eq(of({ ...res, endNodes: res.endNodes.map(() => 'tie') }), 4, 'ended by something else');
+  const bare = { ...res, nodes: res.nodes.map(({ series, bands, ...n }) => n) };
+  eq(of(bare), null, 'a batch without time samples still has its endings');
+  eq(of({ ...bare, nodes: bare.nodes.map(n => ({ ...n, samples: n.samples.map(v => v + 1) })) }), 4);
+  // Over before it began.
+  d.loadJSON(dslParse('source Roll\npool Score = 12 goal >= 10\nRoll -> Score : 1d6'));
+  const z = watchedBatch(d, 2, 5), zero = new TrialReplay(z.base, z.res, 1);
+  eq([finish(zero), zero.last, zero.seek(3).length, zero.engine.step].join(), ',0,0,0');
 });
 
 test('runsIn keeps the runs inside every mark, both bounds included', () => {

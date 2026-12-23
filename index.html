@@ -502,6 +502,43 @@
   </div>
 </div>
 
+<!-- One run of a batch, on a canvas of its own -->
+<div id="run-overlay" class="hidden">
+  <div id="run-modal" role="dialog" aria-modal="true" aria-labelledby="run-title">
+    <div class="mc-head">
+      <span id="run-title"><i class="fa-solid fa-film" aria-hidden="true"></i> Run replay</span>
+      <div style="display:flex;align-items:center;gap:4px">
+        <button class="btn" data-kb-article="run-replay" title="Learn about run replay in the guide" aria-label="Learn about run replay in the guide"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></button>
+        <button class="btn" id="run-close" aria-label="Close run replay"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+      </div>
+    </div>
+    <div class="run-bar">
+      <button class="btn" id="run-prev" title="Previous run" aria-label="Previous run"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button>
+      <label>Run <input type="number" id="run-no" min="1" value="1"></label><span id="run-of"></span>
+      <button class="btn" id="run-next" title="Next run" aria-label="Next run"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
+      <span id="run-picked"></span>
+      <span id="run-end"></span>
+      <span id="run-old" hidden>Model from before your changes</span>
+      <span id="run-check" role="status"></span>
+    </div>
+    <div id="run-stage">
+      <svg id="run-canvas" role="img"></svg>
+      <div class="zoom-cluster" role="group" aria-label="Zoom controls">
+        <button class="btn" id="run-out" title="Zoom out" aria-label="Zoom out"><i class="fa-solid fa-minus" aria-hidden="true"></i></button>
+        <button class="btn" id="run-in" title="Zoom in" aria-label="Zoom in"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
+        <button class="btn" id="run-fit" title="Fit to view" aria-label="Fit to view"><i class="fa-solid fa-expand" aria-hidden="true"></i></button>
+      </div>
+    </div>
+    <fieldset class="run-bar" id="run-controls" aria-label="Step">
+      <button class="btn" id="run-back" title="Step back" aria-label="Step back"><i class="fa-solid fa-backward-step" aria-hidden="true"></i></button>
+      <button class="btn" id="run-play" title="Play" aria-label="Play"><i class="fa-solid fa-play" aria-hidden="true"></i></button>
+      <button class="btn" id="run-forward" title="Step forward" aria-label="Step forward"><i class="fa-solid fa-forward-step" aria-hidden="true"></i></button>
+      <input type="range" id="run-range" min="0" max="0" value="0" aria-label="Step">
+      <label>Step <input type="number" id="run-step" min="0" value="0"></label><span id="run-last"></span>
+    </fieldset>
+  </div>
+</div>
+
 <!-- Help / shortcuts modal -->
 <div id="help-overlay" class="hidden">
   <div id="help-modal" role="dialog" aria-modal="true" aria-labelledby="help-title">
@@ -694,6 +731,7 @@
 <!-- App.prototype mixins: split out of app.js, must load after it. -->
 <script src="js/app-library.js"></script>
 <script src="js/app-export.js"></script>
+<script src="js/app-replay.js"></script>
 <script src="js/app-demos.js"></script>
 <script src="js/app-analysis.js"></script>
 <script src="js/app-clipboard.js"></script>

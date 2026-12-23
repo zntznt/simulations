@@ -539,7 +539,7 @@ const KB_ARTICLES = [
       + 'Goal counts, milestones, net flows and Export all runs still cover every run. '
       + 'Export selected writes one row per run and recorded step: when the run stopped, what '
       + 'ended it, and whether each value was observed then or is a finished run holding its '
-      + 'last one. Choose Show all runs to clear the selection. Below the table, '
+      + 'last one. Open a run plays one of them step by step on a canvas of its own. Choose Show all runs to clear the selection. Below the table, '
       + 'Spread over time charts one node across the run: the band holds the middle '
       + '80% of runs (p10 to p90) at each step, with the median and the mean drawn '
       + 'through it, so you can see when outcomes split apart, not only where they end. '
@@ -564,6 +564,22 @@ const KB_ARTICLES = [
       + 'Moving things around does not count, and undoing the change clears it. A batch run '
       + 'without a seed picks one and shows it, so typing it in Seed gives the same runs again. None touch the live '
       + 'diagram; all work on copies.',
+  },
+  {
+    id: 'run-replay', category: 'Running and analysis', title: 'Run replay',
+    keywords: 'open a run replay one trial watch step by step surprising outlier batch selected check matches differs',
+    body: 'A batch says how often something happens. Run replay shows it happening. '
+      + 'In a batch result, select the runs you wonder about and choose Open a run. The '
+      + 'arrows go through the selected runs, and you can type any run number of the batch. '
+      + 'Play it, step through it or type a step. '
+      + 'The run is played again from the start with the same model and the same luck, so '
+      + 'every step is the real one, even a step that a long run leaves out of its '
+      + 'timeline. It is then checked against the values the batch kept. Matches the batch '
+      + 'means they are all the same. Differs from the batch means this is not the run the batch '
+      + 'counted, which can happen when a plugin or a formula uses something other than '
+      + 'the seed. '
+      + 'The replay has its own copy of the model, as it was when the batch ran. Your '
+      + 'diagram stays as it is, and closing the replay takes you back to the batch.',
   },
   {
     id: 'sensitivity', category: 'Running and analysis', title: 'Sensitivity analysis',
