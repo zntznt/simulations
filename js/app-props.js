@@ -1761,8 +1761,8 @@ class AppProps {
       ['Max wait', processed > 0 ? `${node.maxWait || 0} steps` : 'n/a'],
       ['Peak line', String(node.maxLen || 0)],
     ];
-    if (node.maxLine > 0) rows.push(['Balked (line full)', String(node.balked || 0), 'loss']);
-    if (node.patience > 0) rows.push(['Reneged (gave up)', String(node.reneged || 0), 'loss']);
+    if (node.maxLine > 0) rows.push(['Turned away', String(node.balked || 0), 'loss']);
+    if (node.patience > 0) rows.push(['Gave up', String(node.reneged || 0), 'loss']);
     // Throughput leads in lime; losses read in red (18c).
     rows[2] = ['Processed', String(processed), 'lead'];
     container.innerHTML = '';
@@ -1802,6 +1802,7 @@ class AppProps {
 
   // Re-fill whichever per-type readout is currently on screen (called each step).
   _refreshTypeReadouts() {
+    this._refreshLive();
     const nodeEl = document.getElementById('node-holdings');
     if (nodeEl && this._selectedType === 'node') {
       const node = this.diagram.nodes.get(this._selectedId);
@@ -1851,7 +1852,7 @@ class AppProps {
       const bar = document.createElement('div');
       bar.className = 'delay-batch-bar';
       const fillEl = document.createElement('div');
-      const p = node.delay > 0 ? Math.max(0, Math.min(1, 1 - (b.stepsLeft || 0) / node.delay)) : 1;
+      const p = b.held ? 1 : node.delay > 0 ? Math.max(0, Math.min(1, 1 - (b.stepsLeft || 0) / node.delay)) : 1;
       fillEl.style.width = `${Math.round(p * 100)}%`;
       bar.appendChild(fillEl);
       row.appendChild(head); row.appendChild(bar);
@@ -2078,7 +2079,6 @@ class AppProps {
           if (this.engine.step > 0) [node._initialResources, node._initialColorMap] = base;
           this.renderer.render();
         });
-        this._info(panel, 'Finite starting stock. The source runs dry when depleted.');
       }
     }
 
@@ -2199,7 +2199,6 @@ class AppProps {
         this._colorField(panel, 'Output color', node.outputColor || '#ffa726', v => {
           node.outputColor = v; if (!this.engine.running) this.renderer.forgetFlowFrom(node.id); this.renderer.render();
         }, false, true);
-        this._info(panel, 'Consumes this many held resources per conversion, then emits each output connection\'s rate in the output color.');
 
         // Held-inputs readout: progress toward the next conversion.
         const held = document.createElement('div');
@@ -2302,7 +2301,6 @@ class AppProps {
         this._colorField(panel, 'Default output', node.outputColor || '#ffa726', v => {
           node.outputColor = v; if (!this.engine.running) this.renderer.forgetFlowFrom(node.id); this.renderer.render();
         }, false, true);
-        this._info(panel, 'Each conversion consumes exactly these ingredients. Per-connection output color can be set on each outgoing connection. Default output is the fallback when none is set.');
 
         const clearRecipeBtn = document.createElement('button');
         clearRecipeBtn.className = 'btn';
@@ -2315,15 +2313,13 @@ class AppProps {
       }
     }
 
-    if (node.type === NodeType.DRAIN) {
-      this._info(panel, 'The hero number above is the total consumed (drained) this run.');
-    }
-
     if (node.type === NodeType.TRADER) {
-      this._info(panel, 'Completed exchanges this run. Wire A → Trader → B: '
-        + 'when the trader fires, A pays the incoming connection\'s rate to B and B pays '
-        + 'the outgoing connection\'s rate back to A, all or nothing. Extra in/out pairs '
-        + 'trade in wiring order.');
+      // What each partner pays per deal, from the rates on the wires.
+      const res = c => c.type === ConnectionType.RESOURCE, ins = this.diagram.incoming(node.id).filter(res), outs = this.diagram.outgoing(node.id).filter(res);
+      const pays = (c, id) => [`${this.diagram.nodes.get(id)?.label || '?'} pays`, () => [this._rateText(c), this.diagram.resourceTypeName(c.colorFilter)].filter(Boolean).join(' ')];
+      const deals = ins.slice(0, outs.length).flatMap((c, k) => [pays(c, c.sourceId), pays(outs[k], outs[k].targetId)]);
+      this._section(panel, 'Deal', 'node-trader');
+      this._readout(panel, deals.length ? deals : [['Partners', () => `${ins.length} in, ${outs.length} out`]]);
     }
 
     if (node.type === NodeType.DELAY) {
@@ -2337,19 +2333,18 @@ class AppProps {
 
     if (node.type === NodeType.QUEUE) {
       this._field(panel, 'Process time', 'number', node.processTime,
-        v => { node.processTime = Math.max(1, parseInt(v) || 1); }, 'steps per unit, per server');
+        v => { node.processTime = Math.max(1, parseInt(v) || 1); this._refreshLive(); }, 'steps per unit, per server');
       this._formulaField(panel, node.processFormula || '',
-        v => { node.processFormula = v.trim(); this.renderer.render(); },
+        v => { node.processFormula = v.trim(); this.renderer.render(); this._refreshLive(); },
         { showTip: false, placeholder: 'optional, e.g. randomInt(1, 6)', label: 'Process time formula' });
       this._field(panel, 'Servers', 'number', node.servers || 1,
-        v => { node.servers = Math.max(1, parseInt(v) || 1); this.renderer.render(); }, 'units served at once');
-      this._info(panel, 'A single FIFO line feeding one or more servers. Each server takes "Process time" steps per unit, so throughput is servers ÷ process-time. A process time formula, if set, draws a time for each unit instead (for example randomInt(1, 6)). One server is the classic single-lane bottleneck; add servers for parallel lanes that share the one line.');
-      this._field(panel, 'Max line', 'number', node.maxLine || 0,
-        v => { node.maxLine = Math.max(0, parseInt(v) || 0); this.renderer.render(); }, '0 = unlimited; arrivals balk when full');
-      this._field(panel, 'Patience', 'number', node.patience || 0,
-        v => { node.patience = Math.max(0, parseInt(v) || 0); }, '0 = infinite; steps before a waiting unit gives up');
-      this._info(panel, 'Model lost demand: with a Max line, arrivals that find the line full are turned away (balk); with a Patience, a unit that waits that many steps without a server gives up (renege). Both are counted as losses below. (This drops the units, unlike a Capacity, which makes the source hold them and retry.)');
-      this._section(panel, 'Live metrics');
+        v => { node.servers = Math.max(1, parseInt(v) || 1); this.renderer.render(); this._refreshLive(); }, 'units served at once');
+      this._readout(panel, [['Max rate', () => node.processFormula ? 'varies' : `${fmtVal((node.servers || 1) / node.processTime)}/step`]]);
+      this._field(panel, 'Max line', 'number', node.maxLine || '',
+        v => { node.maxLine = Math.max(0, parseInt(v) || 0); this.renderer.render(); }, 'no limit');
+      this._field(panel, 'Patience', 'number', node.patience || '',
+        v => { node.patience = Math.max(0, parseInt(v) || 0); }, 'no limit');
+      this._section(panel, 'Live metrics', 'node-queue');
       const qm = document.createElement('div');
       qm.className = 'type-readout queue-metrics'; qm.id = 'queue-metrics';
       panel.appendChild(qm);
@@ -2358,19 +2353,11 @@ class AppProps {
 
     if (node.type === NodeType.GATE) {
       if (node.gateMode === 'random') node.gateMode = 'probabilistic';
-      this._section(panel, 'Routing');
+      this._section(panel, 'Routing', 'node-gate');
       this._chipRow(panel, [
         ['deterministic', 'Split'], ['probabilistic', 'Random'], ['bag', 'Bag'],
         ['priority', 'Priority'], ['least', 'Least'], ['all', 'All'],
       ], node.gateMode, v => { node.gateMode = v; this._renderProps(); this.renderer.render(); }, 'Gate mode');
-      this._info(panel, {
-        deterministic: 'Split: each output gets a share proportional to its Weight. A share too small for a whole unit is carried to the next step.',
-        probabilistic: 'Random: each unit goes to one output by weighted chance.',
-        bag: 'Bag: each output puts tickets in a bag in its Weight ratio, drawn without replacement and refilled when empty. Exact shares every cycle, in a shuffled order.',
-        priority: 'Priority: each unit goes to the highest-Weight output with room, overflowing to the next. A weight formula such as "rare == 1 ? 2 : 0" makes the order a criterion.',
-        least: 'Least filled: each unit goes to the output whose target holds the least, so targets level up. Weight only switches an output on (> 0) or off (0) and breaks ties.',
-        all: 'All: every output takes its own Weight in units each step.',
-      }[node.gateMode] || '');
 
       // Per-output weight cards (18a): slider + mono value + the computed
       // share each output currently gets.
@@ -2378,11 +2365,7 @@ class AppProps {
         .filter(c => c.sourceId === node.id && c.type === ConnectionType.RESOURCE);
       if (outs.length) {
         this._section(panel, 'Outputs');
-        const getW = c => {
-          if (c.weightFormula) { const w = evalFormula(c.weightFormula, this.diagram.variables); return isFinite(w) && w >= 0 ? w : 0; }
-          const w = Number(c.weight); return isFinite(w) && w >= 0 ? w : 1;
-        };
-        const totalW = outs.reduce((s, c) => s + getW(c), 0);
+        const getW = c => this._weightOf(c);
         for (const c of outs) {
           const tgtNode = this.diagram.nodes.get(c.targetId);
           const card = document.createElement('div');
@@ -2395,19 +2378,7 @@ class AppProps {
           name.textContent = `→ ${tgtNode ? (tgtNode.label || tgtNode.type) : '?'}`;
           const pct = document.createElement('span');
           pct.className = 'gate-out-pct';
-          // All mode is not a split: every output takes its full weight in units
-          // each step (engine _fireGate), so a share of the total is simply the
-          // wrong number and read as a promise the gate never made.
-          const w = getW(c);
-          const rank = outs.filter(o => getW(o) > w || (getW(o) === w && outs.indexOf(o) < outs.indexOf(c))).length + 1;
-          const deal = bagTickets(outs.map(getW));
-          const tickets = deal.reduce((a, b) => a + b, 0);
-          pct.textContent = w <= 0 ? 'off'
-            : node.gateMode === 'all' ? `${Math.round(w)}/step`
-              : node.gateMode === 'priority' ? `#${rank}`
-                : node.gateMode === 'least' ? 'on'
-                  : node.gateMode === 'bag' ? `${deal[outs.indexOf(c)]} of ${tickets}`
-                    : (totalW > 0 ? `${Math.round(w / totalW * 100)}%` : '0%');
+          this._live(pct, () => this._gateShare(node, c));
           head.appendChild(name); head.appendChild(pct);
           card.appendChild(head);
 
@@ -2452,10 +2423,9 @@ class AppProps {
         v => { node.formula = v; this._refreshRegistersAtRest(); this.renderer.render(); },
         { showTip: false });
 
-      this._info(panel, 'State connections feeding this register become variables. Set the connection\'s variable name (label) to use in the formula.');
     }
 
-    this._section(panel, 'Behavior');
+    this._section(panel, 'Behavior', node.flowMode === 'pull' ? 'flow-mode' : 'activation');
 
     if (node.type === NodeType.POOL || node.type === NodeType.DRAIN) {
       this._select2(panel, 'Flow', ['push', 'pull'], node.flowMode, v => {
@@ -2464,7 +2434,6 @@ class AppProps {
       if (node.flowMode === 'pull') {
         this._select2(panel, 'Pull policy', ['any', 'all'], node.pullPolicy,
           v => { node.pullPolicy = v; });
-        this._info(panel, 'Pull draws resources along incoming connections from pool/source providers. "all" only pulls when every provider can supply its full rate.');
       }
     }
 
@@ -2473,17 +2442,17 @@ class AppProps {
 
     // Asynchronous time mode: per-node firing rhythm (only for automatic nodes).
     if (this.diagram.timeMode === 'async' && node.activation === ActivationMode.AUTOMATIC) {
+      this._section(panel, 'Timing', 'time-modes');
       this._field(panel, 'Fire every', 'number', node.fireEvery || 1,
         v => { node.fireEvery = Math.max(1, parseInt(v) || 1); }, 'steps between firings');
       this._field(panel, 'Phase', 'number', node.firePhase || 0,
         v => { node.firePhase = Math.max(0, parseInt(v) || 0); }, 'start offset (steps)');
-      this._info(panel, 'This automatic node fires every "Fire every" steps, offset by "Phase".');
     }
 
     // Per-type holdings readout (nodes that carry colored resources).
     if (node.type !== NodeType.REGISTER && node.type !== NodeType.DRAIN
       && node.type !== NodeType.TRADER) {
-      this._section(panel, 'Holdings by type');
+      this._section(panel, 'Holdings by type', 'resource-types');
       const hc = document.createElement('div');
       hc.className = 'type-readout'; hc.id = 'node-holdings';
       panel.appendChild(hc);
@@ -2492,10 +2461,9 @@ class AppProps {
 
     // End / goal condition (any node with a numeric value)
     if (node.type !== NodeType.SOURCE) {
-      this._section(panel, 'Goal');
+      this._section(panel, 'Goal', 'end-conditions');
       this._conditionRow(panel, 'End / goal', node,
         { enabled: 'endEnabled', op: 'endOperator', val: 'endValue', lead: 'stop when value' });
-      this._info(panel, 'Halt the simulation when this node\'s value meets the condition.');
     }
 
     // History sparkline lives in the hero card at the top of the panel.
@@ -2509,7 +2477,7 @@ class AppProps {
       `${src?.label || '?'} → ${tgt?.label || '?'}`, isRes ? '#ffa726' : '#7f879c',
       isRes ? 'conn-resource' : 'conn-state');
 
-    this._section(panel, 'Appearance');
+    this._section(panel, 'Appearance', 'connecting');
 
     // Path style selector
     const styleRow = document.createElement('div');
@@ -2541,36 +2509,28 @@ class AppProps {
     styleRow.appendChild(styleGroup);
     panel.appendChild(styleRow);
 
-    const ps = conn.pathStyle || 'curve';
-    if (ps === 'ortho') this._info(panel, 'Drag any segment to reshape; dragging an end segment adds a bend. Double-click the line to reset.');
-    else if (ps === 'curve') this._info(panel, 'Drag the handle on the line to reshape. Double-click the line to reset.');
-
     this._field(panel, 'Label', 'text', conn.label, v => { conn.label = v; this.renderer.render(); });
 
     if (isRes) {
       const fromGate = src && src.type === NodeType.GATE;
       const fromConverter = src && src.type === NodeType.CONVERTER;
       const fromDelay = src && src.type === NodeType.DELAY;
-      const traderSide = (src && src.type === NodeType.TRADER) || (tgt && tgt.type === NodeType.TRADER);
+      // On a trade route the rate is what the partner at the far end pays.
+      const payer = tgt?.type === NodeType.TRADER ? src : src?.type === NodeType.TRADER ? tgt : null;
 
       const rateField = () => {
         const inp = this._field(panel, 'Rate', 'number', conn.rate, v => {
-          const n = parseFloat(v); conn.rate = isFinite(n) ? Math.max(0, n) : 0; this.renderer.render();
+          const n = parseFloat(v); conn.rate = isFinite(n) ? Math.max(0, n) : 0; this.renderer.render(); this._refreshLive();
         });
         inp.setAttribute('data-tour', 'rate'); // lets the onboarding tour spotlight the Rate field
         return inp;
       };
 
-      if (traderSide) {
-        this._info(panel, tgt && tgt.type === NodeType.TRADER
-          ? 'Trade route (into the trader): the rate is what this partner pays per exchange.'
-          : 'Trade route (out of the trader): the rate is what this partner pays back per exchange.');
-      }
-
       if (fromGate) {
         // Gates distribute by weight only; rate/timing/filter don't apply. The
         // weight may be a fixed number or a live formula over diagram variables
         // (so the split can shift with simulation state), mirroring formula rates.
+        this._section(panel, 'Routing', 'node-gate');
         const useFormula = !!conn.weightFormula || conn._weightWantFormula;
         const srcRow = document.createElement('div');
         srcRow.className = 'prop-row';
@@ -2609,24 +2569,18 @@ class AppProps {
             const n = parseFloat(v); conn.weight = isFinite(n) ? Math.max(0, n) : 0; this.renderer.render();
           }, 'output share (0 = off)');
         }
-        // The same overclaim the guide carried: in All mode the weight is not a
-        // share of anything, it is the number of units this output takes.
-        this._info(panel, src.gateMode === 'all'
-          ? 'Units routed down this output each step. In All mode every output takes its own weight independently, so these do not add up to a share. A formula is re-evaluated each step, so it can track variables (e.g. difficulty, gold).'
-          : src.gateMode === 'priority'
-            ? 'Rank of this output: the gate fills the highest weight first. 0 is off. A formula is re-evaluated each step, so it can act as a criterion (e.g. rare == 1 ? 2 : 0).'
-            : src.gateMode === 'least'
-              ? 'Any weight above 0 switches this output on; the gate sends each unit to the emptiest target. Ties go to the higher weight.'
-              : src.gateMode === 'bag'
-                ? 'Tickets this output puts in the gate\'s bag each cycle (rounded). A formula is read each time the bag refills.'
-                : 'Share of the gate\'s resources routed down this output (Split proportion or Random weighted chance). A formula is re-evaluated each step, so the split can track variables (e.g. difficulty, gold).');
+        this._readout(panel, [[{ all: 'Takes', priority: 'Rank', bag: 'Tickets', least: 'Output' }[src.gateMode] || 'Share', () => this._gateShare(src, conn)]]);
       } else if (fromDelay) {
         // Delays release matured resources, split across outputs by rate.
+        this._section(panel, 'Rate', 'node-delay');
         rateField();
-        this._info(panel, 'When resources mature, each output\'s rate is its share among the delay\'s outputs.');
+        this._readout(panel, [['Share', () => {
+          const all = this.diagram.outgoing(src.id).filter(c => c.type === ConnectionType.RESOURCE).reduce((s, c) => s + (Number(c.rate) || 0), 0);
+          return all > 0 ? `${Math.round((Number(conn.rate) || 0) / all * 100)}%` : '0%';
+        }]]);
       } else {
         // Source / Pool / Converter: rate (fixed / dice / formula / dist).
-        this._section(panel, 'Rate');
+        this._section(panel, payer ? `${payer.label || payer.type} pays` : 'Rate', payer ? 'node-trader' : 'rate-modes');
         this._chipRow(panel, [
           [RateMode.FIXED, 'Fixed'], [RateMode.DICE, 'Dice'],
           [RateMode.FORMULA, 'Formula'], [RateMode.DISTRIBUTION, 'Dist'],
@@ -2660,20 +2614,18 @@ class AppProps {
               conn.distParam2 = parseFloat(v) || 0;
             }, dt === 'uniform' ? 'upper bound' : 'spread');
           }
-          this._info(panel, { normal: 'Normal: rounded Gaussian (mean ± std dev)', uniform: 'Uniform: integer in [min, max]', exponential: 'Exponential: inter-arrival times (mean)', poisson: 'Poisson: event count per step (λ)' }[dt] || '');
         }
 
         if (fromConverter) {
           // Per-connection mint color: colorFilter on outgoing converter connections
           // overrides the node's outputColor for just this output.
-          this._section(panel, 'Output color');
+          this._section(panel, 'Output color', 'node-converter');
           this._colorField(panel, 'Color', conn.colorFilter || '', v => {
             conn.colorFilter = v; this.renderer.render();
           }, true, true);
-          this._info(panel, 'Color minted by this output each conversion. Overrides the converter\'s default output color. Leave empty to use the converter default.');
         } else {
           // Only Source / Pool outputs honor timing, color filter, condition.
-          this._section(panel, 'Timing');
+          this._section(panel, 'Timing', 'conditions');
 
           this._field(panel, 'Interval', 'number', conn.interval, v => {
             conn.interval = Math.max(1, parseInt(v) || 1);
@@ -2685,15 +2637,14 @@ class AppProps {
             this.renderer.render();
           }, '0–100');
 
-          this._section(panel, 'Filter');
+          this._section(panel, 'Filter', 'conn-colors');
 
           this._colorField(panel, 'Color filter', conn.colorFilter || '', v => {
             conn.colorFilter = v;
             this.renderer.render();
           }, true, true);
-          this._info(panel, 'Only resources of this color pass. Leave empty for any color.');
 
-          this._section(panel, 'Condition');
+          this._section(panel, 'Condition', 'conditions');
 
           this._conditionRow(panel, 'Condition', conn,
             { enabled: 'condEnabled', op: 'condOperator', val: 'condValue', val2: 'condValue2', lead: 'if source' },
@@ -2757,7 +2708,7 @@ class AppProps {
         : (conn.trigger || conn.reverseTrigger) ? 'trigger'
         : conn.activator ? 'activate' : 'variable';
 
-      this._section(panel, 'Role');
+      this._section(panel, 'Role', { modify: 'modifiers', trigger: conn.reverseTrigger && !conn.trigger ? 'reverse-triggers' : 'triggers', activate: 'activators', variable: 'conn-state' }[role]);
       const roleLbl = document.createElement('div');
       roleLbl.className = 'field-label';
       roleLbl.textContent = 'This connection…';
@@ -2810,7 +2761,7 @@ class AppProps {
           warn.hidden = !!v;
         }, 'used in formulas');
         panel.appendChild(warn);
-        this._info(panel, 'Each step this variable is set to the source\'s value (pool count, source produced, drain consumed, or register value). Use it in Register or rate formulas, or in modifier formulas on other connections.');
+        if (src) this._readout(panel, [['Value now', () => fmtVal(this.engine._stateValueOf(src))]]);
 
       } else if (role === 'modify') {
         const mode = conn.modMode || 'rate';
@@ -2881,12 +2832,7 @@ class AppProps {
           }[mode]);
         }
 
-        this._info(panel, {
-          step:  'Each step, add this amount to the target pool/converter (negative subtracts). Use a formula to compute it from variables, e.g. round(gold * 0.05).',
-          pulse: 'Each time the source node fires, add this amount to the target pool/converter (negative subtracts). The easy "+1 when the source triggers".',
-          delta: 'When the source value changes, add factor × the change to the target (a label modifier driven by the change, not the value).',
-          rate:  'Each step, add factor × source value to the target (negative = decay). Self-connections are allowed for interest/decay.',
-        }[mode]);
+        this._readout(panel, [['Last change', () => { const v = this._flowSeen(conn.id, 'mods').last; return (v > 0 ? '+' : '') + this._fmtFlow(v); }]]);
 
       } else if (role === 'trigger') {
         const onRow = document.createElement('div');
@@ -2916,13 +2862,11 @@ class AppProps {
           conn.triggerEvery = Math.max(1, parseInt(v) || 1);
           this.renderer.render();
         }, 'fire target every Nth source firing');
-        this._info(panel, '"Source fires": instantly fire the target node when the source fires (cascades, on-demand passive nodes). "Source fails": fire the target when the source could NOT act (pool empty, limited source dry).');
 
       } else {
         // Activate
         this._conditionRow(panel, 'Condition', conn,
           { enabled: 'activator', op: 'actOperator', val: 'actValue', val2: 'actValue2', lead: 'enable target when source' });
-        this._info(panel, 'The target node may only fire while the source value satisfies this condition. The a..b operator is an inclusive range.');
 
         // Live status: is this activator currently allowing the target (16b)?
         const status = document.createElement('div');
@@ -2933,17 +2877,45 @@ class AppProps {
     }
   }
 
+  // What a wire moved ('conns') or changed ('mods'), up to the step on screen.
+  _flowSeen(id, kind = 'conns') {
+    const hist = this.engine.history || [], end = this._scrubIndex ?? hist.length - 1;
+    let last = 0, total = 0;
+    for (let i = 0; i <= end && i < hist.length; i++) total += last = Number(hist[i].flows?.[kind]?.[id]) || 0;
+    return { last, total };
+  }
+
+  // A weight formula may roll dice, and looking at the panel must not move a run.
+  _weightOf(c) {
+    const rng = SimRandom.getState();
+    let w;
+    try { w = c.weightFormula ? evalFormula(c.weightFormula, this.diagram.variables) : Number(c.weight); } finally { SimRandom.setState(rng); }
+    return isFinite(w) && w >= 0 ? w : c.weightFormula ? 0 : 1;
+  }
+
+  // What one gate output is set to get, in the terms of the gate's mode. A split
+  // puts what it really got this run in front, as the canvas does: 20/50%.
+  _gateShare(gate, c) {
+    const outs = this.diagram.outgoing(gate.id).filter(o => o.type === ConnectionType.RESOURCE), all = outs.map(o => this._weightOf(o));
+    const k = outs.indexOf(c), w = all[k];
+    if (!(w > 0)) return 'off';
+    // All mode is not a split: every output takes its full weight in units each step.
+    if (gate.gateMode === 'all') return `${Math.round(w)}/step`;
+    if (gate.gateMode === 'priority') return `#${all.filter((v, i) => v > w || (v === w && i < k)).length + 1}`;
+    if (gate.gateMode === 'least') return 'on';
+    if (gate.gateMode === 'bag') { const deal = bagTickets(all); return `${deal[k]} of ${deal.reduce((a, b) => a + b, 0)}`; }
+    const sent = outs.map(o => this._flowSeen(o.id).total), sum = sent.reduce((a, b) => a + b, 0);
+    return `${sum > 0 ? `${Math.round(sent[k] / sum * 100)}/` : ''}${Math.round(w / all.reduce((a, b) => a + b, 0) * 100)}%`;
+  }
+
+  _rateText(c) {
+    return { [RateMode.DICE]: c.dice, [RateMode.FORMULA]: c.formula, [RateMode.DISTRIBUTION]: c.distType }[c.rateMode] ?? String(c.rate);
+  }
+
   // "Moved last step / total this run" rows for a resource connection, from
   // the flow records the engine attaches to history entries.
   _fillConnLive(container, conn) {
-    const hist = this.engine.history || [];
-    let last = 0, total = 0;
-    for (let i = 0; i < hist.length; i++) {
-      const f = hist[i].flows && hist[i].flows.conns && hist[i].flows.conns[conn.id];
-      const amt = typeof f === 'number' ? f : 0;
-      total += amt;
-      if (i === hist.length - 1) last = amt;
-    }
+    const { last, total } = this._flowSeen(conn.id);
     container.innerHTML = '';
     for (const [label, val, lime] of [
       ['Moved last step', this._fmtFlow(last), true],

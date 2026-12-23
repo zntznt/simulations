@@ -85,7 +85,10 @@ const KB_ARTICLES = [
       + 'variables, just like a connection rate. A formula weight is re-evaluated '
       + 'each step, so the split can shift as the run unfolds. Route more flow down '
       + 'the hard branch as difficulty climbs, for example. Switch a gate output '
-      + 'between a fixed weight and a formula in its properties panel.',
+      + 'between a fixed weight and a formula in its properties panel. '
+      + 'In bag mode a formula is read each time the bag refills. While a '
+      + 'split or random gate runs, its panel shows the share each output got '
+      + 'over the share it is set to get: 20/50%.',
   },
   {
     id: 'node-converter', category: 'Nodes', title: 'Converter',
@@ -101,7 +104,8 @@ const KB_ARTICLES = [
       + 'produce a different color by setting its Output color in the connection '
       + 'properties panel, making one converter capable of yielding multiple distinct '
       + 'output types in a single conversion. Anything left over that cannot complete a '
-      + 'full conversion stays put until enough arrives.',
+      + 'full conversion stays put until enough arrives. '
+      + 'An output with no color of its own uses the converter’s.',
   },
   {
     id: 'node-register', category: 'Nodes', title: 'Register',
@@ -123,7 +127,9 @@ const KB_ARTICLES = [
       + 'steps after it arrives. Use a delay to model shipping time, cooldowns, '
       + 'construction or any process that takes a while to pay off. Resources in '
       + 'transit are kept separately for each batch, so amounts that arrive on '
-      + 'different steps come out on schedule.',
+      + 'different steps come out on schedule. '
+      + 'With several outputs, the rate on each one sets its share of a batch '
+      + 'when it comes due.',
   },
   {
     id: 'node-queue', category: 'Nodes', title: 'Queue',
@@ -145,7 +151,7 @@ const KB_ARTICLES = [
       + 'and try again. As the run unfolds the properties panel reports live '
       + 'metrics: how many items are in service, how many wait in line, total '
       + 'throughput, the average and longest wait before service, the peak line '
-      + 'length, and any balked or reneged losses. Formulas and checks read them '
+      + 'length, and how many units were turned away or gave up. Formulas and checks read them '
       + 'too, as the label followed by _waiting, _served, _avgWait, _maxWait, '
       + '_peak, _balked or _reneged (Desk_avgWait). A process time formula such '
       + 'as randomInt(1, 6) draws each unit its own service time. It is the '
@@ -160,7 +166,9 @@ const KB_ARTICLES = [
       + 'out), and each pair trades only if both partners can afford their rate '
       + 'and have room to receive what they get. If either side falls short, '
       + 'nothing moves; there are no partial trades. The trader holds no resources '
-      + 'of its own and simply counts the deals it closes.',
+      + 'of its own and simply counts the deals it closes. '
+      + 'The rate on each connection is what the partner at its other end '
+      + 'pays per deal.',
   },
 
   // ── Connections ──────────────────────────────────────────────────────────
@@ -186,7 +194,10 @@ const KB_ARTICLES = [
       + 'quantity, trigger a node, gate a flow with a condition or enable and '
       + 'disable a node as an activator. Pick the role in the connection’s '
       + 'properties. State connections are how the parts of a model sense and '
-      + 'react to one another.',
+      + 'react to one another. '
+      + 'As a variable it is set every step to the source’s value: what a '
+      + 'pool holds, what a source has produced, what a drain has consumed or '
+      + 'what a register reads.',
   },
   {
     id: 'conn-colors', category: 'Connections', title: 'Resource colors and filters',
@@ -245,7 +256,8 @@ const KB_ARTICLES = [
       + 'model prerequisites and unlocks. The source can be any node, including a '
       + 'register, so you can gate on a computed value, unlocking a stage only once a '
       + 'level register reaches 5, say. When the test fails, the target simply does '
-      + 'nothing that step.',
+      + 'nothing that step. '
+      + 'A range written a..b includes both ends.',
   },
   {
     id: 'conditions', category: 'Logic and control', title: 'Conditions, chance and intervals',
@@ -354,7 +366,10 @@ const KB_ARTICLES = [
       + 'rate live from an expression, so flow can scale with the state of the '
       + 'model. Distribution draws a random amount from a normal, uniform, '
       + 'exponential or Poisson curve, for realistic noise. Every random mode uses '
-      + 'the simulation’s seeded generator, so a seeded run repeats exactly.',
+      + 'the simulation’s seeded generator, so a seeded run repeats exactly. '
+      + 'A normal draw is a rounded bell curve around its mean, a uniform one '
+      + 'is any whole number from min to max, exponential suits the time '
+      + 'between arrivals and Poisson the number of events in a step.',
   },
   {
     id: 'formulas', category: 'Values and formulas', title: 'Formulas',
@@ -606,7 +621,10 @@ const KB_ARTICLES = [
       + 'node (click the same node twice with the state tool), which is how a pool '
       + 'applies interest or decay to itself with a modifier; resource connections '
       + 'cannot self-loop. Delete a connection by selecting it and pressing Delete, '
-      + 'or right-click and choose Delete.',
+      + 'or right-click and choose Delete. '
+      + 'Drag the handle on a curved line to reshape it, or any segment of a '
+      + 'right-angle line, where dragging an end segment adds a bend. '
+      + 'Double-click the line to undo its reshaping.',
   },
   {
     id: 'reading-canvas', category: 'Building diagrams', title: 'Reading the canvas',

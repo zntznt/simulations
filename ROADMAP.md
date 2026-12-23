@@ -490,9 +490,14 @@ problems across the 11 templates, and the smallest fit zoom was 0.34.
 - [x] **Label placement** finds the nearest free spot on either side of a wire, so
       templates no longer pin label positions by hand.
 - [x] **Recoloring a resource type** moves its resource with it.
+- [x] **A stopped node says why**, from what the engine recorded: blocked, off, empty,
+      a gate's real split (Stash 20/50%) or what a deal had over what it needed
+      (Grain 1/5).
+- [x] **Settings show values, not lessons.** Node and connection settings carry live
+      readouts, and each section links to the guide instead of explaining itself.
+- [ ] The diagram, chart and analysis panels still explain themselves in paragraphs.
 - [ ] Replay colors a wire by its latest resource, since history keeps no color per
-      flow. "Blocked" and "idle" look the same: the engine does not record why a wire
-      sent nothing.
+      flow.
 
 ## ✅ Sensitivity analysis
 
