@@ -68,7 +68,7 @@ per step. The emptier the shelf, the more likely the shop is to order a delivery
    Change `delivery` as a control and `demand` as an assumption. Compare the
    preview with the controls-only run. **Discard** leaves the live model alone.
 2. Run a **Monte Carlo** batch of 100 runs for 50 steps. Select a bar for low
-   **Sales**, then choose an earlier step. The statistics and spread chart
+   **Sales**, then choose an earlier step under **At**. The statistics and spread chart
    follow those same runs. Histograms, goals, net flows and CSV still cover
    the whole batch. Very large batches offer final values only.
 3. In **Artificial player**, switch from **Top up** to **Default** to order

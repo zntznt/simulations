@@ -958,7 +958,7 @@ input[type="range"] {
 .mc-section-row {
   display: flex; gap: 10px 12px; align-items: center; flex-wrap: wrap; margin-top: 8px;
 }
-#mc-seek-metric { width: auto; max-width: min(340px, 60vw); }   /* names such as Shop <= 0 held (% of steps) */
+#mc-seek-metric, #mc-who { width: auto; max-width: min(340px, 60vw); }   /* names such as Shop <= 0 held (% of steps) */
 .mc-section-hint { font-size: 11px; color: var(--text-dim); }
 
 /* Compact inputs/selects shared by the settings band and every section row. */
@@ -1252,7 +1252,7 @@ input[type="range"] {
    sideways with them. */
 .mc-table-wrap { overflow-x: auto; }
 .mc-bands { margin-top: 14px; }
-.mc-bands-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; font-size: 12px; color: var(--text-bright); }
+.mc-bands-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 6px; font-size: 12px; color: var(--text-bright); }
 .mc-bands-head label { display: flex; align-items: center; gap: 6px; color: var(--text-dim); }
 .mc-bands-svg { width: 100%; height: auto; display: block; }
 .mc-band-area { fill: var(--accent); fill-opacity: 0.18; }
@@ -1263,6 +1263,7 @@ input[type="range"] {
 .mc-bands-key { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 11px; color: var(--text-dim); margin: 4px 0 0; }
 .mc-bands-key span { display: inline-block; width: 16px; margin-left: 8px; }
 .mc-bands-key span:first-child { margin-left: 0; }
+#mc-bands-who { width: auto; margin-left: auto; }
 .mc-key-band { height: 9px; background: var(--accent); opacity: 0.25; border-radius: 2px; }
 .mc-key-median { height: 0; border-top: 2px solid var(--accent); }
 .mc-key-mean { height: 0; border-top: 1.2px dashed var(--text-dim); }

@@ -498,6 +498,12 @@ problems across the 11 templates, and the smallest fit zoom was 0.34.
 - [ ] Replay colors a wire by its latest resource, since history keeps no color per
       flow.
 
+## ✅ Reading a batch at a step
+
+- [x] **The end of each run is not the last step.** After a goal, a step says how many
+      runs got there, ended there or had already ended, and can count only the first.
+- [ ] Select a range or a tail of outcomes, not just one bar, and export the selection.
+
 ## ✅ Find a setting
 
 - [x] **Search one parameter for a target** (batch window, `cli.js --find --target`):

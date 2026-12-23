@@ -214,11 +214,15 @@ class AppAnalysis {
       const recorded = res.nodes[0].bands?.steps;
       if (noSpread) html += '<p class="mc-stale-badge">No variation across runs at the recorded steps.</p>';
       html += '<div class="mc-bands-head"><b>Outcomes</b>'
-        + (recorded ? '<label>Step <select id="mc-at">' + recorded.map(t => `<option${t === res.maxSteps ? ' selected' : ''}>${t}</option>`).join('')
+        + (recorded ? '<label>At <select id="mc-at"><option value="">the end of each run</option>' + recorded.map(t => `<option value="${t}">step ${t}</option>`).join('')
           + '</select></label>' : 'Final values only (batch too large for time samples)')
+        // Only a goal ends runs early, and only then do the two readings differ.
+        + (recorded && res.endAt.some(e => e != null) ? '<label>Count <select id="mc-who"><option value="held">all runs, finished or not</option>'
+          + '<option value="here">only runs that got there</option></select></label>' : '')
         + '<button class="btn" id="mc-reset" hidden>Show all runs</button></div>'
+        + '<p class="mc-summary" id="mc-population" role="status" hidden></p>'
         + `<p class="mc-summary" id="mc-selection" role="status"${noSpread ? ' hidden' : ''}></p>`
-        + '<div class="mc-table-wrap"><table id="mc-outcomes"><thead><tr><th>Node</th><th>All runs</th><th>mean</th>'
+        + '<div class="mc-table-wrap"><table id="mc-outcomes"><thead><tr><th>Node</th><th id="mc-count">All runs</th><th>mean</th>'
         + '<th title="Where the true mean lies, 95% of the time. More runs narrow it.">95% interval</th>'
         + '<th title="Standard deviation: the typical distance of one run from the mean">sd</th><th>min</th>'
         + '<th>p10</th><th>p50</th><th>p90</th><th>max</th></tr></thead><tbody>';
@@ -247,7 +251,7 @@ class AppAnalysis {
           + banded.map(n => `<option value="${this._esc(n.id)}"${n === first ? ' selected' : ''}>${this._esc(n.label || n.type)}</option>`).join('')
           + '</select></label></div><div id="mc-bands-chart"></div>'
           + '<p class="mc-bands-key"><span class="mc-key-band"></span>middle 80% of runs (p10 to p90)'
-          + '<span class="mc-key-median"></span>median<span class="mc-key-mean"></span>mean</p></div>';
+          + '<span class="mc-key-median"></span>median<span class="mc-key-mean"></span>mean<span id="mc-bands-who"></span></p></div>';
       }
       html += '<p class="mc-actions"><button class="btn" id="mc-export-raw">'
         + '<i class="fa-solid fa-download" aria-hidden="true"></i> Export raw results (CSV)</button></p>';
@@ -261,62 +265,77 @@ class AppAnalysis {
     }
   }
 
-  // Histograms always show the full batch. Selecting a bar pins trial indices,
-  // not a threshold: the same runs stay selected when inspecting another step.
+  // The outcomes table at one moment: each run's ending, or a sampled step. After a
+  // goal, a step mixes runs that are there with finished ones holding their last
+  // value, so it says how many of each, and `here` counts only the first.
+  // Selecting a bar pins trial indices, not a threshold: the same runs stay
+  // selected at another step or in the other count, even where none of them show.
   _bindCohorts(out, res) {
     const table = out.querySelector('#mc-outcomes');
     const step = out.querySelector('#mc-at');
+    const who = out.querySelector('#mc-who');
     const status = out.querySelector('#mc-selection');
     const reset = out.querySelector('#mc-reset');
     const node = out.querySelector('#mc-bands-node');
     let selection = null;
+    const onlyHere = () => who?.value === 'here';
     const draw = () => {
       if (!node) return;
-      const n = res.nodes.find(n => n.id === node.value);
-      const bands = selection
-        ? SimEngine.seriesBands(n.bands.steps, selection.ids.map(i => n.series[i]))
-        : n.bands;
-      this._drawBands(out.querySelector('#mc-bands-chart'), { ...n, bands });
+      const n = res.nodes.find(n => n.id === node.value), ids = selection?.ids;
+      const of = xs => (ids ? ids.map(i => xs[i]) : xs);
+      const bands = ids || onlyHere() ? SimEngine.seriesBands(n.bands.steps, of(n.series), onlyHere() ? of(res.endAt) : null) : n.bands;
+      this._drawBands(out.querySelector('#mc-bands-chart'), { ...n, bands }, onlyHere());
+      out.querySelector('#mc-bands-who').textContent = !who ? '' : onlyHere() ? 'only runs that got to each step' : 'finished runs hold their last value';
     };
     const render = () => {
-      const k = step ? step.selectedIndex : -1;
-      const at = step ? Number(step.value) : res.maxSteps;
+      const k = step ? step.selectedIndex - 1 : -1, final = k < 0, at = final ? null : Number(step.value);
+      const view = `${final ? 'end' : at} ${!final && onlyHere()}`, when = final ? 'at the end' : `at step ${at}`;
+      const { here, ending, over } = SimEngine.runsAt(res.endAt, final ? 0 : at);
+      const counted = final || !onlyHere() ? res.endAt.map((_, i) => i) : here, shown = new Set(counted);
+      const people = out.querySelector('#mc-population');
+      people.hidden = !who;
+      people.textContent = final ? 'One ending per run, whenever it came.'
+        : (here.length ? `${here.length} of ${res.runs} runs got to step ${at}, and ${ending.length || 'none'} ended there.` : `No run got to step ${at}.`)
+          + (over.length ? ` Already ended and ${onlyHere() ? 'left out' : 'counted with their last value'}: ${over.length}.` : '');
+      out.querySelector('#mc-count').textContent = counted.length === res.runs ? 'All runs' : `${counted.length} run${counted.length === 1 ? '' : 's'}`;
       const bins = 14;
       const columns = res.nodes.map(n => {
-        const values = at === res.maxSteps ? n.samples : SimEngine.seriesColumn(n.series, k);
-        const { groups, counts } = SimEngine.histogram(values, bins, true);
-        return { values, groups, peak: Math.max(...counts) };
+        const values = final ? n.samples : SimEngine.seriesColumn(n.series, k);
+        const { groups = [], counts } = SimEngine.histogram(counted.map(i => values[i]), bins, true);
+        return { values, groups: groups.map(g => g.map(i => counted[i])), peak: Math.max(0, ...counts) };
       });
       table.tBodies[0].innerHTML = res.nodes.map((n, row) => {
         const { values, groups, peak } = columns[row];
         const bars = groups.map((ids, bin) => {
           if (!ids.length) return '<span class="mc-bar"></span>';
           const range = this._mcRange(ids, values);
-          const label = this._esc(`${n.label || n.type}: ${range}, ${ids.length} of ${res.runs} runs`);
+          const label = this._esc(`${n.label || n.type}: ${range} ${when}, ${ids.length} of ${counted.length} runs`);
           const h = Math.max(8, Math.round(ids.length / peak * 100));
           return `<button class="mc-bar" data-bin="${bin}" title="${label}" aria-label="${label}"`
-            + ` aria-pressed="false" style="--bar:${h}%" ${peak === res.runs ? 'disabled' : ''}></button>`;
+            + ` aria-pressed="false" style="--bar:${h}%" ${peak === counted.length ? 'disabled' : ''}></button>`;
         }).join('');
         return `<tr><td>${this._esc(n.label || n.type)}</td><td class="mc-hist-cell"><div class="mc-hist">${bars}</div></td></tr>`;
       }).join('');
 
       const update = () => {
         reset.hidden = !selection;
+        const picked = selection ? selection.ids.filter(i => shown.has(i)) : counted;
         status.textContent = selection
-          ? `${selection.ids.length} of ${res.runs} runs: ${selection.label}. Only the table statistics and spread chart follow this selection.`
+          ? `${selection.ids.length} of ${res.runs} runs: ${selection.label}.` + (picked.length < selection.ids.length ? ` ${picked.length} of them got to step ${at}.` : '')
+            + ' Only the table statistics and spread chart follow this selection.'
           : 'Select a bar to follow those runs across nodes and steps.';
         table.querySelectorAll('[aria-pressed=true]').forEach(b => b.setAttribute('aria-pressed', 'false'));
-        if (selection && selection.k === k) {
+        if (selection && selection.view === view) {
           table.tBodies[0].rows[selection.row].querySelector(`[data-bin="${selection.bin}"]`).setAttribute('aria-pressed', 'true');
         }
         columns.forEach(({ values }, row) => {
           const tr = table.tBodies[0].rows[row];
           while (tr.cells.length > 2) tr.deleteCell(2);
-          const all = at === res.maxSteps ? res.nodes[row] : this.engine._stats(values);
-          const stats = selection ? this.engine._stats(selection.ids.map(i => values[i])) : all;
+          const all = final ? res.nodes[row] : counted.length ? this.engine._stats(counted.map(i => values[i])) : null;
+          const stats = !picked.length ? null : selection ? this.engine._stats(picked.map(i => values[i])) : all;
           const mean = tr.insertCell();
-          mean.textContent = fmtStat(stats.mean);
-          if (selection) {
+          mean.textContent = stats ? fmtStat(stats.mean) : 'no runs';
+          if (selection && all) {
             const note = document.createElement('small');
             note.className = 'mc-all-mean';
             note.textContent = 'all ' + fmtStat(all.mean);
@@ -324,8 +343,8 @@ class AppAnalysis {
           }
           const ci = tr.insertCell();
           ci.className = 'mc-ci';
-          ci.textContent = selection ? 'n/a' : fmtStat(stats.lo) + ' to ' + fmtStat(stats.hi);
-          for (const key of ['sd', 'min', 'p10', 'p50', 'p90', 'max']) tr.insertCell().textContent = fmtStat(stats[key]);
+          ci.textContent = !stats ? '' : selection ? 'n/a' : fmtStat(stats.lo) + ' to ' + fmtStat(stats.hi);
+          for (const key of ['sd', 'min', 'p10', 'p50', 'p90', 'max']) tr.insertCell().textContent = stats ? fmtStat(stats[key]) : '';
         });
         draw();
       };
@@ -335,7 +354,7 @@ class AppAnalysis {
         const row = bar.closest('tr').sectionRowIndex, bin = Number(bar.dataset.bin);
         const { groups, values } = columns[row], ids = groups[bin], n = res.nodes[row];
         selection = bar.getAttribute('aria-pressed') === 'true' ? null : {
-          ids, row, bin, k, label: `${n.label || n.type} ${this._mcRange(ids, values)} at step ${at}`,
+          ids, row, bin, view, label: `${n.label || n.type} ${this._mcRange(ids, values)} ${when}`,
         };
         update();
       };
@@ -343,6 +362,7 @@ class AppAnalysis {
       update();
     };
     if (step) step.onchange = render;
+    if (who) who.onchange = render;
     if (node) node.onchange = draw;
     render();
   }
@@ -383,25 +403,31 @@ class AppAnalysis {
 
   // A fan chart of one node's batch bands: the p10 to p90 band, the median
   // and a dashed mean, against the sampled steps.
-  _drawBands(el, n) {
+  _drawBands(el, n, onlyHere = false) {
     if (!el || !n || !n.bands) return;
-    const b = n.bands, W = 520, H = 160, L = 44, R = 8, T = 8, B = 20;
+    // Runs only ever leave, so steps nobody got to are all at the far end: the lines
+    // stop where the last run does, and the axis still spans the batch.
+    const until = n.bands.mean.findIndex(v => v == null), cut = xs => (until < 0 ? xs : xs.slice(0, until));
+    const b = Object.fromEntries(Object.entries(n.bands).map(([q, xs]) => [q, cut(xs)])), W = 520, H = 160, L = 44, R = 8, T = 8, B = 20;
     const lo = Math.min(...b.p10, ...b.mean), hi = Math.max(...b.p90, ...b.mean);
-    const span = hi - lo || 1, last = b.steps[b.steps.length - 1] || 1;
+    const span = hi - lo || 1, last = n.bands.steps[n.bands.steps.length - 1] || 1;
     const x = st => L + (st / last) * (W - L - R);
     const y = v => T + (1 - (v - lo) / span) * (H - T - B);
     const line = arr => arr.map((v, k) => `${k ? 'L' : 'M'}${x(b.steps[k]).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
     const area = line(b.p90) + ' ' + b.p10.map((v, k) => [k, v]).reverse()
       .map(([k, v]) => `L${x(b.steps[k]).toFixed(1)},${y(v).toFixed(1)}`).join(' ') + ' Z';
     const k = b.steps.length - 1;
-    const label = `${n.label || n.type}: at step ${last} the middle 80% of runs lie between `
+    const label = `${n.label || n.type}: at step ${b.steps[k]} the middle 80% of ${onlyHere ? `the ${b.n[k]} runs that got there` : 'runs'} lie between `
       + `${fmtStat(b.p10[k])} and ${fmtStat(b.p90[k])}, median ${fmtStat(b.p50[k])}.`;
     el.innerHTML = `<svg class="mc-bands-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${this._esc(label)}">`
       + `<title>${this._esc(label)}</title>`
       + `<line class="mc-band-axis" x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}"/>`
-      + `<path class="mc-band-area" d="${area}"/>`
-      + `<path class="mc-band-mean" d="${line(b.mean)}"/>`
-      + `<path class="mc-band-median" d="${line(b.p50)}"/>`
+      + (k ? `<path class="mc-band-area" d="${area}"/>`
+        + `<path class="mc-band-mean" d="${line(b.mean)}"/>`
+        + `<path class="mc-band-median" d="${line(b.p50)}"/>`
+        // Every run was over by the second sample: one moment, so a bar and a dot.
+        : `<line class="mc-band-median" x1="${x(b.steps[0])}" y1="${y(b.p10[0]).toFixed(1)}" x2="${x(b.steps[0])}" y2="${y(b.p90[0]).toFixed(1)}"/>`
+          + `<circle cx="${x(b.steps[0])}" cy="${y(b.p50[0]).toFixed(1)}" r="4" fill="var(--accent)"/>`)
       + `<text class="mc-band-tick" x="${L - 6}" y="${T + 8}" text-anchor="end">${fmtStat(hi)}</text>`
       + `<text class="mc-band-tick" x="${L - 6}" y="${H - B}" text-anchor="end">${fmtStat(lo)}</text>`
       + `<text class="mc-band-tick" x="${L}" y="${H - 5}">step 0</text>`

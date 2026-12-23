@@ -2882,12 +2882,31 @@ class SimEngine {
     return series.map(row => row[Math.min(k, row.length - 1)]);
   }
 
+  // Which trials are at a step, from the step each one ended (endAt, in trial order,
+  // null: it ran to the end): `here` got that far, `ending` are those of them whose
+  // last step it is, `over` had ended before. A series cannot tell: a trial's last
+  // value is also recorded at the first sample after its end.
+  static runsAt(endAt, step) {
+    const here = [], ending = [], over = [];
+    endAt.forEach((end, i) => {
+      if (end != null && end < step) { over.push(i); return; }
+      here.push(i);
+      if (end === step) ending.push(i);
+    });
+    return { here, ending, over };
+  }
+
   // One node's mean, p10, p50 and p90 across trials at each sampled step. A
-  // trial that ended early holds its last value, as the CLI's --bands does.
-  static seriesBands(steps, series) {
-    const b = { steps, mean: [], p10: [], p50: [], p90: [] };
-    steps.forEach((_, k) => {
-      const v = SimEngine.seriesColumn(series, k).sort((x, y) => x - y);
+  // trial that ended early holds its last value, as the CLI's --bands does. Given
+  // endAt for the same trials, only those that got to a step count there: n says how
+  // many, and a step nobody reached is null, a gap.
+  static seriesBands(steps, series, endAt = null) {
+    const b = { steps, mean: [], p10: [], p50: [], p90: [], n: [] };
+    steps.forEach((step, k) => {
+      const col = SimEngine.seriesColumn(series, k);
+      const v = (endAt ? SimEngine.runsAt(endAt, step).here.map(i => col[i]) : col).sort((x, y) => x - y);
+      b.n.push(v.length);
+      if (!v.length) { for (const q of ['mean', 'p10', 'p50', 'p90']) b[q].push(null); return; }
       const pct = p => quantile(v, p);
       b.mean.push(v.reduce((t, x) => t + x, 0) / v.length);
       b.p10.push(pct(0.1)); b.p50.push(pct(0.5)); b.p90.push(pct(0.9));
