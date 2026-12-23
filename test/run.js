@@ -6725,6 +6725,13 @@ test('modelKey changes with the rules, not with layout or a run in progress', ()
   change('a node name, which formulas read', () => { pool.label = 'Zed'; }, () => { pool.label = was[0]; });
   change('a capacity', () => { pool.capacity = 7; }, () => { pool.capacity = was[1]; });
   change('a chance', () => { wire.chance = 41; }, () => { wire.chance = was[2]; });
+  // Settings the engine does not read while they are off, and a resource wire's name.
+  const idle = nodes.find(n => !n.endEnabled && !n.markEnabled), state = [...d.connections.values()].find(c => c.type === ConnectionType.STATE && !c.variableName);
+  idle.endValue = 9; idle.markValue = 9; wire.label = 'upkeep'; d.aiPlayer.profiles = [{ name: 'Spare', rules: [] }];
+  same(key(), 'switched off goals, a wire name and a spare player');
+  change('a goal switched on', () => { idle.endEnabled = true; }, () => { idle.endEnabled = false; });
+  change('the player in use', () => { d.aiPlayer.active = 1; }, () => { delete d.aiPlayer.active; });
+  change('a state connection name, which can be a variable', () => { state.label = 'tide'; }, () => { state.label = ''; });
   change('a parameter', () => { d.params.extra = 1; }, () => { delete d.params.extra; });
 });
 

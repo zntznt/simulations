@@ -14,9 +14,7 @@ class AppAnalysis {
     this.engine.stop();
     this._syncRunButton();
     // The last result is still there, selection and all, until another replaces it.
-    const results = document.getElementById('mc-results');
-    if (results.querySelector(':scope > .mc-empty:only-child')) this._mcKept = null;   // a message, not a result
-    if (!this._mcKept) results.innerHTML = '<p class="mc-empty">Choose runs &amp; steps, then press Run.</p>';
+    if (!this._mcKept) document.getElementById('mc-results').innerHTML = '<p class="mc-empty">Choose runs &amp; steps, then press Run.</p>';
     this._markMCStale();
     // Sweep needs a named parameter to vary — offer whatever the diagram defines.
     const sel = document.getElementById('mc-sweep-param');
@@ -131,11 +129,20 @@ class AppAnalysis {
   }
 
   // Back to the result that was there before the cancelled run, if any.
-  _mcCancelled(out) {
-    const before = this._mcBefore, shown = (before?.shown || []).filter(e => !e.classList?.contains('mc-empty'));
-    this._mcKept = shown.length ? before.kept : null; this._mcLast = shown.length ? before.last : null;
-    out.innerHTML = `<p class="mc-empty">Cancelled.${shown.length ? ' This is the result from before.' : ''}</p>`;
-    out.append(...shown);
+  _mcCancelled(out, text) {
+    const { kept = null, last = null, shown = [] } = this._mcBefore || {};
+    this._mcKept = kept; this._mcLast = last;
+    out.replaceChildren(...shown);
+    this._mcSay(out, text || (kept ? 'Cancelled. This is the result from before.' : 'Cancelled.'));
+    this._markMCStale();
+  }
+
+  // Why there is no new result, above the last one if there is one.
+  _mcSay(out, text) {
+    document.getElementById('mc-say')?.remove();
+    const p = Object.assign(document.createElement('p'), { id: 'mc-say', className: 'mc-empty', textContent: text });
+    if (this._mcKept) out.prepend(p); else out.replaceChildren(p);
+    document.getElementById('mc-status').textContent = text;
   }
 
   _mcSetProgress(out, label, done = null, total = null) {
@@ -171,7 +178,7 @@ class AppAnalysis {
         if (b) b.disabled = this._mcPrevDisabled ? !!this._mcPrevDisabled[id] : false;
       }
       // A run that broke off on an error leaves its progress bar behind.
-      if (out.querySelector('.mc-progress')) this._mcCancelled(out);
+      if (out.querySelector('.mc-progress')) this._mcCancelled(out, 'The run stopped on an error.');
       this._mcBefore = null;
       // Finished: say so, and hand focus to the results if it was on the run
       // controls (now gone or re-enabled) rather than somewhere the user chose.
@@ -203,8 +210,8 @@ class AppAnalysis {
       });
       if (!res) { this._mcCancelled(out); return; }
       if (!res.nodes.length) {
-        out.innerHTML = '<p class="mc-empty">This diagram has no nodes that hold a value, so there is '
-          + 'nothing to measure. Add a pool, then run the batch again.</p>';
+        this._mcKept = null;
+        this._mcSay(out, 'This diagram has no nodes that hold a value, so there is nothing to measure. Add a pool, then run the batch again.');
         return;
       }
       const ms = Math.round(performance.now() - t0);
@@ -581,12 +588,11 @@ class AppAnalysis {
     const out = document.getElementById('mc-results');
     const name2 = document.getElementById('mc-sweep-param2').value;
     if (name2 && name2 === name) {
-      out.innerHTML = '<p class="mc-empty">Pick two different parameters for a grid, or set the second to (none).</p>';
+      this._mcSay(out, 'Pick two different parameters for a grid, or set the second to (none).');
       return;
     }
     if (from === to) {
-      out.innerHTML = '<p class="mc-empty">Set different "from" and "to" values: a sweep compares '
-        + 'the parameter across a range.</p>';
+      this._mcSay(out, 'Set different "from" and "to" values: a sweep compares the parameter across a range.');
       return;
     }
     if (this._mcBusy) return;
@@ -744,7 +750,7 @@ class AppAnalysis {
     const to = this._mcNum('mc-sweep2-to', -Infinity, Infinity, 0, false);
     const count = this._mcNum('mc-sweep2-count', 2, 11, 3);
     if (from === to) {
-      out.innerHTML = '<p class="mc-empty">Set different "from" and "to" values for the second parameter.</p>';
+      this._mcCancelled(out, 'Set different "from" and "to" values for the second parameter.');
       return;
     }
     const values2 = Array.from({ length: count },
@@ -809,6 +815,7 @@ class AppAnalysis {
     document.getElementById('mc-grid-metric')
       .addEventListener('change', e => this._renderSweepGrid(out, Number(e.target.value)));
     document.getElementById('mc-export-grid').addEventListener('click', () => this._exportSweepGridCSV());
+    this._markMCStale();
   }
 
   // One row per cell: both values, then every metric's mean.
@@ -846,7 +853,7 @@ class AppAnalysis {
     const runs = this._mcNum('mc-runs', 2, 1000, 100), steps = this._mcNum('mc-steps', 1, 5000, 200);
     const from = this._mcNum('mc-seek-from', -Infinity, Infinity, 0, false), to = this._mcNum('mc-seek-to', -Infinity, Infinity, 1, false);
     const target = this._mcNum('mc-seek-target', -Infinity, Infinity, 0, false), op = document.getElementById('mc-seek-op').value;
-    if (from === to) { out.innerHTML = '<p class="mc-empty">Set different "from" and "to" values to search between.</p>'; return; }
+    if (from === to) { this._mcSay(out, 'Set different "from" and "to" values to search between.'); return; }
     // Finer than a thousandth of the range costs batches and changes nothing.
     const step = this._mcNum('mc-seek-step', Number((Math.abs(to - from) / 1000).toPrecision(1)), Math.abs(to - from), Math.abs(to - from) / 100, false);
     const metric = this._seekMetrics(steps)[document.getElementById('mc-seek-metric').value];
@@ -941,8 +948,7 @@ class AppAnalysis {
     const skipped = allParams.filter(([, v]) => !(isFinite(v) && v !== 0)).map(([k]) => k);
     const out = document.getElementById('mc-results');
     if (!params.length) {
-      out.innerHTML = '<p class="mc-empty">No non-zero parameters to perturb. '
-        + 'Define a parameter with a non-zero value in the Params rail panel, then try again.</p>';
+      this._mcSay(out, 'No non-zero parameters to perturb. Define a parameter with a non-zero value in the Params rail panel, then try again.');
       return;
     }
     if (this._mcBusy) return;

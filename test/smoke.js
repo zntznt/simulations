@@ -5685,6 +5685,19 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     app._openMonteCarlo(); out.cancelled = /^Cancelled\./.test($('mc-results').textContent) && !!row() && app._mcLast === res;
     $('mc-outcomes').querySelectorAll('button')[4].click(); out.works = $('mc-picks').children.length === 1;
     $('mc-runs').value = '200'; $('mc-steps').value = '5'; await app._runMonteCarlo(); out.fresh = app._mcLast.seed !== res.seed && !/Cancelled/.test($('mc-results').textContent);
+    // A run that never starts says why and leaves the result alone.
+    app.diagram.params = { a: 2, b: 3 }; app._commit(); close(); app._openMonteCarlo();
+    const refuse = async (go, ...fields) => { for (const [id, v] of fields) $(id).value = String(v); await go(); return !!row() && /^Set different/.test($('mc-say')?.textContent); };
+    out.refused = await refuse(() => app._runSweep(), ['mc-sweep-from', 4], ['mc-sweep-to', 4]) && await refuse(() => app._runSeek(), ['mc-seek-from', 4], ['mc-seek-to', 4])
+      && await refuse(() => app._runSweep(), ['mc-sweep-from', 1], ['mc-sweep-to', 2], ['mc-sweep-count', 2], ['mc-sweep-param2', 'b'], ['mc-sweep2-from', 4], ['mc-sweep2-to', 4]) && old();
+    close(); app._openMonteCarlo(); out.quiet = !$('mc-say') && !!row() && old();
+    // A grid drawn again for another measure is still old.
+    for (const [id, v] of [['mc-runs', 5], ['mc-sweep-param2', 'b'], ['mc-sweep-from', 1], ['mc-sweep-to', 2], ['mc-sweep2-from', 1], ['mc-sweep2-to', 2], ['mc-sweep2-count', 2]]) $(id).value = String(v);
+    await app._runSweep(); const newGrid = !!$('mc-grid-metric') && !old(); close(); app.diagram.params.a = 7; app._commit(); app._openMonteCarlo();
+    const wasOld = old(); $('mc-grid-metric').dispatchEvent(new Event('change')); out.grid = newGrid && wasOld && old();
+    // Edited while the cancelled run was still stopping: the result that returns is old.
+    $('mc-runs').value = '200'; await app._runMonteCarlo(); $('mc-runs').value = '5000'; $('mc-steps').value = '2000'; const late = app._runMonteCarlo();
+    close(); app.diagram.params.a = 8; app._commit(); app._openMonteCarlo(); await late; out.late = !!row() && old();
     // Another model: kept, and marked.
     close(); app._clearAll(); app._openMonteCarlo(); out.other = old() && !!row();
     // Buttons in an old result act on the model as it is now.
@@ -5705,7 +5718,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     close(); app._openMonteCarlo(); out.none = !app._mcKept && $('mc-results').textContent.startsWith('Choose runs'); close(); app._clearAll(); app._resetHistory();
     return out;
   });
-  if (Object.values(kept).every(v => v === true) && Object.keys(kept).length === 18) ok('batch: the last result is kept, says when the rules changed, and can be run again exactly');
+  if (Object.values(kept).every(v => v === true) && Object.keys(kept).length === 22) ok('batch: the last result is kept, says when the rules changed, and can be run again exactly');
   else fail('kept result: ' + JSON.stringify(kept));
 
   // Find a setting: searches, explains, applies one value as one undo step, and says

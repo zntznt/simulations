@@ -782,8 +782,7 @@ class App {
       b.disabled = now === undefined || applied;
       if (b.dataset.value !== undefined) b.textContent = applied ? 'Applied' : 'Apply';
     }
-    const outdated = this._mcKept && !results.querySelector(':scope > .mc-empty:only-child')
-      && this._mcKept.key !== modelKey(this.diagram.toJSON());
+    const outdated = this._mcKept && this._mcKept.key !== modelKey(this.diagram.toJSON());
     if (!outdated) { shown?.remove(); return; }
     if (shown) return;
     const badge = document.createElement('p');
@@ -1437,7 +1436,10 @@ _scrollRails() {
     document.getElementById(overlayId).classList.add('hidden');
     // Closing the analysis dialog by any route (button, backdrop, Escape)
     // cancels its batch: nothing outside the dialog shows one is running.
-    if (overlayId === 'mc-overlay') this._mcCancel = true;
+    if (overlayId === 'mc-overlay') {
+      this._mcCancel = true;
+      if (!this._mcBusy) document.getElementById('mc-say')?.remove();   // read, and about the last attempt only
+    }
     this._positionTour(); // A tour card may be spotlighting this dialog.
     const back = this._modalReturnFocus;
     this._modalReturnFocus = null;
