@@ -142,6 +142,9 @@ const NODE_D = {
   converter: roundPoly(NODE_PTS.converter, 9), delay: roundPoly(NODE_PTS.delay, 8),
 };
 
+// A name short enough to sit in another node's caption.
+const shortName = s => s && s.length > 14 ? s.slice(0, 13) + '…' : s || '';
+
 // The outline as it is drawn, rounded corners included, so a wire meets what the
 // eye sees and not a sharp corner that is not there.
 const _outlines = {}, CORNER_R = { source: 17, drain: 17, gate: 9, trader: 4, converter: 9, delay: 8, register: 8.2 };
@@ -2253,7 +2256,7 @@ class Renderer {
 
   // Why a node sent nothing in the shown step, when the engine's state settles it:
   // 'blocked' (ready, but every exit is full), 'off' (a condition holds it shut),
-  // 'empty', and for a trader 'no goods' or 'no room'. Otherwise nothing.
+  // 'empty', and for a trader what the deal had against what it needed. Otherwise nothing.
   _stopNote(node) {
     const T = node.type, e = this.engine, d = this.diagram;
     if (!e || !this._flow || this._scrubAt != null || this.still) return '';
@@ -2276,17 +2279,13 @@ class Renderer {
       try { if (!e._nodeEnabled(node)) return 'off'; } finally { e._tickSnap = live; }
     }
     if (T === NodeType.TRADER) {
-      for (let i = 0; i < Math.min(ins.length, outs.length); i++) {
-        const cin = ins[i], cout = outs[i], A = d.nodes.get(cin.sourceId), B = d.nodes.get(cout.targetId);
-        if (!A || !B || A === B) continue;
-        if (e.shutWires.has(cin.id) || e.shutWires.has(cout.id)) return 'off';
-        if ([cin, cout].some(c => c.rateMode !== RateMode.FIXED || c.interval > 1 || c.chance < 100)) continue;
-        const x = roundUnits(e._connRate(cin)), y = roundUnits(e._connRate(cout));
-        if (x <= 0 && y <= 0) continue;
-        if (e._tradePayable(A, cin) < x || e._tradePayable(B, cout) < y) return 'no goods';
-        if (!e._tradeFits({ cin, cout, A, B, x, y }, { reserved: new Map() })) return 'no room';
-      }
-      return '';
+      const snag = e.tradeSnags.get(node.id);
+      if (!snag) return ins.slice(0, outs.length).some((c, i) => e.shutWires.has(c.id) || e.shutWires.has(outs[i].id)) ? 'off' : '';
+      const side = d.nodes.get(snag.id), name = shortName(side?.label), has = `${fmtVal(snag.has)}/${fmtVal(snag.need)}`;
+      if (snag.why === 'room') return `${name} ${snag.has === -Infinity ? 'no input' : snag.has <= 0 ? 'full' : `room ${has}`}`;
+      // What a delay or queue holds is on its way, not for sale.
+      if (side && (side.type === NodeType.DELAY || side.type === NodeType.QUEUE)) return `${name} no output`;
+      return `${shortName(d.resourceTypeName(snag.color)) || name} ${has}`;
     }
     // An exit set to send nothing is not a way out, so it neither blocks nor frees.
     const began = e.stepStart?.get(node.id) ?? node.resources;
@@ -2343,8 +2342,7 @@ class Renderer {
       const all = sent.reduce((a, b) => a + b, 0);
       let worst = -1;
       short.forEach((s, k) => { const lost = due[k] - sent[k]; if (s && lost >= 1 && lost / all >= 0.05 && (worst < 0 || lost > due[worst] - sent[worst])) worst = k; });
-      const name = worst < 0 ? '' : this.diagram.nodes.get(outs[worst].targetId)?.label || 'Output';
-      el._split = name && `${name.length > 14 ? name.slice(0, 13) + '…' : name} ${Math.round(sent[worst] / all * 100)}% not ${Math.round(due[worst] / all * 100)}%`;
+      el._split = worst < 0 ? '' : `${shortName(this.diagram.nodes.get(outs[worst].targetId)?.label) || 'Output'} ${Math.round(sent[worst] / all * 100)}/${Math.round(due[worst] / all * 100)}%`;
       const order = outs.map((c, k) => [this.diagram.nodes.get(c.targetId)?.y ?? 0, k]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, k]) => sent[k]);
       if (order.length > P.length) order.push(order.splice(P.length - 1).reduce((a, b) => a + b, 0));
       const total = order.reduce((a, b) => a + b, 0);
@@ -2495,7 +2493,9 @@ class Renderer {
     }
     facets();
     this._liveNode(el, node, hue, val);
-    const note = this._holds(el, 'note', this._stopNote(node));
+    const why = this._stopNote(node);
+    // A trader's readout holds as one, whatever its numbers do meanwhile.
+    const note = T === NodeType.TRADER ? this._holds(el, 'note', why.replace(/[\d.,]+/g, '')) && why : this._holds(el, 'note', why);
     if (note) { cap = T === NodeType.POOL ? [note, cap].filter(Boolean).join(' ') : note; capColor = note === 'off' ? ink('dim') : ink('down'); }
     if (this._holds(el, 'split', !note && el._split ? 'split' : '')) { cap = el._split; capColor = ink('down'); }
     if (node.endEnabled) {

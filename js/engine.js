@@ -374,6 +374,8 @@ class SimEngine {
     this._tickSnap = null;
     // Wires whose own condition held them shut in the last step, for the canvas.
     this.shutWires = new Set();
+    // Trader id -> why its first stuck trade of this step fell through (_tradeSnag).
+    this.tradeSnags = new Map();
     this.playerDecisions = new Map();
     // This engine's own position in the random stream (see _withRng). Undefined
     // until reset() or restoreState() sets it: an engine that was never reset
@@ -643,6 +645,7 @@ class SimEngine {
     this._tickSnap = new Map();
     for (const n of this.diagram.nodes.values()) this._tickSnap.set(n.id, this._stateValueOf(n));
     this.shutWires.clear();
+    this.tradeSnags.clear();
     const { fired, transfers } = this._tick();
     this.stepStart = this._tickSnap; // where everything stood, for showing what this step changed
     this._tickSnap = null; // fireInteractive between steps reads live state
@@ -693,6 +696,7 @@ class SimEngine {
     // A click is a small step of its own: what it changed is measured from here.
     this.stepStart = new Map([...this.diagram.nodes.values()].map(n => [n.id, this._stateValueOf(n)]));
     this.shutWires.clear();
+    this.tradeSnags.clear();
     const ctx = this._makeCtx();
     const fired = [];
     this._runFireQueue([{ node, forced: true }], ctx, fired);
@@ -1948,10 +1952,17 @@ class SimEngine {
 
   // Atomicity: both sides must be able to pay AND receive in full. The
   // exchange is simultaneous, so each side's room is credited with what it
-  // pays away (a full pool can still swap like-for-like).
-  _tradeFits({ cin, cout, A, B, x, y }, ctx) {
-    const canAccept = (n, recv, pays) => {
-      if (recv <= 0) return true;
+  // pays away (a full pool can still swap like-for-like). A trade that falls
+  // through leaves a note of the first side that fell short: what it had
+  // (goods to give, or room to take) against what the deal needed.
+  _tradeFits(trade, ctx) {
+    const snag = this._tradeSnag(trade, ctx);
+    if (snag && !this.tradeSnags.has(trade.node.id)) this.tradeSnags.set(trade.node.id, snag);
+    return !snag;
+  }
+
+  _tradeSnag({ cin, cout, A, B, x, y }, ctx) {
+    const roomIn = (n, pays) => {
       // Mirrors the general intake rule in _acceptable: a trader never holds
       // resources, its connections are trade routes. This list was missing
       // TRADER, so a trader used as another trader's partner accepted the
@@ -1960,12 +1971,16 @@ class SimEngine {
       // holds, so the units simply left the economy and a mid-run save
       // carried them into the file as a hidden holding.
       if (n.type === NodeType.SOURCE || n.type === NodeType.REGISTER
-        || n.type === NodeType.TRADER) return false;
-      if (n.capacity === Infinity || n.type === NodeType.DRAIN) return true;
-      return n.capacity - n.resources - (ctx.reserved.get(n.id) || 0) + pays >= recv;
+        || n.type === NodeType.TRADER) return -Infinity;
+      if (n.capacity === Infinity || n.type === NodeType.DRAIN) return Infinity;
+      return n.capacity - n.resources - (ctx.reserved.get(n.id) || 0) + pays;
     };
-    if (this._tradePayable(A, cin) < x || this._tradePayable(B, cout) < y) return false;
-    return canAccept(B, x, y) && canAccept(A, y, x);
+    const hasA = this._tradePayable(A, cin), hasB = this._tradePayable(B, cout);
+    if (hasA < x) return { id: A.id, why: 'goods', has: hasA, need: x, color: cin.colorFilter };
+    if (hasB < y) return { id: B.id, why: 'goods', has: hasB, need: y, color: cout.colorFilter };
+    const roomB = x > 0 ? roomIn(B, y) : Infinity, roomA = y > 0 ? roomIn(A, x) : Infinity;
+    if (roomB < x) return { id: B.id, why: 'room', has: roomB, need: x };
+    return roomA < y ? { id: A.id, why: 'room', has: roomA, need: y } : null;
   }
 
   _doTrade({ node, cin, cout, A, B, x, y }, ctx) {
