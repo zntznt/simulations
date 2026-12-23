@@ -12,12 +12,9 @@ an SVG canvas. The only runtime code dependency is a vendored copy of
 [math.js](https://mathjs.org/) powering the formula language; Font Awesome icons
 are vendored too.
 
-> **Status — docs in progress.** The editor's visual redesign (the **Graphite ·
-> Lime** design system) has landed. This README documents the parts that are
-> stable regardless of how the interface looks: the simulation model, the
-> feature set, the architecture, and how to run and test the project. A visual
-> walkthrough, screenshots, and a step-by-step editor tutorial are still on the
-> way. See [Deferred docs](#deferred-docs).
+![A running factory model: ore, belts and assembly, with resources moving along the wires](docs/img/megafactory.webp)
+
+**New here?** [Build your first model](docs/GUIDE.md) step by step, with pictures.
 
 ---
 
@@ -413,19 +410,6 @@ JavaScript. No transpilation.
 
 All P1, P2, and P3 items in [ROADMAP.md](ROADMAP.md) are implemented. The roadmap
 also records intentional design decisions and known limitations.
-
----
-
-## Deferred docs
-
-Still to come, now that the visual redesign has landed:
-
-- **Screenshots / GIFs** of the editor and analysis views.
-- **A visual, step‑by‑step usage guide** (placing nodes, wiring connections, reading the panels).
-- Any **layout‑specific** reference (exact panel locations, button labels).
-
-The simulation model, file architecture, and APIs documented here and in
-`docs/CONCEPTS.md` are independent of the visual design and remain accurate.
 
 ---
 
