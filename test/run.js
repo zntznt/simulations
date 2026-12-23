@@ -5502,6 +5502,19 @@ test('a gate records what each output was due and which one was short of room', 
   }
 });
 
+test('a trader records which side fell short, also when it loses its turn at a shared payer', () => {
+  const { d, e } = setup();
+  const bank = node(d, NodeType.POOL), t1 = node(d, NodeType.TRADER), t2 = node(d, NodeType.TRADER), a = node(d, NodeType.POOL), b = node(d, NodeType.POOL);
+  bank.setCount(4); a.setCount(9); b.setCount(9);
+  for (const [t, p] of [[t1, a], [t2, b]]) { conn(d, bank, t).rate = 3; conn(d, t, p).rate = 1; }
+  steps(e, 1);
+  const lost = [t1, t2].filter(t => !t.trades), snag = e.tradeSnags.get(lost[0].id);
+  assert(lost.length === 1 && e.tradeSnags.size === 1, 'one trade went through, one fell short');
+  assert(snag.id === bank.id && snag.why === 'goods' && snag.has === 1 && snag.need === 3, 'the bank had 1 of 3 left');
+  bank.setCount(50); steps(e, 1);
+  assert(e.tradeSnags.size === 0, 'a step in which all trade leaves no note');
+});
+
 test('flows merge through stride decimation: attribution still adds up', () => {
   const { d, e } = setup();
   const s = node(d, NodeType.SOURCE); s.label = 'Mine';

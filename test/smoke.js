@@ -5604,7 +5604,18 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     fresh(); s = add(NodeType.SOURCE, 0); let b = add(NodeType.DELAY, 150, { delay: 2 }); p = add(NodeType.POOL, 300, { capacity: 1 }); link(s, b); link(b, p); r.render(); steps(8); out.delay = cap(b) === 'blocked';
     fresh(); s = add(NodeType.SOURCE, 0, { limited: true }, 2); p = add(NodeType.POOL, 150); link(s, p); r.render(); steps(4); out.empty = cap(s) === 'empty';
     fresh(); const key = add(NodeType.POOL, 0); s = add(NodeType.SOURCE, 150); p = add(NodeType.POOL, 300); link(s, p); const act = d.addConnection(new MConnection(key.id, s.id, ConnectionType.STATE)); act.activator = true; act.actOperator = '>='; act.actValue = 5; r.render(); steps(2); out.off = cap(s) === 'off';
-    fresh(); const A = add(NodeType.POOL, 0, {}, 1), T = add(NodeType.TRADER, 150), B = add(NodeType.POOL, 300, {}, 9); link(A, T, { rate: 5 }); link(T, B); r.render(); steps(1); out.goods = cap(T) === 'no goods';
+    fresh(); const A = add(NodeType.POOL, 0, { label: 'Granary' }, 1), T = add(NodeType.TRADER, 150), B = add(NodeType.POOL, 300, {}, 9); link(A, T, { rate: 5 }); link(T, B); r.render(); steps(1); out.missing = cap(T) === 'Granary 1/5';
+    // A trader says what held up the deal when it was tried, even if that side has
+    // the goods again by the end of the step.
+    const trade = (a, b, ra = 1, rb = 1) => { fresh(); d.resourceTypes = [{ name: 'Grain', color: '#fdd835' }]; const A = add(a.type || NodeType.POOL, 0, { label: 'Granary', ...a.o }, a.n, '#fdd835'), T = add(NodeType.TRADER, 150), B = add(b.type || NodeType.POOL, 300, { label: 'Lumberyard', ...b.o }, b.n); link(A, T, { rate: ra, colorFilter: a.any ? null : '#fdd835' }); link(T, B, { rate: rb }); r.render(); return [A, T, B]; };
+    let deal = trade({ n: 1 }, { n: 9 }, 5); link(add(NodeType.SOURCE, 0, { resourceColor: '#fdd835' }), deal[0], { rate: 9 }); r.render(); steps(1); out.refilled = deal[0].resources >= 5 && cap(deal[1]) === 'Grain 1/5'; steps(1); out.dealDone = cap(deal[1]) === '';
+    deal = trade({ n: 9 }, { n: 0 }, 1, 2); steps(1); out.otherSide = cap(deal[1]) === 'Lumberyard 0/2';
+    deal = trade({ n: 9 }, { n: 5, o: { capacity: 5 } }, 3, 1); steps(1); out.someRoom = cap(deal[1]) === 'Lumberyard room 1/3';
+    deal = trade({ n: 9 }, { n: 5, o: { capacity: 5 } }, 3, 0); steps(1); out.noRoom = cap(deal[1]) === 'Lumberyard full';
+    deal = trade({ n: 9 }, { type: NodeType.REGISTER }, 1, 0); steps(1); out.cantBePaid = cap(deal[1]) === 'Lumberyard no input';
+    deal = trade({ type: NodeType.QUEUE, any: true, o: { processTime: 9 } }, { n: 9 }); steps(1); out.cantPay = cap(deal[1]) === 'Granary no output';
+    // At speed the readout still shows while its numbers change.
+    deal = trade({ n: 0 }, { n: 99 }, 50); link(add(NodeType.SOURCE, 0, { resourceColor: '#fdd835' }), deal[0]); r.render(); r._steady = true; steps(10); out.fastTrade = cap(deal[1]) === 'Grain 9/50'; r._steady = false;
     // An edit, a rewind and a jump are not the step's doing.
     fresh(); s = add(NodeType.SOURCE, 0); p = add(NodeType.POOL, 150); link(s, p); r.render(); steps(3); app._addCheckpoint(); steps(6);
     app._setLiveAmount(p, 50, '#9e9e9e'); steps(1); out.edit = cap(p) === '+1';
@@ -5633,8 +5644,8 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     // A gate names the output a full target made it short-change, live, at speed and
     // in a replay. Luck alone, or a split still rounding, is not worth a word.
     const gate = (mode, cap2, wa, wb) => { fresh(); d.seed = '7'; const s = add(NodeType.SOURCE, 0), g = add(NodeType.GATE, 150, { gateMode: mode }), a = add(NodeType.POOL, 300, { capacity: cap2, label: 'Stash' }), b = add(NodeType.POOL, 450); link(s, g, { rate: 10 }); link(g, a, { weight: wa }); link(g, b, { weight: wb }); r.render(); return g; };
-    let splitGate = gate('deterministic', 40, 7, 3); steps(4); out.splitFine = cap(splitGate) === ''; steps(20); out.splitMiss = cap(splitGate) === 'Stash 0% not 70%';
-    app._scrubTo(3); out.splitReplay = cap(splitGate) === ''; app._scrubTo(e.history.length - 1); out.splitReplayMiss = cap(splitGate) === 'Stash 0% not 70%'; app._exitScrub();
+    let splitGate = gate('deterministic', 40, 7, 3); steps(4); out.splitFine = cap(splitGate) === ''; steps(20); out.splitMiss = cap(splitGate) === 'Stash 0/70%';
+    app._scrubTo(3); out.splitReplay = cap(splitGate) === ''; app._scrubTo(e.history.length - 1); out.splitReplayMiss = cap(splitGate) === 'Stash 0/70%'; app._exitScrub();
     splitGate = gate('probabilistic', Infinity, 1, 1); out.splitLuck = true; for (let i = 0; i < 60; i++) { steps(1); if (cap(splitGate)) out.splitLuck = false; }
     splitGate = gate('bag', 40, 7, 3); steps(12); out.bagBlocked = cap(splitGate) === 'blocked';
     splitGate = gate('priority', 5, 7, 3); steps(9); out.splitPriority = cap(splitGate) === '';
