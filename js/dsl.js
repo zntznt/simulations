@@ -294,6 +294,10 @@ function dslSerialize(json) {
       parts.push(`goal ${n.endOperator || '>='} ${_econNum(n.endValue || 0)}`);
       skip.add('endEnabled'); skip.add('endOperator'); skip.add('endValue');
     }
+    if (n.markEnabled) {
+      parts.push(`milestone ${n.markOperator || '>='} ${_econNum(n.markValue || 0)}`);
+      skip.add('markEnabled'); skip.add('markOperator'); skip.add('markValue');
+    }
     if (n.activation && n.activation !== 'automatic') { parts.push(n.activation); skip.add('activation'); }
     if (n.flowMode === 'pull') {
       parts.push(n.pullPolicy === 'all' ? 'pull=all' : 'pull');
@@ -858,6 +862,13 @@ function _econParseNodeLine(kind, tokens, lineNo, colorOf) {
         // after the loop. Keep the color and decide once the line is fully read.
         else if (kind === 'source') startColor = color;
       }
+      i++;
+      continue;
+    }
+    if (t === 'milestone') {
+      nd.markEnabled = true;
+      nd.markOperator = tokens[++i] || '>=';
+      nd.markValue = Number(tokens[++i] || 0);
       i++;
       continue;
     }

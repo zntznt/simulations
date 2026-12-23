@@ -98,7 +98,7 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'attribution.js'), 'utf8') + '\n' +
     'return { NodeType, Diagram, SimEngine, SimRandom, dslSerialize, dslParse,' +
     ' parseAssertion, AssertionChecker, summarizeAverages, buildEconomyModule, detectLoops, attributeChange,' +
-    ' diagramFormulaProblems, formulaRuntimeErrors, fmtStat, goalSummary, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
+    ' diagramFormulaProblems, formulaRuntimeErrors, fmtStat, goalSummary, MARK_COLUMNS, markRows, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
@@ -199,7 +199,7 @@ function csvCell(s) {
 const opts = parseArgs(process.argv.slice(2));
 const {
   NodeType, Diagram, SimEngine, SimRandom,
-  dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, fmtStat, goalSummary, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange, buildEconomyModule, detectLoops, attributeChange,
+  dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, fmtStat, goalSummary, MARK_COLUMNS, markRows, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange, buildEconomyModule, detectLoops, attributeChange,
   diagramFormulaProblems, formulaRuntimeErrors,
 } = loadEngine();
 
@@ -619,8 +619,10 @@ if (opts.runs === 1) {
     const rows = [['node', 'mean', '95% interval', 'sd', 'min', 'p10', 'p50', 'p90', 'max'],
       ...res.nodes.map(n => [n.label || n.type, fmtStat(n.mean), `${fmtStat(n.lo)}..${fmtStat(n.hi)}`,
         ...['sd', 'min', 'p10', 'p50', 'p90', 'max'].map(k => fmtStat(n[k]))])];
-    const w = rows[0].map((_, c) => Math.max(...rows.map(r => r[c].length)));
-    process.stdout.write('\n' + rows.map(r => r.map((v, c) => c ? v.padStart(w[c] + 2) : v.padEnd(w[c])).join('')).join('\n') + '\n');
+    for (const t of [rows, ...(res.marks.length ? [[MARK_COLUMNS, ...markRows(res)]] : [])]) {
+      const w = t[0].map((_, c) => Math.max(...t.map(r => r[c].length)));
+      process.stdout.write('\n' + t.map(r => r.map((v, c) => c ? v.padStart(w[c] + 2) : v.padEnd(w[c])).join('')).join('\n') + '\n');
+    }
   }
   if (opts.sinks) {
     process.stderr.write(`Net per step over ${res.runs} runs (faucets minus sinks); mean and 95% interval, * = clear at 95%\n`);

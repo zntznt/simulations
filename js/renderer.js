@@ -122,6 +122,8 @@ const NODE_FACETS = {
 // line, so a flat register does not leave its name floating.
 const LABEL_Y = { pool: 51, source: 43, drain: 64, gate: 57, converter: 46, register: 39, delay: 50, queue: 40, trader: 48 };
 // Half width, height above and height below the center, for keeping labels clear.
+// Where a milestone's light sits: on the outline, at the upper right.
+const MARK_XY = { pool: [23, -23], source: [17, -22], drain: [34, -23], gate: [20, -20], converter: [26, -26], register: [39, -18], delay: [27, -30], queue: [36, -16], trader: [18, -29] };
 const NODE_BOX = { pool: [32, 32, 32], source: [43, 48, 25], drain: [43, 25, 48], gate: [40, 40, 40], converter: [28, 28, 28], register: [41, 20, 20], delay: [31, 32, 32], queue: [43, 21, 21], trader: [34, 29, 29] };
 const WIRE_GAP = 4;   // an arrow stops this far short of the outline; a wire starts on it
 
@@ -2234,6 +2236,8 @@ class Renderer {
     const ly = LABEL_Y[T] || 48;
     deco('text', { class: 'n-label', 'text-anchor': 'middle', y: String(ly) });
     deco('text', { class: 'n-caption', 'text-anchor': 'middle', y: String(ly + 14) });
+    const [mx, my] = MARK_XY[T];
+    deco('circle', { class: 'n-mark', cx: mx, cy: my, r: '5.5', stroke: INK.body, 'stroke-width': '2.5', visibility: 'hidden' });
     deco('text', { class: 'n-badge', 'text-anchor': 'middle', y: { register: '-28', queue: '-29', source: '-54', drain: '-32', gate: '-48' }[T] || '-42' });
     return g;
   }
@@ -2501,6 +2505,15 @@ class Renderer {
     if (node.endEnabled) {
       const op = node.endOperator, goal = op === 'between' ? `${node.endValue}..${node.endValue2}` : `${op === '>=' ? '' : op}${node.endValue}`;
       cap = [cap, `goal ${goal}`].filter(Boolean).join(' ');
+    }
+
+    // A milestone's light: dark until it is reached, bright while it holds, dim after.
+    const led = $('.n-mark');
+    setAttr(led, 'visibility', node.markEnabled ? 'visible' : 'hidden');
+    if (node.markEnabled && this.engine) {
+      const e = this.engine, first = e.markOf(node)?.first ?? null, at = this._scrubAt != null ? e.history[this._scrubAt]?.step ?? 0 : e.step;
+      const on = e._evalCond(snap ?? node.chartValue, node.markOperator, node.markValue);
+      setAttr(led, 'fill', on ? SEL : first !== null && first <= at ? 'color-mix(in srgb, var(--accent) 45%, #15181e)' : mixHex(INK.body, hue, 0.35));
     }
 
     const countEl = $('.n-count');

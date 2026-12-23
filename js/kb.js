@@ -312,6 +312,26 @@ const KB_ARTICLES = [
       + 'reached.',
   },
   {
+    id: 'milestones', category: 'Logic and control', title: 'Milestones',
+    keywords: 'milestone pacing first time reached held longest streak stretch light threshold shortage duration progress',
+    body: 'A milestone marks the moment a node reaches a value without ending '
+      + 'the run, which is how you measure pacing: the first upgrade, the '
+      + 'first empty shelf, how long a shortage lasts. In a node’s '
+      + 'Milestone section, choose an operator and a value. The light on '
+      + 'the node is dark until the milestone is reached, bright while the '
+      + 'value holds and dim once it no longer does. The panel shows the '
+      + 'step it was first reached, how many steps it held and the longest '
+      + 'stretch in a row. That last one matters: a shop that is empty for '
+      + '20 steps, one at a time, plays very differently from one that is '
+      + 'empty for 20 in a row. Editing a milestone during a run starts its '
+      + 'count over from there. A batch run adds a Milestones table: the '
+      + 'share of runs that got there, the step by which half of all runs '
+      + 'had, how much of a run it held on average and the longest stretch '
+      + 'in the median and the 90th percentile run. A node can have a goal '
+      + 'and a milestone at once. To watch a second value, read the node '
+      + 'with a register and give the register its own milestone.',
+  },
+  {
     id: 'feedback-loops', category: 'Logic and control', title: 'Feedback loops',
     keywords: 'feedback loop self regulating logistic growth balancing reinforcing oscillate carrying capacity wire influence',
     body: 'A feedback loop is where a quantity influences its own future, the heart '

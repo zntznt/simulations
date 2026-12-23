@@ -343,6 +343,13 @@ Any node can carry an end/goal condition (`operator`, `value`) compared against 
 Run again clears the goal and resumes (it re‑triggers if the condition still holds) —
 there's no "resume past goal" mode.
 
+A **milestone** (`markEnabled`, `markOperator`, `markValue`) is the same test without
+the stop. After each step the engine updates `SimEngine.marks`: the first step it was
+true, the steps it held and the longest stretch in a row. The start of the run and a
+click on an interactive node count towards the first time only, since neither is a
+step. The tally reads values and changes nothing, so a run is the same with or
+without it.
+
 ---
 
 ## 13. Monte Carlo (batch analysis)

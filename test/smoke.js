@@ -5505,6 +5505,40 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ok(`settings: readouts instead of paragraphs, ${panels.links} guide links open, and looking never moves a run`);
   else fail('settings: ' + JSON.stringify(panels).slice(0, 1500));
 
+  // Milestones: the light goes dark, bright, dim; the panel reads the tally; a
+  // replay shows the light as it was; the batch has its table.
+  const miles = await page.evaluate(async () => {
+    const app = window.app, d = app.diagram, r = app.renderer, e = app.engine, out = {};
+    app._clearAll();
+    d.loadJSON(dslParse('source In @ 100,200\npool Shop @ 300,200 milestone >= 4\ndrain Out @ 500,200\nIn -> Shop : 1\nShop -> Out : 6 every=6\n'));
+    e.reset(); r.render();
+    const shop = [...d.nodes.values()].find(n => n.label === 'Shop');
+    app.editor._select(shop.id, 'node');
+    const led = () => r._nodeEls.get(shop.id).querySelector('.n-mark').getAttribute('fill');
+    const row = l => [...document.querySelectorAll('#props-content .sim-meta-row')].find(x => x.querySelector('span').textContent === l)?.querySelector('b').textContent;
+    const read = () => [row('First'), row('Held'), row('Longest')].join(', ');
+    out.rest = read(); const dark = led();
+    for (let i = 0; i < 5; i++) e.doStep();
+    const bright = led(); out.on = read(); out.value = shop.resources;
+    while (shop.resources >= 4 && e.step < 20) e.doStep();
+    const dim = led(); out.after = read(); out.colors = new Set([dark, bright, dim]).size;
+    app._scrubTo(1); out.replayDark = led() === dark; app._scrubTo(5); out.replayBright = led() === bright; app._exitScrub(); out.back = led() === dim;
+    out.saved = JSON.stringify(d.toJSON()).includes('"markValue":4');
+    out.svg = /^#[0-9a-f]{6}$/i.test([...app._buildExportSVG().svg.querySelectorAll('.n-mark')].find(m => m.getAttribute('visibility') === 'visible').getAttribute('fill'));
+    const input = [...document.querySelectorAll('#props-content input[aria-label="Milestone value"]')][0];
+    input.value = '2'; input.dispatchEvent(new Event('input', { bubbles: true })); out.edited = read();
+    input.value = '4'; input.dispatchEvent(new Event('input', { bubbles: true }));
+    app._openMonteCarlo(); document.getElementById('mc-runs').value = '20'; document.getElementById('mc-steps').value = '30';
+    await app._runMonteCarlo();
+    out.table = [...document.querySelectorAll('#mc-marks tbody td')].map(x => x.textContent).slice(0, 3).join(' | ');
+    app._hideModal('mc-overlay'); app._clearAll(); app._resetHistory();
+    return out;
+  });
+  if (miles.rest === 'not yet, 0 of 0 steps, 0 steps' && miles.on === 'step 4, 2 of 5 steps, 2 steps' && /^step 4, \d+ of \d+ steps, \d+ steps$/.test(miles.after)
+    && miles.colors === 3 && miles.replayDark && miles.replayBright && miles.back && miles.saved && miles.svg && /^not yet, 0 of 0 steps/.test(miles.edited)
+    && miles.table === 'Shop >= 4 | 100% | step 4') ok('milestones: light, tally, replay, editing and the batch table');
+  else fail('milestones: ' + JSON.stringify(miles));
+
   // Gate routing modes: the chips switch to Priority and Bag, the output cards
   // show a rank and tickets, and a priority run fills then overflows.
   const gateUI = await page.evaluate(() => {
