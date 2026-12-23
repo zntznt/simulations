@@ -190,13 +190,14 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
       t.engine.doStep();
       document.getElementById('tour-next').click(); // past the card that lets the run play
       document.getElementById('tour-next').click();
+      const top = id => document.getElementById(id).getBoundingClientRect().top;
       await new Promise(res => setTimeout(res, 900));
-      const panel = document.getElementById('props-panel').getBoundingClientRect();
-      const spot = document.getElementById('tour-spotlight').getBoundingClientRect();
+      // The sheet slides, then the spotlight glides after it: slow machines need longer.
+      for (let i = 0; i < 30 && Math.abs(top('tour-spotlight') + 6 - top('props-panel')) > 1; i++) await new Promise(res => setTimeout(res, 100));
       const coach = document.getElementById('tour-coach').getBoundingClientRect();
       return {
-        panelTop: Math.round(panel.top), spotTop: Math.round(spot.top),
-        coachBottom: Math.round(coach.bottom), onScreen: panel.top < innerHeight,
+        panelTop: Math.round(top('props-panel')), spotTop: Math.round(top('tour-spotlight')),
+        coachBottom: Math.round(coach.bottom), onScreen: top('props-panel') < innerHeight,
       };
     });
     await ctx.close();
@@ -224,7 +225,10 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     // The selected element sits inside the viewport, and the cut-out covers both
     // it and the panel.
     const framed = async id => {
-      await settle();
+      for (let i = 0; i < 10; i++) { await settle(); if (isFramed(id)) return true; }   // it glides there
+      return false;
+    };
+    const isFramed = id => {
       const e = document.querySelector(`[data-id="${id}"]`).getBoundingClientRect();
       const p = document.getElementById('props-panel').getBoundingClientRect();
       const s = document.getElementById('tour-spotlight').getBoundingClientRect();
