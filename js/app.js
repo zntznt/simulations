@@ -899,6 +899,7 @@ class App {
     if (this._timelineVisible) this.timeline.setScrub(entry.step);
     document.getElementById('step-counter').textContent = `Step ${entry.step} (replay)`;
     this._refreshResourceCount();
+    this._refreshTypeReadouts();
     this._updateSparklines();
     this._refreshScrubber();
   }
@@ -963,6 +964,7 @@ class App {
       document.getElementById('step-counter').textContent = `Step ${this.engine.step}`;
       this.renderer.render();
       this._refreshResourceCount();
+      this._refreshTypeReadouts();
       this._updateSparklines();
       if (this._activeFeature === 'monitor' || this._activeFeature === 'sinks') this._renderProps();
     }

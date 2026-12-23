@@ -16,6 +16,19 @@ const AMOUNT_LABEL_LIVE = 'Amount (live)';
 class AppFields {
   // ── Props helpers ─────────────────────────────────────────────────────────
 
+  // A "?" that opens a guide article, if there is one by that id.
+  _helpButton(parent, kbId, label) {
+    if (!kbId || typeof KB_ARTICLES === 'undefined' || !KB_ARTICLES.some(a => a.id === kbId)) return;
+    const help = document.createElement('button');
+    help.className = 'props-help';
+    help.type = 'button';
+    help.innerHTML = '<i class="fa-solid fa-circle-question" aria-hidden="true"></i>';
+    help.setAttribute('aria-label', label);
+    help.title = 'Learn about this in the guide';
+    help.addEventListener('click', () => this._openKB(kbId));
+    parent.appendChild(help);
+  }
+
   // A plain section header. When a kbId is given and the article exists, a "?"
   // on the right opens that concept's guide entry — used by the diagram-rail
   // feature panels so help is reachable in context, not just by browsing.
@@ -23,16 +36,7 @@ class AppFields {
     const h = document.createElement('h3');
     h.className = 'props-title';
     h.appendChild(document.createTextNode(text));
-    if (kbId && typeof KB_ARTICLES !== 'undefined' && KB_ARTICLES.some(a => a.id === kbId)) {
-      const help = document.createElement('button');
-      help.className = 'props-help';
-      help.type = 'button';
-      help.innerHTML = '<i class="fa-solid fa-circle-question" aria-hidden="true"></i>';
-      help.setAttribute('aria-label', `Learn about ${text} in the guide`);
-      help.title = 'Learn about this in the guide';
-      help.addEventListener('click', () => this._openKB(kbId));
-      h.appendChild(help);
-    }
+    this._helpButton(h, kbId, `Learn about ${text} in the guide`);
     panel.appendChild(h);
   }
 
@@ -50,16 +54,7 @@ class AppFields {
     dot.style.background = color || 'var(--accent)';
     over.appendChild(dot);
     over.appendChild(document.createTextNode(kind));
-    if (kbId && typeof KB_ARTICLES !== 'undefined' && KB_ARTICLES.some(a => a.id === kbId)) {
-      const help = document.createElement('button');
-      help.className = 'props-help';
-      help.type = 'button';
-      help.innerHTML = '<i class="fa-solid fa-circle-question" aria-hidden="true"></i>';
-      help.setAttribute('aria-label', `What is a ${kind}? Open the guide`);
-      help.title = 'Learn about this in the guide';
-      help.addEventListener('click', () => this._openKB(kbId));
-      over.appendChild(help);
-    }
+    this._helpButton(over, kbId, `What is a ${kind}? Open the guide`);
     const h = document.createElement('h3');
     h.className = 'props-title';
     h.textContent = text;
@@ -132,12 +127,41 @@ class AppFields {
   }
 
   // A labelled section header — names the group of controls that follows so
-  // the panel reads as a scannable outline instead of anonymous dividers.
-  _section(panel, text) {
+  // the panel reads as a scannable outline instead of anonymous dividers. What a
+  // setting means is the guide's to explain, one click away on the "?".
+  _section(panel, text, kbId = null) {
     const h = document.createElement('div');
     h.className = 'props-sec';
     h.textContent = text;
+    this._helpButton(h, kbId, `Learn about ${text} in the guide`);
     panel.appendChild(h);
+  }
+
+  // Text that is read again after every step and every edit.
+  _live(el, read) {
+    el._read = read;
+    el.classList.add('live-text');
+    el.textContent = read();
+    return el;
+  }
+
+  _refreshLive() {
+    for (const el of document.querySelectorAll('#props-content .live-text')) if (el._read) el.textContent = el._read();
+  }
+
+  // A small card of label and value rows. Each value is a function (see _live).
+  _readout(panel, rows) {
+    const card = document.createElement('div');
+    card.className = 'sim-meta';
+    for (const [label, read] of rows) {
+      const row = document.createElement('div');
+      row.className = 'sim-meta-row';
+      const l = document.createElement('span');
+      l.textContent = label;
+      row.append(l, this._live(document.createElement('b'), read));
+      card.appendChild(row);
+    }
+    panel.appendChild(card);
   }
 
   // A labelled checkbox row. onChange(checked).
@@ -305,10 +329,13 @@ class AppFields {
     panel.appendChild(unknown);
     check(value || '');
 
-    const hint = document.createElement('p');
+    // A long list of names folds away, or it buries the settings under it.
+    const fold = vars.length > 6;
+    const hint = document.createElement(fold ? 'details' : 'p');
     hint.className = 'formula-hint';
     if (vars.length) {
-      hint.appendChild(document.createTextNode('In scope: '));
+      if (fold) hint.appendChild(document.createElement('summary')).textContent = `In scope: ${vars.length} names`;
+      else hint.appendChild(document.createTextNode('In scope: '));
       for (const v of vars) {
         const code = document.createElement('code');
         code.textContent = v;

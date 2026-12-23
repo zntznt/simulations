@@ -2000,7 +2000,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     for (let i = 0; i < 12; i++) window.app.engine.doStep();
     window.app._refreshTypeReadouts();
     const text = (document.getElementById('queue-metrics') || {}).textContent || '';
-    const showsLosses = text.includes('Balked') && text.includes('Reneged');
+    const showsLosses = text.includes('Turned away') && text.includes('Gave up');
 
     const json = JSON.parse(JSON.stringify(d.toJSON()));
     const cj = json.nodes.find(n => n.id === q.id);
@@ -5441,6 +5441,54 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
       && bandsUI.area && bandsUI.flat && bandsUI.followed && bandsUI.pinned && bandsUI.reset)
     ok('batch: spread over time draws a fan chart per node, none for a deterministic model');
   else fail('batch bands: ' + JSON.stringify(bandsUI));
+
+  // Node and connection settings show values, not lessons: no paragraphs, a guide
+  // link that works on each section, and readouts that follow the run without
+  // moving it.
+  const panels = await page.evaluate(() => {
+    const app = window.app, d = () => app.diagram, out = { long: [], links: 0, dead: [] };
+    const look = (id, type, what) => {
+      app.editor._select(id, type);
+      for (const p of document.querySelectorAll('#props-content .props-info')) if (p.textContent.length > 40) out.long.push(what + ': ' + p.textContent.slice(0, 50));
+      for (const b of document.querySelectorAll('#props-content .props-sec .props-help')) {
+        out.links++; b.click();
+        const h = document.querySelector('#kb-article h2');
+        if (document.getElementById('kb-overlay').classList.contains('hidden') || !h) out.dead.push(what);
+        app._hideModal('kb-overlay');
+      }
+    };
+    const row = label => [...document.querySelectorAll('#props-content .sim-meta-row')].find(r => r.querySelector('span').textContent === label)?.querySelector('b').textContent;
+    for (const t of app._templates) {
+      app._installTemplate(t);
+      for (const n of d().nodes.values()) look(n.id, 'node', t.name + ' ' + n.label);
+      for (const c of d().connections.values()) look(c.id, 'conn', t.name + ' ' + c.id);
+    }
+    const load = src => { app._clearAll(); d().loadJSON(dslParse(src)); app.renderer.render(); return l => [...d().nodes.values()].find(n => n.label === l); };
+    let at = load('source In @ 0,0\nqueue Desk @ 200,0 processTime=4 servers=2\nIn -> Desk : 1\n');
+    app.editor._select(at('Desk').id, 'node'); out.rate = row('Max rate');
+    at = load('pool Granary @ 0,0 = 9\ntrader Market @ 200,0\npool Yard @ 400,0 = 9\nGranary -> Market : 3\nMarket -> Yard : 2\n');
+    app.editor._select(at('Market').id, 'node'); out.deal = row('Granary pays') + ' ' + row('Yard pays');
+    at = load('source In @ 0,0\ngate G @ 200,0\npool Small @ 400,-100 cap=10\npool Big @ 400,100\nIn -> G : 10\nG -> Small weight=1\nG -> Big weight=1\n');
+    app.editor._select(at('G').id, 'node');
+    const pct = () => [...document.querySelectorAll('.gate-out-pct')].map(e => e.textContent).join(' ');
+    out.before = pct(); for (let i = 0; i < 21; i++) app.engine.doStep(); out.after = pct();
+    app._scrubTo(2); out.replay = pct(); app._exitScrub();
+    // Dice in a weight: the same run with the panel open and shut.
+    const runs = [true, false].map(open => {
+      at = load('source In @ 0,0\ngate G @ 200,0 gateMode=probabilistic\npool A @ 400,-100\npool B @ 400,100\nIn -> G : 10\nG -> A weight=1\nG -> B weight=1\n');
+      d().seed = '5'; [...d().connections.values()].at(-1).weightFormula = 'randomInt(1, 9)'; app.engine.reset();
+      app.editor._select(open ? at('G').id : null, open ? 'node' : null);
+      for (let i = 0; i < 30; i++) app.engine.doStep();
+      return at('A').resources + '/' + at('B').resources;
+    });
+    out.sameRun = runs[0] === runs[1];
+    app._clearAll(); app._resetHistory();
+    return out;
+  });
+  if (!panels.long.length && panels.links > 500 && !panels.dead.length && panels.rate === '0.5/step' && panels.deal === '3 2'
+    && panels.before === '50% 50%' && panels.after === '5/50% 95/50%' && panels.replay === '50/50% 50/50%' && panels.sameRun)
+    ok(`settings: readouts instead of paragraphs, ${panels.links} guide links open, and looking never moves a run`);
+  else fail('settings: ' + JSON.stringify(panels).slice(0, 1500));
 
   // Gate routing modes: the chips switch to Priority and Bag, the output cards
   // show a rank and tickets, and a priority run fills then overflows.
