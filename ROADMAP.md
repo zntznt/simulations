@@ -498,6 +498,13 @@ problems across the 11 templates, and the smallest fit zoom was 0.34.
 - [ ] Replay colors a wire by its latest resource, since history keeps no color per
       flow.
 
+## ✅ Milestones
+
+- [x] **Goals that do not end the run.** A node can watch for a value: a light on the
+      canvas, first step, steps held and longest stretch in the panel, and a table
+      across runs in batches and the CLI. Written `milestone >= 90` in `.econ`.
+- [ ] Milestone rows in parameter sweeps.
+
 ## ✅ Sensitivity analysis
 
 - [x] **Parameter sensitivity heatmap.** From the Monte Carlo modal, "Run

@@ -98,7 +98,8 @@ class AppExport {
     out.insertBefore(style, defs);
     // Vector editors do not resolve CSS variables, so none may reach the file.
     for (const el of out.querySelectorAll('*')) for (const a of [...el.attributes])
-      if (a.value.includes('var(')) el.setAttribute(a.name, a.value.replace('var(--cv)', bg).replace(/var\((--[\w-]+)\)/g, (_, k) => tok(k)));
+      if (a.value.includes('var(')) el.setAttribute(a.name, a.value.replace('var(--cv)', bg).replace(/var\((--[\w-]+)\)/g, (_, k) => tok(k))
+        .replace(/^color-mix\(in srgb, (#\w{6}) (\d+)%, (#\w{6})\)$/, (_, over, pct, under) => mixHex(under, over, pct / 100)));
     return { svg: out, w, h, bg };
   }
 

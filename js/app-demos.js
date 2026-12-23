@@ -188,7 +188,7 @@ class AppDemos {
     b.group(260, 180, 600, 230, 'Single-Server Queue', '#7c83ff');
 
     const arrivals = b.node(NodeType.SOURCE, 360, 290, 'Arrivals', n => { n.resourceColor = '#7c83ff'; });
-    const desk = b.node(NodeType.QUEUE, 560, 290, 'Service Desk', n => { n.processTime = 2; });
+    const desk = b.node(NodeType.QUEUE, 560, 290, 'Service Desk', n => { n.processTime = 2; n.markEnabled = true; n.markValue = 3; });
     const served = b.node(NodeType.DRAIN, 760, 290, 'Served');
 
     b.res(arrivals, desk, c => {

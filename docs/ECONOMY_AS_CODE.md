@@ -95,6 +95,8 @@ Sugar, all optional:
   connection's source, or reads 0).
 - `cap=100` — capacity.
 - `goal >= 400` — end condition (any comparison operator).
+- `milestone >= 90` — watch for a value without ending the run. A batch
+  (`--runs`) prints how many runs got there, by when and for how long.
 - `passive` / `interactive` / `starting` — activation mode (default automatic).
 - `pull` / `pull=all` — pull flow mode (policy `any` unless `=all`).
 - `limited` (source) — finite stock; give the amount with `= 40`.

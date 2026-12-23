@@ -35,13 +35,13 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
     ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,' +
-    ' dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
+    ' MARK_COLUMNS, markRows, dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
 
 const API = loadEngine();
-const { goalSummary, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange } = API;
+const { goalSummary, markRows, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange } = API;
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
   MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,
@@ -2730,6 +2730,49 @@ test('a goal reached on the same step as another counts as a tie, not as the fir
   assert(goalSummary(res).includes('tie 100%'), goalSummary(res));
 });
 
+test('a milestone tallies first, held and longest without touching the run', () => {
+  const build = () => {
+    const { d, e } = setup();
+    const s = node(d, NodeType.SOURCE), p = node(d, NodeType.POOL), dr = node(d, NodeType.DRAIN);
+    conn(d, s, p).rate = 1;
+    const out = conn(d, p, dr); out.rate = 6; out.interval = 6;   // 1 a step, emptied every sixth
+    return { d, e, p };
+  };
+  const a = build(), b = build();
+  b.p.markEnabled = true; b.p.markValue = 4;
+  a.e.reset(); b.e.reset();
+  const on = [];
+  for (let i = 1; i <= 20; i++) { a.e.doStep(); b.e.doStep(); on.push(b.p.resources >= 4); eq(b.p.resources, a.p.resources, 'same run with and without'); }
+  const m = b.e.markOf(b.p), longest = Math.max(...on.map(v => (v ? 1 : 0)).join('').split('0').map(x => x.length));
+  assert(on.includes(true) && on.lastIndexOf(false) > on.indexOf(true), 'the value comes and goes');
+  eq(m.first, on.indexOf(true) + 1, 'first step'); eq(m.held, on.filter(Boolean).length, 'steps held'); eq(m.longest, longest, 'longest stretch');
+  // Checkpoints carry it, an edit starts it over, Reset clears it.
+  const cp = b.e.captureState(); steps(b.e, 5); b.e.restoreState(cp);
+  const p = b.d.nodes.get(b.p.id);
+  eq(JSON.stringify(b.e.markOf(p)), JSON.stringify(m), 'restored with the checkpoint');
+  p.markValue = 1; assert(b.e.markOf(p) === null, 'an edited milestone has no tally yet');
+  b.e.doStep(); eq(b.e.markOf(p).since, 20, 'and counts from the edit');
+  b.e.reset(); eq(b.e.markOf(p).held, 0, 'cleared by Reset');
+  p.markOperator = '<'; b.e.doStep(); eq(b.e.markOf(p).first, 0, 'true before the first step counts as the start');
+  b.e.reset(); p.setCount(3); eq(b.e.markOf(p).first, null, 'read fresh after an edit at rest');
+  b.e.doStep(); eq(b.e.markOf(p).first, null, 'and the run starts from the edited amount');
+});
+
+test('a batch reports how often, when and for how long a milestone held', () => {
+  const { e } = setup();
+  const job = { runs: 4, maxSteps: 50, seed: 's', tracked: [], bandSteps: [], marks: [{ id: 'a', label: 'Shop', op: '<', value: 1 }] };
+  const run = (...m) => ({ vals: [], end: null, endNode: null, series: null, marks: [m] });
+  const res = e._mcSummary(job, [run(5, 0.2, 3), run(null, 0, 0), run(9, 0.4, 10), run(null, 0, 0)]);
+  eq(markRows(res)[0].join(' | '), 'Shop < 1 | 50% | step 9 | 15% of steps | 0 | 10', 'the row');
+  eq(markRows(e._mcSummary(job, [run(5, 0.2, 3), run(null, 0, 0), run(null, 0, 0), run(null, 0, 0)]))[0][2], 'not by 50', 'fewer than half got there');
+  const { d, e: live } = setup();
+  const s = node(d, NodeType.SOURCE), p = node(d, NodeType.POOL); conn(d, s, p).rate = 1;
+  p.markEnabled = true; p.markValue = 5; p.endEnabled = true; p.endValue = 10;
+  const real = live.runMonteCarlo(6, 100, { seed: 'x' });
+  eq(markRows(real)[0].slice(1).join(' | '), '100% | step 5 | 60% of steps | 6 | 6', 'counts within the run, which the goal ended at 10');
+  assert(!live.marks.size, 'the live run is untouched');
+});
+
 test('a goal already met at step 0 ends a batch run at step 0', () => {
   const { d, e } = setup();
   const p = node(d, NodeType.POOL);
@@ -4807,6 +4850,7 @@ function kitchenSink() {
   const mk = (t, x, y, label) => { const n = new MNode(t, x, y); n.label = label; return d.addNode(n); };
   const pool = mk(NodeType.POOL, 100, 100, 'Gold'); pool.setCount(50, '#ffd54f'); pool.capacity = 500;
   pool.endEnabled = true; pool.endOperator = '>='; pool.endValue = 400;
+  pool.markEnabled = true; pool.markOperator = '<'; pool.markValue = 20;
   const pool2 = mk(NodeType.POOL, 100, 200, 'Gold'); // duplicate label on purpose
   pool2.flowMode = 'pull'; pool2.pullPolicy = 'all'; pool2.activation = 'passive';
   const multi = mk(NodeType.POOL, 100, 300, 'Mixed Bag');

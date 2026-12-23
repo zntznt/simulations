@@ -806,6 +806,12 @@ class MNode {
     this.endOperator = '>=';
     this.endValue = 0;
 
+    // Milestone: the same kind of test, only watched. The engine tallies when it
+    // was first true and for how long (SimEngine.marks), and the run goes on.
+    this.markEnabled = false;
+    this.markOperator = '>=';
+    this.markValue = 0;
+
     // Flow direction (Pool / Drain): 'push' (drive outgoing) is the default;
     // 'pull' draws resources along incoming connections from pool/source
     // providers. pullPolicy 'any' takes what's available; 'all' is atomic.
@@ -956,6 +962,9 @@ class MNode {
       endEnabled: this.endEnabled || undefined,
       endOperator: this.endOperator,
       endValue: this.endValue,
+      markEnabled: this.markEnabled || undefined,
+      markOperator: this.markOperator !== '>=' ? this.markOperator : undefined,
+      markValue: this.markValue || undefined,
       flowMode: this.flowMode !== 'push' ? this.flowMode : undefined,
       pullPolicy: this.pullPolicy,
     };
@@ -1003,6 +1012,7 @@ class MNode {
   loadJSON(d) {
     _assignFields(this, d);
     this.endOperator = _validOp(this.endOperator, '>=');
+    this.markOperator = _validOp(this.markOperator, '>=');
     this.colorMap = _numericCounts(this.colorMap);
     const infiniteSource = this.type === NodeType.SOURCE && !this.limited;
     // A file written mid-run carries its baseline explicitly; in every other

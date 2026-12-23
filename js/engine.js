@@ -253,6 +253,13 @@ function goalSummary(res) {
       + `, none ${fmtStat((1 - res.endedRate) * 100)}%.` : '');
 }
 
+// A batch's milestones as table rows, shared by the page and the CLI.
+const MARK_COLUMNS = ['milestone', 'reached', 'half of runs by', 'held', 'longest', 'longest, p90'];
+function markRows(res) {
+  return (res.marks || []).map(m => [`${m.label} ${m.op} ${m.value}`, `${fmtStat(m.rate * 100)}%`,
+    m.by50 === null ? `not by ${res.maxSteps}` : m.by50 ? `step ${m.by50}` : 'the start', `${m.held < 0.01 ? fmtStat(m.held * 100) : Math.round(m.held * 100)}% of steps`, String(m.longest50), String(m.longest90)]);
+}
+
 // The p-th percentile of sorted values by nearest rank: the smallest value with
 // at least a share p of the values at or below it. The same rule as "half of
 // all runs reach it by step N", so a median and that step always agree.
@@ -367,6 +374,7 @@ class SimEngine {
     this.onStep = null;
     // Terminal state when a node's end/goal condition is met.
     this.ended = null;        // { nodeId, label, step, value } | null
+    this.marks = new Map();   // node id -> its milestone's tally (_tallyMarks)
     this.onEnd = null;        // Callback(ended)
     // Tick-start snapshot of every node's state value, set for the duration
     // of each doStep. Condition/activator checks read it via _condValueOf so
@@ -550,6 +558,8 @@ class SimEngine {
     this._sampleCustomVars('all');
     this._updateVariables();
     this._evalRegisters();
+    this.marks.clear();
+    this._tallyMarks(false);
     // Step-0 baseline snapshot: gives charts/scrub the run's starting point
     // and gives spike attribution a "from" value for the first real step.
     this._record();
@@ -571,6 +581,7 @@ class SimEngine {
       step: this.step,
       histStride: this._histStride,
       ended: this.ended,
+      marks: [...this.marks],
       history: this.history,
       spanFlows: this._spanFlows,
       ledger: this.ledger,
@@ -607,6 +618,7 @@ class SimEngine {
     this._spanFlows = s.spanFlows || { conns: {}, mods: {} };
     this.ledger = s.ledger || { made: new Map(), used: new Map() };
     this.ended = s.ended;
+    this.marks = new Map(s.marks || []);
     this._trigCounts = new Map(s.trigCounts);
     this._splitCredit = new Map(s.splitCredit || []);
     this._fairTurn = new Map(s.fairTurn || []);
@@ -626,6 +638,7 @@ class SimEngine {
       this._seedPipelines();
       this._updateVariables();
       this._evalRegisters();
+      this._tallyMarks(false);   // edits made since the reset
     }
     // Per-step random variables get a fresh value visible to this step's
     // rate formulas; per-play ones keep the value sampled when Run started.
@@ -654,6 +667,7 @@ class SimEngine {
     }
     if (SimEngine.plugins.length) this._hook('onStepEnd');
     this._record();
+    this._tallyMarks();
     if (this.onStep) this.onStep(this.step, fired, transfers);
     this._checkEnd();
   }
@@ -714,6 +728,7 @@ class SimEngine {
     this._applyModifiers(new Set(fired), true);
     this._updateVariables();
     this._evalRegisters();
+    this._tallyMarks(false);
     if (this.onStep) this.onStep(this.step, fired, ctx.transfers);
     this._checkEnd();
   }
@@ -911,6 +926,34 @@ class SimEngine {
       if (!this._evalCond(val, conn.actOperator, conn.actValue, conn.actValue2)) return false;
     }
     return true;
+  }
+
+  // Keep each milestone's tally: the step it was first true, how many steps it
+  // held and the longest stretch in a row. It only watches, so it can never change
+  // a run. The start and a click count towards `first` alone, since neither is a
+  // step. A milestone edited mid-run starts over from there (`since`).
+  _tallyMarks(isStep = true) {
+    for (const n of this.diagram.nodes.values()) {
+      if (!n.markEnabled) { this.marks.delete(n.id); continue; }
+      const m = this.markOf(n) || this._newMark(n, isStep ? this.step - 1 : this.step), on = this._evalCond(n.chartValue, n.markOperator, n.markValue);
+      this.marks.set(n.id, m);
+      if (on && m.first === null) m.first = this.step;
+      if (!isStep) continue;
+      m.streak = on ? m.streak + 1 : 0;
+      if (on) m.held++;
+      if (m.streak > m.longest) m.longest = m.streak;
+    }
+  }
+
+  _newMark(n, since) { return { key: n.markOperator + n.markValue, since, first: null, held: 0, streak: 0, longest: 0 }; }
+
+  // The tally of a node's milestone as it is set now, if there is one yet. Before
+  // the first step it is read off the diagram, which may have been edited since Reset.
+  markOf(n) {
+    if (!n.markEnabled) return null;
+    if (this.step === 0) return { ...this._newMark(n, 0), first: this._evalCond(n.chartValue, n.markOperator, n.markValue) ? 0 : null };
+    const m = this.marks.get(n.id);
+    return m && m.key === n.markOperator + n.markValue ? m : null;
   }
 
   // Halt the simulation if any node's end/goal condition is satisfied. Goals
@@ -2643,7 +2686,8 @@ class SimEngine {
       ? Array.from({ length: pts }, (_, i) => Math.round(i * maxSteps / (pts - 1))) : [];
     // Nodes with an end condition: the batch reports which one ended each run.
     const goals = [...proto.nodes.values()].filter(n => n.endEnabled).map(n => ({ id: n.id, label: n.label || n.type }));
-    return { runs, maxSteps, base, seed: seeded ? String(opts.seed) : null, tracked, bandSteps, goals, keepSeries: !!opts.keepSeries };
+    const marks = [...proto.nodes.values()].filter(n => n.markEnabled).map(n => ({ id: n.id, label: n.label || n.type, op: n.markOperator, value: n.markValue }));
+    return { runs, maxSteps, base, seed: seeded ? String(opts.seed) : null, tracked, bandSteps, goals, marks, keepSeries: !!opts.keepSeries };
   }
 
   // Trial r of the batch, on its own clone and engine. Returns the tracked
@@ -2692,6 +2736,8 @@ class SimEngine {
       vals: job.tracked.map(t => { const n = dg.nodes.get(t.id); return n ? n.chartValue : 0; }),
       end: eng.ended ? eng.ended.step : null,
       endNode: eng.ended ? (eng.ended.tied ? 'tie' : eng.ended.nodeId) : null,
+      // Per milestone: first step (null: never), share of the run's steps, longest stretch.
+      marks: (job.marks || []).map(k => { const m = eng.marks.get(k.id); return [m.first, eng.step ? m.held / eng.step : 0, m.longest]; }),
       series,
       // Net per step per resource colour: [colour, type name, net] (an array,
       // not an object keyed by colour, since colours come from the diagram).
@@ -2736,6 +2782,15 @@ class SimEngine {
       }),
       // Runs where several goals were met on the same step.
       tieRate: trials.filter(t => t.endNode === 'tie').length / job.runs,
+      // Milestones: the share of runs that got there, the step by which half of ALL
+      // runs had (null: fewer than half did), the mean share of a run's steps it
+      // held, and the longest stretch in the median and the 90th percentile run.
+      marks: (job.marks || []).map((k, i) => {
+        const got = trials.map(t => t.marks[i][0]).filter(v => v !== null).sort((a, b) => a - b), half = Math.ceil(job.runs / 2);
+        const longest = this._stats(trials.map(t => t.marks[i][2]));
+        return { ...k, rate: got.length / job.runs, by50: got[half - 1] ?? null,
+          held: trials.reduce((s, t) => s + t.marks[i][1], 0) / job.runs, longest50: longest.p50, longest90: longest.p90 };
+      }),
       // Which goal ended each run (null: none, 'tie'), in run order for pairing.
       endNodes: trials.map(t => t.endNode),
       // The step each run reached a goal (null: never), in run order for pairing.

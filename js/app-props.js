@@ -2429,6 +2429,20 @@ class AppProps {
       this._section(panel, 'Goal', 'end-conditions');
       this._conditionRow(panel, 'End / goal', node,
         { enabled: 'endEnabled', op: 'endOperator', val: 'endValue', lead: 'stop when value' });
+
+      this._section(panel, 'Milestone', 'milestones');
+      const tally = read => () => read(this.engine.markOf(node) || { first: null, held: 0, longest: 0, since: this.engine.step });
+      const steps = n => `${n} step${n === 1 ? '' : 's'}`;
+      this._conditionRow(panel, 'Milestone', node,
+        { enabled: 'markEnabled', op: 'markOperator', val: 'markValue', lead: 'when value' },
+        details => {
+          this._readout(details, [
+            ['First', tally(m => m.first === null ? 'not yet' : m.first ? `step ${m.first}` : 'at the start')],
+            ['Held', tally(m => `${m.held} of ${steps(this.engine.step - m.since)}`)],
+            ['Longest', tally(m => steps(m.longest))],
+          ]);
+          details.addEventListener('input', () => this._refreshLive());
+        });
     }
 
     // History sparkline lives in the hero card at the top of the panel.

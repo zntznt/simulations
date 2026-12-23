@@ -188,6 +188,11 @@ class AppAnalysis {
         html += '<div class="mc-bands"><div class="mc-bands-head"><b>Time to goal</b></div>'
           + this._goalCurve(res) + '</div>';
       }
+      if (res.marks.length) {
+        const cells = (row, tag) => '<tr>' + row.map(c => `<${tag}>${this._esc(c)}</${tag}>`).join('') + '</tr>';
+        html += '<div class="mc-bands-head"><b>Milestones</b></div><div class="mc-table-wrap"><table id="mc-marks"><thead>'
+          + cells(MARK_COLUMNS, 'th') + '</thead><tbody>' + markRows(res).map(r => cells(r, 'td')).join('') + '</tbody></table></div>';
+      }
 
       const noSpread = res.nodes.every(n => n.min === n.max &&
         (!n.series || n.bands.steps.every((_, k) => {
