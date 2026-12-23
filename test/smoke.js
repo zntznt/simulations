@@ -1,18 +1,19 @@
 #!/usr/bin/env node
-// Browser smoke test: loads the real app in headless Chromium, exercises the
+// Browser smoke test: loads the real app in a headless browser, exercises the
 // UI (templates, navigation, run/step, goal-stop) and fails on any console/page error.
 //
 // Requires the app to be served (default http://localhost:8080) and Playwright.
 // Run:  npm run smoke
 // SMOKE_CHROMIUM points the launch at a pre-installed Chromium binary for
 // sandboxes where Playwright's own browser download is unavailable.
+// SMOKE_BROWSER=firefox or webkit (Safari's engine) runs the suite there instead.
 'use strict';
 
-const { chromium } = require('playwright');
+const { [process.env.SMOKE_BROWSER || 'chromium']: browserType } = require('playwright');
 const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
 
 (async () => {
-  const browser = await chromium.launch(
+  const browser = await browserType.launch(
     process.env.SMOKE_CHROMIUM ? { executablePath: process.env.SMOKE_CHROMIUM } : {}
   );
   const page = await browser.newPage();
@@ -3974,14 +3975,17 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
       if (!window.app._timelineVisible) document.getElementById('btn-timeline').click();
     });
     await tp.waitForTimeout(300);
-    const c = await tp.locator('#timeline-canvas').boundingBox();
-    const cdp = await tctx.newCDPSession(tp);
-    const y = c.y + c.height / 2, x0 = c.x + c.width * 0.3, x1 = c.x + c.width * 0.8;
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y }] });
-    for (let i = 1; i <= 10; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + (x1 - x0) * i / 10, y }] });
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await tp.waitForTimeout(200);
-    out.touch = await tp.evaluate(() => !!window.app.timeline._sel);
+    // Only Chromium lets a test send real touches.
+    if (browserType.name() === 'chromium') {
+      const c = await tp.locator('#timeline-canvas').boundingBox();
+      const cdp = await tctx.newCDPSession(tp);
+      const y = c.y + c.height / 2, x0 = c.x + c.width * 0.3, x1 = c.x + c.width * 0.8;
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y }] });
+      for (let i = 1; i <= 10; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + (x1 - x0) * i / 10, y }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await tp.waitForTimeout(200);
+      out.touch = await tp.evaluate(() => !!window.app.timeline._sel);
+    } else { out.touch = true; console.log('  - skipped: touch drag needs Chromium'); }
     await tctx.close();
     return out;
   })();

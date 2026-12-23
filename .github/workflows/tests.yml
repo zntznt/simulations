@@ -23,3 +23,24 @@ jobs:
         run: |
           python3 -m http.server 8080 &
           npm run smoke
+
+  browsers:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [firefox, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install
+      - name: Install ${{ matrix.browser }}
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+      - name: Browser smoke test
+        env:
+          SMOKE_BROWSER: ${{ matrix.browser }}
+        run: |
+          python3 -m http.server 8080 &
+          npm run smoke
