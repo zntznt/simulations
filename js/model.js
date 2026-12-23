@@ -1264,6 +1264,27 @@ function _renameComponentRefs(item, rename) {
   return item;
 }
 
+// What decides how a model plays, as a string: diagrams with equal keys give the same
+// batch for the same seed. Takes Diagram.toJSON() and leaves out layout, notes, checks,
+// names of the file and anything a reset undoes, so moving a node or being mid-run does
+// not count as a change. Settings that are switched off are left out too. Node and state
+// connection labels stay in: formulas read them by name.
+function modelKey(json) {
+  const without = (o, ...keys) => { const c = { ...o }; for (const k of keys) delete c[k]; return c; };
+  const ai = json.aiPlayer;
+  return JSON.stringify([
+    json.nodes.map(n => ({
+      ...without(n, 'x', 'y', 'resources', 'colorMap', 'initialResources', 'initialColorMap', 'value',
+        ...(n.endEnabled ? [] : ['endOperator', 'endValue']), ...(n.markEnabled ? [] : ['markOperator', 'markValue'])),
+      start: n.initialResources ?? n.resources, mix: Object.entries(n.initialColorMap ?? n.colorMap ?? {}),
+    })),
+    json.connections.map(c => without(c, c.type === ConnectionType.RESOURCE ? 'label' : '', 'pathStyle', 'cpDx', 'cpDy', 'bendPct', 'labelT', 'waypoints')),
+    (json.resourceTypes || []).map(t => [t.name, t.color]),
+    json.params, (json.customVars || []).map(v => without(v, 'value')), json.timeMode,
+    ai?.enabled ? ai.profiles?.[ai.active - 1]?.rules || ai.rules : null,
+  ]);
+}
+
 class Diagram {
   constructor() {
     this.nodes = new Map();

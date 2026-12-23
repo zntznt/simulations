@@ -11,11 +11,11 @@ class AppAnalysis {
   // ── Monte Carlo ─────────────────────────────────────────────────────────────
 
   _openMonteCarlo() {
-    this._mcLast = null;
     this.engine.stop();
     this._syncRunButton();
-    document.getElementById('mc-results').innerHTML =
-      '<p class="mc-empty">Choose runs &amp; steps, then press Run.</p>';
+    // The last result is still there, selection and all, until another replaces it.
+    if (!this._mcKept) document.getElementById('mc-results').innerHTML = '<p class="mc-empty">Choose runs &amp; steps, then press Run.</p>';
+    this._markMCStale();
     // Sweep needs a named parameter to vary — offer whatever the diagram defines.
     const sel = document.getElementById('mc-sweep-param');
     sel.innerHTML = '';
@@ -104,7 +104,12 @@ class AppAnalysis {
   // Progress with a Cancel button. The button is rendered once; subsequent
   // progress updates only rewrite the text span, so the click handler survives.
   // Sets this._mcCancel, which every runner passes to the engine as shouldCancel.
+  // Also freezes the model being run, which the result is kept with, and sets the
+  // result on screen aside in case this run is cancelled.
   _mcBeginProgress(out, label) {
+    this._mcBefore = this._mcKept && { kept: this._mcKept, last: this._mcLast, shown: [...out.childNodes] };
+    const base = structuredClone(this.diagram.toJSON());
+    this._mcKept = { base, key: modelKey(base) };
     this._mcLast = null;
     this._mcCancel = false;
     // Mono status line + slim lime progress bar + a red-outline Cancel. The
@@ -121,6 +126,23 @@ class AppAnalysis {
       if (b) { b.disabled = true; b.textContent = 'Cancelling…'; }
     });
     this._mcSetRunning(true);
+  }
+
+  // Back to the result that was there before the cancelled run, if any.
+  _mcCancelled(out, text) {
+    const { kept = null, last = null, shown = [] } = this._mcBefore || {};
+    this._mcKept = kept; this._mcLast = last;
+    out.replaceChildren(...shown);
+    this._mcSay(out, text || (kept ? 'Cancelled. This is the result from before.' : 'Cancelled.'));
+    this._markMCStale();
+  }
+
+  // Why there is no new result, above the last one if there is one.
+  _mcSay(out, text) {
+    document.getElementById('mc-say')?.remove();
+    const p = Object.assign(document.createElement('p'), { id: 'mc-say', className: 'mc-empty', textContent: text });
+    if (this._mcKept) out.prepend(p); else out.replaceChildren(p);
+    document.getElementById('mc-status').textContent = text;
   }
 
   _mcSetProgress(out, label, done = null, total = null) {
@@ -155,6 +177,9 @@ class AppAnalysis {
         const b = document.getElementById(id);
         if (b) b.disabled = this._mcPrevDisabled ? !!this._mcPrevDisabled[id] : false;
       }
+      // A run that broke off on an error leaves its progress bar behind.
+      if (out.querySelector('.mc-progress')) this._mcCancelled(out, 'The run stopped on an error.');
+      this._mcBefore = null;
       // Finished: say so, and hand focus to the results if it was on the run
       // controls (now gone or re-enabled) rather than somewhere the user chose.
       if (document.getElementById('mc-overlay').classList.contains('hidden')) return;
@@ -175,15 +200,18 @@ class AppAnalysis {
 
     try {
       const t0 = performance.now();
+      // With no seed anywhere, one is picked here and shown, so these exact runs can be
+      // had again. The next batch still picks its own.
+      const { base } = this._mcKept;
       const res = await this.engine.runMonteCarloAsync(runs, steps, {
-        seed: this._mcSeed() || null, keepSeries: true,
+        baseJSON: base, seed: this._mcSeed() || base.seed || Math.random().toString(36).slice(2, 10), keepSeries: true,
         shouldCancel: () => this._mcCancel,
         onProgress: (done, total) => this._mcSetProgress(out, `Running… ${done} / ${total}`, done, total),
       });
-      if (!res) { out.innerHTML = '<p class="mc-empty">Cancelled.</p>'; return; }
+      if (!res) { this._mcCancelled(out); return; }
       if (!res.nodes.length) {
-        out.innerHTML = '<p class="mc-empty">This diagram has no nodes that hold a value, so there is '
-          + 'nothing to measure. Add a pool, then run the batch again.</p>';
+        this._mcKept = null;
+        this._mcSay(out, 'This diagram has no nodes that hold a value, so there is nothing to measure. Add a pool, then run the batch again.');
         return;
       }
       const ms = Math.round(performance.now() - t0);
@@ -500,7 +528,7 @@ class AppAnalysis {
     }
     const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
     const a = Object.assign(document.createElement('a'), {
-      href: URL.createObjectURL(blob), download: this._exportFilename('mc.csv'),
+      href: URL.createObjectURL(blob), download: this._exportFilename('mc.csv', this._mcKept?.base.meta.name),
     });
     a.click();
   }
@@ -510,7 +538,7 @@ class AppAnalysis {
   _exportTrials(res, ids) {
     const lines = SimEngine.trialRows(res, ids).map(r => r.map(c => this._csvCell(c)).join(','));
     Object.assign(document.createElement('a'), {
-      href: URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' })), download: this._exportFilename('mc-selected.csv'),
+      href: URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' })), download: this._exportFilename('mc-selected.csv', this._mcKept?.base.meta.name),
     }).click();
   }
 
@@ -541,7 +569,7 @@ class AppAnalysis {
     }
     const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
     const a = Object.assign(document.createElement('a'), {
-      href: URL.createObjectURL(blob), download: this._exportFilename('sweep.csv'),
+      href: URL.createObjectURL(blob), download: this._exportFilename('sweep.csv', this._mcKept?.base.meta.name),
     });
     a.click();
   }
@@ -560,12 +588,11 @@ class AppAnalysis {
     const out = document.getElementById('mc-results');
     const name2 = document.getElementById('mc-sweep-param2').value;
     if (name2 && name2 === name) {
-      out.innerHTML = '<p class="mc-empty">Pick two different parameters for a grid, or set the second to (none).</p>';
+      this._mcSay(out, 'Pick two different parameters for a grid, or set the second to (none).');
       return;
     }
     if (from === to) {
-      out.innerHTML = '<p class="mc-empty">Set different "from" and "to" values: a sweep compares '
-        + 'the parameter across a range.</p>';
+      this._mcSay(out, 'Set different "from" and "to" values: a sweep compares the parameter across a range.');
       return;
     }
     if (this._mcBusy) return;
@@ -595,7 +622,7 @@ class AppAnalysis {
             `Sweeping ${name} = ${values[i]} (${i + 1}/${values.length}), run ${done}/${total}`,
             i * total + done, values.length * total),
         });
-        if (!res) { out.innerHTML = '<p class="mc-empty">Cancelled.</p>'; return; }
+        if (!res) { this._mcCancelled(out); return; }
         results.push(res);
       }
 
@@ -655,7 +682,7 @@ class AppAnalysis {
         const zooms = net.map(f => {
           const z = zoomRange(values, f.cells);
           if (!z) return '';
-          return `<button class="btn sweep-zoom" data-from="${z.from}" data-to="${z.to}">`
+          return `<button class="btn sweep-zoom" data-param="${this._esc(name)}" data-from="${z.from}" data-to="${z.to}">`
             + `<i class="fa-solid fa-magnifying-glass-plus" aria-hidden="true"></i> Zoom in on ${this._resourceHtml(f)} (${fmtStat(z.from)}..${fmtStat(z.to)})</button>`;
         }).join(' ');
         if (zooms.trim()) html += `<p class="mc-actions">${zooms}</p>`;
@@ -702,6 +729,9 @@ class AppAnalysis {
       document.getElementById('mc-export-sweep')
         .addEventListener('click', () => this._exportSweepCSV());
       for (const b of out.querySelectorAll('.sweep-zoom')) b.addEventListener('click', () => {
+        // Opening the window again puts the first parameter back in the menu.
+        document.getElementById('mc-sweep-param').value = name;
+        this._pickSweep2('');
         document.getElementById('mc-sweep-from').value = b.dataset.from;
         document.getElementById('mc-sweep-to').value = b.dataset.to;
         document.getElementById('mc-sweep-run').click();
@@ -720,7 +750,7 @@ class AppAnalysis {
     const to = this._mcNum('mc-sweep2-to', -Infinity, Infinity, 0, false);
     const count = this._mcNum('mc-sweep2-count', 2, 11, 3);
     if (from === to) {
-      out.innerHTML = '<p class="mc-empty">Set different "from" and "to" values for the second parameter.</p>';
+      this._mcCancelled(out, 'Set different "from" and "to" values for the second parameter.');
       return;
     }
     const values2 = Array.from({ length: count },
@@ -740,7 +770,7 @@ class AppAnalysis {
             `Grid ${name} = ${values[i]}, ${name2} = ${values2[j]} (${k + 1}/${total}), run ${done}/${n}`,
             k * n + done, total * n),
         });
-        if (!res) { out.innerHTML = '<p class="mc-empty">Cancelled.</p>'; return; }
+        if (!res) { this._mcCancelled(out); return; }
         grid[i].push(res);
       }
     }
@@ -785,6 +815,7 @@ class AppAnalysis {
     document.getElementById('mc-grid-metric')
       .addEventListener('change', e => this._renderSweepGrid(out, Number(e.target.value)));
     document.getElementById('mc-export-grid').addEventListener('click', () => this._exportSweepGridCSV());
+    this._markMCStale();
   }
 
   // One row per cell: both values, then every metric's mean.
@@ -796,7 +827,7 @@ class AppAnalysis {
       lines.push([v, w, ...metrics.map(m => mean(m.of(grid[i][j])))].join(','))));
     const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
     Object.assign(document.createElement('a'), {
-      href: URL.createObjectURL(blob), download: this._exportFilename('sweep-grid.csv'),
+      href: URL.createObjectURL(blob), download: this._exportFilename('sweep-grid.csv', this._mcKept?.base.meta.name),
     }).click();
   }
 
@@ -822,7 +853,7 @@ class AppAnalysis {
     const runs = this._mcNum('mc-runs', 2, 1000, 100), steps = this._mcNum('mc-steps', 1, 5000, 200);
     const from = this._mcNum('mc-seek-from', -Infinity, Infinity, 0, false), to = this._mcNum('mc-seek-to', -Infinity, Infinity, 1, false);
     const target = this._mcNum('mc-seek-target', -Infinity, Infinity, 0, false), op = document.getElementById('mc-seek-op').value;
-    if (from === to) { out.innerHTML = '<p class="mc-empty">Set different "from" and "to" values to search between.</p>'; return; }
+    if (from === to) { this._mcSay(out, 'Set different "from" and "to" values to search between.'); return; }
     // Finer than a thousandth of the range costs batches and changes nothing.
     const step = this._mcNum('mc-seek-step', Number((Math.abs(to - from) / 1000).toPrecision(1)), Math.abs(to - from), Math.abs(to - from) / 100, false);
     const metric = this._seekMetrics(steps)[document.getElementById('mc-seek-metric').value];
@@ -839,7 +870,7 @@ class AppAnalysis {
           shouldCancel: () => this._mcCancel,
           onProgress: (done, total) => this._mcSetProgress(out, `Trying ${name} = ${s.value} (value ${k}), run ${done}/${total}`, done, total),
         });
-        if (!res) { out.innerHTML = '<p class="mc-empty">Cancelled.</p>'; return; }
+        if (!res) { this._mcCancelled(out); return; }
         s = search.next(metric.stat(res));
       }
       this._renderSeek(out, { name, metric: metric.label, op, target, current, runs, steps, seed, ...s.value });
@@ -861,7 +892,7 @@ class AppAnalysis {
     if (r.just?.edges > 1) say += ' The target is met in more than one place. This is the one nearest the current value.';
     if (r.just && !r.clear) say += ` No value is clear of the target at ${r.runs} runs.`;
     const row = (what, value, stat, apply) => `<tr><td>${what}</td><td>${value}</td><td>${fmtStat(stat.mean)}</td><td>${range(stat)}</td>`
-      + `<td>${apply ? `<button class="btn mc-seek-apply" data-value="${value}">Apply</button>` : ''}</td></tr>`;
+      + `<td>${apply ? `<button class="btn mc-seek-apply" data-param="${esc(r.name)}" data-value="${value}">Apply</button>` : ''}</td></tr>`;
     const same = r.just && r.clear && r.just.value === r.clear.value;
     out.innerHTML = `<p class="mc-summary"><b>${esc(r.metric)}</b> ${want}, by changing <b>${esc(r.name)}</b>. ${r.points.length} values, ${r.runs} runs × ${r.steps} steps each, seed <b>${esc(r.seed)}</b></p>`
       + (say ? `<p class="mc-summary" id="mc-seek-say">${esc(say.trim())}</p>` : '')
@@ -875,8 +906,6 @@ class AppAnalysis {
       this.diagram.params[r.name] = Number(b.dataset.value);
       this._refreshRegistersAtRest();
       this.renderer.render(); this._renderProps(); this._commit();
-      for (const x of out.querySelectorAll('.mc-seek-apply')) { x.disabled = false; x.textContent = 'Apply'; }
-      b.textContent = 'Applied'; b.disabled = true;
       this._toast(`${r.name} is now ${b.dataset.value}`);
     });
   }
@@ -919,8 +948,7 @@ class AppAnalysis {
     const skipped = allParams.filter(([, v]) => !(isFinite(v) && v !== 0)).map(([k]) => k);
     const out = document.getElementById('mc-results');
     if (!params.length) {
-      out.innerHTML = '<p class="mc-empty">No non-zero parameters to perturb. '
-        + 'Define a parameter with a non-zero value in the Params rail panel, then try again.</p>';
+      this._mcSay(out, 'No non-zero parameters to perturb. Define a parameter with a non-zero value in the Params rail panel, then try again.');
       return;
     }
     if (this._mcBusy) return;
@@ -941,7 +969,7 @@ class AppAnalysis {
     const prog = (label) => (done, total) => this._mcSetProgress(out,
       `Sensitivity: ${label} (batch ${batch}/${totalBatches}), run ${done}/${total}`,
       (batch - 1) * total + done, totalBatches * total);
-    const cancelled = () => { out.innerHTML = '<p class="mc-empty">Cancelled.</p>'; };
+    const cancelled = () => this._mcCancelled(out);
 
     try {
       batch = 1;
@@ -1092,7 +1120,7 @@ class AppAnalysis {
     }
     const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
     const a = Object.assign(document.createElement('a'), {
-      href: URL.createObjectURL(blob), download: this._exportFilename('sensitivity.csv'),
+      href: URL.createObjectURL(blob), download: this._exportFilename('sensitivity.csv', this._mcKept?.base.meta.name),
     });
     a.click();
   }

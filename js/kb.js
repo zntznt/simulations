@@ -558,7 +558,11 @@ const KB_ARTICLES = [
       + 'the inflection point where the model tips. Sensitivity analysis nudges '
       + 'every parameter up and down by a set percentage (10% by default), one at a time, and '
       + 'produces a heatmap of elasticities, showing which knobs move which outputs and '
-      + 'by how much. Any analysis can be cancelled mid-run. None touch the live '
+      + 'by how much. Any analysis can be cancelled mid-run. The last '
+      + 'result stays when you close the window, with the runs you had selected, until you run '
+      + 'something else or reload the page. If the model\'s rules have changed since, it says so. '
+      + 'Moving things around does not count, and undoing the change clears it. A batch run '
+      + 'without a seed picks one and shows it, so typing it in Seed gives the same runs again. None touch the live '
       + 'diagram; all work on copies.',
   },
   {

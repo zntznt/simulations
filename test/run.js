@@ -34,7 +34,7 @@ function loadEngine() {
     'let demos; const App = { _mixin(c) { demos = c.prototype; } };\n' +
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
-    ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,' +
+    ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,' +
     ' MARK_COLUMNS, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
@@ -44,7 +44,7 @@ const API = loadEngine();
 const { goalSummary, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange } = API;
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
-  MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,
+  MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,
   dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF,
 } = API;
 
@@ -6706,6 +6706,33 @@ test('a batch read at a step: only runs that got there, or finished ones held', 
   // Samples further apart than the endings.
   const b = SimEngine.seriesBands([0, 4, 8], [[0, 7], [0, 5, 9], [0, 4, 8]], [3, 6, null]);
   eq(JSON.stringify([b.n, b.mean]), '[[3,2,1],[0,4.5,8]]', 'a run over at 3 or 6 is not at 4 or 8, though its last value was recorded there');
+});
+
+test('modelKey changes with the rules, not with layout or a run in progress', () => {
+  const d = new Diagram(); d.loadJSON(kitchenSink().toJSON());
+  const key = () => modelKey(d.toJSON()), at = key(), same = (k, what) => assert(k === at, what), nodes = [...d.nodes.values()], wire = [...d.connections.values()][0];
+  const eng = new SimEngine(d); eng.reset();
+  same(key(), 'at rest');
+  for (let i = 0; i < 15; i++) eng.doStep();
+  same(key(), 'mid-run');
+  same(modelKey(JSON.parse(JSON.stringify(d.toJSON()))), 'saved mid-run');
+  eng.reset();
+  nodes[0].x += 40; wire.waypoints = [{ x: 1, y: 2 }]; wire.labelT = 0.3; d.meta.name = 'Other'; d.seed = 'other'; d.assertions = ['x > 1'];
+  for (const n of [...d.notes.values(), ...d.groups.values(), ...d.charts.values()]) n.x += 10;
+  same(key(), 'layout, notes, checks, the name and the seed');
+  const change = (what, on, off) => { on(); assert(key() !== at, what); off(); same(key(), `${what}, undone`); };
+  const pool = nodes.find(n => n.type === NodeType.POOL), was = [pool.label, pool.capacity, wire.chance];
+  change('a node name, which formulas read', () => { pool.label = 'Zed'; }, () => { pool.label = was[0]; });
+  change('a capacity', () => { pool.capacity = 7; }, () => { pool.capacity = was[1]; });
+  change('a chance', () => { wire.chance = 41; }, () => { wire.chance = was[2]; });
+  // Settings the engine does not read while they are off, and a resource wire's name.
+  const idle = nodes.find(n => !n.endEnabled && !n.markEnabled), state = [...d.connections.values()].find(c => c.type === ConnectionType.STATE && !c.variableName);
+  idle.endValue = 9; idle.markValue = 9; wire.label = 'upkeep'; d.aiPlayer.profiles = [{ name: 'Spare', rules: [] }];
+  same(key(), 'switched off goals, a wire name and a spare player');
+  change('a goal switched on', () => { idle.endEnabled = true; }, () => { idle.endEnabled = false; });
+  change('the player in use', () => { d.aiPlayer.active = 1; }, () => { delete d.aiPlayer.active; });
+  change('a state connection name, which can be a variable', () => { state.label = 'tide'; }, () => { state.label = ''; });
+  change('a parameter', () => { d.params.extra = 1; }, () => { delete d.params.extra; });
 });
 
 test('runsIn keeps the runs inside every mark, both bounds included', () => {
