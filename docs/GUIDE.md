@@ -65,7 +65,7 @@ and the longest stretch in a row.
 One run is one roll of the dice. Open **Analysis**, choose **Batch, sweep, find a setting
 and sensitivity**, and set 300 runs, 50 steps and the seed `guide`. Press **Run batch**.
 
-![300 runs: the milestone table, the spread of outcomes and the stock over time](img/4-batch.webp)
+![300 runs: the milestone table and the spread of outcomes](img/4-batch.webp)
 
 Every run has an empty shelf at some point, and it is empty for about a third of the time.
 That is a real problem, not bad luck.
