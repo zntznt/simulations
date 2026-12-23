@@ -5531,12 +5531,21 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     app._openMonteCarlo(); document.getElementById('mc-runs').value = '20'; document.getElementById('mc-steps').value = '30';
     await app._runMonteCarlo();
     out.table = [...document.querySelectorAll('#mc-marks tbody td')].map(x => x.textContent).slice(0, 3).join(' | ');
+    // Swept: the shortage is there at a low rate and gone at a high one.
+    app._hideModal('mc-overlay'); app._clearAll();
+    d.loadJSON(dslParse('param restock = 1\nsource Truck @ 100,200\npool Shop @ 300,200 = 6 milestone <= 1\ndrain Sold @ 500,200\nTruck -> Shop : (restock)\nShop -> Sold : 2\n'));
+    app._openMonteCarlo();
+    for (const [id, v] of [['mc-runs', 20], ['mc-steps', 30], ['mc-sweep-param', 'restock'], ['mc-sweep-from', 1], ['mc-sweep-to', 3], ['mc-sweep-count', 2]]) document.getElementById(id).value = String(v);
+    await app._runSweep();
+    const cells = c => [...document.querySelectorAll('#mc-results .' + c)].map(tr => [...tr.cells].map(x => x.textContent).join(' | '));
+    out.sweep = cells('sweep-mark').length === 3 && /reached \(%\) \| 100 \| 0$/.test(cells('sweep-mark')[0]) && /\| -100 \*$/.test(cells('sweep-mark-diff')[0]);
+    out.sweepRows = cells('sweep-mark').concat(cells('sweep-mark-diff'));
     app._hideModal('mc-overlay'); app._clearAll(); app._resetHistory();
     return out;
   });
   if (miles.rest === 'not yet, 0 of 0 steps, 0 steps' && miles.on === 'step 4, 2 of 5 steps, 2 steps' && /^step 4, \d+ of \d+ steps, \d+ steps$/.test(miles.after)
     && miles.colors === 3 && miles.replayDark && miles.replayBright && miles.back && miles.saved && miles.svg && /^not yet, 0 of 0 steps/.test(miles.edited)
-    && miles.table === 'Shop >= 4 | 100% | step 4') ok('milestones: light, tally, replay, editing and the batch table');
+    && miles.sweep && miles.table === 'Shop >= 4 | 100% | step 4') ok('milestones: light, tally, replay, editing and the batch table');
   else fail('milestones: ' + JSON.stringify(miles));
 
   // Gate routing modes: the chips switch to Priority and Bag, the output cards

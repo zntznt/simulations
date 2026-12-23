@@ -503,7 +503,8 @@ problems across the 11 templates, and the smallest fit zoom was 0.34.
 - [x] **Goals that do not end the run.** A node can watch for a value: a light on the
       canvas, first step, steps held and longest stretch in the panel, and a table
       across runs in batches and the CLI. Written `milestone >= 90` in `.econ`.
-- [ ] Milestone rows in parameter sweeps.
+- [x] **Milestone rows** in parameter sweeps, two-parameter grids, sensitivity and
+      branch comparisons: reached, held and longest stretch, paired run by run.
 
 ## ✅ Sensitivity analysis
 

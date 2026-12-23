@@ -98,7 +98,7 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'attribution.js'), 'utf8') + '\n' +
     'return { NodeType, Diagram, SimEngine, SimRandom, dslSerialize, dslParse,' +
     ' parseAssertion, AssertionChecker, summarizeAverages, buildEconomyModule, detectLoops, attributeChange,' +
-    ' diagramFormulaProblems, formulaRuntimeErrors, fmtStat, goalSummary, MARK_COLUMNS, markRows, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
+    ' diagramFormulaProblems, formulaRuntimeErrors, fmtStat, goalSummary, MARK_COLUMNS, markRows, markMetrics, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
@@ -199,7 +199,7 @@ function csvCell(s) {
 const opts = parseArgs(process.argv.slice(2));
 const {
   NodeType, Diagram, SimEngine, SimRandom,
-  dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, fmtStat, goalSummary, MARK_COLUMNS, markRows, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange, buildEconomyModule, detectLoops, attributeChange,
+  dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, fmtStat, goalSummary, MARK_COLUMNS, markRows, markMetrics, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange, buildEconomyModule, detectLoops, attributeChange,
   diagramFormulaProblems, formulaRuntimeErrors,
 } = loadEngine();
 
@@ -389,13 +389,14 @@ if (opts.sweep2) {
   const nodes = cells[0].nodes;
   const goal = cells.some(r => r.endStep);
   const goalP50 = res => (res.endBy ? res.endBy.p50 : null);
+  const marks = markMetrics(cells[0]);
   if (opts.csv) {
     process.stdout.write([csvCell(A.name), csvCell(B.name), ...nodes.flatMap(n => ['mean', 'lo', 'hi'].map(k => csvCell(`${n.label || n.type}_${k}`))),
-      ...(goal ? ['goal_rate', 'goal_p50'] : [])].join(',') + '\n');
+      ...(goal ? ['goal_rate', 'goal_p50'] : []), ...marks.map(m => csvCell(m.label))].join(',') + '\n');
     A.values.forEach((a, i) => B.values.forEach((b, j) => {
       const res = grid[i][j];
       process.stdout.write([r12(a), r12(b), ...res.nodes.flatMap(n => [n.mean, n.lo, n.hi]),
-        ...(goal ? [res.endedRate, goalP50(res) ?? ''] : [])].join(',') + '\n');
+        ...(goal ? [res.endedRate, goalP50(res) ?? ''] : []), ...marks.map(m => m.stat(res).mean)].join(',') + '\n');
     }));
   } else {
     const print = t => {
@@ -413,6 +414,7 @@ if (opts.sweep2) {
       table('Goal reached (%)', res => fmtStat(res.endedRate * 100));
       table('Steps to goal (median)', res => (goalP50(res) != null ? String(goalP50(res)) : `>${res.maxSteps}`));
     }
+    for (const m of marks) table(m.label, res => fmtStat(m.stat(res).mean));
     // A's effect at B's last value minus its effect at B's first, run by run.
     const [lo, hi, blo, bhi] = [0, A.values.length - 1, 0, B.values.length - 1];
     const hits = res => res.endNodes.map(e => (e != null ? 100 : 0));
@@ -423,7 +425,8 @@ if (opts.sweep2) {
       + ' 0 means the two params simply add up)\n\n');
     print([...nodes.map((n, k) => [n.label || n.type, inter(res => res.nodes[k].samples)]),
       ...(goal ? [['Goal reached (%)', inter(hits)],
-        [`Steps to goal (capped at ${opts.steps})`, inter(res => res.endAt.map(e => (e == null ? opts.steps : e)))]] : [])]);
+        [`Steps to goal (capped at ${opts.steps})`, inter(res => res.endAt.map(e => (e == null ? opts.steps : e)))]] : []),
+      ...marks.map(m => [m.label, inter(m.of)])]);
   }
   process.exit(reportRuntimeErrors() > 0 ? 2 : 0);
 }
@@ -442,15 +445,18 @@ if (opts.sweep) {
   // Several goals: one share-of-runs column each.
   const split = rows[0].res.goals.length > 1 ? rows[0].res.goals : [];
   const tie = split.length && rows.some(r => r.res.tieRate);
+  const marks = markMetrics(rows[0].res);
   // --sinks: each resource's net per step (faucets minus sinks) per value.
   const net = opts.sinks ? sweepFlows(rows.map(r => r.res)) : [];
   if (opts.csv) {
     const header = [csvCell(name), ...nodes.flatMap(n => ['mean', 'lo', 'hi'].map(k => csvCell(`${n.label || n.type}_${k}`))),
       ...(goal ? ['goal_p50'] : []), ...split.map(g => csvCell(`${g.label}_rate`)), ...(tie ? ['tie_rate'] : []),
+      ...marks.flatMap(m => ['mean', 'lo', 'hi'].map(k => csvCell(`${m.label}_${k}`))),
       ...net.flatMap(f => ['mean', 'lo', 'hi'].map(k => csvCell(`net_${resourceName(f)}_${k}`)))];
     process.stdout.write(header.join(',') + '\n');
     rows.forEach(({ v, res }, ri) => {
       process.stdout.write([v, ...res.nodes.flatMap(n => [n.mean, n.lo, n.hi]), ...(goal ? [goalP50(res) ?? ''] : []), ...res.goals.slice(0, split.length).map(g => g.rate), ...(tie ? [res.tieRate] : []),
+        ...marks.flatMap(m => { const s = m.stat(res); return [s.mean, s.lo, s.hi]; }),
         ...net.flatMap(f => [f.cells[ri].mean, f.cells[ri].lo, f.cells[ri].hi])].join(',') + '\n');
     });
   } else {
@@ -476,6 +482,14 @@ if (opts.sweep) {
         ...res.nodes.map((n, i) => fmtDiff(pairedDiff(base.res.nodes[i].samples, n.samples))),
         ...(goal ? [fmtDiff(pairedDiff(hits(base.res), hits(res)))] : []),
         ...split.map(g => fmtDiff(pairedDiff(hits(base.res, g.id), hits(res, g.id))))])]);
+    if (marks.length) {
+      // One row per measure: their names are long, and there are three a milestone.
+      const head = ['milestone', ...rows.map(({ v }) => `${name}=${v}`)];
+      process.stdout.write('\nMilestones; mean and 95% interval\n\n');
+      print([head, ...marks.map(m => [m.label, ...rows.map(({ res }) => { const s = m.stat(res); return `${fmtStat(s.mean)} (${fmtStat(s.lo)}..${fmtStat(s.hi)})`; })])]);
+      process.stdout.write(`\nMilestones, difference from ${name}=${base.v}, run by run\n\n`);
+      print([head.filter((_, i) => i !== 1), ...marks.map(m => [m.label, ...rows.slice(1).map(({ res }) => fmtDiff(pairedDiff(m.of(base.res), m.of(res))))])]);
+    }
     if (net.length) {
       process.stdout.write('\nNet per step (faucets minus sinks); mean and 95% interval, * = clear at 95%\n\n');
       print([[name, ...net.map(resourceName)], ...rows.map(({ v }, ri) => [String(v), ...net.map(f => fmtDiff(f.cells[ri]))])]);

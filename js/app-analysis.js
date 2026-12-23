@@ -427,6 +427,9 @@ class AppAnalysis {
         if (s.results.some(r => r.tieRate)) lines.push([this._csvCell('Ended in a tie %'), ...s.results.map(r => fmtStat((r.tieRate || 0) * 100))].join(','));
       }
     }
+    for (const m of markMetrics(s.results[0])) {
+      lines.push([this._csvCell(m.label), ...s.results.map(r => m.stat(r).mean)].join(','));
+    }
     for (const f of sweepFlows(s.results)) {
       lines.push([this._csvCell(`Net per step: ${f.name || 'Untyped resources'}`), ...f.cells.map(c => c.mean)].join(','));
     }
@@ -523,6 +526,11 @@ class AppAnalysis {
           }
         }
       }
+      const marks = markMetrics(results[0]);
+      for (const m of marks) {
+        html += `<tr class="sweep-mark"><td title="Mean across runs">${this._esc(m.label)}</td>`
+          + results.map(r => { const s = m.stat(r); return `<td title="95% interval ${fmtStat(s.lo)} to ${fmtStat(s.hi)}">${fmtStat(s.mean)}</td>`; }).join('') + '</tr>';
+      }
       // Each resource's net per step (faucets minus sinks) per value: which
       // value brings it back to balanced?
       const net = sweepFlows(results);
@@ -570,6 +578,10 @@ class AppAnalysis {
               + rest.map(r => cell(pairedDiff(hits(results[0], g.id), hits(r, g.id)))).join('') + '</tr>';
           });
         }
+      }
+      for (const m of marks) {
+        html += `<tr class="sweep-mark-diff"><td>${this._esc(m.label)}</td>`
+          + rest.map(r => cell(pairedDiff(m.of(results[0]), m.of(r)))).join('') + '</tr>';
       }
       for (const f of net) {
         html += `<tr class="sweep-net-diff"><td>${netLabel(f)}</td>`

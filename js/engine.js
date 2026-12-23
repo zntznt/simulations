@@ -129,8 +129,20 @@ function elasticity(base, low, high, delta) {
   return { e: pd.mean * k, lo, hi, clear: pd.sign !== 0 };
 }
 
+// What a sweep, a grid or a comparison measures of each milestone. of(res) gives
+// one value per run, in run order, or null for a model without that milestone;
+// stat(res) the mean and its 95% interval (a share of runs is never read as certain).
+function markMetrics(res) {
+  return (res.marks || []).flatMap(m => {
+    const of = k => r => { const x = (r.marks || []).find(o => o.id === m.id && o.op === m.op && o.value === m.value); return x ? x.runs.map(k) : null; };
+    return [['reached (%)', t => (t[0] === null ? 0 : 1), 100, true], ['held (% of steps)', t => t[1], 100, false], ['longest stretch', t => t[2], 1, false]]
+      .map(([what, k, x, share]) => ({ label: `${m.label} ${m.op} ${m.value} ${what}`, of: of(t => k(t) * x),
+        stat: r => { const s = meanInterval(of(k)(r), 1.959964, share); return { mean: s.mean * x, lo: s.lo * x, hi: s.hi * x }; } }));
+  });
+}
+
 // The rows a sensitivity analysis measures for a batch result: each tracked
-// node, plus the goal when the model has one. of(res) gives a row's per-run
+// node, plus the goal and the milestones when the model has them. of(res) gives a row's per-run
 // values in run order, so batches that share seeds pair up.
 function sensitivityRows(res, steps) {
   const hits = id => r => r.endNodes.map(e => ((id == null ? e != null : e === id) ? 100 : 0));
@@ -140,7 +152,7 @@ function sensitivityRows(res, steps) {
     rows.push({ label: `Steps to goal (capped at ${steps})`, of: r => r.endAt.map(e => (e == null ? steps : e)) });
     if (res.goals.length > 1) res.goals.forEach(g => rows.push({ label: `Ended by ${g.label} (%)`, of: hits(g.id) }));
   }
-  return rows;
+  return [...rows, ...markMetrics(res)];
 }
 
 // Faucets and sinks: where each resource colour enters and leaves the
@@ -2789,7 +2801,8 @@ class SimEngine {
         const got = trials.map(t => t.marks[i][0]).filter(v => v !== null).sort((a, b) => a - b), half = Math.ceil(job.runs / 2);
         const longest = this._stats(trials.map(t => t.marks[i][2]));
         return { ...k, rate: got.length / job.runs, by50: got[half - 1] ?? null,
-          held: trials.reduce((s, t) => s + t.marks[i][1], 0) / job.runs, longest50: longest.p50, longest90: longest.p90 };
+          held: trials.reduce((s, t) => s + t.marks[i][1], 0) / job.runs, longest50: longest.p50, longest90: longest.p90,
+          runs: trials.map(t => t.marks[i]) };   // [first, held, longest] per run, for pairing
       }),
       // Which goal ended each run (null: none, 'tie'), in run order for pairing.
       endNodes: trials.map(t => t.endNode),
