@@ -20,8 +20,8 @@ class AppExport {
   // an empty stem falls back to "diagram" so the result can never start with a
   // dot: a dotfile also cost .econ its extension, the browser rewriting it to
   // "econ.txt" so it no longer matched the app's own file picker.
-  _exportFilename(ext) {
-    const raw = this.diagram.meta.name || 'diagram';
+  _exportFilename(ext, name = this.diagram.meta.name) {
+    const raw = name || 'diagram';
     const stem = raw.replace(/[^\p{L}\p{N}_-]+/gu, '_').replace(/_+/g, '_').replace(/^_|_$/g, '');
     return (stem || 'diagram') + '.' + ext;
   }

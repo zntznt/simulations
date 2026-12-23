@@ -763,8 +763,9 @@ class App {
     this._lastState = snap;
     this._updateUndoButtons();
     this._persistAutosave();
-    // Mark any open MC results as potentially stale since the diagram changed.
-    this._markMCStale();
+    // Only Find a setting edits the model with its result on screen. Any other edit is
+    // checked when the window opens again.
+    if (!document.getElementById('mc-overlay').classList.contains('hidden')) this._markMCStale();
     // Any edit may change what a register's formula reads (a parameter, a
     // variable, a connection into it), so show its new value at rest.
     if (this._refreshRegistersAtRest()) this.renderer.render();
@@ -774,11 +775,21 @@ class App {
   }
 
   _markMCStale() {
-    const results = document.getElementById('mc-results');
-    if (!results || results.querySelector('.mc-empty') || results.querySelector('.mc-stale-badge')) return;
+    const results = document.getElementById('mc-results'), shown = document.getElementById('mc-outdated');
+    // Its buttons act on the model as it is now: only for a parameter it still has.
+    for (const b of results.querySelectorAll('[data-param]')) {
+      const now = this.diagram.params[b.dataset.param], applied = b.dataset.value !== undefined && Number(b.dataset.value) === now;
+      b.disabled = now === undefined || applied;
+      if (b.dataset.value !== undefined) b.textContent = applied ? 'Applied' : 'Apply';
+    }
+    const outdated = this._mcKept && !results.querySelector(':scope > .mc-empty:only-child')
+      && this._mcKept.key !== modelKey(this.diagram.toJSON());
+    if (!outdated) { shown?.remove(); return; }
+    if (shown) return;
     const badge = document.createElement('p');
+    badge.id = 'mc-outdated';
     badge.className = 'mc-stale-badge';
-    badge.textContent = 'Diagram changed. These results may be outdated.';
+    badge.textContent = 'The model has changed since this result.';
     results.prepend(badge);
   }
 

@@ -1264,6 +1264,24 @@ function _renameComponentRefs(item, rename) {
   return item;
 }
 
+// What decides how a model plays, as a string: diagrams with equal keys give the same
+// batch for the same seed. Takes Diagram.toJSON() and leaves out layout, notes, checks,
+// names of the file and anything a reset undoes, so moving a node or being mid-run does
+// not count as a change. Node labels stay in: formulas read nodes by name.
+function modelKey(json) {
+  const without = (o, ...keys) => { const c = { ...o }; for (const k of keys) delete c[k]; return c; };
+  const mix = m => Object.entries(m || {}).sort(([a], [b]) => (a < b ? -1 : 1));
+  return JSON.stringify([
+    json.nodes.map(n => ({
+      ...without(n, 'x', 'y', 'resources', 'colorMap', 'initialResources', 'initialColorMap', 'value'),
+      start: n.initialResources ?? n.resources, mix: mix(n.initialColorMap ?? n.colorMap),
+    })),
+    json.connections.map(c => without(c, 'pathStyle', 'cpDx', 'cpDy', 'bendPct', 'labelT', 'waypoints')),
+    (json.resourceTypes || []).map(t => [t.name, t.color]),
+    json.params, (json.customVars || []).map(v => without(v, 'value')), json.timeMode, json.aiPlayer,
+  ]);
+}
+
 class Diagram {
   constructor() {
     this.nodes = new Map();

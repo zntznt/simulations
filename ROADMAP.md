@@ -507,6 +507,12 @@ problems across the 11 templates, and the smallest fit zoom was 0.34.
 - [ ] Separate the spread of outcomes from the uncertainty of an estimate: an inner 50%
       band, tail percentiles and a warning when a tail has few runs.
 
+## ✅ Keep a result
+
+- [x] **The last analysis stays** when the window closes, with its selection, and says
+      when the model's rules have changed since. A batch without a seed records one.
+- [ ] Open one run of a batch on the canvas and check it against the result.
+
 ## ✅ Find a setting
 
 - [x] **Search one parameter for a target** (batch window, `cli.js --find --target`):
