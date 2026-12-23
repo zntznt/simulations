@@ -442,7 +442,7 @@ const KB_ARTICLES = [
       + 'select other wires and nodes to turn those instead. '
       + 'The gray line is the model as it is, the lime line is with the change. Both start from a '
       + 'reset and from the same seed. Splits at step 3 is where they first differ. Same from '
-      + 'step 12 means they agree again from there to the end. The same value does not mean the '
+      + 'step 12 means they agree again from there to the end, for a tenth of the run or more. The same value does not mean the '
       + 'same story: look at another node too. '
       + 'Dice differ from step 4 means the change made the model roll more or fewer dice, so from '
       + 'there on some of the gap can be luck. This is one run. To know if a change really '

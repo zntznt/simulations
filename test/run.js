@@ -6957,6 +6957,8 @@ test('compareRuns: where two runs part, when they agree again and when the dice 
   eq(go('source A\npool X cap=12\nA -> X : 3', 'rate', 6), '12,12,1,4,null,20,20', 'full either way in the end');
   eq(go('pool S = 5\npool X\nS -> X : 1', 'start', 9, 20, first), '5,9,6,null,null,20,20', 'a bigger start shows once the smaller runs out');
   eq(go('source A\npool X goal >= 12\nA -> X : 3', 'rate', 6), '12,12,1,null,null,4,2', 'they end at different steps, so they never agree again');
+  const trace = v => ({ last: v.length - 1, values: new Map([['x', v]]), dice: v.map(() => 1) }), flat = n => Array(n).fill(5), meets = (n, tail) => compareRuns(trace(flat(n + 1)), trace([...Array(n + 1 - tail).fill(1), ...flat(tail)]), 'x').same;
+  eq([meets(100, 1), meets(100, 9), meets(100, 10), meets(10, 1), meets(10, 2)].map(String).join(), 'null,null,91,null,9', 'meeting at the last moment is not agreeing again');
   // A changed chance uses the same rolls. A roll that disappears moves every later one.
   const luck = go('source A\npool X\nA -> X : 1d6', 'chance', 50).split(','); assert(Number(luck[2]) > 0); eq(luck[4], '1', 'the chance roll is an extra one from step 1');
   const paired = 'source A\npool X\nA -> X : 3', half = d => [...d.connections.values()][0];

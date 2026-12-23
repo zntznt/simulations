@@ -3260,12 +3260,13 @@ function* traceRun(base, knob, value, steps) {
 }
 
 // Two traces, seen from one node. `split`: the first step they differ, or where one ended
-// first. `same`: the step from which they agree again, to the end. `dice`: the first
+// first. `same`: the step from which they agree again to the end, if that is a tenth of the
+// run or more (a swinging value meets by chance now and then). `dice`: the first
 // step after which they have not drawn the same number of rolls, so luck differs too.
 function compareRuns(a, b, id) {
   const x = a.values.get(id), y = b.values.get(id), end = Math.min(a.last, b.last), at = f => { for (let k = 0; k <= end; k++) if (f(k)) return k; return null; };
   let split = at(k => !Object.is(x[k], y[k])), same = null;
   if (split === null && a.last !== b.last) split = end;
-  else if (split !== null && a.last === b.last) { let k = end; while (Object.is(x[k], y[k])) k--; if (k < end) same = k + 1; }
+  else if (split !== null && a.last === b.last) { let k = end; while (Object.is(x[k], y[k])) k--; if (end - k >= Math.max(2, end / 10)) same = k + 1; }
   return { from: x[a.last], to: y[b.last], split, same, dice: at(k => a.dice[k] !== b.dice[k]) };
 }
