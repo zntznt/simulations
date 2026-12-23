@@ -35,13 +35,13 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
     ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,' +
-    ' MARK_COLUMNS, markRows, dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
+    ' MARK_COLUMNS, markRows, markMetrics, sensitivityRows, dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
 
 const API = loadEngine();
-const { goalSummary, markRows, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange } = API;
+const { goalSummary, markRows, markMetrics, sensitivityRows, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange } = API;
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
   MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,
@@ -2771,6 +2771,41 @@ test('a batch reports how often, when and for how long a milestone held', () => 
   const real = live.runMonteCarlo(6, 100, { seed: 'x' });
   eq(markRows(real)[0].slice(1).join(' | '), '100% | step 5 | 60% of steps | 6 | 6', 'counts within the run, which the goal ended at 10');
   assert(!live.marks.size, 'the live run is untouched');
+});
+
+test('milestones join sweeps, sensitivity and comparisons, paired run by run', () => {
+  const batch = (rate, value = 1) => {
+    const { d, e } = setup();
+    const s = node(d, NodeType.SOURCE), p = node(d, NodeType.POOL), dr = node(d, NodeType.DRAIN);
+    p.setCount(5); p.label = 'Shop'; p.markEnabled = true; p.markOperator = '<='; p.markValue = value; p.id = 'shop'; d.nodes.clear(); for (const n of [s, p, dr]) d.addNode(n);
+    s.id = 'in'; dr.id = 'out'; d.nodes.clear(); for (const n of [s, p, dr]) d.addNode(n);
+    conn(d, s, p).rate = rate; const out = conn(d, p, dr); out.rateMode = 'dice'; out.dice = '1d4';
+    return e.runMonteCarlo(30, 40, { seed: 'x' });
+  };
+  const slow = batch(1), fast = batch(3), rows = markMetrics(slow);
+  eq(rows.map(r => r.label).join('; '), 'Shop <= 1 reached (%); Shop <= 1 held (% of steps); Shop <= 1 longest stretch', 'three measures');
+  eq(sensitivityRows(slow, 40).slice(-3).map(r => r.label).join(), rows.map(r => r.label).join(), 'the same rows everywhere');
+  for (const r of rows) eq(r.of(slow).length, 30, 'one value per run');
+  const pd = pairedDiff(rows[1].of(slow), rows[1].of(fast));
+  assert(pd.sign === -1, 'restocking faster clearly shortens the shortage');
+  const all = rows[0].stat(slow);
+  assert(all.mean === 100 && all.lo > 80 && all.lo < 95 && all.hi === 100, `30 of 30 runs is not certainty (${JSON.stringify(all)})`);
+  eq(rows[0].of(batch(1, 2)), null, 'another threshold is another milestone');
+  eq(pairedDiff(rows[0].of(slow), rows[0].of(batch(1, 2))), null, 'so the two are not compared');
+});
+
+test("cli --sweep and its grid carry milestones", () => {
+  const { spawnSync } = require('child_process');
+  const path = require('path'), fs = require('fs'), os = require('os');
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'sweep-mark-')), 'm.econ');
+  fs.writeFileSync(f, 'param restock = 1\nparam ask = 2\nsource Truck\npool Shop = 6 milestone <= 0\ndrain Sold\nTruck -> Shop : (restock)\nShop -> Sold : (randomInt(1, ask))\n');
+  const cli = (...a) => spawnSync(process.execPath, [path.join(__dirname, '..', 'cli.js'), f, '--runs', '20', '--steps', '30', '--seed', 's', ...a], { encoding: 'utf8' });
+  const txt = cli('--sweep', 'restock=1:3:2');
+  assert(/Milestones; mean and 95% interval/.test(txt.stdout) && /Shop <= 0 longest stretch/.test(txt.stdout), txt.stdout + txt.stderr);
+  const csv = cli('--sweep', 'restock=1:3:2', '--csv').stdout.split('\n');
+  assert(csv[0].includes('Shop <= 0 reached (%)_mean') && csv[0].split(',').length === csv[1].split(',').length, csv[0]);
+  const grid = cli('--sweep', 'restock=1:3:2', '--sweep', 'ask=2:4:2').stdout;
+  eq((grid.match(/Shop <= 0 reached \(%\)/g) || []).length, 2, 'a grid table and its interaction');
 });
 
 test('a goal already met at step 0 ends a batch run at step 0', () => {
