@@ -24,7 +24,8 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   // its own dedicated check below). Must be set before the app boots.
   await page.addInitScript(() => { try { localStorage.setItem('sim_seen_welcome', '1'); } catch (e) {} });
   const errors = [];
-  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  // One check loads a worker that is not there, and WebKit logs that as an error.
+  page.on('console', m => { if (m.type() === 'error' && !/workers\/missing\.js/.test(m.location().url)) errors.push(m.text()); });
   page.on('pageerror', e => errors.push(String(e)));
 
   const fail = (m) => { console.log(`  \x1b[31m✗\x1b[0m ${m}`); process.exitCode = 1; };
@@ -4602,29 +4603,36 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   // Export: a big diagram must not silently download a 0-byte PNG. Browsers cap
   // both a canvas's longest side and its total area; past either, drawImage
   // no-ops and toDataURL returns a stub.
-  const png = await page.evaluate(() => {
+  const png = await page.evaluate(async () => {
     const app = window.app;
     const scale = (w, h) => app._pngScale(w, h);
+    const img = new Image();
+    img.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="826" height="826"><rect width="826" height="826" fill="#ff0000"/></svg>');
+    await img.decode();
     // 8260 x 8260 content: 2x would be 273 Mpx, past Chromium's 268 Mpx ceiling.
-    const big = scale(8260, 8260);
-    const bigCanvas = document.createElement('canvas');
-    bigCanvas.width = Math.floor(8260 * big); bigCanvas.height = Math.floor(8260 * big);
-    const ctx = bigCanvas.getContext('2d');
-    ctx.fillStyle = '#123456'; ctx.fillRect(0, 0, 40, 40);
-    let url = '';
-    try { url = bigCanvas.toDataURL('image/png'); } catch { url = ''; }
+    const big = scale(8260, 8260), made = app._rasterize(img, 8260, 8260, '#123456');
+    // What came out is the picture, at the size it claims.
+    const back = new Image(); back.src = made ? made.href : ''; await back.decode().catch(() => {});
+    const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = c.height = 1;
+    if (back.width) x.drawImage(back, 0, 0, 1, 1);
+    // A browser with a phone's limit still gets a PNG, only smaller.
+    const real = HTMLCanvasElement.prototype.toDataURL; let small;
+    HTMLCanvasElement.prototype.toDataURL = function (...a) { return this.width * this.height > 16777216 ? 'data:,' : real.apply(this, a); };
+    try { small = app._rasterize(img, 3000, 3000, '#123456'); } finally { HTMLCanvasElement.prototype.toDataURL = real; }
     return {
       small: scale(800, 600),
       big,
       bigArea: Math.round(8260 * big) * Math.round(8260 * big),
       wide: scale(40000, 300),
       degenerate: scale(0, 0),
-      rasterized: url.length > 1000,
+      made: made && made.scale,
+      rasterized: !!made && back.width === Math.floor(8260 * made.scale) && x.getImageData(0, 0, 1, 1).data[0] > 200,
+      phone: small && small.scale,
     };
   });
   if (png.small === 2 && png.big < 2 && png.bigArea <= 268435456 && png.wide <= 16384 / 40000 * 1.001
-    && png.degenerate === 1 && png.rasterized)
-    ok(`export: PNG scale clamps to the canvas limit (2x normally, ${png.big.toFixed(2)}x on an 8260px diagram) and still rasterizes`);
+    && png.degenerate === 1 && png.rasterized && Math.abs(png.phone - 1) < 1e-6)
+    ok(`export: PNG scale clamps to the canvas limit (2x normally, ${png.made.toFixed(2)}x on an 8260px diagram), steps down where the browser allows less`);
   else fail('png scale: ' + JSON.stringify(png));
 
   // Mobile: the timeline drawer must leave the canvas its room and still keep
