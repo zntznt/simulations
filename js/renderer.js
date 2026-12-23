@@ -41,7 +41,7 @@ const FX = {
   TRAIL: 500,        // ms, the band between a pool's old and new level fading
   WIRE_W: [1.75, 5.25],    // px, wire width at signal 0 and what full signal adds
   STEADY_MS: 400,    // steps shorter than this (above 2.5 a second) hold a steady light, no pulses
-  FULL_HOLD: 800,    // ms, at speed the full light outlasts the step that filled it
+  HOLD_STEPS: 4,     // on a fast run a word shows once it has been true this many steps
   MAX_HITS: 60,      // more wires than this at once hold a steady light: that many flickers are only noise
 };
 function signalOf(amount) { return amount > 0 ? Math.min(1, Math.log10(1 + amount) / FX.DECADES) : 0; }
@@ -83,7 +83,7 @@ const ink = k => ({ silent: ['#5d6578', '#8f96a6'], state: ['#6f778c', '#79809a'
 const onNode = hex => { for (let i = 0; i < 6 && /^#[0-9a-f]{6}$/i.test(hex) && luminance(hex) < 0.14; i++) hex = mixHex(hex, '#ffffff', 0.2); return hex; };
 const SEL = 'var(--accent)';
 const accentTint = pct => `color-mix(in srgb, var(--accent) ${pct}%, transparent)`;
-const uncolored = c => !c || c === '#ffa726' || c === '#9e9e9e';
+const uncolored = c => !c || c === '#9e9e9e';
 const MONO = "'JetBrains Mono', monospace";
 const _motionPref = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 const reducedMotion = () => !!_motionPref && _motionPref.matches;
@@ -99,32 +99,30 @@ const NODE_R = { pool: 32, source: 40, drain: 40, gate: 40, converter: 34, regis
 // (2,900 to 3,300 square units), so none reads as more important than another. Straight-edged ones are listed here once
 // and drawn, clipped against and lit from the same points.
 const NODE_PTS = {
-  source: [[0, -47], [41, 24], [-41, 24]],
-  drain: [[0, 47], [-41, -24], [41, -24]],
+  source: [[0, -50], [43, 25], [-43, 25]],
+  drain: [[0, 50], [-43, -25], [43, -25]],
   gate: [[0, -40], [40, 0], [0, 40], [-40, 0]],
   trader: [[-18, -29], [18, -29], [34, 0], [18, 29], [-18, 29], [-34, 0]],
   converter: [[-28, -28], [28, -28], [28, 28], [-28, 28]],
-  delay: [[-31, -32], [31, -32], [19, 0], [31, 32], [-31, 32], [-19, 0]],
+  delay: [[-31, -32, 14], [31, -32, 14], [19, 0], [31, 32, 14], [-31, 32, 14], [-19, 0]],
 };
-// Every node is drawn by the same rule: a dark body, solid planes that show what it
-// does, one outline, one number. These are the planes: the lit face of a source and
-// a drain, a gate's two ways out, what a converter makes, a delay's lower bulb, a
-// trader's two sides, a register's formula tab. A pool's level and a queue's places
-// are planes too, cut to the outline. A third number is that corner's radius.
+// Every node is drawn by the same rule: a dark body, solid planes that say what is
+// going on inside, one outline, one number. A plane with nothing to say is left out.
+// These are the planes at rest; _liveNode moves them. The number keeps clear ground:
+// side planes stand beside it. A third number is that corner's radius.
 const NODE_FACETS = {
-  source: [[[0, -43], [3, -39], [37.5, 20], [38, 22.5, 3], [0, 23]]],
-  drain: [[[0, 43], [3, 39], [37.5, -20], [38, -22.5, 3], [0, -23]]],
+  source: [NODE_PTS.source.map(p => [...p, 17])],
   converter: [[[25, -25], [27, -21], [27, 27, 8], [-21, 27], [-25, 25]]],
-  gate: [[[0, 0], [0, -36], [6, -33], [33, -6], [36, 0]], [[0, 0], [36, 0], [33, 6], [6, 33], [0, 36]]],
-  delay: [[[-20, 0], [-21.3, 6], [-29.4, 31, 7], [29.4, 31, 7], [21.3, 6], [20, 0]]],
-  trader: [[[0, 0], [-32, 0], [-17.5, -28, 5], [0, -28]], [[0, 0], [32, 0], [17.5, 28, 5], [0, 28]]],
+  gate: [[[12, -0.75], [12, -27], [36.5, -2], [36.5, -0.75]], [[12, 0.75], [36.5, 0.75], [36.5, 2], [12, 27]]],
+  delay: [[[-20, 0], [-21.3, 6], [-30, 31, 13], [30, 31, 13], [21.3, 6], [20, 0]]],
+  trader: [[[-16, -28], [-16, 28], [-17.5, 28, 2], [-33, 0, 3], [-17.5, -28, 2]], [[16, -28], [16, 28], [17.5, 28, 2], [33, 0, 3], [17.5, -28, 2]]],
   register: [[[-40, -19, 6], [-20, -19], [-20, 19], [-40, 19, 6]]],
 };
 // Where each label sits, measured from its own silhouette rather than one fixed
 // line, so a flat register does not leave its name floating.
-const LABEL_Y = { pool: 51, source: 42, drain: 63, gate: 57, converter: 46, register: 39, delay: 50, queue: 40, trader: 48 };
+const LABEL_Y = { pool: 51, source: 43, drain: 64, gate: 57, converter: 46, register: 39, delay: 50, queue: 40, trader: 48 };
 // Half width, height above and height below the center, for keeping labels clear.
-const NODE_BOX = { pool: [32, 32, 32], source: [41, 47, 24], drain: [41, 24, 47], gate: [40, 40, 40], converter: [28, 28, 28], register: [41, 20, 20], delay: [31, 32, 32], queue: [43, 21, 21], trader: [34, 29, 29] };
+const NODE_BOX = { pool: [32, 32, 32], source: [43, 48, 25], drain: [43, 25, 48], gate: [40, 40, 40], converter: [28, 28, 28], register: [41, 20, 20], delay: [31, 32, 32], queue: [43, 21, 21], trader: [34, 29, 29] };
 const WIRE_GAP = 4;   // an arrow stops this far short of the outline; a wire starts on it
 
 // A closed polygon with its corners rounded to r, or to a corner's own radius.
@@ -139,24 +137,48 @@ const circleD = r => `M${-r},0 A${r},${r} 0 1 1 ${r},0 A${r},${r} 0 1 1 ${-r},0 
 const boxD = (w, h, r) => `M${-w + r},${-h} H${w - r} A${r},${r} 0 0 1 ${w},${-h + r} V${h - r} A${r},${r} 0 0 1 ${w - r},${h} H${-w + r} A${r},${r} 0 0 1 ${-w},${h - r} V${-h + r} A${r},${r} 0 0 1 ${-w + r},${-h} Z`;
 const NODE_D = {
   pool: circleD(32), register: boxD(41, 20, 7), queue: boxD(43, 21, 21),
-  source: roundPoly(NODE_PTS.source, 11), drain: roundPoly(NODE_PTS.drain, 11),
-  gate: roundPoly(NODE_PTS.gate, 9), trader: roundPoly(NODE_PTS.trader, 7),
+  source: roundPoly(NODE_PTS.source, 17), drain: roundPoly(NODE_PTS.drain, 17),
+  gate: roundPoly(NODE_PTS.gate, 9), trader: roundPoly(NODE_PTS.trader, 4),
   converter: roundPoly(NODE_PTS.converter, 9), delay: roundPoly(NODE_PTS.delay, 8),
 };
 
+// The outline as it is drawn, rounded corners included, so a wire meets what the
+// eye sees and not a sharp corner that is not there.
+const _outlines = {}, CORNER_R = { source: 17, drain: 17, gate: 9, trader: 4, converter: 9, delay: 8, register: 8.2 };
+function nodeOutline(type) {
+  const pts = type === NodeType.REGISTER ? [[-41, -20], [41, -20], [41, 20], [-41, 20]] : NODE_PTS[type], out = [];
+  if (_outlines[type] || !pts) return _outlines[type];
+  pts.forEach((p, i) => {
+    const q = p[2] ?? CORNER_R[type];
+    const toward = e => { const l = Math.hypot(e[0] - p[0], e[1] - p[1]); return [p[0] + (e[0] - p[0]) * q / l, p[1] + (e[1] - p[1]) * q / l]; };
+    const a = toward(pts[(i + pts.length - 1) % pts.length]), b = toward(pts[(i + 1) % pts.length]);
+    for (let k = 0; k <= 8; k++) { const t = k / 8, m = 1 - t; out.push([m * m * a[0] + 2 * m * t * p[0] + t * t * b[0], m * m * a[1] + 2 * m * t * p[1] + t * t * b[1]]); }
+  });
+  return _outlines[type] = out;
+}
+
+// Where to cut a pool from left to right so that the part before the cut holds the
+// share `s` of its area.
+function circleCut(s) {
+  if (s <= 0) return -32; if (s >= 1) return 32;
+  let lo = -1, hi = 1;
+  for (let i = 0; i < 20; i++) { const x = (lo + hi) / 2; if (0.5 + (x * Math.sqrt(1 - x * x) + Math.asin(x)) / Math.PI < s) lo = x; else hi = x; }
+  return 31 * lo;
+}
+
 function nodeEdgeDist(type, nx, ny) {
-  const pts = NODE_PTS[type];
+  const pts = nodeOutline(type);
   if (pts) {
+    let far = 0;
     for (let i = 0; i < pts.length; i++) {
       const [ax, ay] = pts[i], [bx, by] = pts[(i + 1) % pts.length];
       const ex = bx - ax, ey = by - ay, den = nx * ey - ny * ex;
       if (Math.abs(den) < 1e-9) continue;
       const t = (ax * ey - ay * ex) / den, u = (ax * ny - ay * nx) / den;
-      // A delay's waist is rounded outward, a little past its sharp corner.
-      if (t > 0 && u >= -1e-6 && u <= 1 + 1e-6) return type === NodeType.DELAY ? Math.max(t, 20.3) : t;
+      if (t > far && u >= -1e-6 && u <= 1 + 1e-6) far = t;
     }
+    if (far) return far;
   }
-  if (type === NodeType.REGISTER) return Math.min(41 / (Math.abs(nx) || 1e-3), 20 / (Math.abs(ny) || 1e-3));
   if (type === NodeType.QUEUE) {
     const c = 22, q = 21, flat = q / (Math.abs(ny) || 1e-3);
     return flat * Math.abs(nx) <= c ? flat : c * Math.abs(nx) + Math.sqrt(Math.max(0, q * q - c * c * ny * ny));
@@ -615,7 +637,7 @@ class Renderer {
     this.selectedIds = new Set();  // multi-selected node ids
     this._flow = null;             // connId -> { amount, color } moved in the shown step, null before a run
     this._delta = new Map();       // nodeId -> change in the last live step
-    this._stepVals = new Map();    // nodeId -> value after the last live step
+    this._stepNo = 0;              // counts shown steps, for words that must hold on fast runs
     this._scrubAt = null;          // history index being replayed
     this._nodeEls = new Map();
     this._connEls = new Map();
@@ -666,9 +688,13 @@ class Renderer {
     // Every pool's level is drawn inside this one circle.
     const poolClip = svgEl('clipPath', { id: 'pool-clip' });
     poolClip.appendChild(svgEl('circle', { r: '31' }));
-    const queueClip = svgEl('clipPath', { id: 'queue-clip' });
-    queueClip.appendChild(svgEl('path', { d: boxD(42, 20, 20) }));
-    defs.append(poolClip, queueClip);
+    defs.appendChild(poolClip);
+    // Moving planes are cut to their node's own shape.
+    for (const T of ['source', 'drain', 'gate', 'converter', 'delay', 'queue']) {
+      const c = svgEl('clipPath', { id: `${T}-clip` });
+      c.appendChild(svgEl('path', { d: NODE_D[T] }));
+      defs.appendChild(c);
+    }
 
     // Glow
     const filt = svgEl('filter', { id: 'glow', x: '-40%', y: '-40%', width: '180%', height: '180%' });
@@ -889,7 +915,8 @@ class Renderer {
   // pool driven by a modifier.
   strike(step, transfers, stepMs) {
     const d = this.diagram, blank = step === 0 && !transfers.length;
-    if (blank) { this._stepVals.clear(); this._delta.clear(); }
+    if (blank) this._delta.clear();
+    this._stepNo++;
     this._flow = blank ? null : new Map();
     this._edited.clear();
     // Units moved, not the engine's fired list: that one includes nodes that
@@ -907,21 +934,22 @@ class Renderer {
     }
     for (const n of d.nodes.values()) {
       if (n.type !== NodeType.POOL) continue;
-      this._delta.set(n.id, n.resources - (this._stepVals.get(n.id) ?? n._initialResources ?? 0));
-      this._stepVals.set(n.id, n.resources);
+      // Against where the engine says the pool stood when this step began, so an
+      // edit, a rewind or a jump in between is never counted as the step's doing.
+      this._delta.set(n.id, n.resources - (this.engine?.stepStart?.get(n.id) ?? n.resources));
     }
     const quiet = reducedMotion() || (typeof document !== 'undefined' && document.hidden);
-    const steady = !quiet && stepMs < FX.STEADY_MS;
+    const fast = stepMs < FX.STEADY_MS, steady = !quiet && fast;
     this.svg.classList.toggle('steady', steady);
-    this._steady = steady;
+    this._steady = fast;   // with motion reduced too, so captions do not flip every step
     const busy = !!this._flow && this._flow.size > FX.MAX_HITS;
     this._pulse = !quiet && !steady && !blank && !busy;   // read by the pool trail
     this.render();
     this._pulse = false;
 
     clearTimeout(this._steadyTimer);
-    if (steady || (busy && !quiet)) {
-      this._setLit(through);
+    if (fast || (busy && !quiet)) {
+      this._setLit(quiet ? new Map() : through);
       this._steadyTimer = setTimeout(() => {
         this._setLit(new Map());
         this.svg.classList.remove('steady');
@@ -1041,12 +1069,6 @@ class Renderer {
     if (this._scrubAt == null) return this._delta.get(id) || 0;
     const h = this.engine.history, e = h[this._scrubAt], prev = h[this._scrubAt - 1];
     return prev && e.step - prev.step === 1 ? (e.snap[id] ?? 0) - (prev.snap[id] ?? 0) : 0;
-  }
-
-  // Before a step that will be shown on its own (the last one of a jump): note
-  // where every pool stands, so its change is that step's and not the whole jump's.
-  primeStep() {
-    for (const n of this.diagram.nodes.values()) if (n.type === NodeType.POOL) this._stepVals.set(n.id, n.resources);
   }
 
   // Forget the shown step: wires go back to rest and pools show no change.
@@ -1727,6 +1749,7 @@ class Renderer {
     g.appendChild(svgEl('path', { class: 'conn-hitbox', fill: 'none', stroke: 'transparent', 'stroke-width': '24', 'vector-effect': 'non-scaling-stroke', cursor: 'pointer' }));
     g.appendChild(svgEl('path', { class: 'conn-path', fill: 'none', 'stroke-width': '2' }));
     g.appendChild(svgEl('path', { class: 'conn-head', d: 'M0.5,0 L-9,-4.5 L-9,4.5 Z', 'stroke-width': '1.5', 'stroke-linejoin': 'round', 'pointer-events': 'none' }));
+    g.appendChild(svgEl('path', { class: 'conn-back', d: 'M0.5,0 L-9,-4.5 L-9,4.5 Z', 'stroke-width': '1.5', 'stroke-linejoin': 'round', 'pointer-events': 'none', display: 'none' }));
     // What the wire carried in the shown step, drawn over the line and stopping
     // short of the arrowhead.
     g.appendChild(svgEl('path', { class: 'conn-sig', fill: 'none', 'pointer-events': 'none' }));
@@ -1799,10 +1822,19 @@ class Renderer {
     const head = part(el, '.conn-head'), tip = polyPointAt(pts, len);
     setAttr(head, 'transform', `translate(${tip.x.toFixed(1)},${tip.y.toFixed(1)}) rotate(${(Math.atan2(tip.dy, tip.dx) * 180 / Math.PI).toFixed(1)})`);
     setAttr(head, 'fill', color); setAttr(head, 'stroke', color);
+    // A trade goes both ways, so its two wires have a head at each end.
+    const back = part(el, '.conn-back'), trade = isRes && (src.type === NodeType.TRADER || tgt.type === NodeType.TRADER);
+    setAttr(back, 'display', trade ? 'inline' : 'none');   // display, so an unused head adds nothing to the wire's box
+    setAttr(root, 'visibility', trade ? 'hidden' : 'visible');
+    if (trade) {
+      const from = polyPointAt(pts, 4);
+      setAttr(back, 'transform', `translate(${from.x.toFixed(1)},${from.y.toFixed(1)}) rotate(${(Math.atan2(-from.dy, -from.dx) * 180 / Math.PI).toFixed(1)})`);
+      setAttr(back, 'fill', color); setAttr(back, 'stroke', color);
+    }
     // Runtime states (11a): pull = fine dots driven by the target; blocked =
     // the line falls back to 30% while an activator holds the source shut.
     if (isPull && !isSel) setAttr(path, 'stroke-dasharray', '1.5,4.5');
-    for (const part of [path, head]) setAttr(part, 'opacity', isSel ? '1' : isBlocked ? '0.3' : isPull ? '0.8' : '1');
+    for (const p of [path, head, back]) setAttr(p, 'opacity', isSel ? '1' : isBlocked ? '0.3' : isPull ? '0.8' : '1');
 
     if (this._edited.has(conn.id)) setAttr(part(el, '.conn-sig'), 'stroke', color);   // fades out in the new color
     if (flow) {
@@ -2155,7 +2187,7 @@ class Renderer {
 
   _makeNodeEl(node) {
     const g = svgEl('g', { 'data-id': node.id, cursor: 'pointer' }), T = node.type;
-    const hue = NODE_STROKE[T] || '#4a9eff', soft = mixHex(hue, '#ffffff', 0.25);
+    const hue = NODE_STROKE[T] || '#4a9eff', soft = mixHex(hue, '#ffffff', 0.5);
     const deco = (tag, attrs, to = g) => to.appendChild(svgEl(tag, { 'pointer-events': 'none', ...attrs }));
 
     // The silhouette says what the node is. What is drawn inside it is the
@@ -2163,16 +2195,25 @@ class Renderer {
     g.appendChild(svgEl('path', { class: 'ns', d: NODE_D[T] || NODE_D.pool }));
     for (const f of NODE_FACETS[T] || []) deco('path', { class: 'n-facet', d: roundPoly(f, 0) });
 
+    // Planes that move with the run. Everything they show is read from the engine:
+    // see _liveNode. The outline is drawn once more on top, so they end under it.
+    const live = { source: ['rect'], drain: ['rect'], gate: Array(6).fill('rect'), converter: ['path'], delay: ['rect', 'rect'] }[T];
+    if (live) {
+      const planes = deco('g', { class: 'n-live', 'clip-path': `url(#${T}-clip)` });
+      for (const tag of live) planes.appendChild(svgEl(tag, tag === 'rect' ? { x: '-43', width: '86', height: '0' } : { d: '' }));
+      deco('path', { class: 'n-line', d: NODE_D[T], fill: 'none', 'stroke-width': '2', 'stroke-linejoin': 'round' });
+    }
     if (T === NodeType.POOL) {
       const meter = deco('g', { class: 'lvl', 'clip-path': 'url(#pool-clip)' });
       const body = svgEl('g', { class: 'lvl-body' });
-      body.append(svgEl('rect', { class: 'lvl-fill', x: '-32', y: '-31', width: '64', height: '64' }));
+      for (let i = 0; i < 4; i++) body.appendChild(svgEl('rect', { class: 'lvl-fill', x: '-32', y: '-31', width: '0', height: '64' }));
       meter.append(body, svgEl('rect', { class: 'lvl-trail', x: '-32', width: '64', opacity: '0' }));
       deco('circle', { class: 'ns-color-ring', r: '29', fill: 'none', 'stroke-width': '4' });
     } else if (T === NodeType.QUEUE) {
-      // Five places in line, filled from the front by what is waiting.
-      const line = deco('g', { class: 'q-line', 'clip-path': 'url(#queue-clip)' });
-      for (let i = 0; i < 5; i++) line.appendChild(svgEl('rect', { x: String(25.8 - i * 17.2), y: '-21', width: '16', height: '42' }));
+      // The line on the left, the counter on the right: one row per server.
+      const q = deco('g', { class: 'q-line', 'clip-path': 'url(#queue-clip)' });
+      for (let i = 0; i < 6; i++) q.appendChild(svgEl('rect', { height: '0' }));
+      deco('path', { class: 'n-line', d: NODE_D[T], fill: 'none', 'stroke-width': '2', stroke: mixHex(hue, INK.body, 0.12) });
     } else if (T === NodeType.REGISTER) {
       const t = deco('text', { class: 'n-glyph-tab', 'text-anchor': 'middle', 'dominant-baseline': 'central', x: '-30', y: '0.5', 'font-size': '11', 'font-family': MONO, 'font-weight': '600', fill: soft });
       t.textContent = 'ƒx';
@@ -2180,18 +2221,180 @@ class Renderer {
 
     // Selection: the node's own outline again, one step out.
     const k = T === NodeType.SOURCE || T === NodeType.DRAIN ? 1.24 : 1.18;
-    g.appendChild(svgEl('path', { class: 'sel-orbit', d: T === NodeType.REGISTER ? boxD(47, 26, 12) : T === NodeType.QUEUE ? boxD(49, 27, 27) : NODE_D[T] || NODE_D.pool,
-      transform: T === NodeType.REGISTER || T === NodeType.QUEUE ? '' : `scale(${k})`,
-      fill: 'none', 'stroke-width': String(1.75 / (T === NodeType.REGISTER || T === NodeType.QUEUE ? 1 : k)), 'pointer-events': 'none', visibility: 'hidden' }));
+    g.appendChild(svgEl('path', { class: 'sel-orbit', d: T === NodeType.REGISTER ? boxD(47, 26, 12) : T === NodeType.QUEUE ? boxD(49, 27, 27) : T === NodeType.DELAY ? roundPoly([[-39.6, -38], [39.6, -38], [25.4, 0], [39.6, 38], [-39.6, 38], [-25.4, 0]], 12) : NODE_D[T] || NODE_D.pool,
+      transform: [NodeType.REGISTER, NodeType.QUEUE, NodeType.DELAY].includes(T) ? '' : `scale(${k})`,
+      fill: 'none', 'stroke-width': String(1.75 / ([NodeType.REGISTER, NodeType.QUEUE, NodeType.DELAY].includes(T) ? 1 : k)), 'pointer-events': 'none', visibility: 'hidden' }));
 
     const cy = { source: 7, drain: -6 }[T] || 0;
-    deco('text', { class: 'n-count', 'text-anchor': 'middle', 'dominant-baseline': 'central', x: T === NodeType.REGISTER ? '10' : '0', y: String(cy) });
+    deco('text', { class: 'n-count', 'text-anchor': 'middle', 'dominant-baseline': 'central', x: { register: '10', queue: '-12', gate: '-9' }[T] || '0', y: String(cy) });
     if (T === NodeType.POOL || T === NodeType.SOURCE) deco('g', { class: 'n-icon' });
     const ly = LABEL_Y[T] || 48;
     deco('text', { class: 'n-label', 'text-anchor': 'middle', y: String(ly) });
     deco('text', { class: 'n-caption', 'text-anchor': 'middle', y: String(ly + 14) });
     deco('text', { class: 'n-badge', 'text-anchor': 'middle', y: { register: '-28', queue: '-29', source: '-54', drain: '-32', gate: '-48' }[T] || '-42' });
     return g;
+  }
+
+  // What a delay or queue has inside. Before the first step the engine has yet to
+  // line it up, so this is what that step will start from.
+  _inside(node) {
+    if (this.engine?.step) return { batches: node._queue || [], fifo: node._fifo || [], procs: node._procs || [] };
+    const all = Object.entries(node.colorMap).filter(([, n]) => n > 0).map(([color, amount]) => ({ color, amount, stepsLeft: node.delay }));
+    return { batches: all, fifo: all, procs: [] };
+  }
+
+  // On a fast run a state that comes and goes would strobe, and a word that lingers
+  // would lie. So there a word shows only once it has held for a few steps.
+  _holds(el, key, word) {
+    if (!this._steady) { el._words = null; return word; }
+    const all = el._words || (el._words = {}), was = all[key] || {}, now = all[key] = {};
+    return word.split(', ').filter(w => w && this._stepNo - (now[w] = was[w] ?? this._stepNo) >= FX.HOLD_STEPS).join(', ');
+  }
+
+  // Why a node sent nothing in the shown step, when the engine's state settles it:
+  // 'blocked' (ready, but every exit is full), 'off' (a condition holds it shut),
+  // 'empty', and for a trader 'no goods' or 'no room'. Otherwise nothing.
+  _stopNote(node) {
+    const T = node.type, e = this.engine, d = this.diagram;
+    if (!e || !this._flow || this._scrubAt != null || this.still) return '';
+    const res = c => c.type === ConnectionType.RESOURCE, ins = d.incoming(node.id).filter(res), outs = d.outgoing(node.id).filter(res);
+    const moved = c => this._flow.has(c.id);
+    const room = id => { const t = d.nodes.get(id); return !t || [NodeType.SOURCE, NodeType.REGISTER, NodeType.TRADER].includes(t.type) ? 0 : t.type === NodeType.DRAIN ? Infinity : t.capacity - t.resources; };
+    if (T === NodeType.QUEUE) {
+      const { fifo, procs } = this._inside(node), waiting = fifo.reduce((s, u) => s + u.amount, 0);
+      return [procs.some(u => u.stepsLeft <= 0) && 'blocked', node.maxLine > 0 && waiting >= node.maxLine && 'line full'].filter(Boolean).join(', ');
+    }
+    const pulls = (T === NodeType.POOL || T === NodeType.DRAIN) && node.flowMode === 'pull';
+    if (outs.some(moved) || ((T === NodeType.TRADER || pulls) && ins.some(moved))) return '';
+    if (T === NodeType.SOURCE && node.limited && node.resources < 1) return 'empty';
+    if (T === NodeType.DELAY) return (node._queue || []).some(b => b.held) ? 'blocked' : '';
+    // On or off is judged as the step judged it, from where everything stood when
+    // it began. A pool or drain is only off if it is the one that moves things.
+    if (pulls || ![NodeType.POOL, NodeType.DRAIN, NodeType.REGISTER].includes(T) || (T === NodeType.POOL && outs.some(c => !e._targetDriven(c)))) {
+      const live = e._tickSnap;
+      e._tickSnap = e.stepStart;
+      try { if (!e._nodeEnabled(node)) return 'off'; } finally { e._tickSnap = live; }
+    }
+    if (T === NodeType.TRADER) {
+      for (let i = 0; i < Math.min(ins.length, outs.length); i++) {
+        const cin = ins[i], cout = outs[i], A = d.nodes.get(cin.sourceId), B = d.nodes.get(cout.targetId);
+        if (!A || !B || A === B) continue;
+        if (e.shutWires.has(cin.id) || e.shutWires.has(cout.id)) return 'off';
+        if ([cin, cout].some(c => c.rateMode !== RateMode.FIXED || c.interval > 1 || c.chance < 100)) continue;
+        const x = roundUnits(e._connRate(cin)), y = roundUnits(e._connRate(cout));
+        if (x <= 0 && y <= 0) continue;
+        if (e._tradePayable(A, cin) < x || e._tradePayable(B, cout) < y) return 'no goods';
+        if (!e._tradeFits({ cin, cout, A, B, x, y }, { reserved: new Map() })) return 'no room';
+      }
+      return '';
+    }
+    // An exit set to send nothing is not a way out, so it neither blocks nor frees.
+    const began = e.stepStart?.get(node.id) ?? node.resources;
+    const exits = outs.filter(c => T === NodeType.GATE ? c.weightFormula || e._connWeight(c) > 0 : c.rateMode !== RateMode.FIXED || c.rate > 0);
+    if (outs.length && exits.every(c => e.shutWires.has(c.id))) return 'off';
+    const ready = T === NodeType.CONVERTER ? this._converterFill(node, Math.min(began, node.resources)) >= 1
+      : T === NodeType.GATE ? Math.min(began, node.resources) >= 1 : T === NodeType.SOURCE && node.activation === ActivationMode.AUTOMATIC;
+    return ready && exits.length && exits.every(c => room(c.targetId) < 1) ? 'blocked' : '';
+  }
+
+  // How much of one conversion's ingredients a converter holds, 0 to 1.
+  _converterFill(node, held = node.resources) {
+    const recipe = node.inputRecipe && node.inputRecipe.length ? node.inputRecipe : null;
+    if (!recipe) return Math.min(1, held / Math.max(1, Math.round(node.inputAmount || 1)));
+    const need = recipe.map(x => Math.max(1, Math.round(x.amount || 1)));
+    return recipe.reduce((s, x, k) => s + Math.min(need[k], node.colorMap[x.color] || 0), 0) / need.reduce((a, b) => a + b, 0);
+  }
+
+  // The planes that move as a run goes on. Each one is a fact the engine holds;
+  // where history does not keep that fact (a delay's batches, a queue's service,
+  // a recipe's ingredients), a replayed step shows the node at rest instead.
+  _liveNode(el, node, hue, val) {
+    const T = node.type, live = part(el, '.n-live'), replay = this._scrubAt != null;
+    const P = live ? el._planes || (el._planes = [...live.children]) : [];
+    const band = (p, y, h, fill) => { setAttr(p, 'y', y.toFixed(1)); setAttr(p, 'height', Math.max(0, h).toFixed(1)); if (fill) setAttr(p, 'fill', fill); };
+    const wear = (c, amount) => mixHex(INK.body, uncolored(c) ? hue : onNode(c), amount);
+    if (live) setAttr(part(el, '.n-line'), 'stroke', mixHex(hue, INK.body, 0.12));
+
+    if (T === NodeType.SOURCE) {
+      // A limited source empties from the top, by area, since its tip holds little.
+      const start = node._initialResources, stock = val ?? node.resources;
+      const left = !node.limited || !isFinite(start) ? 1 : start > 0 ? Math.max(0, Math.min(1, stock / start)) : stock > 0 ? 1 : 0;
+      band(P[0], -50, 75 * Math.sqrt(1 - left), mixHex(INK.body, hue, 0.08));
+    } else if (T === NodeType.DRAIN) {
+      // A drain with a goal to reach fills towards it, by area. Any other drain has
+      // nothing to be full of, so it stays plain.
+      const goal = node.endEnabled && node.endValue > 0 ? node.endOperator === '>=' ? node.endValue : node.endOperator === '>' ? node.endValue + 1 : null : null;
+      const h = goal ? 75 * Math.sqrt(Math.min(1, (val ?? node.drained ?? 0) / goal)) : 0;
+      band(P[0], 50 - h, h, mixHex(INK.body, hue, 0.45));
+    } else if (T === NodeType.GATE) {
+      // How the last 8 or so steps were really split: one band per output, sized by
+      // area, the highest target on top. Past six outputs the rest share the last.
+      const outs = this.diagram.outgoing(node.id).filter(c => c.type === ConnectionType.RESOURCE);
+      const h = this.engine?.history || [], end = this._scrubAt ?? h.length - 1, sent = outs.map(() => 0);
+      const count = conns => outs.forEach((c, k) => { sent[k] += conns?.[c.id] || 0; });
+      if (!this.still) {
+        if (!replay) count(this.engine?._spanFlows?.conns);   // since the last recorded step
+        for (let i = end; i > 0 && h[end].step - h[i].step < 8; i--) count(h[i].flows?.conns);
+      }
+      const order = outs.map((c, k) => [this.diagram.nodes.get(c.targetId)?.y ?? 0, k]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, k]) => sent[k]);
+      if (order.length > P.length) order.push(order.splice(P.length - 1).reduce((a, b) => a + b, 0));
+      const total = order.reduce((a, b) => a + b, 0);
+      const cut = s => s <= 0.5 ? -28 + 28 * Math.sqrt(2 * s) : 28 - 28 * Math.sqrt(Math.max(0, 2 * (1 - s)));
+      let sum = 0;
+      P.forEach((p, i) => {
+        const y = cut(total ? sum / total : 0); if (total && i < order.length) sum += order[i];
+        const size = total && i < order.length ? cut(Math.min(1, sum / total)) - y : 0;
+        setAttr(p, 'x', '12'); setAttr(p, 'width', '26');
+        band(p, y, size - (size > 3 ? 1.5 : 0), mixHex(INK.body, hue, i % 2 ? 0.34 : 0.56));
+      });
+      for (const f of el._facets) setAttr(f, 'opacity', total ? '0' : '1');
+    } else if (T === NodeType.CONVERTER) {
+      // The near half fills as ingredients arrive. The far half is what it makes, and
+      // lights up when it has just made some.
+      const recipe = node.inputRecipe && node.inputRecipe.length;
+      const p = recipe && replay ? 0 : this._converterFill(node, val ?? node.resources);
+      const c = -56 + 56 * p, held = dominantColor(node.colorMap);
+      setAttr(P[0], 'd', p > 0 ? `M-28,-28 H${(c + 28).toFixed(1)} L-28,${(c + 28).toFixed(1)} Z` : '');
+      setAttr(P[0], 'fill', wear(held, 0.5));
+      setAttr(el._ns[0], 'fill', mixHex(INK.body, hue, 0.13));
+      const made = this.diagram.outgoing(node.id).some(k => k.type === ConnectionType.RESOURCE && this._flowOf(k));
+      const idle = this.still || (!this._flow && !replay) || this._steady;
+      setAttr(el._facets[0], 'fill', wear(node.outputColor, made || idle ? 0.5 : 0.24));
+    } else if (T === NodeType.DELAY) {
+      // An hourglass: sand falls as the batches inside get closer to leaving. All of
+      // it down means everything inside leaves on the next step.
+      const batches = replay ? [] : this._inside(node).batches.filter(b => b.amount > 0), wait = Math.max(1, node.delay || 1, ...batches.map(b => b.stepsLeft));
+      const all = batches.reduce((s, b) => s + b.amount, 0), held = dominantColor(node.colorMap);
+      const fallen = all ? batches.reduce((s, b) => s + b.amount * Math.max(0, Math.min(1, (wait - b.stepsLeft + 1) / wait)), 0) / all : 0;
+      band(P[0], -29 * (1 - fallen), all ? 29 * (1 - fallen) : 0, wear(held, 0.5));
+      band(P[1], 32 - 32 * fallen, all ? 32 * fallen : 0, wear(held, 0.5));
+      // Empty mid-run is empty: only a delay at rest, or in a replay, wears its symbol.
+      const atRest = replay ? held : !this._flow || this.still;
+      setAttr(el._facets[0], 'fill', !atRest || all ? mixHex(INK.body, hue, 0.13) : replay ? wear(held, 0.5) : mixHex(INK.body, hue, 0.36));
+    } else if (T === NodeType.QUEUE) {
+      // Left, the line: it wears what waits, and fills up when it has a limit.
+      // Right, the counter: a row per server that fills as its unit is served. Full
+      // means that unit leaves on the next step, the same as a delay's sand.
+      const [line, desk, ...rows] = part(el, '.q-line').children, atRest = !replay && (!this._flow || this.still);
+      const box = (p, x, y, w, h, fill) => { setAttr(p, 'x', x); setAttr(p, 'width', w.toFixed(1)); band(p, y, h, fill); };
+      const { fifo, procs: busy } = replay ? { fifo: [], procs: [] } : this._inside(node);
+      const waiting = fifo.reduce((s, u) => s + u.amount, 0), level = node.maxLine > 0 ? Math.min(1, waiting / node.maxLine) : waiting > 0 ? 1 : 0;
+      box(line, -44, 21 - 42 * level, 60, 42 * level, wear(fifo[0]?.color, node.maxLine > 0 ? 0.5 : 0.3));
+      box(desk, 17.5, -21, 27, 42, mixHex(INK.body, hue, atRest || replay ? 0.42 : 0.07));
+      const n = Math.min(rows.length, Math.max(1, node.servers || 1)), tall = 42 / n;
+      const known = !node.processFormula && node.processTime > 0;
+      rows.forEach((p, k) => {
+        const u = k < n ? busy[k] : null;
+        // With a random service time the end is not known, so the row is just lit.
+        const whole = Math.max(node.processTime, u?.stepsLeft || 0), done = !u ? 0 : known ? Math.max(0, Math.min(1, (whole - u.stepsLeft + 1) / whole)) : 1;
+        box(p, 17.5, -21 + k * tall, 25.5 * done, u ? tall - (k < n - 1 ? 1.5 : 0) : 0, wear(u?.color, known ? 0.72 : 0.45));
+      });
+    } else if (T === NodeType.TRADER) {
+      // The two goods of the swap in the shown step. Dark when no trade went through.
+      const res = c => c.type === ConnectionType.RESOURCE, pair = [this.diagram.incoming(node.id).find(c => res(c) && this._flowOf(c)), this.diagram.outgoing(node.id).find(c => res(c) && this._flowOf(c))];
+      const running = !this.still && (this._flow || replay);
+      el._facets.forEach((f, i) => setAttr(f, 'fill', running ? pair[i] ? wear(this._flowOf(pair[i]).color, 0.5) : mixHex(INK.body, hue, 0.18) : mixHex(INK.body, hue, 0.4)));
+    }
   }
 
   _updateNodeEl(el, node) {
@@ -2219,18 +2422,24 @@ class Renderer {
 
     if (T === NodeType.POOL) {
       const limit = node.capacity, scaled = isFinite(limit) && limit > 0;
-      const held = node.displayColor, color = held || hue, edge = onNode(color);
-      const p = scaled ? Math.max(0, Math.min(1, val / limit)) : 0;
-      const full = scaled && val > 0 && limit - val < 1;   // no room for one more unit
-      setAttr($('.lvl'), 'visibility', scaled ? 'visible' : 'hidden');
+      // Height says how full, so several resources stand side by side, each as wide as
+      // its share. A replayed step keeps no kinds, only amounts: there a mix is plain.
+      // The four largest, side by side in a fixed order so they never trade places.
+      const byColor = (a, b) => a[0] < b[0] ? -1 : 1;
+      const kinds = Object.entries(node.colorMap).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1] || byColor(a, b));
+      const mixed = kinds.length > 1, layered = mixed && this._scrubAt == null;
+      const held = mixed ? null : node.displayColor, color = held || hue, edge = onNode(color);
+      const p = scaled ? Math.max(0, Math.min(1, val / limit)) : layered ? 1 : 0;
+      const full = isFinite(limit) && limit - val < 1 && (val > 0 || limit < 1);   // no room for one more unit
+      setAttr($('.lvl'), 'visibility', scaled || layered ? 'visible' : 'hidden');
       // The body leans towards what is held, so a nearly empty or limitless pool
       // still says what is in it.
       if (held && !uncolored(held)) setAttr(el._ns[0], 'fill', mixHex(INK.body, onNode(held), scaled ? 0.2 : 0.34));
-      if (scaled) {
+      if (scaled || layered) {
         const lvl = $('.lvl-body'), to = +(62 * (1 - p)).toFixed(1), from = lvl._y ?? 62;
         // The level itself snaps to the exact value. What lingers is the band
         // between the old level and the new one.
-        if (this._pulse && Math.abs(from - to) >= 1) {
+        if (scaled && this._pulse && Math.abs(from - to) >= 1) {
           const trail = $('.lvl-trail');
           setAttr(trail, 'y', -31 + Math.min(from, to));
           setAttr(trail, 'height', Math.abs(from - to));
@@ -2238,24 +2447,25 @@ class Renderer {
           this._replay(trail, [{ opacity: to < from ? 0.4 : 0.26 }, { opacity: 0 }], FX.TRAIL);
         }
         setAttr(lvl, 'transform', `translate(0,${to})`); lvl._y = to;
-        setAttr($('.lvl-fill'), 'fill', mixHex(body, color, 0.5));
+        const slices = layered ? kinds.slice(0, 4).sort(byColor) : [[color, 1]], sum = slices.reduce((s, [, n]) => s + n, 0);
+        let seen = 0;
+        [...lvl.children].forEach((q, k) => {
+          const x = k < slices.length ? circleCut(seen / sum) : 0;
+          if (k < slices.length) seen += slices[k][1];
+          setAttr(q, 'x', x.toFixed(1)); setAttr(q, 'width', (k < slices.length ? circleCut(seen / sum) - x : 0).toFixed(1));
+          if (k < slices.length) setAttr(q, 'fill', mixHex(layered ? INK.body : body, onNode(slices[k][0]), scaled ? 0.5 : 0.34));
+        });
       }
-      // On a fast run a pool that fills and empties would strobe. Its light holds a
-      // little longer instead; the level and the number stay exact.
-      const now = performance.now();
-      if (full) el._fullAt = now;
-      const lit = full || (this._steady && now - (el._fullAt ?? -1e9) < FX.FULL_HOLD);
+      const lit = this._holds(el, 'full', full ? 'full' : '');
       const ring = $('.ns-color-ring');
       setAttr(ring, 'stroke', edge);
       setAttr(ring, 'opacity', lit ? '1' : '0');
       const dt = this._steady || this.still ? 0 : this._deltaOf(node.id);
-      cap = lit ? 'full' : fmtDelta(dt);
+      cap = lit || fmtDelta(dt);
       capColor = lit ? legible(color) : dt < 0 ? ink('down') : ink('up');
     } else if (T === NodeType.SOURCE) {
       const made = uncolored(node.resourceColor) ? hue : node.resourceColor;
-      setAttr(el._ns[0], 'fill', mixHex(INK.body, made, 0.24)); setAttr(facets()[0], 'fill', mixHex(INK.body, made, 0.5));
-    } else if (T === NodeType.DRAIN) {
-      setAttr(facets()[0], 'fill', mixHex(INK.body, hue, 0.36));
+      setAttr(facets()[0], 'fill', mixHex(INK.body, made, 0.45));
     } else if (T === NodeType.TRADER) {
       for (const f of facets()) setAttr(f, 'fill', mixHex(INK.body, hue, 0.4));
     } else if (T === NodeType.REGISTER) {
@@ -2268,26 +2478,31 @@ class Renderer {
       const held = dominantColor(node.colorMap);
       setAttr(facets()[0], 'fill', held && !uncolored(held) ? mixHex(INK.body, onNode(held), 0.5) : mixHex(INK.body, hue, 0.36));
     } else if (T === NodeType.CONVERTER) {
-      // One half wears what it holds, the other what it makes.
-      const inC = dominantColor(node.colorMap);
-      if (inC) setAttr(el._ns[0], 'fill', mixHex(INK.body, inC, 0.4));
-      setAttr(facets()[0], 'fill', mixHex(INK.body, node.outputColor || hue, 0.6));
+      // What goes in and what comes out. Rates that vary have no one number to print.
       const inN = node.inputRecipe && node.inputRecipe.length
         ? node.inputRecipe.reduce((n, r) => n + (Number(r.amount) || 0), 0) : (Number(node.inputAmount) || 1);
-      cap = `${inN}:1`;
-    } else if (T === NodeType.QUEUE) {
-      [...$('.q-line').children].forEach((r, i) => setAttr(r, 'fill', mixHex(INK.body, hue, i < val ? 0.6 : 0.2)));
+      const outs = this.diagram.outgoing(node.id).filter(c => c.type === ConnectionType.RESOURCE);
+      cap = outs.length && outs.every(c => c.rateMode === RateMode.FIXED) ? `${inN}:${outs.reduce((s, c) => s + (Number(c.rate) || 0), 0)}` : `${inN} in`;
+    }
+    facets();
+    this._liveNode(el, node, hue, val);
+    const note = this._holds(el, 'note', this._stopNote(node));
+    if (note) { cap = T === NodeType.POOL ? [note, cap].filter(Boolean).join(' ') : note; capColor = note === 'off' ? ink('dim') : ink('down'); }
+    if (node.endEnabled) {
+      const op = node.endOperator, goal = op === 'between' ? `${node.endValue}..${node.endValue2}` : `${op === '>=' ? '' : op}${node.endValue}`;
+      cap = [cap, `goal ${goal}`].filter(Boolean).join(' ');
     }
 
     const countEl = $('.n-count');
     setText(countEl, txt);
     const wide = T === NodeType.REGISTER || T === NodeType.QUEUE, tight = T === NodeType.SOURCE || T === NodeType.DRAIN || T === NodeType.GATE || T === NodeType.TRADER;
-    const px = txt === '∞' ? '25px' : `${Math.min(17, Math.floor((wide ? 54 : tight ? 42 : 46) / (Math.max(1, txt.length) * 0.6)))}px`;
+    const px = txt === '∞' ? '25px' : `${Math.min(17, Math.floor(({ queue: 44, gate: 34, trader: 29, delay: 36 }[T] || (wide ? 54 : tight ? 42 : 46)) / (Math.max(1, txt.length) * 0.6)))}px`;
     if (countEl.style.fontSize !== px) countEl.style.fontSize = px;
 
     const iconEl = $('.n-icon');
     if (iconEl) {
-      const color = T === NodeType.POOL ? node.displayColor : node.resourceColor;
+      // An icon speaks for one resource, so a mixed pool shows none.
+      const color = T !== NodeType.POOL ? node.resourceColor : Object.values(node.colorMap).filter(n => n > 0).length > 1 ? null : node.displayColor;
       const icon = color ? this.diagram.resourceTypeIcon(color) : null;
       const key = icon ? `${icon.length > 64 ? icon.length + icon.slice(-32) : icon}|${color}` : '';
       if (iconEl.getAttribute('data-key') !== key) {
@@ -2307,8 +2522,7 @@ class Renderer {
     const bMap = { passive: 'P', interactive: '▶', starting: '1×', automatic: '' };
     let b = bMap[node.activation] ?? '';
     if (node.flowMode === 'pull') b = '↤' + (b ? ' ' + b : '');
-    if (T === NodeType.QUEUE && (node.servers || 1) > 1) b = (b ? b + ' ' : '') + `×${node.servers}`;
-    if (node.endEnabled) b = (b ? b + ' ' : '') + '🏁';
+    if (T === NodeType.QUEUE && (node.servers || 1) > 4) b = (b ? b + ' ' : '') + `×${node.servers}`;
     setText($('.n-badge'), b);
   }
 

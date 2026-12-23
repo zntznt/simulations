@@ -372,6 +372,8 @@ class SimEngine {
     // of each doStep. Condition/activator checks read it via _condValueOf so
     // decisions are synchronous (see that method). Null between steps.
     this._tickSnap = null;
+    // Wires whose own condition held them shut in the last step, for the canvas.
+    this.shutWires = new Set();
     this.playerDecisions = new Map();
     // This engine's own position in the random stream (see _withRng). Undefined
     // until reset() or restoreState() sets it: an engine that was never reset
@@ -477,6 +479,7 @@ class SimEngine {
   }
 
   reset() {
+    this.stepStart = null;
     this.playerDecisions.clear();
     this.stop();
     // Start this engine's stream from the diagram's run seed (or Math.random
@@ -584,6 +587,7 @@ class SimEngine {
   }
 
   restoreState(state) {
+    this.stepStart = null;
     this.playerDecisions.clear();
     this.stop();
     const s = structuredClone(state); // the stored checkpoint stays pristine
@@ -638,7 +642,9 @@ class SimEngine {
     // Movement itself (rates, allocation, capacity) still reads live state.
     this._tickSnap = new Map();
     for (const n of this.diagram.nodes.values()) this._tickSnap.set(n.id, this._stateValueOf(n));
+    this.shutWires.clear();
     const { fired, transfers } = this._tick();
+    this.stepStart = this._tickSnap; // where everything stood, for showing what this step changed
     this._tickSnap = null; // fireInteractive between steps reads live state
     for (const t of transfers) {
       this._spanFlows.conns[t.connId] = (this._spanFlows.conns[t.connId] || 0) + t.amount;
@@ -684,6 +690,9 @@ class SimEngine {
     // 0 it may not have been captured yet (Run takes it, but the click can land
     // in the gap before the first tick, and Step has not run at all).
     if (this.step === 0 && !this._baselineSaved) this.saveInitial();
+    // A click is a small step of its own: what it changed is measured from here.
+    this.stepStart = new Map([...this.diagram.nodes.values()].map(n => [n.id, this._stateValueOf(n)]));
+    this.shutWires.clear();
     const ctx = this._makeCtx();
     const fired = [];
     this._runFireQueue([{ node, forced: true }], ctx, fired);
@@ -2019,7 +2028,7 @@ class SimEngine {
           leftover += shares[i] - taken[i];
         });
         split.settle(taken);
-        if (leftover > 0) still.push({ amount: leftover, color: item.color, stepsLeft: 1 });
+        if (leftover > 0) still.push({ amount: leftover, color: item.color, stepsLeft: 1, held: true });
       }
       n._queue = still;
       for (const k of Object.keys(n.colorMap)) if (n.colorMap[k] <= 0) delete n.colorMap[k];
@@ -2377,7 +2386,7 @@ class SimEngine {
     if (interval > 1 && (this.step - 1) % interval !== 0) return false;
     if (conn.chance < 100 && SimRandom.random() * 100 >= conn.chance) return false;
     if (conn.condEnabled && conn.condRefMode === 'formula') {
-      if (evalFormula(conn.condFormula, this.diagram.variables) === 0) return false;
+      if (evalFormula(conn.condFormula, this.diagram.variables) === 0) { this.shutWires.add(conn.id); return false; }
     } else if (conn.condEnabled) {
       // Source-value conditions read the tick-start snapshot (variables
       // already lag one step by design). Cascade-fired nodes never get here:
@@ -2385,7 +2394,7 @@ class SimEngine {
       const val = (conn.condRefMode === 'variable' && conn.condVariable)
         ? (this.diagram.variables[conn.condVariable] ?? 0)
         : this._condValueOf(sourceNode);
-      if (!this._evalCond(val, conn.condOperator, conn.condValue, conn.condValue2)) return false;
+      if (!this._evalCond(val, conn.condOperator, conn.condValue, conn.condValue2)) { this.shutWires.add(conn.id); return false; }
     }
     return true;
   }

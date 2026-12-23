@@ -627,6 +627,25 @@ const KB_ARTICLES = [
       + 'you replay a long run, ~ marks an average over the steps in between.',
   },
   {
+    id: 'node-planes', category: 'Building diagrams', title: 'What moves inside a node',
+    keywords: 'level fill sand hourglass counter served blocked split share stock ingredients progress live',
+    body: 'The outline of a node says its type, and strong color inside it is the '
+      + 'resource it holds. A pool fills to its level, and is split side by side '
+      + 'when it holds several resources. In a delay, sand falls as the batches inside get '
+      + 'closer to leaving. A queue has its line on the left and its counter on '
+      + 'the right, with a row per server that fills as a unit is served. A '
+      + 'converter fills from the top left as its ingredients arrive, and its '
+      + 'other half lights up when it makes something. The side of a gate shows '
+      + 'how it split the last few steps, one band per output. A trader lights '
+      + 'up in the two goods of a swap. A source with limited stock runs down '
+      + 'and a drain with a goal fills up. A word under the name says why a node '
+      + 'stopped: blocked (ready, but every exit is full), off (a condition '
+      + 'holds it shut), empty, line full, or for a trader no goods or no room. '
+      + 'On fast runs a word waits until it has been true for a few steps. While '
+      + 'you replay a past step, delays and queues show only their numbers, '
+      + 'because history does not keep what was happening inside them.',
+  },
+  {
     id: 'groups-notes', category: 'Building diagrams', title: 'Groups and notes',
     keywords: 'group container label boundary annotate note sticky comment region resize corner',
     body: 'A group is a labeled container you place over a region of the canvas to '

@@ -816,6 +816,7 @@ class AppProps {
       kept = this._saveBranch();
     }
     this.engine.restoreState(cp.state);
+    this.renderer.clearStep();
     document.getElementById('step-counter').textContent = `Step ${this.engine.step}`;
     document.getElementById('sim-status').textContent = '';
     this.renderer.balls.clear();
@@ -1845,7 +1846,7 @@ class AppProps {
       units.textContent = `${b.amount} unit${b.amount !== 1 ? 's' : ''}`;
       const rel = document.createElement('span');
       rel.className = 'delay-batch-release';
-      rel.textContent = `releases step ${this.engine.step + (b.stepsLeft || 0)}`;
+      rel.textContent = b.held ? 'waiting for room' : `releases step ${this.engine.step + (b.stepsLeft || 0)}`;
       head.appendChild(units); head.appendChild(rel);
       const bar = document.createElement('div');
       bar.className = 'delay-batch-bar';
@@ -2071,7 +2072,10 @@ class AppProps {
       });
       if (node.limited) {
         this._field(panel, 'Stock', 'number', isFinite(node.resources) ? node.resources : 0, v => {
+          // Mid-run this is the stock left, not a new start for Reset to return to.
+          const base = [node._initialResources, node._initialColorMap];
           node.setCount(Math.max(0, parseInt(v) || 0), node.resourceColor || DEFAULT_COLOR);
+          if (this.engine.step > 0) [node._initialResources, node._initialColorMap] = base;
           this.renderer.render();
         });
         this._info(panel, 'Finite starting stock. The source runs dry when depleted.');

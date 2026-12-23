@@ -1853,4 +1853,5 @@ textarea.wide-input { height: auto; min-height: 60px; }
 /* A light canvas (the author's choice) turns the ink dark. */
 .light .n-label, .light .node.selected .n-label { fill: #1b1e25; }
 .light .n-badge { fill: #4a5162; }
+.light .sel-orbit { stroke: color-mix(in srgb, var(--accent) 50%, #000); }
 .light .n-caption, .light .conn-amt { stroke: none; }

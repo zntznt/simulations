@@ -926,7 +926,6 @@ class App {
     try {
       while (this.engine.step < target && !this.engine.ended) {
         if (this.engine.step === target - 1) {
-          this.renderer.primeStep();
           this.engine.onStep = (step, fired, transfers) => { last = { step, transfers }; };
         }
         this.engine.doStep();

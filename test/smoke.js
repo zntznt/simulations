@@ -5514,13 +5514,18 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     d.removeConnection(a.id); r.render();
     out.wireGone = !r.balls._balls.some(x => x.connId === a.id);
 
-    // Every wire starts on its own node's outline.
+    // Every wire starts on its own node's outline, measured on the drawn shape.
     out.gap = 0;
+    const edges = {}, edge = type => {
+      if (edges[type]) return edges[type];
+      const e = svgEl('path', { d: NODE_D[type] }), L = e.getTotalLength();
+      return edges[type] = Array.from({ length: 1500 }, (_, k) => e.getPointAtLength(L * k / 1500));
+    };
     for (const t of app._templates) {
       app._installTemplate(t);
       for (const c of d.connections.values()) {
-        const n = d.nodes.get(c.sourceId), z = r.connPolyline(c.id)[0], dx = z.x - n.x, dy = z.y - n.y, D = Math.hypot(dx, dy);
-        out.gap = Math.max(out.gap, Math.abs(D - nodeEdgeDist(n.type, dx / D, dy / D)));
+        const n = d.nodes.get(c.sourceId), z = r.connPolyline(c.id)[0];
+        out.gap = Math.max(out.gap, Math.min(...edge(n.type).map(q => Math.hypot(q.x - (z.x - n.x), q.y - (z.y - n.y)))));
       }
     }
 
@@ -5546,9 +5551,91 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     fresh(); app._resetHistory();
     return out;
   });
-  if (truth.gap < 0.01 && Object.entries(truth).every(([k, v]) => k === 'gap' || v === true))
+  if (truth.gap < 0.3 && Object.entries(truth).every(([k, v]) => k === 'gap' || v === true))
     ok('canvas truth: full pools, quiet steps, replay, jumps, moved nodes, trades, negative charts and exports');
   else fail('canvas truth: ' + JSON.stringify(truth));
+
+  // Planes inside nodes move with what the engine holds: stock left, batches
+  // getting closer, ingredients, service, the real split of a gate and each swap.
+  const planes = await page.evaluate(() => {
+    const app = window.app, r = app.renderer, d = app.diagram, out = {};
+    app._clearAll();
+    const add = (type, x, y, o = {}) => d.addNode(Object.assign(new MNode(type, x, y), o));
+    const link = (a, b, o = {}) => d.addConnection(Object.assign(new MConnection(a.id, b.id), o));
+    const P = n => [...r._nodeEls.get(n.id).querySelector('.n-live').children], H = p => parseFloat(p.getAttribute('height'));
+    const near = (a, b) => Math.abs(a - b) < 0.2;
+    const mine = add(NodeType.SOURCE, 100, 100, { limited: true }); mine.setCount(16, '#ff8a3d');
+    const belt = add(NodeType.DELAY, 250, 100, { delay: 4 }), smelt = add(NodeType.CONVERTER, 400, 100, { inputAmount: 8 }), bars = add(NodeType.POOL, 550, 100);
+    link(mine, belt, { rate: 4, interval: 20 }); link(belt, smelt); link(smelt, bars);
+    const guests = add(NodeType.SOURCE, 100, 300), desk = add(NodeType.QUEUE, 250, 300, { processTime: 4 }), served = add(NodeType.DRAIN, 400, 300, { endEnabled: true, endOperator: '>=', endValue: 400 });
+    link(guests, desk, { rate: 3, interval: 20 }); link(desk, served);
+    const income = add(NodeType.SOURCE, 700, 100), split = add(NodeType.GATE, 850, 100, { gateMode: 'deterministic' }), low = add(NodeType.POOL, 1000, 200), high = add(NodeType.POOL, 1000, 0);
+    link(income, split, { rate: 4 }); link(split, low, { weight: 1 }); link(split, high, { weight: 3 });
+    r.render();
+    out.idle = near(H(P(mine)[0]), 0) && P(split).every(p => H(p) === 0);
+    app.engine.doStep(); app.engine.doStep();
+    out.stock = near(H(P(mine)[0]), 75 * Math.sqrt(0.25));              // 12 of 16 left
+    out.sand = near(H(P(belt)[0]), 14.5) && near(H(P(belt)[1]), 16);   // halfway through a delay of 4
+    const early = H(P(belt)[1]), front = () => parseFloat(r._nodeEls.get(desk.id).querySelector('.q-line').children[2].getAttribute('width')), w = front();
+    app.engine.doStep();
+    out.sandFalls = H(P(belt)[1]) > early; out.serviceRuns = near(front() - w, 25.5 / 4);          // a quarter more of a service of 4
+    out.split = near(H(P(split)[0]) + 1.5, 36.2) && near(H(P(split)[1]) + 1.5, 19.8);   // 3 to 1 by area, the higher target on top
+    app.engine.doStep(); app.engine.doStep(); app.engine.doStep();
+    out.ingredients = P(smelt)[0].getAttribute('d').includes('H0.0');                 // 4 of 8 held
+    const shut = add(NodeType.POOL, 250, 500, { capacity: 1 }), jam = add(NodeType.QUEUE, 100, 500, { processTime: 1 }); shut.setCount(1); link(add(NodeType.SOURCE, 0, 500), jam); link(jam, shut); for (let i = 0; i < 4; i++) app.engine.doStep();
+    out.blocked = r._nodeEls.get(jam.id).querySelector('.n-caption').textContent === 'blocked';
+    app._scrubTo(2); out.replay = near(H(P(mine)[0]), 75 * Math.sqrt(0.25)) && H(P(belt)[1]) === 0; app._exitScrub();
+    app._clearAll(); app._resetHistory();
+    return out;
+  });
+  if (Object.values(planes).every(Boolean)) ok('node planes: stock, sand, ingredients, service and gate split follow the engine, live and in replay');
+  else fail('node planes: ' + JSON.stringify(planes));
+
+  // Words and numbers under a node are true when shown: why it stopped, what the
+  // last step changed, what a converter makes and what a mixed pool holds.
+  const words = await page.evaluate(async () => {
+    const app = window.app, r = app.renderer, d = app.diagram, e = app.engine, out = {};
+    const fresh = () => { app._clearAll(); app._closeFeature(); };
+    const add = (type, x, o = {}, n, c) => { const q = d.addNode(Object.assign(new MNode(type, x, 200), o)); if (n != null) q.setCount(n, c); return q; };
+    const link = (a, b, o = {}) => d.addConnection(Object.assign(new MConnection(a.id, b.id), o));
+    const cap = n => r._nodeEls.get(n.id).querySelector('.n-caption').textContent, steps = n => { for (let i = 0; i < n; i++) e.doStep(); };
+    fresh(); let s = add(NodeType.SOURCE, 0), c = add(NodeType.CONVERTER, 150, { inputAmount: 2 }), p = add(NodeType.POOL, 300, { capacity: 6 });
+    link(s, c, { rate: 2 }); link(c, p, { rate: 3 }); r.render(); out.ratio = cap(c) === '2:3'; steps(8); out.converter = cap(c) === 'blocked' && cap(p) === 'full';
+    fresh(); s = add(NodeType.SOURCE, 0); let b = add(NodeType.DELAY, 150, { delay: 2 }); p = add(NodeType.POOL, 300, { capacity: 1 }); link(s, b); link(b, p); r.render(); steps(8); out.delay = cap(b) === 'blocked';
+    fresh(); s = add(NodeType.SOURCE, 0, { limited: true }, 2); p = add(NodeType.POOL, 150); link(s, p); r.render(); steps(4); out.empty = cap(s) === 'empty';
+    fresh(); const key = add(NodeType.POOL, 0); s = add(NodeType.SOURCE, 150); p = add(NodeType.POOL, 300); link(s, p); const act = d.addConnection(new MConnection(key.id, s.id, ConnectionType.STATE)); act.activator = true; act.actOperator = '>='; act.actValue = 5; r.render(); steps(2); out.off = cap(s) === 'off';
+    fresh(); const A = add(NodeType.POOL, 0, {}, 1), T = add(NodeType.TRADER, 150), B = add(NodeType.POOL, 300, {}, 9); link(A, T, { rate: 5 }); link(T, B); r.render(); steps(1); out.goods = cap(T) === 'no goods';
+    // An edit, a rewind and a jump are not the step's doing.
+    fresh(); s = add(NodeType.SOURCE, 0); p = add(NodeType.POOL, 150); link(s, p); r.render(); steps(3); app._addCheckpoint(); steps(6);
+    app._setLiveAmount(p, 50, '#9e9e9e'); steps(1); out.edit = cap(p) === '+1';
+    app._forkFrom(app._checkpoints.at(-1)); p = [...d.nodes.values()].find(n => n.type === NodeType.POOL); out.rewind = cap(p) === ''; steps(1); out.afterRewind = cap(p) === '+1';
+    // At speed a pool that fills and empties never says full while it is not.
+    fresh(); s = add(NodeType.SOURCE, 0); p = add(NodeType.POOL, 150, { capacity: 10 }); const q = add(NodeType.DRAIN, 300); link(s, p, { rate: 10, interval: 4 }); link(p, q, { rate: 10 }); r.render();
+    e.speed = 10; const on = e.onStep; out.speed = true; e.onStep = (...a) => { on(...a); if (cap(p) === 'full' && p.resources < 10) out.speed = false; }; e.run(); await new Promise(z => setTimeout(z, 1500)); e.stop(); e.onStep = on; e.speed = 2;
+    fresh(); p = add(NodeType.POOL, 150); p.setCount(24, '#fdd835'); p.addResources(8, '#ff8a3d'); r.render();
+    const h = [...r._nodeEls.get(p.id).querySelectorAll('.lvl-fill')].map(x => parseFloat(x.getAttribute('width'))).filter(x => x > 0);
+    out.mixed = h.length === 2 && Math.abs(h[0] - 44.5) < 0.3 && Math.abs(h[0] + h[1] - 64) < 0.2;   // 24 of 32 by area
+    // A pool of five kinds keeps its largest in the picture.
+    fresh(); p = add(NodeType.POOL, 150); ['#111111', '#222222', '#333333', '#444444'].forEach(k => p.addResources(1, k)); p.addResources(86, '#ff5350'); r.render();
+    out.largest = Math.max(...[...r._nodeEls.get(p.id).querySelectorAll('.lvl-fill')].map(x => parseFloat(x.getAttribute('width')))) > 45;
+    // Every way of being stuck has its word, and exits set to send nothing don't hide it.
+    fresh(); s = add(NodeType.SOURCE, 0); p = add(NodeType.POOL, 150, { capacity: 2 }); link(s, p); r.render(); steps(4); out.sourceBlocked = cap(s) === 'blocked';
+    fresh(); s = add(NodeType.SOURCE, 0); const g = add(NodeType.GATE, 150), g1 = add(NodeType.POOL, 300, { capacity: 1 }), g2 = add(NodeType.POOL, 450); link(s, g); link(g, g1, { weight: 1 }); link(g, g2, { weight: 0 }); r.render(); steps(5); out.gateBlocked = cap(g) === 'blocked';
+    fresh(); s = add(NodeType.SOURCE, 0); p = add(NodeType.POOL, 150); link(s, p, { condEnabled: true, condOperator: '>', condValue: 100 }); r.render(); steps(2); out.wireOff = cap(s) === 'off';
+    // A batch that is not due yet is not blocked, even in front of a full pool.
+    fresh(); b = add(NodeType.DELAY, 0, { delay: 3 }, 2); p = add(NodeType.POOL, 150, { capacity: 2 }, 2); link(b, p); r.render(); steps(2); out.notDue = cap(b) === ''; steps(1); out.due = cap(b) === 'blocked';
+    // A click is its own step: an earlier edit is not its doing, and before the first
+    // step what it delivers shows inside a delay.
+    fresh(); s = add(NodeType.SOURCE, 0, { activation: ActivationMode.INTERACTIVE }); p = add(NodeType.POOL, 150); b = add(NodeType.DELAY, 300); link(s, p, { rate: 7 }); link(s, b, { rate: 7 }); r.render(); e.fireInteractive(s.id);
+    out.click = cap(p) === '+7' && [...r._nodeEls.get(b.id).querySelectorAll('.n-live rect')].some(x => +x.getAttribute('height') > 0);
+    app._setLiveAmount(p, 50, '#9e9e9e'); e.fireInteractive(s.id); out.clickAfterEdit = cap(p) === '+7';
+    // A wire is no bigger than what it draws.
+    out.wireBox = [...document.querySelectorAll('g.conn')].every(x => x.getBBox().x > -40 && x.getBBox().y > 100);
+    fresh(); app._resetHistory();
+    return out;
+  });
+  if (Object.values(words).every(Boolean)) ok('node words: every stuck state, ratios, changes, clicks and mixed pools match the engine');
+  else fail('node words: ' + JSON.stringify(words));
 
   // Recoloring a resource type brings its resource along, and never onto a color
   // another resource uses. Dots are on until turned off, and the choice sticks.
