@@ -1550,7 +1550,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     if (app._activeFeature !== 'branches')
       document.querySelector('#diagram-rail .rail-btn[data-feature="branches"]').click();
     else app._renderProps();
-    r.hint = /same luck/i.test(document.getElementById('props-content').textContent);
+    r.hint = /Luck on Reset/.test(document.getElementById('props-content').textContent);
     // "Reset with new luck" rolls fresh once; the next Reset replays the branch again.
     const reroll = document.querySelector('#props-content [data-focus-key="reroll"]');
     if (reroll) {
@@ -2063,7 +2063,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     const content = () => document.getElementById('props-content').textContent;
     open('params');
     const paramsShown = window.app._activeFeature === 'params'
-      && content().includes('Parameters') && content().includes('constants');
+      && content().includes('Parameters') && content().includes('Add parameter');
     const active = document.querySelector('#diagram-rail .rail-btn[data-feature="params"]').classList.contains('active');
     open('vars'); // switch features
     const switched = window.app._activeFeature === 'vars' && content().includes('Custom variables');
@@ -2164,7 +2164,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
       && panel.textContent.includes('KB');
     // Run seed: set it through the field; at step 0 the field arms the RNG and
     // the value persists on the diagram.
-    const seedInput = panel.querySelector('input[placeholder^="blank ="]');
+    const seedInput = panel.querySelector('input[placeholder="random each run"]');
     const seedSet = !!seedInput && (() => {
       seedInput.value = 'smoke-seed';
       seedInput.dispatchEvent(new Event('change', { bubbles: true }));
@@ -5464,6 +5464,20 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
       for (const c of d().connections.values()) look(c.id, 'conn', t.name + ' ' + c.id);
     }
     const load = src => { app._clearAll(); d().loadJSON(dslParse(src)); app.renderer.render(); return l => [...d().nodes.values()].find(n => n.label === l); };
+    // The same for the simulation panel, every rail panel (empty and in use), groups and charts.
+    out.features = Object.keys(app._featureMeta()).length;
+    for (const inUse of [false, true]) {
+      if (inUse) { app._installTemplate(app._templates.find(t => t.name === 'Business Cycle')); for (let i = 0; i < 5; i++) app.engine.doStep(); app._addCheckpoint(); app._saveBranch(); } else app._clearAll();
+      for (const f of ['', ...Object.keys(app._featureMeta())]) {
+        app._activeFeature = f || null; app.editor._select(null, null); app._renderProps();
+        for (const p of document.querySelectorAll('#props-content .props-info:not(#branch-diff):not(#branch-batch), #props-content .props-empty')) if (p.textContent.length > 70) out.long.push(f + ': ' + p.textContent.slice(0, 50));
+        if (f === 'loops' && inUse) { const n = detectLoops(d()).loops, rows = [...document.querySelectorAll('#props-content .sim-meta-row b')].map(b => +b.textContent); out.loops = n.length > 0 && rows.reduce((a, b) => a + b, 0) === n.length; }
+      }
+      app._closeFeature();
+    }
+    for (const g of d().groups.values()) look(g.id, 'group', 'group');
+    const chart = [...d().charts.values()][0]; chart.chartType = 'phase'; look(chart.id, 'chart', 'chart');
+    out.axes = row('Across') === d().nodes.get(chart.nodeIds[0]).label && row('Up') === d().nodes.get(chart.nodeIds[1]).label;
     let at = load('source In @ 0,0\nqueue Desk @ 200,0 processTime=4 servers=2\nIn -> Desk : 1\n');
     app.editor._select(at('Desk').id, 'node'); out.rate = row('Max rate');
     at = load('pool Granary @ 0,0 = 9\ntrader Market @ 200,0\npool Yard @ 400,0 = 9\nGranary -> Market : 3\nMarket -> Yard : 2\n');
@@ -5486,7 +5500,8 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     return out;
   });
   if (!panels.long.length && panels.links > 500 && !panels.dead.length && panels.rate === '0.5/step' && panels.deal === '3 2'
-    && panels.before === '50% 50%' && panels.after === '5/50% 95/50%' && panels.replay === '50/50% 50/50%' && panels.sameRun)
+    && panels.before === '50% 50%' && panels.after === '5/50% 95/50%' && panels.replay === '50/50% 50/50%' && panels.sameRun
+    && panels.features === 10 && panels.loops && panels.axes)
     ok(`settings: readouts instead of paragraphs, ${panels.links} guide links open, and looking never moves a run`);
   else fail('settings: ' + JSON.stringify(panels).slice(0, 1500));
 

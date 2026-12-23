@@ -250,16 +250,7 @@ class AppProps {
     seedText.textContent = 'Run seed';
     seedText.id = this._uid();
     seedLbl.appendChild(seedText);
-    if (typeof KB_ARTICLES !== 'undefined' && KB_ARTICLES.some(a => a.id === 'seed')) {
-      const help = document.createElement('button');
-      help.className = 'props-help';
-      help.type = 'button';
-      help.innerHTML = '<i class="fa-solid fa-circle-question" aria-hidden="true"></i>';
-      help.setAttribute('aria-label', 'Learn about the run seed in the guide');
-      help.title = 'Learn about this in the guide';
-      help.addEventListener('click', () => this._openKB('seed'));
-      seedLbl.appendChild(help);
-    }
+    this._helpButton(seedLbl, 'seed', 'Learn about the run seed in the guide');
     panel.appendChild(seedLbl);
 
     const seedInp = document.createElement('input');
@@ -267,7 +258,7 @@ class AppProps {
     seedInp.setAttribute('aria-labelledby', seedText.id);
     seedInp.className = 'wide-input';
     seedInp.value = this.diagram.seed || '';
-    seedInp.placeholder = 'blank = fresh randomness each run';
+    seedInp.placeholder = 'random each run';
     seedInp.title = 'Any text or number. The same seed reproduces the exact same run.';
     seedInp.addEventListener('change', () => {
       const v = seedInp.value.trim();
@@ -286,12 +277,7 @@ class AppProps {
     });
     panel.appendChild(seedInp);
 
-    const seedInfo = document.createElement('p');
-    seedInfo.className = 'props-info';
-    seedInfo.textContent = this.diagram.seed
-      ? 'Seeded. Every run replays the same sequence. Clear the field for fresh randomness. Changes apply on Reset.'
-      : 'Set a seed to make runs reproducible; the same seed always plays out identically. Leave blank for fresh randomness each run.';
-    panel.appendChild(seedInfo);
+    if (this.diagram.seed) this._readout(panel, [['Every run', () => 'the same']]);
 
     // ── Appearance ──────────────────────────────────────────────────────────
     this._sep(panel);
@@ -513,10 +499,6 @@ class AppProps {
   // ── Scenario branching panel ──────────────────────────────────────────────
 
   _branchesPanel(panel) {
-    this._info(panel, 'Checkpoint the simulation mid-run, fork back to it with tweaks, and '
-      + 'compare timelines as dashed ghost traces in the timeline chart. Kept for this '
-      + 'session only and not saved with the diagram.');
-
     const cpBtn = document.createElement('button');
     cpBtn.className = 'btn branch-action-btn';
     cpBtn.dataset.focusKey = 'checkpoint';
@@ -534,7 +516,7 @@ class AppProps {
     if (!this._checkpoints.length) {
       const p = document.createElement('p');
       p.className = 'props-info';
-      p.textContent = 'None yet. Run the simulation, pause where it gets interesting, and checkpoint.';
+      p.textContent = 'None yet';
       panel.appendChild(p);
     }
     for (const cp of this._checkpoints) {
@@ -572,7 +554,7 @@ class AppProps {
 
     // Branches: saved timelines overlaid on the timeline chart.
     const brSec = document.createElement('div');
-    brSec.className = 'props-sec'; brSec.textContent = 'Branches (ghost traces)';
+    brSec.className = 'props-sec'; brSec.textContent = 'Branches';
     panel.appendChild(brSec);
 
     const saveBtn = document.createElement('button');
@@ -587,16 +569,12 @@ class AppProps {
     if (!this._branches.length) {
       const p = document.createElement('p');
       p.className = 'props-info';
-      p.textContent = 'Forking saves the current run here automatically.';
+      p.textContent = 'None yet';
       panel.appendChild(p);
     } else if (!this.diagram.seed) {
       const br = this._branches.findLast(b => b.seed);
       if (br) {
-        const p = document.createElement('p');
-        p.className = 'props-info';
-        p.textContent = `Reset replays the same luck as "${br.name}" (seed ${br.seed}), so a change `
-          + 'compares against the same rolls. Delete the branches or set a run seed for fresh luck.';
-        panel.appendChild(p);
+        this._readout(panel, [['Luck on Reset', () => `same as ${br.name}`]]);
         const reroll = document.createElement('button');
         reroll.className = 'btn branch-action-btn';
         reroll.dataset.focusKey = 'reroll';
@@ -658,6 +636,7 @@ class AppProps {
       panel.appendChild(box);
       this._renderBranchDiff();
     }
+    if (this._checkpoints.length || this._branches.length) this._info(panel, 'Not saved with the diagram.');
     const latest = this._branches.at(-1);
     if (latest?.diagram) {
       const btn = document.createElement('button');
@@ -857,7 +836,6 @@ class AppProps {
   }
 
   _paramsEditor(panel) {
-    this._info(panel, 'Named constants available to all formulas (e.g. growth_rate * pool).');
     const params = this.diagram.params;
     const outcomes = [...this.diagram.nodes.values()].filter(n => n.type !== NodeType.SOURCE || n.limited);
     if (outcomes.length && Object.keys(params).length && Object.values(params).every(Number.isFinite)) {
@@ -955,15 +933,14 @@ class AppProps {
     panel.appendChild(box);
     box.className = 'param-preview';
     box.addEventListener('change', e => e.stopPropagation());
-    this._info(box, 'One run from reset per setting using seed ' + base.seed
-      + '. Leaving this panel discards the preview.');
+    this._readout(box, [['Seed', () => base.seed]]);
     box.insertAdjacentHTML('beforeend', `
       <div class="prop-row"><label for="try-outcome">Outcome</label><select id="try-outcome"></select></div>
       <div class="prop-row inline-row"><label for="try-steps">Steps</label>
         <input id="try-steps" type="number" value="50" min="1" max="1000"></div>
       <output aria-live="polite"></output>
       <div class="prop-row inline-row">
-        <button class="btn btn-primary" disabled>Apply controls</button>
+        <button class="btn btn-primary" title="Resets the run and saves the controls, not the assumptions" disabled>Apply controls</button>
         <button class="btn">Discard</button>
       </div>`);
     const outcome = box.querySelector('#try-outcome');
@@ -971,7 +948,6 @@ class AppProps {
     const steps = box.querySelector('#try-steps');
     const result = box.querySelector('output');
     const [apply, discard] = box.querySelectorAll('button');
-    this._info(box, 'Apply resets the run and saves only controls. Assumptions let you test outside conditions without saving them.');
     const values = { ...base.params };
     const roles = new Map();
     for (const [key, start] of Object.entries(values)) {
@@ -1069,9 +1045,6 @@ class AppProps {
   // Where each resource colour enters (faucets) and leaves (sinks) the
   // economy over the current run, per step. Redrawn every step while open.
   _faucetsPanel(panel) {
-    this._info(panel, 'Per step over this run: faucets create resources (sources, converter outputs, '
-      + 'positive modifiers), sinks destroy them (drains, converter inputs, queue losses, negative '
-      + 'modifiers). A positive net means the resource piles up.');
     const rep = faucetSinkReport(this.diagram, this.engine.ledger, this.engine.step);
     if (!rep.length) {
       const p = document.createElement('p');
@@ -1113,12 +1086,11 @@ class AppProps {
   }
 
   _liveVarsReadout(panel) {
-    this._info(panel, 'Every named value in the shared store (parameters, state-connection variables, custom variables and register outputs), updated as the simulation runs.');
     const vars = Object.entries(this.diagram.variables);
     if (!vars.length) {
       const p = document.createElement('p');
       p.className = 'props-empty';
-      p.textContent = 'No variables yet. Run the simulation (or define parameters / variables) to see values here.';
+      p.textContent = 'No variables yet. Run the simulation or add a parameter.';
       panel.appendChild(p);
       return;
     }
@@ -1231,7 +1203,6 @@ class AppProps {
     });
     chance.min = 0; chance.max = 100; chance.step = 'any';
     chance.onchange = () => { chance.value = rule.chance; };
-    this._info(box, 'Use a positive target. Chance falls from the base at zero to half at halfway and stops at the target. Each rule rolls separately.');
     const status = document.createElement('p');
     status.className = 'props-info';
     status.dataset.decision = i;
@@ -1244,12 +1215,11 @@ class AppProps {
     this._checkRow(panel, 'Enabled', ai.enabled, v => { ai.enabled = v; this._commit(); });
     this._playerProfiles(panel, ai);
     const rules = this.diagram.playerRules;
-    this._info(panel, 'Only the selected profile plays. Copy it to try different rules. Set a run seed to repeat random decisions from reset.');
 
     const interactives = [...this.diagram.nodes.values()]
       .filter(n => n.activation === ActivationMode.INTERACTIVE);
     if (!interactives.length) {
-      this._info(panel, 'Tip: set a node\'s Activation to "interactive" to make it scriptable.');
+      this._info(panel, 'No interactive nodes to play yet.');
     }
 
     rules.forEach((rule, i) => {
@@ -1288,7 +1258,7 @@ class AppProps {
       ns.addEventListener('change', () => { rule.nodeId = ns.value; this._commit(); });
       nodeRow.appendChild(nl); nodeRow.appendChild(ns); box.appendChild(nodeRow);
       if (targetGone) {
-        this._info(box, 'This rule points at a node that is gone or is no longer interactive, so it never fires. Pick another node.');
+        this._info(box, 'Never fires: that node is gone or not interactive. Pick another.');
       }
 
       // Firing mode.
@@ -1367,8 +1337,6 @@ class AppProps {
   // The random kinds pick a distribution (uniform / gaussian); all pick an
   // update rhythm ('step' = fresh value every step, 'play' = per Run press).
   _customVarsEditor(panel) {
-    this._info(panel, 'Named values usable in any formula, either random (interval, array, dice) or computed (math). Re-evaluated every step, or once each time Run is pressed.');
-
     const vars = this.diagram.customVars;
     const KINDS = ['interval', 'array', 'dice', 'table', 'math'];
     const KIND_LABELS = { interval: 'Interval', array: 'Array', dice: 'Dice', table: 'Table', math: 'Math ƒ' };
@@ -1577,8 +1545,6 @@ class AppProps {
 
   // Named resource types editor + live per-type totals (diagram panel).
   _resourceTypesEditor(panel) {
-    this._info(panel, 'Give resources readable names. Each type maps a name to a color, which the engine uses to track it. Pick a type from the color fields on sources and converters, or from the color filter on a resource connection.');
-
     const types = this.diagram.resourceTypes;
     types.forEach((t, i) => {
       const row = document.createElement('div');
@@ -1862,7 +1828,6 @@ class AppProps {
 
   _groupProps(panel, group) {
     this._titleTyped(panel, 'Container group', group.label || '(unnamed)', group.color || '#4a9eff', 'groups-notes');
-    this._info(panel, 'Drag inside to move with its contained nodes. Drag the border to resize by editing Width / Height below.');
     this._field(panel, 'Label', 'text', group.label, v => { group.label = v; this.renderer.render(); });
     this._colorField(panel, 'Color', group.color || '#4a9eff', v => { group.color = v; this.renderer.render(); });
     this._field(panel, 'Width', 'number', group.w, v => { group.w = Math.max(40, parseInt(v) || 100); this.renderer.render(); });
@@ -1915,7 +1880,6 @@ class AppProps {
   _chartProps(panel, chart) {
 
     this._titleTyped(panel, 'Canvas widget', chart.label || 'Chart', '#26c6da', 'canvas-charts');
-    this._info(panel, 'A live chart drawn on the canvas. Pick nodes below to plot their values over the run.');
     this._field(panel, 'Title', 'text', chart.label, v => { chart.label = v; this.renderer.render(); });
 
     // Visualization style picker.
@@ -1937,7 +1901,8 @@ class AppProps {
     }
     panel.appendChild(typeChips);
     if ((chart.chartType || 'line') === 'phase') {
-      this._info(panel, 'Phase plots state space instead of time: the first tracked node is the x axis, the second the y axis. The trajectory fades from oldest to newest, with a hollow dot at the start and a solid one at the live end. Orbits mean sustained cycles; spirals mean the system settles.');
+      const axis = k => () => this.diagram.nodes.get(chart.nodeIds?.[k])?.label || 'pick a node';
+      this._readout(panel, [['Across', axis(0)], ['Up', axis(1)]]);
     }
 
     this._field(panel, 'Width', 'number', chart.w, v => { chart.w = Math.max(120, parseInt(v) || 240); this.renderer.render(); });
@@ -1947,11 +1912,11 @@ class AppProps {
 
     // Existing series, each with its plot color and a remove button.
     chart.nodeIds = (chart.nodeIds || []).filter(id => this.diagram.nodes.has(id));
-    if (!chart.nodeIds.length) this._info(panel, 'No nodes tracked yet. Add one below.');
+    if (!chart.nodeIds.length) this._info(panel, 'None yet');
     chart.nodeIds.forEach((id) => {
       const node = this.diagram.nodes.get(id);
       const row = document.createElement('div');
-      row.className = 'prop-row';
+      row.className = 'prop-row inline-row';
       const sw = document.createElement('span');
       sw.style.cssText = `flex:0 0 12px;width:12px;height:12px;border-radius:2px;background:${chartSeriesColor(this.diagram, id)};`;
       const name = document.createElement('span');

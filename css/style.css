@@ -345,7 +345,7 @@ body.embed #sim-status { left: 12px; }
 
 #props-content { flex: 1; overflow-y: auto; padding: 16px; overflow-wrap: break-word; }
 
-.props-empty { color: var(--text-faint); font-size: 12px; line-height: 1.5; margin-top: 8px; }
+.props-empty { color: var(--text-faint); font-size: 12px; line-height: 1.5; margin: 8px 0 12px; }
 
 /* ── Far-right diagram rail ── */
 #diagram-rail {
@@ -955,7 +955,6 @@ input[type="range"] {
   background: transparent; border-color: var(--accent); color: var(--accent); font-weight: 600;
 }
 #mc-sweep-run:hover, #mc-sens-run:hover { background: var(--accent-tint); }
-.mc-section-desc { font-size: 11px; color: var(--text-dim); margin: 6px 0 0; line-height: 1.45; }
 .mc-section-row {
   display: flex; gap: 10px 12px; align-items: center; flex-wrap: wrap; margin-top: 8px;
 }
