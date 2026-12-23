@@ -447,6 +447,9 @@ class SimEngine {
     // Trader id -> why its first stuck trade of this step fell through (_tradeSnag).
     this.tradeSnags = new Map();
     this.playerDecisions = new Map();
+    // Set to a Map to have each step say what every resource wire asked for, what moved
+    // and what held the rest back (_say, flowReadout). Null costs nothing, as in batches.
+    this.why = null;
     // This engine's own position in the random stream (see _withRng). Undefined
     // until reset() or restoreState() sets it: an engine that was never reset
     // draws straight from SimRandom, as callers who seed it by hand expect.
@@ -553,6 +556,7 @@ class SimEngine {
   reset() {
     this.stepStart = null;
     this.playerDecisions.clear();
+    this.why?.clear();
     this.stop();
     // Start this engine's stream from the diagram's run seed (or Math.random
     // when unset), so a seeded run is reproducible from its very first draw.
@@ -664,6 +668,7 @@ class SimEngine {
   restoreState(state) {
     this.stepStart = null;
     this.playerDecisions.clear();
+    this.why?.clear();
     this.stop();
     const s = structuredClone(state); // the stored checkpoint stays pristine
     this.diagram.loadJSON(s.json);
@@ -721,6 +726,7 @@ class SimEngine {
     for (const n of this.diagram.nodes.values()) this._tickSnap.set(n.id, this._stateValueOf(n));
     this.shutWires.clear();
     this.tradeSnags.clear();
+    this.why?.clear();
     const { fired, transfers } = this._tick();
     this.stepStart = this._tickSnap; // where everything stood, for showing what this step changed
     this._tickSnap = null; // fireInteractive between steps reads live state
@@ -773,6 +779,7 @@ class SimEngine {
     this.stepStart = new Map([...this.diagram.nodes.values()].map(n => [n.id, this._stateValueOf(n)]));
     this.shutWires.clear();
     this.tradeSnags.clear();
+    this.why?.clear();
     const ctx = this._makeCtx();
     const fired = [];
     this._runFireQueue([{ node, forced: true }], ctx, fired);
@@ -887,6 +894,8 @@ class SimEngine {
     this._advanceDelays(ctx);
     this._advanceQueues(ctx);
 
+    if (this.why) this._settleWhy(ctx);
+
     // Commit all flows atomically.
     this._applyCtx(ctx);
 
@@ -985,9 +994,58 @@ class SimEngine {
       if (conn.type !== ConnectionType.STATE || !conn.activator) continue;
       const src = this.diagram.nodes.get(conn.sourceId);
       const val = live ? this._stateValueOf(src) : this._condValueOf(src);
-      if (!this._evalCond(val, conn.actOperator, conn.actValue, conn.actValue2)) return false;
+      if (!this._evalCond(val, conn.actOperator, conn.actValue, conn.actValue2)) {
+        if (this.why) this._sayAll(node, 'off', { node: node.id, name: src?.label || src?.type, value: val, op: conn.actOperator, than: conn.actValue, than2: conn.actValue2 });
+        return false;
+      }
     }
     return true;
+  }
+
+  // ── Why a wire moved what it moved ──────────────────────────────────────────
+  // Written at the spot that decides, and only while `why` is a Map. Nothing here may
+  // draw a random number or evaluate a rate: a second roll is not evidence, and the
+  // run has to stay the same whether or not someone is looking.
+
+  // A new attempt by this wire. `need` is what it asks for, once its rate is known.
+  _say(connId, why, more) { this.why.set(connId, { why, ...more }); }
+
+  // The attempt got less than it asked for. A later, tighter limit replaces this one.
+  _limit(connId, why, more) { this.why.set(connId, { need: this.why.get(connId)?.need, why, ...more }); }
+
+  // The same for every wire this node drives: the ones it pushes and the ones it pulls.
+  _sayAll(node, why, more) {
+    const d = this.diagram;
+    for (const c of d.outgoing(node.id)) if (c.type === ConnectionType.RESOURCE && !this._targetDriven(c)) this._say(c.id, why, more);
+    for (const c of d.incoming(node.id)) if (c.type === ConnectionType.RESOURCE && this._targetDriven(c)) this._say(c.id, why, more);
+  }
+
+  // Close the step: what each wire moved, and why the node behind an untried one did
+  // not act. Only wires a pool or source sends along are followed all the way. For the
+  // rest it keeps what is certain and says the remainder is not traced.
+  _settleWhy(ctx) {
+    const d = this.diagram, sent = new Map();
+    for (const t of ctx.transfers) sent.set(t.connId, (sent.get(t.connId) || 0) + t.amount);
+    for (const c of d.connections.values()) {
+      const src = d.nodes.get(c.sourceId), tgt = d.nodes.get(c.targetId);
+      if (c.type !== ConnectionType.RESOURCE || !src || !tgt) continue;
+      const moved = sent.get(c.id) || 0, kind = tgt.type === NodeType.TRADER ? tgt.type : src.type;
+      const plain = kind === NodeType.POOL || kind === NodeType.SOURCE, acts = plain || kind === NodeType.GATE || kind === NodeType.CONVERTER;
+      const w = (acts && (this.why.get(c.id) || this._idleWhy(this._targetDriven(c) ? tgt : src))) || { why: 'untraced', kind };
+      if (moved && !(plain && moved < w.need)) w.why = 'sent';
+      this.why.set(c.id, { ...w, sent: moved });
+    }
+  }
+
+  // Why a node was not even tried this step.
+  _idleWhy(node) {
+    if (node.activation === ActivationMode.STARTING) return { why: 'starting' };
+    if (node.activation === ActivationMode.INTERACTIVE) return { why: 'click' };
+    if (node.activation === ActivationMode.PASSIVE) return { why: 'trigger' };
+    if (this.diagram.timeMode !== 'async') return null;
+    const every = Math.max(1, Math.round(node.fireEvery || 1)), phase = Math.max(0, Math.round(node.firePhase || 0)), t = this.step - 1 - phase;
+    if (t < 0) return { why: 'phase', node: node.id, step: phase + 1 };
+    return t % every ? { why: 'beat', node: node.id, at: t % every + 1, every } : null;
   }
 
   // Keep each milestone's tally: the step it was first true, how many steps it
@@ -1284,6 +1342,7 @@ class SimEngine {
     if (!outs.length) return any;
 
     if (node.type === NodeType.GATE) {
+      if (this.why && !(node.resources > 0)) for (const c of outs) this._say(c.id, 'stock', { has: 0 });
       return (node.resources > 0 && this._fireGate(node, outs, ctx)) || any;
     }
     if (node.type === NodeType.CONVERTER) {
@@ -1326,7 +1385,8 @@ class SimEngine {
     for (const conn of ins) {
       const src = d.nodes.get(conn.sourceId);
       if (!interactive && !this._connFires(conn, src)) continue;
-      const want = Math.max(0, roundUnits(this._connRate(conn)));
+      const rate = this._connRate(conn), want = Math.max(0, roundUnits(rate));
+      if (this.why) this._say(conn.id, want > 0 ? 'sent' : 'rate', { need: want, rate });
       if (want > 0) reqs.push({ conn, src, want });
     }
     if (!reqs.length) return false;
@@ -1345,10 +1405,20 @@ class SimEngine {
         } else {
           avail = r.conn.colorFilter ? (r.src.colorMap[r.conn.colorFilter] || 0) : r.src.resources;
         }
-        if (avail < r.want) return false;
+        if (avail < r.want) {
+          if (this.why) for (const o of reqs) {
+            if (o === r) this._limit(o.conn.id, 'stock', { has: avail, color: r.conn.colorFilter });
+            else this._limit(o.conn.id, 'all', { node: r.src.id, short: avail, of: r.want });
+          }
+          return false;
+        }
       }
       // The pulling node must have room for the whole batch (capacity-aware).
-      if (this._acceptable(node.id, totalWant, ctx) < totalWant) return false;
+      const room = this._acceptable(node.id, totalWant, ctx);
+      if (room < totalWant) {
+        if (this.why) for (const o of reqs) this._limit(o.conn.id, 'room', { has: room, of: totalWant });
+        return false;
+      }
     }
 
     const shared = src => d.outgoing(src.id).filter(c => c.type === ConnectionType.RESOURCE && this._targetDriven(c)).length > 1;
@@ -1358,10 +1428,14 @@ class SimEngine {
     let moved = false;
     for (const { conn, src, want } of reqs) {
       const amt = this._acceptable(node.id, want, ctx); // capped by this node's room
+      if (this.why && amt < want) this._limit(conn.id, 'room', { has: amt });
       if (amt <= 0) continue;
       if (src.type === NodeType.SOURCE && !src.limited) {
         const color = src.resourceColor || DEFAULT_COLOR;
-        if (conn.colorFilter && color !== conn.colorFilter) continue;
+        if (conn.colorFilter && color !== conn.colorFilter) {
+          if (this.why) this._limit(conn.id, 'stock', { has: 0, color: conn.colorFilter });
+          continue;
+        }
         this._reserve(node.id, amt, ctx);
         moved = true;
         if (deferAll) { ctx.pullClaims.push({ node, conn, src, want: amt, all: true, inf: color }); continue; }
@@ -1373,6 +1447,7 @@ class SimEngine {
         if (!deferAll && !shared(src)) {
           let total = 0;
           for (const { amount, color } of src.takeResources(amt, conn.colorFilter || null)) { this._give(node.id, color, amount, conn.id, ctx); total += amount; }
+          if (this.why && total < amt) this._limit(conn.id, 'stock', { has: total, color: conn.colorFilter });
           if (total > 0) {
             if (src.type === NodeType.SOURCE) src.produced += total; // limited source
             this._reserve(node.id, total, ctx);
@@ -1385,7 +1460,10 @@ class SimEngine {
         // to fire drain it). A cascade then sees its stock before the split.
         src.reconcile();
         const has = conn.colorFilter ? (src.colorMap[conn.colorFilter] || 0) : src.resources;
-        if (has <= 0) continue;
+        if (has <= 0) {
+          if (this.why) this._limit(conn.id, 'stock', { has: 0, color: conn.colorFilter });
+          continue;
+        }
         this._reserve(node.id, amt, ctx);
         ctx.pullClaims.push({ node, conn, src, want: amt, all: node.pullPolicy === 'all' });
         moved = true;
@@ -1408,7 +1486,7 @@ class SimEngine {
       if (!bySrc.has(c.src.id)) bySrc.set(c.src.id, []);
       bySrc.get(c.src.id).push(c);
     }
-    const out = new Set();
+    const out = new Set(), blame = new Map();   // blame: node -> the claim that made it back out
     let grant;
     for (let pass = 0; pass <= claims.length; pass++) {
       grant = new Map();
@@ -1425,7 +1503,7 @@ class SimEngine {
       }
       const short = claims.filter(c => c.all && !out.has(c.node.id) && grant.get(c) < c.want);
       if (!short.length) break;
-      for (const c of short) out.add(c.node.id);
+      for (const c of short) { out.add(c.node.id); if (!blame.has(c.node.id)) blame.set(c.node.id, { c, has: grant.get(c) }); }
     }
     for (const c of claims) {
       const amt = c.inf ? (out.has(c.node.id) ? 0 : c.want) : (grant.get(c) || 0);
@@ -1441,6 +1519,12 @@ class SimEngine {
       }
       // Release the room claimed at fire time that was not filled.
       if (total < c.want) this._reserve(c.node.id, total - c.want, ctx);
+      if (this.why && total < c.want) {
+        const b = blame.get(c.node.id), alone = !c.inf && bySrc.get(c.src.id).length === 1;
+        if (b && b.c !== c) this._limit(c.conn.id, 'all', { node: b.c.src.id, short: b.has, of: b.c.want });
+        else if (total < amt || alone) this._limit(c.conn.id, 'stock', { has: b ? b.has : total, color: c.conn.colorFilter });
+        else this._limit(c.conn.id, 'split', { has: b ? b.has : total });
+      }
     }
   }
 
@@ -1449,14 +1533,21 @@ class SimEngine {
   // runs cross-node fair allocation across all competing pushers after all
   // nodes have declared their wants.
   _pushSource(node, conn, ctx) {
-    const rate = Math.max(0, roundUnits(this._connRate(conn)));
+    const raw = this._connRate(conn), rate = Math.max(0, roundUnits(raw));
+    if (this.why) this._say(conn.id, rate > 0 ? 'sent' : 'rate', { need: rate, rate: raw });
     if (rate <= 0) return false;
     const color = node.resourceColor || DEFAULT_COLOR;
-    if (conn.colorFilter && color !== conn.colorFilter) return false;
+    if (conn.colorFilter && color !== conn.colorFilter) {
+      if (this.why) this._limit(conn.id, 'stock', { has: 0, color: conn.colorFilter });
+      return false;
+    }
     // Only enqueue if the target can accept at least 1 unit from non-pool
     // sources already seen (converters, gates, pull nodes). If the target is
     // already fully reserved by those, skip — the source didn't fire.
-    if (this._acceptable(conn.targetId, 1, ctx) <= 0) return false;
+    if (this._acceptable(conn.targetId, 1, ctx) <= 0) {
+      if (this.why) this._limit(conn.id, 'room', { has: 0 });
+      return false;
+    }
     ctx.pushProposals.push({
       srcNode: node, srcId: node.id,
       tgtId: conn.targetId, connId: conn.id,
@@ -1477,7 +1568,10 @@ class SimEngine {
   // capacity-limited target each receive a fair share — not first-come-first-served.
   _firePool(node, outs, ctx, interactive, trackProduced = false) {
     node.reconcile();
-    if (node.resources <= 0) return false;
+    if (node.resources <= 0) {
+      if (this.why) for (const c of outs) if (!this._targetDriven(c)) this._say(c.id, 'stock', { has: 0 });
+      return false;
+    }
 
     // localReserved tracks this pool's own promises to the same target on
     // multiple connections (rare). It is separate from ctx.reserved (which only
@@ -1487,12 +1581,17 @@ class SimEngine {
     for (const conn of outs) {
       if (this._targetDriven(conn)) continue;
       if (!interactive && !this._connFires(conn, node)) continue;
-      let want = Math.max(0, roundUnits(this._connRate(conn)));
+      const rate = this._connRate(conn);
+      let want = Math.max(0, roundUnits(rate));
+      if (this.why) this._say(conn.id, want > 0 ? 'sent' : 'rate', { need: want, rate });
       if (want <= 0) continue;
       const tgt = this.diagram.nodes.get(conn.targetId);
       if (!tgt) continue;
       if (tgt.type === NodeType.SOURCE || tgt.type === NodeType.REGISTER
-        || tgt.type === NodeType.TRADER) continue;
+        || tgt.type === NodeType.TRADER) {
+        if (this.why) this._limit(conn.id, 'room', { has: 0 });
+        continue;
+      }
       // Work-conserving cap: use ctx.reserved (converters, gates, pull nodes)
       // plus localReserved (this pool's other connections to the same target).
       // We deliberately exclude other pools' proposals so _applyPushProposals
@@ -1500,6 +1599,7 @@ class SimEngine {
       if (tgt.capacity !== Infinity && tgt.type !== NodeType.DRAIN) {
         const lRes = localReserved.get(conn.targetId) || 0;
         const room = Math.max(0, tgt.capacity - tgt.resources - (ctx.reserved.get(conn.targetId) || 0) - lRes);
+        if (this.why && room < want) this._limit(conn.id, 'room', { has: room });
         want = Math.min(want, room);
       }
       if (want <= 0) continue;
@@ -1511,6 +1611,7 @@ class SimEngine {
     const alloc = this._fairAllocate(node.resources, reqs.map(r => r.want), node.id + '|' + reqs.map(r => r.conn.id).join(','));
     let any = false;
     reqs.forEach((r, i) => {
+      if (this.why && alloc[i] < r.want) this._limit(r.conn.id, reqs.length > 1 ? 'split' : 'stock', { has: alloc[i] });
       if (alloc[i] <= 0) return;
       ctx.pushProposals.push({
         srcNode: node, srcId: node.id,
@@ -1572,10 +1673,9 @@ class SimEngine {
 
       srcEntries.forEach((entry, gi) => {
         let budget = groupAllocs[gi];
-        if (budget <= 0) return;
-
         for (const p of entry.proposals) {
-          if (budget <= 0) break;
+          if (this.why && budget < p.want) this._limit(p.connId, srcEntries.length > 1 ? 'crowd' : 'room', { has: budget });
+          if (budget <= 0) continue;
           const give = Math.min(p.want, budget);
           if (give <= 0) continue;
 
@@ -1591,6 +1691,8 @@ class SimEngine {
               this._give(tgtId, color, amount, p.connId, ctx);
               moved += amount;
             }
+            // Pulls took theirs from this stock first, or it lacks the wanted color.
+            if (this.why && moved < give) this._limit(p.connId, 'stock', { has: moved, color: p.colorFilter, pulled: !p.colorFilter });
             if (moved > 0) {
               if (p.trackProduced) p.srcNode.produced += moved;
               this._reserve(tgtId, moved, ctx);
@@ -2530,18 +2632,33 @@ class SimEngine {
 
   _connFires(conn, sourceNode) {
     const interval = Math.round(conn.interval);
-    if (interval > 1 && (this.step - 1) % interval !== 0) return false;
-    if (conn.chance < 100 && SimRandom.random() * 100 >= conn.chance) return false;
+    if (interval > 1 && (this.step - 1) % interval !== 0) {
+      if (this.why) this._say(conn.id, 'due', { at: (this.step - 1) % interval + 1, every: interval });
+      return false;
+    }
+    if (conn.chance < 100 && SimRandom.random() * 100 >= conn.chance) {
+      if (this.why) this._say(conn.id, 'chance', { chance: conn.chance });
+      return false;
+    }
     if (conn.condEnabled && conn.condRefMode === 'formula') {
-      if (evalFormula(conn.condFormula, this.diagram.variables) === 0) { this.shutWires.add(conn.id); return false; }
+      if (evalFormula(conn.condFormula, this.diagram.variables) === 0) {
+        this.shutWires.add(conn.id);
+        if (this.why) this._say(conn.id, 'cond', { formula: conn.condFormula });
+        return false;
+      }
     } else if (conn.condEnabled) {
       // Source-value conditions read the tick-start snapshot (variables
       // already lag one step by design). Cascade-fired nodes never get here:
       // their fires are forced, which bypasses _connFires entirely.
-      const val = (conn.condRefMode === 'variable' && conn.condVariable)
+      const named = conn.condRefMode === 'variable' && conn.condVariable;
+      const val = named
         ? (this.diagram.variables[conn.condVariable] ?? 0)
         : this._condValueOf(sourceNode);
-      if (!this._evalCond(val, conn.condOperator, conn.condValue, conn.condValue2)) { this.shutWires.add(conn.id); return false; }
+      if (!this._evalCond(val, conn.condOperator, conn.condValue, conn.condValue2)) {
+        this.shutWires.add(conn.id);
+        if (this.why) this._say(conn.id, 'cond', { name: named || sourceNode?.label || sourceNode?.type, value: val, op: conn.condOperator, than: conn.condValue, than2: conn.condValue2 });
+        return false;
+      }
     }
     return true;
   }
@@ -2970,6 +3087,36 @@ class SimEngine {
   }
 }
 
+// What a wire did in a step, as short readouts, from SimEngine.why. The first one is the
+// headline, the rest say what it ran into. Empty when nothing was recorded.
+function flowReadout(w, diagram) {
+  if (!w) return [];
+  const label = id => { const n = diagram.nodes.get(id); return n ? n.label || n.type : 'Node'; };
+  const part = (has, of) => (of === undefined ? fmtStat(has) : `${fmtStat(has)}/${fmtStat(of)}`);
+  const test = () => (w.formula !== undefined ? w.formula
+    : `${w.name} ${fmtStat(w.value)}, needs ${w.op === 'between' ? `between ${fmtStat(Math.min(w.than, w.than2))} and ${fmtStat(Math.max(w.than, w.than2))}` : `${w.op} ${fmtStat(w.than)}`}`);
+  const limit = {
+    due: () => [`Not due ${w.at}/${w.every}`],
+    chance: () => [`Chance missed ${fmtStat(w.chance)}%`],
+    cond: () => ['Condition off', test()],
+    off: () => [`${label(w.node)} is off`, test()],
+    rate: () => [`Rate ${fmtStat(w.rate)}${w.rate > 0 ? ', rounded to 0' : ''}`],
+    stock: () => [`${(w.color && diagram.resourceTypeName(w.color)) || 'Stock'} ${part(w.has, w.need)}`, ...(w.pulled ? ['taken by pulls'] : [])],
+    room: () => [`Room ${part(w.has, w.of ?? w.need)}`],
+    split: () => [`Shared stock ${part(w.has, w.need)}`],
+    crowd: () => [`Shared room ${part(w.has, w.need)}`],
+    all: () => ['All or nothing', `${label(w.node)} ${part(w.short, w.of)}`],
+    starting: () => ['Fires at the start only'],
+    click: () => ['Waits for a click'],
+    trigger: () => ['Waits for a trigger'],
+    beat: () => [`${label(w.node)} not due ${w.at}/${w.every}`],
+    phase: () => [`${label(w.node)} starts at step ${w.step}`],
+    untraced: () => [`Not traced for a ${w.kind}`],
+    sent: () => [],
+  }[w.why]();
+  return w.sent > 0 ? [`Sent ${part(w.sent, w.need)}`, ...limit] : limit;
+}
+
 // One trial of a batch, run again on its own: trial `i` of the batch `res` that ran the
 // model `base`. Any step is reached by playing up to it, never by reading between recorded
 // ones, so an event that lasts a single step is always there.
@@ -2982,6 +3129,8 @@ class TrialReplay {
     this.diagram.loadJSON(structuredClone(base));
     this.diagram.seed = `${res.seed}#${i}`;   // as _mcTrial does
     this.engine = new SimEngine(this.diagram);
+    // On from the start, so the check also covers a run that is being recorded.
+    this.engine.why = new Map();
     this._saved = [];
     this._restart();
   }

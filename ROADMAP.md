@@ -513,7 +513,9 @@ problems across the 11 templates, and the smallest fit zoom was 0.34.
       when the model's rules have changed since. A batch without a seed records one.
 - [x] **Open one run** of a batch on a canvas of its own, at any exact step, checked against
       the values the batch kept.
-- [ ] Explain why something did not happen in a run: no attempt, a failed chance, no room.
+- [x] **Why a wire moved nothing**, or less than it asked for, recorded as the step is played:
+      not due, a missed chance, a condition, stock, room or a share taken by others.
+- [ ] The same for converters, delays, queues, traders and what the player decided.
 
 ## ✅ Find a setting
 
