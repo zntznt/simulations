@@ -951,6 +951,14 @@ input[type="range"] {
   width: 68px; height: 32px; background-color: var(--canvas); border: 1px solid var(--border);
   border-radius: 6px; color: var(--text-bright); padding: 4px 6px; font-family: var(--mono); font-size: 12px;
 }
+.run-bar select {
+  height: 32px; max-width: min(300px, 60vw); background-color: var(--canvas); border: 1px solid var(--border);
+  border-radius: 6px; color: var(--text-bright); padding: 4px 6px; font-family: var(--font); font-size: 12px;
+}
+#run-why { padding-bottom: 0; }
+#run-why-text { font-family: var(--mono); min-width: 0; overflow-wrap: anywhere; }
+#run-why-text b { color: var(--text-bright); }
+#run-why-text span { margin-left: 12px; }
 .run-bar input[type=range] { flex: 1 1 160px; min-width: 0; }
 #run-of, #run-picked, #run-last { font-family: var(--mono); }
 #run-of, #run-last { margin-left: -4px; }
@@ -963,6 +971,8 @@ input[type="range"] {
 #run-canvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
 #run-canvas:active { cursor: grabbing; }
 #run-canvas * { pointer-events: none; }
+#run-canvas .conn-hitbox { pointer-events: stroke; }
+#run-canvas .conn-handles { display: none; }
 #run-stage .zoom-cluster { display: flex; }
 
 /* Shared settings band — Runs / Steps / Seed feed every analysis below. */

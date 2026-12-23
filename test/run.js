@@ -34,7 +34,7 @@ function loadEngine() {
     'let demos; const App = { _mixin(c) { demos = c.prototype; } };\n' +
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
-    ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,' +
+    ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,' +
     ' MARK_COLUMNS, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
@@ -44,7 +44,7 @@ const API = loadEngine();
 const { goalSummary, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange } = API;
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
-  MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,
+  MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,
   dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF,
 } = API;
 
@@ -6798,6 +6798,114 @@ test('TrialReplay stops where the run did, and says when it differs from the bat
   d.loadJSON(dslParse('source Roll\npool Score = 12 goal >= 10\nRoll -> Score : 1d6'));
   const z = watchedBatch(d, 2, 5), zero = new TrialReplay(z.base, z.res, 1);
   eq([finish(zero), zero.last, zero.seek(3).length, zero.engine.step].join(), ',0,0,0');
+});
+
+// The readout of a model's wires after some steps, recorded as they were played.
+function whyAfter(src, steps = 1, setup = () => {}) {
+  const d = new Diagram();
+  d.loadJSON(dslParse(src)); setup(d);
+  const e = new SimEngine(d);
+  e.why = new Map(); e.reset();
+  for (let i = 0; i < steps; i++) e.doStep();
+  return [...d.connections.values()].filter(c => c.type === ConnectionType.RESOURCE).map(c => flowReadout(e.why.get(c.id), d).join('; '));
+}
+
+test('why a wire did not move: each limit is named where the engine meets it', () => {
+  const one = (src, want, steps, setup) => eq(whyAfter(src, steps, setup)[0], want, src.split('\n').slice(1).join(' / '));
+  const wire = d => [...d.connections.values()][0], node = (d, l) => [...d.nodes.values()].find(n => n.label === l);
+  one('source A\npool B\nA -> B : 3', 'Sent 3/3');
+  one('pool A = 9\npool B\nA -> B : 3', 'Sent 3/3');
+  one('pool A\npool B\nA -> B : 3', 'Stock 0');
+  one('pool A = 1\npool B\nA -> B : 3', 'Sent 1/3; Stock 1/3');
+  one('pool A = 9\npool B = 4 cap=4\nA -> B : 3', 'Room 0/3');
+  one('source A\npool B = 4 cap=4\nA -> B : 3', 'Room 0/3');
+  one('source A\npool B = 3 cap=4\nA -> B : 3', 'Sent 1/3; Room 1/3');
+  one('pool A = 9\npool B = 3 cap=4\nA -> B : 3', 'Sent 1/3; Room 1/3');
+  one('pool A = 9\npool B\nA -> B : 3', 'Not due 2/5', 2, d => { wire(d).interval = 5; });
+  one('pool A = 9\npool B\nA -> B : 3', 'Chance missed 0%', 1, d => { wire(d).chance = 0; });
+  one('pool A = 9\npool B\nA -> B : 3', 'Condition off; A 9, needs > 20', 1, d => { Object.assign(wire(d), { condEnabled: true, condOperator: '>', condValue: 20 }); });
+  one('pool A = 9\npool B\nA -> B : 3', 'Condition off; A 9, needs between 1 and 3', 1, d => { Object.assign(wire(d), { condEnabled: true, condOperator: 'between', condValue: 1, condValue2: 3 }); });
+  one('param tide = 2\npool A = 9\npool B\nA -> B : 3', 'Condition off; tide 2, needs >= 5', 1, d => { Object.assign(wire(d), { condEnabled: true, condRefMode: 'variable', condVariable: 'tide', condOperator: '>=', condValue: 5 }); });
+  one('param tide = 2\npool A = 9\npool B\nA -> B : 3', 'Condition off; tide > 5', 1, d => { Object.assign(wire(d), { condEnabled: true, condRefMode: 'formula', condFormula: 'tide > 5' }); });
+  one('pool A = 9\npool B\nA -> B : 0', 'Rate 0');
+  one('source A\npool B\nA -> B : 0', 'Rate 0');
+  one('pool A = 9\npool B\nA -> B : 3', 'Waits for a click', 1, d => { node(d, 'A').activation = ActivationMode.INTERACTIVE; });
+  one('pool A = 9\npool B\nA -> B : 3', 'Waits for a trigger', 1, d => { node(d, 'A').activation = ActivationMode.PASSIVE; });
+  one('pool A = 9\npool B\nA -> B : 1', 'Fires at the start only', 2, d => { node(d, 'A').activation = ActivationMode.STARTING; });
+  one('pool A = 9\npool B\nA -> B : 1', 'A not due 2/3', 2, d => { d.timeMode = 'async'; node(d, 'A').fireEvery = 3; });
+  one('pool A = 9\npool B\nA -> B : 1', 'A starts at step 4', 2, d => { d.timeMode = 'async'; node(d, 'A').firePhase = 3; });
+  const gate = d => { const c = d.addConnection(new MConnection(node(d, 'Key').id, node(d, 'A').id)); c.type = ConnectionType.STATE; c.activator = true; c.actOperator = '>='; c.actValue = 2; };
+  one('pool A = 9\npool B\npool Key = 1\nA -> B : 1', 'A is off; Key 1, needs >= 2', 1, gate);
+  // Colors: the filter wants something the source does not have.
+  one('type Wood = #8d6e63\npool A = 9\npool B\nA -> B : 3', 'Wood 0/3', 1, d => { wire(d).colorFilter = '#8d6e63'; });
+  one('type Wood = #8d6e63\nsource A\npool B\nA -> B : 3', 'Wood 0/3', 1, d => { wire(d).colorFilter = '#8d6e63'; });
+  one('pool A = 9\npool B\nA -> B : 3', 'Filtered color 0/3', 1, d => { wire(d).colorFilter = '#123456'; });
+  one('source A\npool B\nA -> B : 3', 'Filtered color 0/3', 1, d => { wire(d).colorFilter = '#123456'; });
+  // Tried and stuck is not the same as never tried.
+  const triggered = type => d => { const t = d.addNode(new MNode(NodeType.SOURCE, 0, 0)), o = d.addNode(new MNode(NodeType.POOL, 0, 0)), n = [...d.nodes.values()].find(n => n.type === type); d.addConnection(new MConnection(t.id, o.id));
+    n.activation = ActivationMode.PASSIVE; const c = d.addConnection(new MConnection(t.id, n.id)); c.type = ConnectionType.STATE; c.trigger = true; };
+  eq(whyAfter('converter C\npool B\nC -> B : 1', 1, triggered(NodeType.CONVERTER))[0], 'Not traced for a converter');
+  eq(whyAfter('gate G = 5\npool B = 4 cap=4\nG -> B', 1, triggered(NodeType.GATE))[0], 'Not traced for a gate');
+  // Not plain wires yet: it says what is known, and does not guess.
+  eq(whyAfter('pool A = 9\ngate G\npool B\nA -> G : 2\nG -> B').join(' | '), 'Sent 2/2 | Stock 0');
+  eq(whyAfter('pool A\ndelay W = 3\npool B\nA -> W : 2\nW -> B').join(' | '), 'Stock 0 | Not traced for a delay');
+  eq(flowReadout(undefined, new Diagram()).join(), '', 'nothing recorded, nothing said');
+});
+
+test('why a wire got less: shared stock, shared room, pulls and all-or-nothing', () => {
+  eq(whyAfter('pool A = 4\npool B\npool C\nA -> B : 3\nA -> C : 3').join(' | '), 'Sent 2/3; Shared stock 2/3 | Sent 2/3; Shared stock 2/3');
+  eq(whyAfter('pool A = 9\npool B = 9\npool C cap=3\nA -> C : 3\nB -> C : 3').join(' | '), 'Sent 2/3; Shared room 2/3 | Sent 1/3; Shared room 1/3');
+  const pull = (...labels) => d => { for (const n of d.nodes.values()) if (labels.includes(n.label)) { n.flowMode = 'pull'; n.pullPolicy = 'any'; } };
+  const all = (...labels) => d => { pull(...labels)(d); for (const n of d.nodes.values()) if (labels.includes(n.label)) n.pullPolicy = 'all'; };
+  eq(whyAfter('pool A = 2\npool B\nA -> B : 3', 1, pull('B'))[0], 'Sent 2/3; Stock 2/3');
+  eq(whyAfter('pool A\npool B\nA -> B : 3', 1, pull('B'))[0], 'Stock 0/3');
+  eq(whyAfter('pool A = 9\npool B = 4 cap=4\nA -> B : 3', 1, pull('B'))[0], 'Room 0/3');
+  eq(whyAfter('pool A = 4\npool B\npool C\nA -> B : 3\nA -> C : 3', 1, pull('B', 'C')).join(' | '), 'Sent 2/3; Shared stock 2/3 | Sent 2/3; Shared stock 2/3');
+  eq(whyAfter('pool A = 9\npool C = 1\npool B\nA -> B : 3\nC -> B : 3', 1, all('B')).join(' | '), 'All or nothing; C 1/3 | Stock 1/3');
+  // Shared means somebody else was given some.
+  const mixed = d => { all('Y')(d); pull('X')(d); [...d.nodes.values()].find(n => n.label === 'X').pullPolicy = 'any'; };
+  eq(whyAfter('pool A = 5\npool X\npool Y\nA -> X : 6\nA -> Y : 4', 1, mixed).join(' | '), 'Sent 5/6; Stock 5/6 | All or nothing; A 2/4');
+  eq(whyAfter('pool A = 3\npool X\npool Y\nA -> X : 3\nA -> Y : 3', 1, all('X', 'Y')).join(' | '), 'All or nothing; A 2/3 | All or nothing; A 1/3');
+  eq(whyAfter('pool A = 3\npool B\npool M = 5\ntrader T\nA -> B : 3\nA -> T : 3\nT -> M : 1')[0], 'Stock 0/3; taken earlier this step', 'a trade is not a pull');
+  eq(whyAfter('pool A = 9\npool C = 9\npool B cap=5\nA -> B : 3\nC -> B : 3', 1, all('B')).join(' | '), 'Room 5/6 | Room 5/6');
+  // Two all-or-nothing pulls on one stock that serves only one of them: the other backs out whole.
+  const two = whyAfter('pool A = 3\npool X = 9\npool B\npool C\nA -> B : 3\nX -> B : 1\nA -> C : 3', 1, all('B', 'C'));
+  assert(two.some(t => /^All or nothing/.test(t)) && !two.some(t => /unknown|undefined|NaN/.test(t)), two.join(' | '));
+  // A pull goes first and leaves the push short.
+  eq(whyAfter('pool A = 3\npool B\npool C\nA -> B : 3\nA -> C : 3', 1, pull('B')).join(' | '), 'Sent 3/3 | Stock 0/3; taken earlier this step');
+});
+
+test('recording why changes no run, and accounts for every plain wire at every step', () => {
+  const names = Object.getOwnPropertyNames(API.demos).filter(n => n.startsWith('_demo')), seen = new Set();
+  for (const name of [...names, null]) for (const seed of ['one', 'two', 'three']) {
+    const make = () => { const d = name ? buildDemo(name) : new Diagram(); if (!name) d.loadJSON(kitchenSink().toJSON()); d.seed = seed; const e = new SimEngine(d); return e; };
+    const plain = make(), traced = make(); traced.why = new Map();
+    plain.reset(); traced.reset();
+    let moved = []; traced.onStep = (_, f, t) => { moved = t; };
+    for (let step = 1; step <= 60; step++) {
+      plain.doStep(); traced.doStep();
+      const vals = e => JSON.stringify([...e.diagram.nodes.values()].map(n => [n.resources, n.chartValue, n.colorMap])) + e._rng;
+      assert(vals(plain) === vals(traced), `${name}, step ${step}: same with and without`);
+      // The canvas asks these on every draw. Asking must not rewrite the record.
+      const kept = new Map(traced.why), record = JSON.stringify([...kept]);
+      for (const n of traced.diagram.nodes.values()) { traced._nodeEnabled(n, true); traced._nodeEnabled(n); }
+      assert(JSON.stringify([...traced.why]) === record, `${name}, step ${step}: looking changes nothing`);
+      for (const c of traced.diagram.connections.values()) {
+        if (c.type !== ConnectionType.RESOURCE) continue;
+        const w = kept.get(c.id), sent = moved.filter(t => t.connId === c.id).reduce((t, m) => t + m.amount, 0), at = `${name}, step ${step}, ${c.id}: ${JSON.stringify(w)}`;
+        assert(w && w.sent === sent, `what moved: ${at}`);
+        const s = traced.diagram.nodes.get(c.sourceId), t = traced.diagram.nodes.get(c.targetId);
+        const text = flowReadout(w, traced.diagram).join('; ');
+        assert(text && !/undefined|NaN|null|unknown/.test(text), `words: ${text} ${at}`);
+        if (!['pool', 'source'].includes(s.type) || t.type === 'trader') continue;
+        assert(w.why !== 'untraced', `a plain wire is always explained: ${at}`);
+        assert((w.why === 'sent') === (sent > 0 && sent >= w.need), `sent only when all of it went: ${at}`);
+        if (w.why !== 'sent' && sent) assert(sent < w.need && w.has !== undefined, `a part has a limit: ${at}`);
+        seen.add(w.why);
+      }
+    }
+  }
+  assert(seen.size >= 9, `the demos meet many of them: ${[...seen]}`);
 });
 
 test('runsIn keeps the runs inside every mark, both bounds included', () => {

@@ -6,7 +6,7 @@ class AppReplay {
   // runs: the trial indices the arrows go through, in order. at: a step, or null for the end.
   _openRun(base, res, runs, at = null) {
     const v = this._runView || (this._runView = this._buildRunView());
-    Object.assign(v, { base, res, runs, at, fitted: false });
+    Object.assign(v, { base, res, runs, at, wire: '', fitted: false });
     document.getElementById('run-old').hidden = !document.getElementById('mc-outdated');
     v.no.max = String(res.runs);
     this._showModal('run-overlay');
@@ -45,7 +45,18 @@ class AppReplay {
     $('run-in').onclick = () => renderer.zoomStep(1.2);
     $('run-fit').onclick = () => renderer.fitView(40);
     svg.addEventListener('wheel', e => { e.preventDefault(); renderer.zoomBy(e.deltaY < 0 ? 1.1 : 1 / 1.1, e.clientX, e.clientY); }, { passive: false });
-    svg.addEventListener('pointerdown', e => svg.setPointerCapture(e.pointerId));
+    // A press that does not turn into a drag picks the wire under it, or none.
+    svg.addEventListener('pointerdown', e => {
+      svg.setPointerCapture(e.pointerId);
+      v.press = { x: e.clientX, y: e.clientY, wire: e.target.closest('.conn-hitbox')?.parentNode.dataset.id || '' };
+    });
+    svg.addEventListener('pointerup', e => {
+      if (v.press) this._pickRunWire(v.press.wire);
+      v.press = null;
+    });
+    svg.addEventListener('pointermove', e => { if (v.press && Math.hypot(e.clientX - v.press.x, e.clientY - v.press.y) >= 4) v.press = null; });
+    v.wires = $('run-wire');
+    v.wires.onchange = () => this._pickRunWire(v.wires.value);
     svg.addEventListener('pointermove', e => { if (svg.hasPointerCapture(e.pointerId)) renderer.setPan(renderer._panX + e.movementX, renderer._panY + e.movementY); });
     $('run-close').onclick = () => this._hideModal('run-overlay');
     $('run-overlay').addEventListener('click', e => { if (e.target.id === 'run-overlay') this._hideModal('run-overlay'); });
@@ -64,6 +75,8 @@ class AppReplay {
     document.getElementById('run-end').textContent = '';
     check.className = '';
     check.textContent = 'Checking';
+    v.ready = false;
+    document.getElementById('run-why-text').textContent = '';
     steps.disabled = true;
     const play = run.play();
     let r;
@@ -80,8 +93,10 @@ class AppReplay {
     v.range.max = v.step.max = String(run.last);
     document.getElementById('run-last').textContent = `/${run.last}`;
     document.getElementById('run-end').textContent = run.engine.ended ? this._endText(run.engine.ended) : `Ran all ${run.last} steps`;
+    v.ready = true;
     v.renderer.diagram = run.diagram;
     v.renderer.engine = run.engine;
+    if (!v.fitted) v.wires.replaceChildren(new Option('(click one)', ''), ...this._runWires(run.diagram));
     // A chart redraws when its data looks new, and two runs can end alike.
     for (const el of v.renderer._chartEls.values()) el._plotSig = null;
     const at = v.at;
@@ -104,6 +119,37 @@ class AppReplay {
     renderer.svg.setAttribute('aria-label', `Run ${run.index + 1}, step ${k}. `
       + v.res.nodes.map(n => `${n.label || n.type} ${fmtStat(run.diagram.nodes.get(n.id).chartValue)}`).join(', '));
     if (k === run.last) this._stopRunPlay();
+    this._sayRunWire();
+  }
+
+  // Every resource wire by its two ends, numbered where a pair has several.
+  _runWires(d) {
+    const seen = new Map(), name = id => { const n = d.nodes.get(id); return n?.label || n?.type || '?'; };
+    return [...d.connections.values()].filter(c => c.type === ConnectionType.RESOURCE).map(c => {
+      const ends = `${name(c.sourceId)} → ${name(c.targetId)}`, n = (seen.get(ends) || 0) + 1;
+      seen.set(ends, n);
+      return new Option(ends + (c.label ? ` (${c.label})` : n > 1 ? ` (${n})` : ''), c.id);
+    });
+  }
+
+  _pickRunWire(id) {
+    const v = this._runView;
+    if (!v.run) return;
+    v.wires.value = id;
+    v.wire = v.wires.value;   // a state wire is not on the list, so it picks nothing
+    v.renderer.selectedId = v.wire || null;
+    v.renderer.render();
+    this._sayRunWire();
+  }
+
+  // What the picked wire did in the step on screen, as the engine wrote it down.
+  _sayRunWire() {
+    const { run, wire, timer, ready } = this._runView, out = document.getElementById('run-why-text');
+    if (!ready) return;   // still being played through for the check
+    const [head, ...rest] = run.engine.step ? flowReadout(run.engine.why.get(wire), run.diagram) : ['Nothing moves before step 1'];
+    out.setAttribute('aria-live', timer ? 'off' : 'polite');
+    const el = (tag, textContent, className = '') => Object.assign(document.createElement(tag), { textContent, className });
+    out.replaceChildren(...(wire ? [el('b', head || ''), ...rest.flatMap(t => [el('i', ', ', 'sr-only'), el('span', t)])] : []));
   }
 
   _playRun() {
@@ -134,6 +180,7 @@ class AppReplay {
     this._runView.run = null;
     renderer.balls.clear();
     renderer.clearStep();
+    renderer.selectedId = null;
     renderer.diagram = new Diagram();
     renderer.engine = null;
     renderer.render();
