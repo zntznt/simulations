@@ -804,6 +804,27 @@ const KB_ARTICLES = [
       + 'the sweep runs on copies and never touches the live diagram.',
   },
   {
+    id: 'find-setting', category: 'Running and analysis', title: 'Find a setting',
+    keywords: 'find setting target search solve goal seek balance tune optimize parameter value automatic',
+    body: 'Find a setting turns a sweep around: say what you want, such as a '
+      + 'shop that runs dry in at most 5% of runs, and it searches one '
+      + 'parameter for the value that gets you there. The target can be a '
+      + 'node’s average, the goal, or anything measured of a milestone. It '
+      + 'tries seven values across the range and then keeps halving the gap '
+      + 'where the target starts being met, closest to the current value, '
+      + 'so you get the smallest change that works. Every value runs on the '
+      + 'same seeds, so the luck is the same and only the parameter '
+      + 'differs. Just meets it is right on the edge: a second batch could '
+      + 'land on either side. Clearly meets it has its whole 95% interval '
+      + 'past the target, so it is the safer pick, and more runs bring the '
+      + 'two closer together. Nearest sets how fine the search goes: 1 '
+      + 'tries whole numbers only. If no value gets there you see the '
+      + 'closest one, and a wider range may help. The chart shows every '
+      + 'value tried. If the target is met, lost and met again inside a '
+      + 'narrow gap, the search can miss it, so sweep that range to be '
+      + 'sure. Nothing in your diagram changes until you press Apply.',
+  },
+  {
     id: 'scrubbing', category: 'Running and analysis', title: 'History scrubbing',
     keywords: 'scrub slider replay history past step rewind review non-destructive live playback',
     body: 'After a run, the scrub slider beneath the canvas lets you step back '

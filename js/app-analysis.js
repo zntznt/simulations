@@ -39,6 +39,18 @@ class AppAnalysis {
     for (const n of names) sel2.appendChild(new Option(n, n));
     sel2.disabled = names.length < 2;
     this._pickSweep2('');
+    // Find a setting: every measure the batch tools know, any numeric parameter.
+    const metrics = this._seekMetrics(1), pick = document.getElementById('mc-seek-metric'), knob = document.getElementById('mc-seek-param');
+    const was = pick.selectedOptions[0]?.textContent;
+    pick.replaceChildren(...metrics.map((m, i) => new Option(m.label.replace(/ \(capped at \d+\)/, ''), i)));
+    // A share of runs is the usual target, so start on the first one there is.
+    pick.selectedIndex = Math.max(0, [...pick.options].findIndex(o => o.textContent === was) >= 0
+      ? [...pick.options].findIndex(o => o.textContent === was) : metrics.findIndex(m => / reached \(%\)$/.test(m.label)));
+    const knobs = names.filter(n => isFinite(this.diagram.params[n]));
+    knob.replaceChildren(...(knobs.length ? knobs.map(n => new Option(n, n)) : [new Option('(no parameters)', '')]));
+    knob.disabled = !knobs.length;
+    document.getElementById('mc-seek-run').disabled = !knobs.length || !metrics.length;
+    if (knobs.length) this._seedSeek(knobs[0]);
     // Sensitivity needs at least one parameter with a non-zero value (a percent
     // perturbation of 0 is a no-op).
     const sensBtn = document.getElementById('mc-sens-run');
@@ -124,7 +136,7 @@ class AppAnalysis {
   // Disable the three run buttons during a batch (and restore each to its prior
   // state afterwards — sweep/sensitivity may be conditionally disabled).
   _mcSetRunning(on) {
-    const ids = ['mc-run', 'mc-sweep-run', 'mc-sens-run'];
+    const ids = ['mc-run', 'mc-sweep-run', 'mc-seek-run', 'mc-sens-run'];
     const out = document.getElementById('mc-results');
     const status = document.getElementById('mc-status');
     if (on) {
@@ -698,6 +710,104 @@ class AppAnalysis {
     Object.assign(document.createElement('a'), {
       href: URL.createObjectURL(blob), download: this._exportFilename('sweep-grid.csv'),
     }).click();
+  }
+
+  // ── Find a setting ──────────────────────────────────────────────────────────
+  // Search one parameter for the value that meets a target (seekTarget), one batch
+  // per value tried, all on one seed so only the parameter differs.
+
+  // What can be a target: the same measures sweeps and sensitivity use.
+  _seekMetrics(steps) {
+    const job = this.engine._mcSetup(1, 1);
+    return sensitivityRows({ nodes: job.tracked, goals: job.goals, marks: job.marks, endedRate: 0 }, steps);
+  }
+
+  _seedSeek(name) {
+    this._seedSweepRange(name, 'mc-seek');
+    const cur = Math.abs(this.diagram.params[name]);
+    document.getElementById('mc-seek-step').value = Number.isInteger(cur) && cur > 0 ? 1 : cur ? Number((10 ** (Math.floor(Math.log10(cur)) - 1)).toPrecision(1)) : 0.01;
+  }
+
+  async _runSeek() {
+    const name = document.getElementById('mc-seek-param').value, out = document.getElementById('mc-results');
+    if (!name || this._mcBusy) return;
+    const runs = this._mcNum('mc-runs', 2, 1000, 100), steps = this._mcNum('mc-steps', 1, 5000, 200);
+    const from = this._mcNum('mc-seek-from', -Infinity, Infinity, 0, false), to = this._mcNum('mc-seek-to', -Infinity, Infinity, 1, false);
+    const target = this._mcNum('mc-seek-target', -Infinity, Infinity, 0, false), op = document.getElementById('mc-seek-op').value;
+    if (from === to) { out.innerHTML = '<p class="mc-empty">Set different "from" and "to" values to search between.</p>'; return; }
+    // Finer than a thousandth of the range costs batches and changes nothing.
+    const step = this._mcNum('mc-seek-step', Number((Math.abs(to - from) / 1000).toPrecision(1)), Math.abs(to - from), Math.abs(to - from) / 100, false);
+    const metric = this._seekMetrics(steps)[document.getElementById('mc-seek-metric').value];
+    const current = this.diagram.params[name], base = this.diagram.toJSON();
+    const seed = this._mcSeed() || Math.random().toString(36).slice(2, 10);
+    this._mcBusy = true;
+    this._mcBeginProgress(out, 'Searching…');
+    try {
+      const search = seekTarget({ from, to, step, current, op, target });
+      let s = search.next();
+      for (let k = 1; !s.done; k++) {
+        const res = await this.engine.runMonteCarloAsync(runs, steps, {
+          baseJSON: { ...structuredClone(base), params: { ...base.params, [name]: s.value } }, seed,
+          shouldCancel: () => this._mcCancel,
+          onProgress: (done, total) => this._mcSetProgress(out, `Trying ${name} = ${s.value} (value ${k}), run ${done}/${total}`, done, total),
+        });
+        if (!res) { out.innerHTML = '<p class="mc-empty">Cancelled.</p>'; return; }
+        s = search.next(metric.stat(res));
+      }
+      this._renderSeek(out, { name, metric: metric.label, op, target, current, runs, steps, seed, ...s.value });
+    } finally {
+      this._mcBusy = false;
+      this._mcSetRunning(false);
+    }
+  }
+
+  _renderSeek(out, r) {
+    const esc = v => this._esc(v), want = `${r.op === '<=' ? 'at most' : 'at least'} ${r.target}`;
+    const range = s => `${fmtStat(s.lo)} to ${fmtStat(s.hi)}`;
+    let say = '';
+    if (!r.just) {
+      const ends = r.closest.value === r.points[0].value || r.closest.value === r.points.at(-1).value;
+      say = `No value tried gets there. The closest is ${r.name} = ${r.closest.value}, at ${fmtStat(r.closest.stat.mean)}.` + (ends ? ' That is the end of the range, so try a wider one.' : '');
+    } else if (!r.just.edges) say = 'Every value tried gets there.';
+    else if (r.met) say = `The current ${r.name} already gets there. This is how far it can move.`;
+    if (r.just?.edges > 1) say += ' The target is met in more than one place. This is the one nearest the current value.';
+    if (r.just && !r.clear) say += ` No value is clear of the target at ${r.runs} runs.`;
+    const row = (what, value, stat, apply) => `<tr><td>${what}</td><td>${value}</td><td>${fmtStat(stat.mean)}</td><td>${range(stat)}</td>`
+      + `<td>${apply ? `<button class="btn mc-seek-apply" data-value="${value}">Apply</button>` : ''}</td></tr>`;
+    const same = r.just && r.clear && r.just.value === r.clear.value;
+    out.innerHTML = `<p class="mc-summary"><b>${esc(r.metric)}</b> ${want}, by changing <b>${esc(r.name)}</b>. ${r.points.length} values, ${r.runs} runs × ${r.steps} steps each, seed <b>${esc(r.seed)}</b></p>`
+      + (say ? `<p class="mc-summary" id="mc-seek-say">${esc(say.trim())}</p>` : '')
+      + `<div class="mc-table-wrap"><table id="mc-seek"><thead><tr><th></th><th>${esc(r.name)}</th><th>result</th><th>95% interval</th><th></th></tr></thead><tbody>`
+      + (r.just && !same ? row('Just meets it', r.just.value, r.just.stat, r.just.value !== r.current) : '')
+      + (r.clear ? row('Clearly meets it', r.clear.value, r.clear.stat, r.clear.value !== r.current) : '')
+      + (r.just ? '' : row('Closest', r.closest.value, r.closest.stat, r.closest.value !== r.current))
+      + (r.now ? row('Current', r.current, r.now, false) : '') + '</tbody></table></div>'
+      + this._seekCurve(r);
+    for (const b of out.querySelectorAll('.mc-seek-apply')) b.addEventListener('click', () => {
+      this.diagram.params[r.name] = Number(b.dataset.value);
+      this._refreshRegistersAtRest();
+      this.renderer.render(); this._renderProps(); this._commit();
+      for (const x of out.querySelectorAll('.mc-seek-apply')) { x.disabled = false; x.textContent = 'Apply'; }
+      b.textContent = 'Applied'; b.disabled = true;
+      this._toast(`${r.name} is now ${b.dataset.value}`);
+    });
+  }
+
+  // Every value tried, with its interval, against the target.
+  _seekCurve(r) {
+    const W = 520, H = 150, L = 44, R = 12, T = 10, B = 20, p = r.points;
+    const lo = Math.min(r.target, ...p.map(q => q.stat.lo)), hi = Math.max(r.target, ...p.map(q => q.stat.hi)), span = hi - lo || 1;
+    const x = v => L + (v - p[0].value) / (p.at(-1).value - p[0].value || 1) * (W - L - R), y = v => T + (1 - (v - lo) / span) * (H - T - B);
+    const line = k => p.map((q, i) => `${i ? 'L' : 'M'}${x(q.value).toFixed(1)},${y(q.stat[k]).toFixed(1)}`).join(' ');
+    const back = [...p].reverse().map(q => `L${x(q.value).toFixed(1)},${y(q.stat.lo).toFixed(1)}`).join(' ');
+    const label = `${r.metric} for ${r.name} from ${p[0].value} to ${p.at(-1).value}, target ${r.target}.`;
+    return `<svg class="mc-bands-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${this._esc(label)}"><title>${this._esc(label)}</title>`
+      + `<line class="mc-band-axis" x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}"/><path class="mc-band-area" d="${line('hi')} ${back} Z"/>`
+      + `<line class="mc-band-mean" x1="${L}" y1="${y(r.target).toFixed(1)}" x2="${W - R}" y2="${y(r.target).toFixed(1)}"/><path class="mc-band-median" d="${line('mean')}"/>`
+      + [r.just, r.clear].filter(Boolean).map(q => `<circle cx="${x(q.value).toFixed(1)}" cy="${y(q.stat.mean).toFixed(1)}" r="4" fill="var(--accent)"/>`).join('')
+      + `<text class="mc-band-tick" x="${L - 6}" y="${T + 6}" text-anchor="end">${fmtStat(hi)}</text><text class="mc-band-tick" x="${L - 6}" y="${H - B}" text-anchor="end">${fmtStat(lo)}</text>`
+      + `<text class="mc-band-tick" x="${W - R}" y="${(y(r.target) - 5).toFixed(1)}" text-anchor="end">target ${fmtStat(r.target)}</text>`
+      + `<text class="mc-band-tick" x="${L}" y="${H - 5}">${this._esc(r.name)} ${p[0].value}</text><text class="mc-band-tick" x="${W - R}" y="${H - 5}" text-anchor="end">${p.at(-1).value}</text></svg>`;
   }
 
   // ── Sensitivity analysis ─────────────────────────────────────────────────────

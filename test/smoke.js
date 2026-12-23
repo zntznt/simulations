@@ -1178,8 +1178,8 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   });
   if (analysis.tlShown && analysis.cw > 0 && analysis.mcShown && analysis.rows >= 1
       && analysis.hists === analysis.rows && analysis.histBars > 0
-      && analysis.settings && analysis.sections === 3
-      && analysis.titles.join('|') === 'Batch run|Parameter sweep|Sensitivity')
+      && analysis.settings && analysis.sections === 4
+      && analysis.titles.join('|') === 'Batch run|Parameter sweep|Find a setting|Sensitivity')
     ok(`analysis: timeline + sectioned Monte Carlo (${analysis.rows} rows, distribution histograms)`);
   else fail('analysis: ' + JSON.stringify(analysis));
 
@@ -5547,6 +5547,31 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     && miles.colors === 3 && miles.replayDark && miles.replayBright && miles.back && miles.saved && miles.svg && /^not yet, 0 of 0 steps/.test(miles.edited)
     && miles.sweep && miles.table === 'Shop >= 4 | 100% | step 4') ok('milestones: light, tally, replay, editing and the batch table');
   else fail('milestones: ' + JSON.stringify(miles));
+
+  // Find a setting: searches, explains, applies one value as one undo step, and says
+  // so when nothing works.
+  const seek = await page.evaluate(async () => {
+    const app = window.app, out = {}, $ = id => document.getElementById(id);
+    app._clearAll();
+    app.diagram.loadJSON(dslParse('param rate = 2\nparam odds = 0.35\nsource In @ 100,200\npool Gold @ 300,200\nIn -> Gold : (rate)\n'));
+    app._resetHistory(); app.engine.reset(); app.renderer.render();
+    app._openMonteCarlo();
+    out.step = $('mc-seek-step').value;
+    $('mc-seek-param').value = 'odds'; $('mc-seek-param').dispatchEvent(new Event('change')); out.fine = $('mc-seek-step').value;
+    $('mc-seek-param').value = 'rate'; $('mc-seek-param').dispatchEvent(new Event('change'));
+    const go = async (target, to) => { for (const [id, v] of [['mc-runs', 5], ['mc-steps', 10], ['mc-seek-op', '>='], ['mc-seek-target', target], ['mc-seek-from', 1], ['mc-seek-to', to]]) $(id).value = String(v); await app._runSeek(); };
+    await go(50, 9);
+    const cells = () => [...document.querySelectorAll('#mc-seek tbody tr')].map(tr => [...tr.cells].slice(0, 3).map(x => x.textContent).join(' '));
+    out.rows = cells().join('; '); out.chart = !!document.querySelector('#mc-results svg'); out.before = app.diagram.params.rate;
+    document.querySelector('.mc-seek-apply').click(); out.applied = app.diagram.params.rate;
+    app.undo(); out.undone = app.diagram.params.rate;
+    await go(500, 4); out.none = $('mc-seek-say').textContent;
+    app._hideModal('mc-overlay'); app._clearAll(); app._resetHistory();
+    return out;
+  });
+  if (seek.step === '1' && seek.fine === '0.01' && seek.rows === 'Clearly meets it 5 50; Current 2 20' && seek.chart && seek.before === 2 && seek.applied === 5 && seek.undone === 2
+    && /^No value tried gets there. The closest is rate = 4, at 40. That is the end/.test(seek.none)) ok('find a setting: search, chart, apply, undo, nothing found');
+  else fail('find a setting: ' + JSON.stringify(seek));
 
   // Gate routing modes: the chips switch to Priority and Bag, the output cards
   // show a rank and tickets, and a priority run fills then overflows.

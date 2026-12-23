@@ -17,6 +17,13 @@
 //                      a grid over two params: a table per node (and goal %
 //                      and median steps to goal), then the interaction at the
 //                      corners, run by run (0 means the two simply add up)
+//   --find name=from:to[:step]  with --target: search a param for the value that
+//                      meets a target, starting from its current value, one batch
+//                      per value tried, all on one seed. Prints the value that
+//                      just meets it, the one that clearly does (its whole 95%
+//                      interval) and every value tried. Exit code 2 if none does
+//   --target "M <= N"  what --find aims for: a node's mean, or any row a sweep
+//                      prints, such as "Goal reached (%) >= 60". <= or >= only
 //   --sensitivity P    nudge every non-zero param down and up by P% (one at
 //                      a time, all on one seed) and print each node's
 //                      elasticity: the % change in its mean per 1% change in
@@ -98,7 +105,7 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'attribution.js'), 'utf8') + '\n' +
     'return { NodeType, Diagram, SimEngine, SimRandom, dslSerialize, dslParse,' +
     ' parseAssertion, AssertionChecker, summarizeAverages, buildEconomyModule, detectLoops, attributeChange,' +
-    ' diagramFormulaProblems, formulaRuntimeErrors, fmtStat, goalSummary, MARK_COLUMNS, markRows, markMetrics, resourceLabel, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
+    ' diagramFormulaProblems, formulaRuntimeErrors, fmtStat, goalSummary, MARK_COLUMNS, markRows, markMetrics, seekTarget, resourceLabel, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
@@ -162,6 +169,20 @@ function parseArgs(argv) {
       else if (sw.name === opts.sweep.name) fail(`--sweep: the two sweeps need different params, both are "${sw.name}"`);
       else opts.sweep2 = sw;
     }
+    else if (a === '--find') {
+      const m = String(argv[++i] || '').match(/^([A-Za-z_$][A-Za-z0-9_$]*)=([^:]+):([^:]+)(?::([^:]+))?$/);
+      if (!m) fail(`--find expects name=from:to or name=from:to:step, got "${argv[i]}"`);
+      const from = num(m[2], '--find from'), to = num(m[3], '--find to');
+      if (from === to) fail('--find: from and to are the same');
+      const step = m[4] ? num(m[4], '--find step') : Number((Math.abs(to - from) / 100).toPrecision(1));
+      if (!(step > 0)) fail('--find: step must be above 0');
+      opts.find = { name: m[1], from, to, step };
+    }
+    else if (a === '--target') {
+      const m = String(argv[++i] || '').match(/^(.*\S)\s*(<=|>=)\s*(\S+)$/);
+      if (!m) fail(`--target expects "measure <= number" or "measure >= number", got "${argv[i]}"`);
+      opts.target = { what: m[1], op: m[2], target: num(m[3], '--target') };
+    }
     else if (a === '--sensitivity') {
       opts.sensitivity = num(argv[++i], '--sensitivity');
       if (!(opts.sensitivity > 0 && opts.sensitivity < 100)) fail(`--sensitivity expects a percent above 0 and below 100, got "${argv[i]}"`);
@@ -188,6 +209,8 @@ function parseArgs(argv) {
   if (!isFinite(opts.steps) || opts.steps < 1) fail('--steps must be a positive integer');
   if (!isFinite(opts.runs) || opts.runs < 1) fail('--runs must be a positive integer');
   if (!isFinite(opts.passRate) || opts.passRate < 0 || opts.passRate > 100) fail('--pass-rate must be 0..100');
+  if (!opts.find !== !opts.target) fail('--find and --target go together');
+  if (opts.find && opts.runs < 2) fail('--find needs --runs 2 or more');
   return opts;
 }
 
@@ -199,7 +222,7 @@ function csvCell(s) {
 const opts = parseArgs(process.argv.slice(2));
 const {
   NodeType, Diagram, SimEngine, SimRandom,
-  dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, fmtStat, goalSummary, MARK_COLUMNS, markRows, markMetrics, resourceLabel, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange, buildEconomyModule, detectLoops, attributeChange,
+  dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, fmtStat, goalSummary, MARK_COLUMNS, markRows, markMetrics, seekTarget, resourceLabel, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange, buildEconomyModule, detectLoops, attributeChange,
   diagramFormulaProblems, formulaRuntimeErrors,
 } = loadEngine();
 
@@ -220,8 +243,8 @@ for (const k of Object.keys(opts.params)) {
     fail(`--param: unknown param "${k}". Params: ${Object.keys(json.params || {}).join(', ') || 'none'}`);
   }
 }
-for (const sw of [opts.sweep, opts.sweep2]) if (sw && !Object.hasOwn(json.params || {}, sw.name)) {
-  fail(`--sweep: unknown param "${sw.name}". Params: ${Object.keys(json.params || {}).join(', ') || 'none'}`);
+for (const [flag, sw] of [['--sweep', opts.sweep], ['--sweep', opts.sweep2], ['--find', opts.find]]) if (sw && !Object.hasOwn(json.params || {}, sw.name)) {
+  fail(`${flag}: unknown param "${sw.name}". Params: ${Object.keys(json.params || {}).join(', ') || 'none'}`);
 }
 json.params = { ...(json.params || {}), ...opts.params };
 if (opts.seed != null) json.seed = String(opts.seed);
@@ -502,6 +525,33 @@ if (opts.sweep) {
     } else if (opts.sinks) process.stdout.write('\nNet per step: nothing entered or left the economy\n');
   }
   process.exit(reportRuntimeErrors() > 0 ? 2 : 0);
+}
+if (opts.find) {
+  if (opts.sweep || opts.sensitivity) fail('--find does not combine with --sweep or --sensitivity; run them one at a time');
+  if (parsedAsserts.length) fail('--find does not check assertions; check one value with --param instead');
+  const { name, from, to, step } = opts.find, { what, op, target } = opts.target;
+  const seed = json.seed ? String(json.seed) : Math.random().toString(36).slice(2, 10);
+  const batch = v => engine.runMonteCarlo(opts.runs, opts.steps, { seed, baseJSON: { ...json, params: { ...json.params, [name]: v } } });
+  const measures = sensitivityRows(batch(json.params[name]), opts.steps), key = s => s.toLowerCase().replace(/\s+/g, ' ');
+  const hit = measures.filter(m => key(m.label) === key(what)), near = hit.length ? hit : measures.filter(m => key(m.label).startsWith(key(what)));
+  if (near.length !== 1) fail(`--target: ${near.length ? 'several measures start' : 'no measure starts'} with "${what}". Measures: ${measures.map(m => m.label).join('; ')}`);
+  const search = seekTarget({ from, to, step, current: json.params[name], op, target });
+  let s = search.next();
+  while (!s.done) s = search.next(near[0].stat(batch(s.value)));
+  const r = s.value, line = (k, p) => [k, String(p.value), fmtStat(p.stat.mean), `${fmtStat(p.stat.lo)}..${fmtStat(p.stat.hi)}`];
+  if (opts.csv) {
+    process.stdout.write(`${csvCell(name)},mean,lo,hi\n` + r.points.map(p => [p.value, p.stat.mean, p.stat.lo, p.stat.hi].join(',')).join('\n') + '\n');
+  } else {
+    process.stdout.write(`${near[0].label} ${op} ${target}, by changing ${name} from ${from} to ${to}; ${opts.runs} runs x ${opts.steps} steps per value (seed ${seed})\n`);
+    if (!r.just) process.stdout.write('No value tried gets there\n');
+    else if (!r.just.edges) process.stdout.write('Every value tried gets there\n');
+    else if (r.just.edges > 1) process.stdout.write('Met in more than one place; this is the one nearest the current value\n');
+    const t = [['', name, 'mean', '95% interval'], ...(r.just ? [line('just meets it', r.just)] : [line('closest', r.closest)]), ...(r.clear ? [line('clearly meets it', r.clear)] : []),
+      ...(r.now ? [line('current', { value: json.params[name], stat: r.now })] : []), ...r.points.map(p => line('tried', p))];
+    const w = t[0].map((_, c) => Math.max(...t.map(x => x[c].length)));
+    process.stdout.write('\n' + t.map(x => x.map((v, c) => (c ? v.padStart(w[c] + 2) : v.padEnd(w[c]))).join('')).join('\n') + '\n');
+  }
+  process.exit(reportRuntimeErrors() > 0 || !r.just ? 2 : 0);
 }
 if (opts.sensitivity) {
   // Every batch uses one seed (common random numbers), so each run's

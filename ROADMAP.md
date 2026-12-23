@@ -498,6 +498,12 @@ problems across the 11 templates, and the smallest fit zoom was 0.34.
 - [ ] Replay colors a wire by its latest resource, since history keeps no color per
       flow.
 
+## ✅ Find a setting
+
+- [x] **Search one parameter for a target** (batch window, `cli.js --find --target`):
+      the value that just meets it, the one that clearly does and every value tried.
+- [ ] Several parameters or several targets at once.
+
 ## ✅ Milestones
 
 - [x] **Goals that do not end the run.** A node can watch for a value: a light on the

@@ -35,13 +35,13 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
     ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,' +
-    ' MARK_COLUMNS, markRows, markMetrics, resourceLabel, sensitivityRows, dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
+    ' MARK_COLUMNS, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
 
 const API = loadEngine();
-const { goalSummary, markRows, markMetrics, resourceLabel, sensitivityRows, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange } = API;
+const { goalSummary, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange } = API;
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
   MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,
@@ -6671,6 +6671,49 @@ test('cli --sinks prints faucets, sinks and net per step after a run', () => {
   assert(/Net per step over 5 runs/.test(b.stderr), `batch header (${b.stderr})`);
   assert(/^From \S.* \(#[0-9a-f]+\)\s+\+1\.2 \(1\.2\.\.1\.2\) \*\s+inflating$/m.test(b.stderr), `batch net row (${b.stderr})`);
   assert(/^From \S.* \(#[0-9a-f]+\)$/m.test(r.stderr), `single-run heading (${r.stderr})`);
+});
+
+test('seekTarget finds the smallest change that meets a target', () => {
+  // f gives a value's mean; the interval is +-w around it.
+  const run = (o, f, w = 0) => {
+    const it = seekTarget({ from: 0, to: 10, step: 0.1, current: 2, op: '<=', target: 5, ...o });
+    let s = it.next(), n = 0;
+    for (; !s.done; n++) { const m = f(s.value); s = it.next({ mean: m, lo: m - w, hi: m + w }); }
+    return { ...s.value, n };
+  };
+  const falling = x => 20 - 2 * x;                         // at most 5 from 7.5 up
+  const a = run({}, falling, 1);
+  eq([a.just.value, a.clear.value, a.met, a.just.edges].join(), '7.5,8,false,1', 'the edge, and the edge with its interval clear');
+  assert(a.n < 25, `few batches (${a.n})`);
+  eq(run({ step: 1 }, falling, 1).just.value, 8, 'whole numbers only');
+  eq(run({ current: 9 }, falling).just.value, 7.5, 'already met: how far it can move');
+  assert(run({ current: 9 }, falling).met, 'and says so');
+  const none = run({ target: -5 }, falling);
+  eq([none.just, none.clear, none.closest.value].join(), ',,10', 'nothing gets there: the closest');
+  eq(run({ target: 99 }, falling).just.value, 2, 'everything does: stay put');
+  eq(run({ op: '>=', target: 15 }, falling).just.value, 2.5, 'at least');
+  const dip = x => Math.abs(x - 5) * 4;                    // at most 5 between 3.75 and 6.25
+  eq([run({}, dip).just.value, run({ current: 9 }, dip).just.value, run({}, dip).just.edges].join(), '3.8,6.2,2', 'the nearer side of two');
+  eq(run({ from: 10, to: 0 }, falling).just.value, 7.5, 'a range given backwards');
+  eq(run({}, falling, 99).clear, null, 'too noisy to be clear of it');
+  eq(run({ from: 0, to: 0.02, step: 0.001, current: 0.013, target: 0.5 }, x => x * 100).just.value, 0.005, 'small ranges');
+  eq(run({ current: 50 }, falling).now, null, 'a current value outside the range is not tried');
+});
+
+test('cli --find searches a param for a target', () => {
+  const { spawnSync } = require('child_process');
+  const path = require('path'), fs = require('fs'), os = require('os');
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'find-')), 'm.econ');
+  fs.writeFileSync(f, 'param rate = 2\nsource In\npool Gold milestone >= 30\nIn -> Gold : (rate)\n');
+  const cli = (...a) => spawnSync(process.execPath, [path.join(__dirname, '..', 'cli.js'), f, '--runs', '5', '--steps', '10', '--seed', 's', ...a], { encoding: 'utf8' });
+  const ok = cli('--find', 'rate=1:9:1', '--target', 'Gold >= 50');
+  assert(ok.status === 0 && /just meets it\s+5\s+50\s/.test(ok.stdout), ok.stdout + ok.stderr);
+  assert(/just meets it\s+3\s+100\s/.test(cli('--find', 'rate=1:9:1', '--target', 'Gold >= 30 reached (%) >= 60').stdout), 'a milestone, whose name has >= in it');
+  const no = cli('--find', 'rate=1:3', '--target', 'Gold >= 500');
+  assert(no.status === 2 && /No value tried gets there/.test(no.stdout) && /closest\s+3\s/.test(no.stdout), no.stdout);
+  eq(cli('--find', 'rate=1:9:1', '--target', 'Gold >= 50', '--csv').stdout.split('\n')[0], 'rate,mean,lo,hi', 'csv');
+  assert(/Measures: Gold; /.test(cli('--find', 'rate=1:9', '--target', 'Silver >= 5').stderr), 'lists what can be a target');
+  assert(/go together/.test(cli('--find', 'rate=1:9').stderr) && /unknown param/.test(cli('--find', 'x=1:9', '--target', 'Gold >= 5').stderr), 'usage errors');
 });
 
 test('unnamed resources are told apart by where they come from', () => {
