@@ -80,7 +80,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     document.getElementById('tour-next').click();
     const i2 = { c: count(), rail: /Parameters/.test(text()) && /Variables/.test(text()) };
     document.getElementById('tour-next').click();
-    const i3 = { c: count(), batch: /Monte Carlo/.test(text()) };
+    const i3 = { c: count(), batch: /Batch/.test(text()) };
     document.getElementById('tour-next').click();
     const sFinal = {
       c: count(),
@@ -2117,7 +2117,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     t.engine.reset();
     return {
       linkPresent, openedParams, hasRandom,
-      nudged: /Monte Carlo/.test(firstToast), flag, reNudged: /Monte Carlo/.test(secondToast),
+      nudged: /Analysis ▸ Batch/.test(firstToast), flag, reNudged: /Analysis ▸ Batch/.test(secondToast),
     };
   });
   if (discover.linkPresent && discover.openedParams && discover.hasRandom
