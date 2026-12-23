@@ -958,7 +958,7 @@ input[type="range"] {
 .mc-section-row {
   display: flex; gap: 10px 12px; align-items: center; flex-wrap: wrap; margin-top: 8px;
 }
-#mc-seek-metric, #mc-who { width: auto; max-width: min(340px, 60vw); }   /* names such as Shop <= 0 held (% of steps) */
+#mc-seek-metric, #mc-at, #mc-who { width: auto; max-width: min(340px, 60vw); }   /* names such as Shop <= 0 held (% of steps) */
 .mc-section-hint { font-size: 11px; color: var(--text-dim); }
 
 /* Compact inputs/selects shared by the settings band and every section row. */
