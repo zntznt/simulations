@@ -634,6 +634,7 @@ class Minimap {
 // ── Main Renderer ─────────────────────────────────────────────────────────
 
 class Renderer {
+  static _count = 0;
   constructor(svg, diagram, engine = null) {
     this.svg = svg;
     this.diagram = diagram;
@@ -1244,12 +1245,13 @@ class Renderer {
     // in near-black on the dark canvas, and noteLayer sits above nodeLayer so it
     // covered whatever was to the right. Belt and braces with the hard break in
     // _wrapNoteText.
-    const clip = svgEl('clipPath', { id: `noteclip-${note.id}` });
+    // Named per canvas: the same note can stand elsewhere on another one (run replay).
+    const clipId = `noteclip-${this._uid ||= ++Renderer._count}-${note.id}`, clip = svgEl('clipPath', { id: clipId });
     clip.appendChild(svgEl('rect', { class: 'note-clip-rect' }));
     g.appendChild(clip);
     g.appendChild(svgEl('text', {
       class: 'note-text', 'font-size': '11', 'font-family': 'var(--font)',
-      'pointer-events': 'none', 'clip-path': `url(#noteclip-${note.id})`,
+      'pointer-events': 'none', 'clip-path': `url(#${clipId})`,
     }));
     return g;
   }

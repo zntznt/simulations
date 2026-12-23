@@ -71,7 +71,8 @@ per step. The emptier the shelf, the more likely the shop is to order a delivery
    **Sales**, then choose an earlier step under **At**. The statistics and spread chart
    follow those same runs, and every bar shows their part in lime. Clear **To** to
    take that value and up, or select a bar on another node to keep only runs that
-   match both. **Export selected** saves just those runs. Goals, net flows and
+   match both. **Open a run** plays one of them
+   step by step, and **Export selected** saves just those runs. Goals, net flows and
    **Export all runs** still cover the whole batch. Very large batches offer final
    values only.
 3. In **Artificial player**, switch from **Top up** to **Default** to order

@@ -250,7 +250,8 @@ class AppAnalysis {
         + '<button class="btn" id="mc-reset" hidden>Show all runs</button></div>'
         + '<p class="mc-summary" id="mc-population" role="status" hidden></p>'
         + '<div id="mc-picks"></div>'
-        + `<p class="mc-summary" id="mc-selection" role="status"${noSpread ? ' hidden' : ''}></p>`
+        + `<div class="mc-follow"><p class="mc-summary" id="mc-selection" role="status"${noSpread ? ' hidden' : ''}></p>`
+        + '<button class="btn" id="mc-open-run" title="Watch a run step by step">Open a run</button></div>'
         + '<div class="mc-table-wrap"><table id="mc-outcomes"><thead><tr><th>Node</th><th id="mc-count">All runs</th><th>mean</th>'
         + '<th title="Where the true mean lies, 95% of the time. More runs narrow it.">95% interval</th>'
         + '<th title="Standard deviation: the typical distance of one run from the mean">sd</th><th>min</th>'
@@ -288,7 +289,7 @@ class AppAnalysis {
       out.innerHTML = html;
       document.getElementById('mc-export-raw')
         .addEventListener('click', () => this._exportMCRaw());
-      this._bindCohorts(out, res);
+      this._bindCohorts(out, res, base);
     } finally {
       this._mcBusy = false;
       this._mcSetRunning(false);
@@ -302,7 +303,7 @@ class AppAnalysis {
   // runs inside every mark are the selection. A mark keeps the moment it was made at,
   // so the same runs stay selected at another step or in the other count, even where
   // none of them show, and removing one mark leaves the others as they were.
-  _bindCohorts(out, res) {
+  _bindCohorts(out, res, base) {
     const table = out.querySelector('#mc-outcomes');
     const step = out.querySelector('#mc-at');
     const who = out.querySelector('#mc-who');
@@ -310,7 +311,7 @@ class AppAnalysis {
     const reset = out.querySelector('#mc-reset');
     const node = out.querySelector('#mc-bands-node');
     const picks = out.querySelector('#mc-picks');
-    const save = out.querySelector('#mc-export-picked');
+    const save = out.querySelector('#mc-export-picked'), open = out.querySelector('#mc-open-run');
     const nameOf = n => n.label || n.type;
     const share = (n, of) => `${n}/${of}` + (of ? ` ${fmtStat(n / of * 100)}%` : '');
     const whole = [res.endStep && 'Time to goal', res.marks.length && 'Milestones', out.querySelector('#mc-net') && 'Net per step'].filter(Boolean);
@@ -378,6 +379,7 @@ class AppAnalysis {
         const chosen = new Set(picked), there = picked ? counted.filter(i => chosen.has(i)) : counted;
         const rest = picked ? counted.filter(i => !chosen.has(i)) : [];
         reset.hidden = !picked;
+        open.disabled = !!picked && !picked.length;
         save.hidden = !picked?.length;
         // Only the words: replacing a pressed icon would swallow the click.
         save.lastChild.textContent = save.hidden ? '' : `Export ${picked.length} selected (CSV)`;
@@ -442,6 +444,7 @@ class AppAnalysis {
     };
     reset.onclick = () => { marks = []; listMarks(); update(); (step || table.querySelector('button:enabled'))?.focus(); };
     save.onclick = () => this._exportTrials(res, picked);
+    open.onclick = () => this._openRun(base, res, picked || res.endAt.map((_, i) => i), step?.value ? Number(step.value) : null);
     if (step) step.onchange = render;
     if (who) who.onchange = render;
     if (node) node.onchange = draw;

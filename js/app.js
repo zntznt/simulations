@@ -100,18 +100,8 @@ class App {
     this.engine.onStep = (step, fired, transfers) => {
       document.getElementById('step-counter').textContent = `Step ${step}`;
 
-      // Send one packet per transfer down its wire. When steps come faster than
-      // a packet can travel, the wire's own width and glow carry the amount.
       const stepMs = this.engine.running ? 1000 / this.engine.speed : 500;
-      const share = this._flowDots ? Math.max(1, Math.floor(BallSystem.MAX_LIVE / Math.max(1, transfers.length))) : 0;
-      if (share || stepMs >= FX.STEADY_MS) {
-        const dur = Math.max(share ? 90 : 180, Math.min(900, stepMs * 0.7));
-        for (const { connId, color, amount } of transfers) {
-          const pts = this.renderer.flowPolyline(connId);
-          if (pts) this.renderer.balls.spawn(pts, amount, color, dur, this.diagram.resourceTypeIcon(color), share, connId);
-        }
-      }
-
+      this._sendFlows(this.renderer, this.diagram, transfers, stepMs);
       this.renderer.strike(step, transfers, stepMs);
 
       this._updateSparklines();
@@ -134,9 +124,7 @@ class App {
     this.engine.onEnd = (ended) => {
       const status = document.getElementById('sim-status');
       if (status) status.replaceChildren(this._faIcon('flag-checkered'),
-        document.createTextNode(ended.tied
-          ? ` Tie at step ${ended.step}: ${ended.tied.map(t => `${t.label} reached ${t.value}`).join(', ')}`
-          : ` ${ended.label} reached ${ended.value} at step ${ended.step}`));
+        document.createTextNode(' ' + this._endText(ended)));
       this._syncRunButton();
       this.renderer.render();
       this._refreshScrubber();
@@ -153,6 +141,24 @@ class App {
       const cur = this.diagram.toJSON();
       this._openSharedFromHash(new URLSearchParams(location.search), cur.nodes.length ? cur : undefined);
     });
+  }
+
+  // Send one packet per transfer down its wire. When steps come faster than a packet
+  // can travel, the wire's own width and glow carry the amount.
+  _sendFlows(renderer, diagram, transfers, stepMs) {
+    const share = this._flowDots ? Math.max(1, Math.floor(BallSystem.MAX_LIVE / Math.max(1, transfers.length))) : 0;
+    if (!share && stepMs < FX.STEADY_MS) return;
+    const dur = Math.max(share ? 90 : 180, Math.min(900, stepMs * 0.7));
+    for (const { connId, color, amount } of transfers) {
+      const pts = renderer.flowPolyline(connId);
+      if (pts) renderer.balls.spawn(pts, amount, color, dur, diagram.resourceTypeIcon(color), share, connId);
+    }
+  }
+
+  // What ended a run, from SimEngine.ended.
+  _endText(ended) {
+    return ended.tied ? `Tie at step ${ended.step}: ${ended.tied.map(t => `${t.label} reached ${t.value}`).join(', ')}`
+      : `${ended.label} reached ${ended.value} at step ${ended.step}`;
   }
 
   // Compact number for flow badges: integers as-is, fractions to 2 sig decimals.
@@ -1426,7 +1432,8 @@ _scrollRails() {
 
   _showModal(overlayId) {
     const overlay = document.getElementById(overlayId);
-    this._modalReturnFocus = document.activeElement;
+    // One target per dialog: they stack (batch, run replay, guide).
+    if (overlay.classList.contains('hidden')) (this._modalReturn ||= new Map()).set(overlayId, document.activeElement);
     overlay.classList.remove('hidden');
     const first = overlay.querySelector('input, select, textarea, button:not([disabled])');
     if (first) first.focus();
@@ -1434,6 +1441,7 @@ _scrollRails() {
 
   _hideModal(overlayId) {
     document.getElementById(overlayId).classList.add('hidden');
+    if (overlayId === 'run-overlay') this._closeRun();
     // Closing the analysis dialog by any route (button, backdrop, Escape)
     // cancels its batch: nothing outside the dialog shows one is running.
     if (overlayId === 'mc-overlay') {
@@ -1441,8 +1449,8 @@ _scrollRails() {
       if (!this._mcBusy) document.getElementById('mc-say')?.remove();   // read, and about the last attempt only
     }
     this._positionTour(); // A tour card may be spotlighting this dialog.
-    const back = this._modalReturnFocus;
-    this._modalReturnFocus = null;
+    const back = this._modalReturn?.get(overlayId);
+    this._modalReturn?.delete(overlayId);
     // Nothing to return to (the welcome dialog opens at load, with focus on
     // <body>): the canvas is where work starts, not the top of the page.
     if (!back || !back.focus || back === document.body) {
@@ -1465,7 +1473,7 @@ _scrollRails() {
 
   // Every overlay that takes the screen, topmost last. Used to keep diagram
   // shortcuts from firing at the canvas behind an open dialog.
-  static MODAL_IDS = ['lib-overlay', 'mc-overlay', 'help-overlay', 'kb-overlay',
+  static MODAL_IDS = ['lib-overlay', 'mc-overlay', 'run-overlay', 'help-overlay', 'kb-overlay',
     'welcome-overlay', 'guard-overlay'];
 
   _modalOpen() {
@@ -1530,7 +1538,7 @@ _scrollRails() {
         overlay.removeEventListener('click', onBackdrop);
         document.removeEventListener('keydown', onKey, true);
         // Its own field: the guard often opens over another dialog, and sharing
-        // _modalReturnFocus wiped that dialog's restore target.
+        // one field wiped that dialog's restore target.
         if (this._guardReturnFocus && this._guardReturnFocus.focus) this._guardReturnFocus.focus();
         this._guardReturnFocus = null;
         resolve(result);

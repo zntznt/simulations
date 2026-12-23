@@ -511,7 +511,9 @@ problems across the 11 templates, and the smallest fit zoom was 0.34.
 
 - [x] **The last analysis stays** when the window closes, with its selection, and says
       when the model's rules have changed since. A batch without a seed records one.
-- [ ] Open one run of a batch on the canvas and check it against the result.
+- [x] **Open one run** of a batch on a canvas of its own, at any exact step, checked against
+      the values the batch kept.
+- [ ] Explain why something did not happen in a run: no attempt, a failed chance, no room.
 
 ## ✅ Find a setting
 
