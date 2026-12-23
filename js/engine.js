@@ -1670,6 +1670,7 @@ class SimEngine {
     node.reconcile();
     let movedAny = false;
     const weights = outs.map(c => this._connWeight(c));
+    const first = ctx.transfers.length;
     const mode = node.gateMode === 'random' ? 'probabilistic' : node.gateMode;
 
     if (mode === 'all') {
@@ -1783,6 +1784,7 @@ class SimEngine {
         bag[pick]--;
       }
       this._gateBags.set(key, bag);
+      this._noteSplit(outs, full, ctx, first);
       return movedAny;
     }
 
@@ -1816,6 +1818,7 @@ class SimEngine {
         }
       }
       for (const k of Object.keys(node.colorMap)) if (node.colorMap[k] <= 0) delete node.colorMap[k];
+      this._noteSplit(outs, weights, ctx, first);
       return movedAny;
     }
 
@@ -1841,7 +1844,31 @@ class SimEngine {
       delivered[i] = moved;
     });
     split.settle(delivered);
+    this._noteSplit(outs, weights, ctx, first);
     return movedAny;
+  }
+
+  // Record how a gate's split compares with its weights: `due` is what each output
+  // would have had of the units that went out, `short` marks an output that got less
+  // because its target ran out of room. Taken here, from the weights the split used:
+  // reading a weight formula again could draw random numbers.
+  _noteSplit(outs, weights, ctx, first) {
+    const got = new Map();
+    let moved = 0;
+    for (let i = first; i < ctx.transfers.length; i++) {
+      const t = ctx.transfers[i];
+      got.set(t.connId, (got.get(t.connId) || 0) + t.amount);
+      moved += t.amount;
+    }
+    const total = weights.reduce((a, b) => a + b, 0);
+    if (!moved || !(total > 0)) return;
+    const f = this._spanFlows, due = f.due || (f.due = {});
+    outs.forEach((c, i) => {
+      if (!(weights[i] > 0)) return;
+      const share = moved * weights[i] / total;
+      due[c.id] = (due[c.id] || 0) + share;
+      if ((got.get(c.id) || 0) < share && this._acceptable(c.targetId, 1, ctx) < 1) (f.short || (f.short = {}))[c.id] = 1;
+    });
   }
 
   // Trader: an atomic exchange between two partner nodes.
@@ -2452,6 +2479,11 @@ class SimEngine {
     const out = { conns: { ...a.conns }, mods: { ...a.mods } };
     for (const [k, v] of Object.entries(b.conns)) out.conns[k] = (out.conns[k] || 0) + v;
     for (const [k, v] of Object.entries(b.mods)) out.mods[k] = (out.mods[k] || 0) + v;
+    if (a.due || b.due) {
+      out.due = { ...a.due };
+      for (const [k, v] of Object.entries(b.due || {})) out.due[k] = (out.due[k] || 0) + v;
+    }
+    if (a.short || b.short) out.short = { ...a.short, ...b.short };
     return out;
   }
 

@@ -5484,6 +5484,24 @@ test('converter consumption lands in the residual, keeping the identity', () => 
   }
 });
 
+test('a gate records what each output was due and which one was short of room', () => {
+  for (const mode of ['deterministic', 'probabilistic', 'bag']) {
+    const { d, e } = setup();
+    const s = node(d, NodeType.SOURCE), g = node(d, NodeType.GATE), a = node(d, NodeType.POOL), b = node(d, NodeType.POOL);
+    g.gateMode = mode; a.capacity = 40;
+    conn(d, s, g).rate = 10;
+    const ca = conn(d, g, a), cb = conn(d, g, b);
+    ca.weight = 7; cb.weight = 3;
+    steps(e, 4);
+    assert(e.history.every(h => !h.flows.short), `${mode}: room for all, so nothing is short`);
+    steps(e, 1500);                                   // a fills; the stride doubles, so records merge
+    const f = e.history.find(h => h.flows.short).flows, due = f.due[ca.id] + f.due[cb.id];
+    assert(e._histStride > 1 && f.short[ca.id] && !f.short[cb.id], `${mode}: only the full output is short`);
+    assert(Math.abs(due - (f.conns[ca.id] || 0) - (f.conns[cb.id] || 0)) < 1e-6, `${mode}: due adds up to what went out`);
+    assert(Math.abs(f.due[ca.id] / due - 0.7) < 1e-6, `${mode}: due follows the weights`);
+  }
+});
+
 test('flows merge through stride decimation: attribution still adds up', () => {
   const { d, e } = setup();
   const s = node(d, NodeType.SOURCE); s.label = 'Mine';
@@ -6404,7 +6422,8 @@ test('seeded template traces are bit-identical to the recorded baseline', () => 
     e.reset();
     for (let i = 0; i < 80; i++) e.doStep();
     // Ids carry a random suffix, so name each element by its position instead.
-    let trace = JSON.stringify(e.history) + JSON.stringify(d.variables);
+    // A gate's notes on its split (due, short) describe the run, they are not its result.
+    let trace = JSON.stringify(e.history, (k, v) => k === 'due' || k === 'short' ? undefined : v) + JSON.stringify(d.variables);
     [...d.nodes.keys(), ...d.connections.keys()].forEach((id, i) => { trace = trace.split(id).join('#' + i); });
     const got = crypto.createHash('sha1').update(trace).digest('hex').slice(0, 16);
     eq(got, digest, name);

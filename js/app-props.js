@@ -2422,7 +2422,7 @@ class AppProps {
             row.className = 'gate-out-row';
             const slider = document.createElement('input');
             slider.type = 'range';
-            slider.min = '0'; slider.max = String(Math.max(10, ...outs.map(o => Math.ceil(getW(o)))));   // one scale for all, so lengths compare slider.step = '1';
+            slider.min = '0'; slider.max = String(Math.max(10, ...outs.map(o => Math.ceil(getW(o)))));   // one scale for all, so lengths compare
             slider.value = String(getW(c));
             slider.setAttribute('aria-label', `Weight for ${tgtNode ? tgtNode.label : 'output'}`);
             const num = document.createElement('input');

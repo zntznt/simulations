@@ -5630,6 +5630,14 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     out.click = cap(p) === '+7' && [...r._nodeEls.get(b.id).querySelectorAll('.n-live rect')].some(x => +x.getAttribute('height') > 0);
     app._setLiveAmount(p, 50, '#9e9e9e'); e.fireInteractive(s.id); out.clickAfterEdit = cap(p) === '+7';
     // A wire is no bigger than what it draws.
+    // A gate names the output a full target made it short-change, live, at speed and
+    // in a replay. Luck alone, or a split still rounding, is not worth a word.
+    const gate = (mode, cap2, wa, wb) => { fresh(); d.seed = '7'; const s = add(NodeType.SOURCE, 0), g = add(NodeType.GATE, 150, { gateMode: mode }), a = add(NodeType.POOL, 300, { capacity: cap2, label: 'Stash' }), b = add(NodeType.POOL, 450); link(s, g, { rate: 10 }); link(g, a, { weight: wa }); link(g, b, { weight: wb }); r.render(); return g; };
+    let splitGate = gate('deterministic', 40, 7, 3); steps(4); out.splitFine = cap(splitGate) === ''; steps(20); out.splitMiss = cap(splitGate) === 'Stash 0% not 70%';
+    app._scrubTo(3); out.splitReplay = cap(splitGate) === ''; app._scrubTo(e.history.length - 1); out.splitReplayMiss = cap(splitGate) === 'Stash 0% not 70%'; app._exitScrub();
+    splitGate = gate('probabilistic', Infinity, 1, 1); out.splitLuck = true; for (let i = 0; i < 60; i++) { steps(1); if (cap(splitGate)) out.splitLuck = false; }
+    splitGate = gate('bag', 40, 7, 3); steps(12); out.bagBlocked = cap(splitGate) === 'blocked';
+    splitGate = gate('priority', 5, 7, 3); steps(9); out.splitPriority = cap(splitGate) === '';
     out.wireBox = [...document.querySelectorAll('g.conn')].every(x => x.getBBox().x > -40 && x.getBBox().y > 100);
     fresh(); app._resetHistory();
     return out;

@@ -2294,7 +2294,9 @@ class Renderer {
     if (outs.length && exits.every(c => e.shutWires.has(c.id))) return 'off';
     const ready = T === NodeType.CONVERTER ? this._converterFill(node, Math.min(began, node.resources)) >= 1
       : T === NodeType.GATE ? Math.min(began, node.resources) >= 1 : T === NodeType.SOURCE && node.activation === ActivationMode.AUTOMATIC;
-    return ready && exits.length && exits.every(c => room(c.targetId) < 1) ? 'blocked' : '';
+    // A bag that has only a full output's tickets left holds everything.
+    const stuck = T === NodeType.GATE && node.gateMode === 'bag' ? exits.some(c => !e.shutWires.has(c.id) && room(c.targetId) < 1) : exits.every(c => room(c.targetId) < 1);
+    return ready && exits.length && stuck ? 'blocked' : '';
   }
 
   // How much of one conversion's ingredients a converter holds, 0 to 1.
@@ -2330,12 +2332,19 @@ class Renderer {
       // How the last 8 or so steps were really split: one band per output, sized by
       // area, the highest target on top. Past six outputs the rest share the last.
       const outs = this.diagram.outgoing(node.id).filter(c => c.type === ConnectionType.RESOURCE);
-      const h = this.engine?.history || [], end = this._scrubAt ?? h.length - 1, sent = outs.map(() => 0);
-      const count = conns => outs.forEach((c, k) => { sent[k] += conns?.[c.id] || 0; });
+      const h = this.engine?.history || [], end = this._scrubAt ?? h.length - 1, sent = outs.map(() => 0), due = outs.map(() => 0), short = outs.map(() => false);
+      const count = f => outs.forEach((c, k) => { sent[k] += f?.conns[c.id] || 0; due[k] += f?.due?.[c.id] || 0; short[k] ||= !!f?.short?.[c.id]; });
       if (!this.still) {
-        if (!replay) count(this.engine?._spanFlows?.conns);   // since the last recorded step
-        for (let i = end; i > 0 && h[end].step - h[i].step < 8; i--) count(h[i].flows?.conns);
+        if (!replay) count(this.engine?._spanFlows);   // since the last recorded step
+        for (let i = end; i > 0 && h[end].step - h[i].step < 8; i--) count(h[i].flows);
       }
+      // A full output passes its share on, so the split drifts from the weights. Name
+      // the output that lost the most, once that is a whole unit and 5 points.
+      const all = sent.reduce((a, b) => a + b, 0);
+      let worst = -1;
+      short.forEach((s, k) => { const lost = due[k] - sent[k]; if (s && lost >= 1 && lost / all >= 0.05 && (worst < 0 || lost > due[worst] - sent[worst])) worst = k; });
+      const name = worst < 0 ? '' : this.diagram.nodes.get(outs[worst].targetId)?.label || 'Output';
+      el._split = name && `${name.length > 14 ? name.slice(0, 13) + '…' : name} ${Math.round(sent[worst] / all * 100)}% not ${Math.round(due[worst] / all * 100)}%`;
       const order = outs.map((c, k) => [this.diagram.nodes.get(c.targetId)?.y ?? 0, k]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map(([, k]) => sent[k]);
       if (order.length > P.length) order.push(order.splice(P.length - 1).reduce((a, b) => a + b, 0));
       const total = order.reduce((a, b) => a + b, 0);
@@ -2488,6 +2497,7 @@ class Renderer {
     this._liveNode(el, node, hue, val);
     const note = this._holds(el, 'note', this._stopNote(node));
     if (note) { cap = T === NodeType.POOL ? [note, cap].filter(Boolean).join(' ') : note; capColor = note === 'off' ? ink('dim') : ink('down'); }
+    if (this._holds(el, 'split', !note && el._split ? 'split' : '')) { cap = el._split; capColor = ink('down'); }
     if (node.endEnabled) {
       const op = node.endOperator, goal = op === 'between' ? `${node.endValue}..${node.endValue2}` : `${op === '>=' ? '' : op}${node.endValue}`;
       cap = [cap, `goal ${goal}`].filter(Boolean).join(' ');
