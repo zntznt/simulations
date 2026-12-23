@@ -125,6 +125,28 @@ class AppExport {
     return Math.max(0.02, Math.min(2, MAX_DIM / w, MAX_DIM / h, Math.sqrt(MAX_AREA / (w * h))));
   }
 
+  // Draw an image to a PNG data URL. Safari allows far less canvas than Chromium,
+  // least of all on a phone, and no browser tells its limit. So check that paint
+  // landed, and try again at half the area until it does. Null if it never does.
+  _rasterize(img, w, h, bg) {
+    for (let scale = this._pngScale(w, h), tries = 0; tries < 7; scale /= Math.SQRT2, tries++) {
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.floor(w * scale));
+      canvas.height = Math.max(1, Math.floor(h * scale));
+      try {
+        const ctx = canvas.getContext('2d');
+        ctx.scale(scale, scale);
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        const href = canvas.toDataURL('image/png');
+        if (href.length >= 128 && ctx.getImageData(0, 0, 1, 1).data[3]) return { href, scale };
+      } catch { /* no context, or refused to read it back */ }
+      canvas.width = canvas.height = 0;   // Safari keeps the memory otherwise
+    }
+    return null;
+  }
+
   _exportPNG() {
     const built = this._buildExportSVG();
     if (!built) return;
@@ -134,24 +156,14 @@ class AppExport {
     const url = URL.createObjectURL(blob);
     const img = new Image();
     img.onload = () => {
-      const scale = this._pngScale(w, h);
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.floor(w * scale));
-      canvas.height = Math.max(1, Math.floor(h * scale));
-      const ctx = canvas.getContext('2d');
-      ctx.scale(scale, scale);
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, w, h);
-      ctx.drawImage(img, 0, 0, w, h);
-      let href = '';
-      try { href = canvas.toDataURL('image/png'); } catch { /* tainted or oversized */ }
+      const png = this._rasterize(img, w, h, bg);
       URL.revokeObjectURL(url);
-      // A canvas the browser refused to rasterize returns a stub or nothing at
-      // all. Better to say so than to hand over an empty file.
-      if (!href || href.length < 128) {
+      // Better to say so than to hand over an empty file.
+      if (!png) {
         this._toast('This diagram is too large to export as PNG. Export SVG instead, which has no size limit.');
         return;
       }
+      const { href, scale } = png;
       const a = Object.assign(document.createElement('a'), {
         download: this._exportFilename('png'), href,
       });

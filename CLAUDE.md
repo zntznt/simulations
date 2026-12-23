@@ -28,6 +28,7 @@ npm install                            # once, pulls Playwright
 npx playwright install chromium        # once, the browser build
 npm run smoke                          # (node test/smoke.js)
 # SMOKE_URL overrides the default http://localhost:8080/
+# SMOKE_BROWSER=firefox (or webkit, Safari's engine) runs it in that browser
 
 # Headless CLI — simulate a saved diagram (JSON or .econ text) from the terminal.
 node cli.js diagram.json --steps 500 > trace.csv
@@ -52,7 +53,7 @@ need no `npm install`.
 the test suites are the gate.
 
 **CI:** `.github/workflows/tests.yml` runs the unit tests (`npm test`) and the
-browser smoke test (`npm run smoke`, Chromium) on every push to `main` and every
+browser smoke test (`npm run smoke`, in Chromium, Firefox and WebKit) on every push to `main` and every
 PR. It uses `npm install`, not `npm ci`, because `package-lock.json` is gitignored.
 `test/export.js` is a manual-run export check and is **not** part of CI.
 

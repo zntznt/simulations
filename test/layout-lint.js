@@ -9,7 +9,13 @@
 window.__layoutLint = function () {
   const a = window.app, d = a.diagram, R = a.renderer;
   const svg = document.getElementById('canvas');
-  const rect = el => { const r = el.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; };
+  // Browsers disagree on whether getBoundingClientRect counts an outline (Firefox adds
+  // the dark halo around text), so measure the letters, or a shape and its own stroke.
+  const rect = el => {
+    const b = el.getBBox(), m = el.getScreenCTM(), cs = getComputedStyle(el);
+    const s = el.tagName === 'text' || cs.stroke === 'none' ? 0 : parseFloat(cs.strokeWidth) / 2;
+    return { l: m.e + (b.x - s) * m.a, t: m.f + (b.y - s) * m.d, r: m.e + (b.x + b.width + s) * m.a, b: m.f + (b.y + b.height + s) * m.d };
+  };
   const grow = (b, p) => ({ l: b.l - p, t: b.t - p, r: b.r + p, b: b.b + p });
   const hit = (A, B) => A.l < B.r && B.l < A.r && A.t < B.b && B.t < A.b;
   const inside = (A, B) => A.l >= B.l && A.r <= B.r && A.t >= B.t && A.b <= B.b;

@@ -1,18 +1,19 @@
 #!/usr/bin/env node
-// Browser smoke test: loads the real app in headless Chromium, exercises the
+// Browser smoke test: loads the real app in a headless browser, exercises the
 // UI (templates, navigation, run/step, goal-stop) and fails on any console/page error.
 //
 // Requires the app to be served (default http://localhost:8080) and Playwright.
 // Run:  npm run smoke
 // SMOKE_CHROMIUM points the launch at a pre-installed Chromium binary for
 // sandboxes where Playwright's own browser download is unavailable.
+// SMOKE_BROWSER=firefox or webkit (Safari's engine) runs the suite there instead.
 'use strict';
 
-const { chromium } = require('playwright');
+const { [process.env.SMOKE_BROWSER || 'chromium']: browserType } = require('playwright');
 const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
 
 (async () => {
-  const browser = await chromium.launch(
+  const browser = await browserType.launch(
     process.env.SMOKE_CHROMIUM ? { executablePath: process.env.SMOKE_CHROMIUM } : {}
   );
   const page = await browser.newPage();
@@ -23,7 +24,8 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   // its own dedicated check below). Must be set before the app boots.
   await page.addInitScript(() => { try { localStorage.setItem('sim_seen_welcome', '1'); } catch (e) {} });
   const errors = [];
-  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  // One check loads a worker that is not there, and WebKit logs that as an error.
+  page.on('console', m => { if (m.type() === 'error' && !/workers\/missing\.js/.test(m.location().url)) errors.push(m.text()); });
   page.on('pageerror', e => errors.push(String(e)));
 
   const fail = (m) => { console.log(`  \x1b[31m✗\x1b[0m ${m}`); process.exitCode = 1; };
@@ -188,13 +190,14 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
       t.engine.doStep();
       document.getElementById('tour-next').click(); // past the card that lets the run play
       document.getElementById('tour-next').click();
+      const top = id => document.getElementById(id).getBoundingClientRect().top;
       await new Promise(res => setTimeout(res, 900));
-      const panel = document.getElementById('props-panel').getBoundingClientRect();
-      const spot = document.getElementById('tour-spotlight').getBoundingClientRect();
+      // The sheet slides, then the spotlight glides after it: slow machines need longer.
+      for (let i = 0; i < 30 && Math.abs(top('tour-spotlight') + 6 - top('props-panel')) > 1; i++) await new Promise(res => setTimeout(res, 100));
       const coach = document.getElementById('tour-coach').getBoundingClientRect();
       return {
-        panelTop: Math.round(panel.top), spotTop: Math.round(spot.top),
-        coachBottom: Math.round(coach.bottom), onScreen: panel.top < innerHeight,
+        panelTop: Math.round(top('props-panel')), spotTop: Math.round(top('tour-spotlight')),
+        coachBottom: Math.round(coach.bottom), onScreen: top('props-panel') < innerHeight,
       };
     });
     await ctx.close();
@@ -222,7 +225,10 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     // The selected element sits inside the viewport, and the cut-out covers both
     // it and the panel.
     const framed = async id => {
-      await settle();
+      for (let i = 0; i < 10; i++) { await settle(); if (isFramed(id)) return true; }   // it glides there
+      return false;
+    };
+    const isFramed = id => {
       const e = document.querySelector(`[data-id="${id}"]`).getBoundingClientRect();
       const p = document.getElementById('props-panel').getBoundingClientRect();
       const s = document.getElementById('tour-spotlight').getBoundingClientRect();
@@ -3974,14 +3980,17 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
       if (!window.app._timelineVisible) document.getElementById('btn-timeline').click();
     });
     await tp.waitForTimeout(300);
-    const c = await tp.locator('#timeline-canvas').boundingBox();
-    const cdp = await tctx.newCDPSession(tp);
-    const y = c.y + c.height / 2, x0 = c.x + c.width * 0.3, x1 = c.x + c.width * 0.8;
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y }] });
-    for (let i = 1; i <= 10; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + (x1 - x0) * i / 10, y }] });
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await tp.waitForTimeout(200);
-    out.touch = await tp.evaluate(() => !!window.app.timeline._sel);
+    // Only Chromium lets a test send real touches.
+    if (browserType.name() === 'chromium') {
+      const c = await tp.locator('#timeline-canvas').boundingBox();
+      const cdp = await tctx.newCDPSession(tp);
+      const y = c.y + c.height / 2, x0 = c.x + c.width * 0.3, x1 = c.x + c.width * 0.8;
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x0, y }] });
+      for (let i = 1; i <= 10; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x0 + (x1 - x0) * i / 10, y }] });
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await tp.waitForTimeout(200);
+      out.touch = await tp.evaluate(() => !!window.app.timeline._sel);
+    } else { out.touch = true; console.log('  - skipped: touch drag needs Chromium'); }
     await tctx.close();
     return out;
   })();
@@ -4598,29 +4607,36 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   // Export: a big diagram must not silently download a 0-byte PNG. Browsers cap
   // both a canvas's longest side and its total area; past either, drawImage
   // no-ops and toDataURL returns a stub.
-  const png = await page.evaluate(() => {
+  const png = await page.evaluate(async () => {
     const app = window.app;
     const scale = (w, h) => app._pngScale(w, h);
+    const img = new Image();
+    img.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="826" height="826"><rect width="826" height="826" fill="#ff0000"/></svg>');
+    await img.decode();
     // 8260 x 8260 content: 2x would be 273 Mpx, past Chromium's 268 Mpx ceiling.
-    const big = scale(8260, 8260);
-    const bigCanvas = document.createElement('canvas');
-    bigCanvas.width = Math.floor(8260 * big); bigCanvas.height = Math.floor(8260 * big);
-    const ctx = bigCanvas.getContext('2d');
-    ctx.fillStyle = '#123456'; ctx.fillRect(0, 0, 40, 40);
-    let url = '';
-    try { url = bigCanvas.toDataURL('image/png'); } catch { url = ''; }
+    const big = scale(8260, 8260), made = app._rasterize(img, 8260, 8260, '#123456');
+    // What came out is the picture, at the size it claims.
+    const back = new Image(); back.src = made ? made.href : ''; await back.decode().catch(() => {});
+    const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = c.height = 1;
+    if (back.width) x.drawImage(back, 0, 0, 1, 1);
+    // A browser with a phone's limit still gets a PNG, only smaller.
+    const real = HTMLCanvasElement.prototype.toDataURL; let small;
+    HTMLCanvasElement.prototype.toDataURL = function (...a) { return this.width * this.height > 16777216 ? 'data:,' : real.apply(this, a); };
+    try { small = app._rasterize(img, 3000, 3000, '#123456'); } finally { HTMLCanvasElement.prototype.toDataURL = real; }
     return {
       small: scale(800, 600),
       big,
       bigArea: Math.round(8260 * big) * Math.round(8260 * big),
       wide: scale(40000, 300),
       degenerate: scale(0, 0),
-      rasterized: url.length > 1000,
+      made: made && made.scale,
+      rasterized: !!made && back.width === Math.floor(8260 * made.scale) && x.getImageData(0, 0, 1, 1).data[0] > 200,
+      phone: small && small.scale,
     };
   });
   if (png.small === 2 && png.big < 2 && png.bigArea <= 268435456 && png.wide <= 16384 / 40000 * 1.001
-    && png.degenerate === 1 && png.rasterized)
-    ok(`export: PNG scale clamps to the canvas limit (2x normally, ${png.big.toFixed(2)}x on an 8260px diagram) and still rasterizes`);
+    && png.degenerate === 1 && png.rasterized && Math.abs(png.phone - 1) < 1e-6)
+    ok(`export: PNG scale clamps to the canvas limit (2x normally, ${png.made.toFixed(2)}x on an 8260px diagram), steps down where the browser allows less`);
   else fail('png scale: ' + JSON.stringify(png));
 
   // Mobile: the timeline drawer must leave the canvas its room and still keep
