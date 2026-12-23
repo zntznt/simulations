@@ -6771,6 +6771,12 @@ test('TrialReplay keeps a one-step event that a long history drops', () => {
   eq(at(701) + at(702) + at(700), 1, 'and it lasts one step');
   eq(r.seek(701).reduce((t, m) => t + m.amount, 0), r.seek(701).reduce((t, m) => t + m.amount, 0), 'what moved is the same each time');
   assert(r.seek(700).length > 0 && r.seek(0).length === 0, 'a step says what moved, the start says nothing');
+  // Charts on the canvas read the history: it runs up to the step shown, with true values.
+  for (const k of [900, 250, 1499]) {
+    r.seek(k);
+    const h = r.engine.history, spike = [...r.diagram.nodes.keys()][1];
+    assert(h[0].step === 0 && h.at(-1).step <= k && h.at(-1).step > k - 8 && h.every((e, i) => (!i || e.step > h[i - 1].step) && e.snap[spike] === seen[0][e.step][1]), `history at step ${k}`);
+  }
 });
 
 test('TrialReplay stops where the run did, and says when it differs from the batch', () => {

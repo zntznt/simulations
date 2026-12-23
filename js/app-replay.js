@@ -10,6 +10,9 @@ class AppReplay {
     document.getElementById('run-old').hidden = !document.getElementById('mc-outdated');
     v.no.max = String(res.runs);
     this._showModal('run-overlay');
+    v.first = document.activeElement;
+    // The open diagram's background, not the batch's: dark or light is shared by both canvases.
+    v.renderer.setBackground(this.diagram.meta.bgColor);
     return this._loadRun(runs[0]);
   }
 
@@ -19,6 +22,7 @@ class AppReplay {
     // Its own grid, or it would follow the main canvas's.
     renderer._gridPat.id = 'run-grid';
     svg.querySelector('[fill="url(#grid)"]').setAttribute('fill', 'url(#run-grid)');
+    renderer._emptyHint.remove();   // empty here means closed or checking, not a new diagram
     const v = { renderer, no: $('run-no'), range: $('run-range'), step: $('run-step'), timer: null, run: null };
     const go = by => {
       const at = v.runs.findIndex(i => i >= v.run.index), here = v.runs[at] === v.run.index;
@@ -27,12 +31,13 @@ class AppReplay {
     };
     $('run-prev').onclick = () => go(-1);
     $('run-next').onclick = () => go(1);
-    v.no.onchange = () => this._loadRun(this._mcNum('run-no', 1, v.res.runs, v.run.index + 1) - 1);
+    // Closing takes focus from a field being typed in, which commits it to no run at all.
+    v.no.onchange = () => v.run && this._loadRun(this._mcNum('run-no', 1, v.res.runs, v.run.index + 1) - 1);
     const stepTo = k => { this._stopRunPlay(); this._showRunStep(k); };
     // Dragging asks faster than a long run can answer: show the latest once a frame.
     let frame = 0;
     v.range.oninput = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => v.run && stepTo(Number(v.range.value))); };
-    v.step.onchange = () => stepTo(this._mcNum('run-step', 0, v.run.last, v.run.engine.step));
+    v.step.onchange = () => v.run && stepTo(this._mcNum('run-step', 0, v.run.last, v.run.engine.step));
     $('run-back').onclick = () => stepTo(v.run.engine.step - 1);
     $('run-forward').onclick = () => { this._stopRunPlay(); this._showRunStep(v.run.engine.step + 1, true); };
     $('run-play').onclick = () => (v.timer ? this._stopRunPlay() : this._playRun());
@@ -56,6 +61,7 @@ class AppReplay {
     v.no.value = String(i + 1);
     document.getElementById('run-of').textContent = `/${v.res.runs}`;
     document.getElementById('run-picked').textContent = v.runs.length === v.res.runs ? '' : k < 0 ? 'not selected' : `${k + 1}/${v.runs.length} selected`;
+    document.getElementById('run-end').textContent = '';
     check.className = '';
     check.textContent = 'Checking';
     steps.disabled = true;
@@ -66,6 +72,7 @@ class AppReplay {
       do r = play.next(); while (!r.done && performance.now() - t0 < 14);
       if (!r.done) await new Promise(done => setTimeout(done, 0));
       if (v.run !== run) return;   // closed, or another run was asked for
+      if (!r.done) document.getElementById('run-end').textContent = `${Math.floor(r.value / run.last * 100)}%`;
     } while (!r.done);
     check.className = r.value === null ? 'ok' : 'bad';
     check.textContent = r.value === null ? 'Matches the batch' : `Differs from the batch at step ${r.value}`;
@@ -75,8 +82,15 @@ class AppReplay {
     document.getElementById('run-end').textContent = run.engine.ended ? this._endText(run.engine.ended) : `Ran all ${run.last} steps`;
     v.renderer.diagram = run.diagram;
     v.renderer.engine = run.engine;
-    this._showRunStep(v.at ?? run.last);
-    if (!v.fitted) { v.renderer.fitView(40); v.fitted = true; v.range.focus(); }
+    // A chart redraws when its data looks new, and two runs can end alike.
+    for (const el of v.renderer._chartEls.values()) el._plotSig = null;
+    const at = v.at;
+    this._showRunStep(at ?? run.last);
+    v.at = at;   // a shorter run in between does not lose the step being compared
+    if (v.fitted) return;
+    v.renderer.fitView(40);
+    v.fitted = true;
+    if (document.activeElement === v.first) v.range.focus();   // unless the user moved on while it was checking
   }
 
   // Show a step. Moving on by one sends the dots along the wires, as a live step does.

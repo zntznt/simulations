@@ -935,7 +935,7 @@ input[type="range"] {
 /* One run of a batch: canvas in the middle, which run above it, which step below. */
 #run-overlay {
   position: fixed; inset: 0; background: rgba(0,0,0,0.55);
-  display: flex; align-items: center; justify-content: center; z-index: 101;
+  display: flex; align-items: center; justify-content: center; z-index: 100;
 }
 #run-overlay.hidden { display: none; }
 #run-modal {

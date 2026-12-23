@@ -2998,21 +2998,36 @@ class TrialReplay {
     const eng = this.engine, { res, index: i } = this, steps = res.nodes[0]?.series ? res.nodes[0].bands.steps : [];
     const differs = of => res.nodes.some(n => !Object.is(this.diagram.nodes.get(n.id)?.chartValue ?? 0, of(n)));
     const sampled = () => { const k = steps.indexOf(eng.step); return k >= 0 && differs(n => n.series[i][k]); };
-    // Each state carries the run's history (up to 600 entries), so a big model gets fewer.
-    const gap = Math.ceil(res.maxSteps / Math.max(1, Math.min(16, Math.floor(3000 / this.diagram.nodes.size))));
+    const gap = Math.ceil(res.maxSteps / Math.max(8, Math.min(32, Math.floor(20000 / this.diagram.nodes.size))));
     this._saved = [];
     this._restart();
     let bad = sampled() ? 0 : null;
     while (eng.step < this.last && !eng.ended) {
       eng.doStep();
       if (bad === null && sampled()) bad = eng.step;
-      if (eng.step % gap === 0 && eng.step < this.last) this._saved.push(eng.captureState());
+      if (eng.step % gap === 0 && eng.step < this.last) this._saved.push(this._capture());
       yield eng.step;
     }
     const by = eng.ended ? (eng.ended.tied ? 'tie' : eng.ended.nodeId) : null;
     if (bad === null && ((eng.ended?.step ?? null) !== res.endAt[i] || by !== res.endNodes[i] || differs(n => n.samples[i]))) bad = eng.step;
     this.last = eng.step;
+    this._history = eng.history;
+    this._stride = eng._histStride;
     return bad;
+  }
+
+  // The history is most of a state, so it is kept once, from the end of the run, and a
+  // restored state gets the part up to its step.
+  _capture() {
+    const eng = this.engine, history = eng.history;
+    eng.history = [];
+    try { return eng.captureState(); } finally { eng.history = history; }
+  }
+
+  _restore(state) {
+    this.engine.restoreState(state);
+    this.engine.history = this._history.filter(h => h.step <= state.step);
+    this.engine._histStride = this._stride;
   }
 
   // Go to a step and return what moved in it, as onStep reports it.
@@ -3021,7 +3036,7 @@ class TrialReplay {
     step = Math.max(0, Math.min(this.last, Math.round(step)));
     // From before the step, not at it, so the step itself is played and seen.
     const from = this._saved.filter(s => s.step < step).pop();
-    if (from && (step <= eng.step || from.step > eng.step)) eng.restoreState(from);
+    if (from && (step <= eng.step || from.step > eng.step)) this._restore(from);
     else if (step <= eng.step) this._restart();
     let moved = [];
     while (eng.step < step) {

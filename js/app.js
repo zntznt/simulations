@@ -1432,7 +1432,8 @@ _scrollRails() {
 
   _showModal(overlayId) {
     const overlay = document.getElementById(overlayId);
-    this._modalReturnFocus = document.activeElement;
+    // One target per dialog: they stack (batch, run replay, guide).
+    if (overlay.classList.contains('hidden')) (this._modalReturn ||= new Map()).set(overlayId, document.activeElement);
     overlay.classList.remove('hidden');
     const first = overlay.querySelector('input, select, textarea, button:not([disabled])');
     if (first) first.focus();
@@ -1448,8 +1449,8 @@ _scrollRails() {
       if (!this._mcBusy) document.getElementById('mc-say')?.remove();   // read, and about the last attempt only
     }
     this._positionTour(); // A tour card may be spotlighting this dialog.
-    const back = this._modalReturnFocus;
-    this._modalReturnFocus = null;
+    const back = this._modalReturn?.get(overlayId);
+    this._modalReturn?.delete(overlayId);
     // Nothing to return to (the welcome dialog opens at load, with focus on
     // <body>): the canvas is where work starts, not the top of the page.
     if (!back || !back.focus || back === document.body) {
@@ -1537,7 +1538,7 @@ _scrollRails() {
         overlay.removeEventListener('click', onBackdrop);
         document.removeEventListener('keydown', onKey, true);
         // Its own field: the guard often opens over another dialog, and sharing
-        // _modalReturnFocus wiped that dialog's restore target.
+        // one field wiped that dialog's restore target.
         if (this._guardReturnFocus && this._guardReturnFocus.focus) this._guardReturnFocus.focus();
         this._guardReturnFocus = null;
         resolve(result);
