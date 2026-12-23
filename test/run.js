@@ -6673,6 +6673,41 @@ test('cli --sinks prints faucets, sinks and net per step after a run', () => {
   assert(/^From \S.* \(#[0-9a-f]+\)$/m.test(r.stderr), `single-run heading (${r.stderr})`);
 });
 
+test('runsAt splits a batch into runs at a step, ending on it and already over', () => {
+  const at = (ends, step) => { const m = SimEngine.runsAt(ends, step); return [m.here, m.ending, m.over].map(x => x.join('')).join('|'); };
+  const ends = [3, null, 0, 3, 5];
+  eq(at(ends, 0), '01234|2|', 'a goal met at the start ends on step 0');
+  eq(at(ends, 1), '0134||2', 'and is over by step 1');
+  eq(at(ends, 3), '0134|03|2', 'the last step of a run still counts as being there');
+  eq(at(ends, 4), '14||023', 'an ending between two samples');
+  eq(at(ends, 9), '1||0234', 'a run that never ends is there at every step');
+  eq(at([null, null], 7), '01||', 'no goal: everyone, always');
+  eq(at([2, 2], 3), '||01', 'nobody left');
+  // A set of runs that vanishes from a later step comes back at an earlier one.
+  const picked = [0, 3], still = step => SimEngine.runsAt(ends, step).here.filter(i => picked.includes(i)).join('');
+  eq([still(3), still(4), still(3)].join('|'), '03||03', 'the set itself never changes');
+});
+
+test('a batch read at a step: only runs that got there, or finished ones held', () => {
+  // The die: 1 to 6 a step, over at 10 or more. The callback sees what really ran.
+  const d = new Diagram();
+  d.loadJSON(dslParse('economy v1\nseed: reach\nsource Roll\npool Score goal >= 10\nRoll -> Score : 1d6'));
+  const seen = Array.from({ length: 11 }, () => new Map());
+  const res = new SimEngine(d).runMonteCarlo(1000, 10, { keepSeries: true, perStep(e, i) { seen[e.step].set(i, [...e.diagram.nodes.values()][1].chartValue); } });
+  const n = res.nodes[0], live = SimEngine.seriesBands(n.bands.steps, n.series, res.endAt);
+  seen.forEach((m, step) => {
+    const { here, ending } = SimEngine.runsAt(res.endAt, step), mean = m.size ? [...m.values()].reduce((a, b) => a + b, 0) / m.size : null;
+    eq(here.join(), [...m.keys()].join(), `who is at step ${step}`);
+    eq(live.n[step], m.size, `how many at step ${step}`);
+    assert(mean === null ? live.mean[step] === null && live.p10[step] === null : Math.abs(live.mean[step] - mean) < 1e-9, `their mean at step ${step}, or a gap and not a zero`);
+    if (step === 4) eq([here.length, ending.length, live.mean[4].toFixed(3), n.bands.mean[4].toFixed(3)].join(), '395,283,10.803,11.150', 'the two readings differ');
+  });
+  eq(JSON.stringify(SimEngine.seriesBands(n.bands.steps, n.series).mean), JSON.stringify(n.bands.mean), 'holding finished runs is still the default');
+  // Samples further apart than the endings.
+  const b = SimEngine.seriesBands([0, 4, 8], [[0, 7], [0, 5, 9], [0, 4, 8]], [3, 6, null]);
+  eq(JSON.stringify([b.n, b.mean]), '[[3,2,1],[0,4.5,8]]', 'a run over at 3 or 6 is not at 4 or 8, though its last value was recorded there');
+});
+
 test('seekTarget finds the smallest change that meets a target', () => {
   // f gives a value's mean; the interval is +-w around it.
   const run = (o, f, w = 0) => {

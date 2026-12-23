@@ -5422,7 +5422,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     const followed = document.querySelectorAll('#mc-outcomes .mc-all-mean').length === app._mcLast.nodes.length;
     const step = document.getElementById('mc-at');
     step.value = '0'; step.dispatchEvent(new Event('change'));
-    const pinned = document.getElementById('mc-selection').textContent.includes('at step 80');
+    const pinned = document.getElementById('mc-selection').textContent.includes('at the end');
     document.getElementById('mc-reset').click();
     const reset = !document.querySelector('.mc-all-mean') && document.getElementById('mc-reset').hidden;
     document.getElementById('mc-close')?.click();
@@ -5547,6 +5547,42 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     && miles.colors === 3 && miles.replayDark && miles.replayBright && miles.back && miles.saved && miles.svg && /^not yet, 0 of 0 steps/.test(miles.edited)
     && miles.sweep && miles.table === 'Shop >= 4 | 100% | step 4') ok('milestones: light, tally, replay, editing and the batch table');
   else fail('milestones: ' + JSON.stringify(miles));
+
+  // A batch with a goal: the end of each run is not the last step, a step says who is
+  // still there, and a selection survives going where none of its runs are.
+  const moment = await page.evaluate(async () => {
+    const app = window.app, out = {}, $ = id => document.getElementById(id);
+    const batch = async (src, runs, steps) => { app._clearAll(); app.diagram.loadJSON(dslParse(src)); app.engine.reset(); app._openMonteCarlo(); $('mc-runs').value = String(runs); $('mc-steps').value = String(steps); $('mc-seed').value = 'reach'; await app._runMonteCarlo(); };
+    const set = (id, v) => { $(id).value = v; $(id).dispatchEvent(new Event('change')); };
+    const mean = () => $('mc-outcomes').tBodies[0].rows[0].cells[2].firstChild.textContent, who = () => $('mc-population').textContent;
+    const chart = () => document.querySelector('#mc-bands-chart svg').getAttribute('aria-label');
+    const die = 'economy v1\nseed: reach\nsource Roll\npool Score goal >= 10\nRoll -> Score : 1d6';
+    await batch(die, 1000, 10);
+    out.final = [$('mc-at').value === '', mean(), who()].join('|');
+    set('mc-at', '4'); out.held = mean() + '|' + who();
+    set('mc-who', 'here'); out.here = mean() + '|' + who() + '|' + $('mc-count').textContent; out.chart = chart();
+    set('mc-at', '10'); out.gap = mean() + '|' + $('mc-outcomes').querySelectorAll('button').length + '|' + /NaN|null|undefined/.test($('mc-results').innerHTML);
+    set('mc-who', 'held'); out.horizon = mean();
+    // Pick the runs that ended high at step 2, look where they are gone, come back.
+    set('mc-at', '2'); set('mc-who', 'here');
+    const bars = () => [...$('mc-outcomes').tBodies[0].rows[0].querySelectorAll('button')];
+    bars().at(-1).click(); const picked = $('mc-selection').textContent; out.pressed = bars().at(-1).getAttribute('aria-pressed');
+    set('mc-at', '3'); out.gone = mean() + '|' + / 0 of them got to step 3\./.test($('mc-selection').textContent);
+    set('mc-at', '2'); out.back = $('mc-selection').textContent === picked && bars().at(-1).getAttribute('aria-pressed') === 'true';
+    set('mc-at', ''); out.kept = $('mc-selection').textContent === picked;
+    $('mc-reset').click(); out.csv = app._mcLast.nodes[0].samples.length;
+    // No goal: nothing to tell apart, so nothing extra on screen.
+    await batch(die.replace(' goal >= 10', ''), 50, 10); out.quiet = !$('mc-who') && $('mc-population').hidden;
+    // Every run ends on the same step.
+    await batch('source In\npool Gold goal >= 6\nIn -> Gold : 2', 5, 10); set('mc-at', '3'); out.same = who(); set('mc-who', 'here'); set('mc-at', '9'); out.after = mean();
+    app._hideModal('mc-overlay'); app._clearAll(); app._resetHistory();
+    return out;
+  });
+  if (moment.final === 'true|11.62|One ending per run, whenever it came.' && moment.held === '11.15|395 of 1000 runs got to step 4, and 283 ended there. The other 605 had already ended and count with their last value.'
+    && moment.here === '10.8|395 of 1000 runs got to step 4, and 283 ended there. The other 605 had already ended and are left out.|395 runs' && /^Score: at step 7 the middle 80% of the 5 runs that got there/.test(moment.chart)
+    && moment.gap === 'no runs|0|false' && moment.horizon === '11.62' && moment.pressed === 'true' && moment.gone === 'no runs|true' && moment.back && moment.kept && moment.csv === 1000
+    && moment.quiet && moment.same === '5 of 5 runs got to step 3, and 5 ended there.' && moment.after === 'no runs') ok('batch at a step: who is there, who has ended, a gap when nobody is, and the selection survives');
+  else fail('batch at a step: ' + JSON.stringify(moment));
 
   // Find a setting: searches, explains, applies one value as one undo step, and says
   // so when nothing works.
