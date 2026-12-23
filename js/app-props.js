@@ -18,6 +18,8 @@ class AppProps {
     // empty canvas keeps whatever diagram feature is open).
     if (id && this._activeFeature) { this._activeFeature = null; this._syncRailButtons(); }
     this._renderProps();
+    // With the knob open, picking a wire or node turns that one instead.
+    if (this._knob && id && count <= 1 && id !== this._knob.id) this._openKnob(id);
     // A tour step can spotlight a field inside this panel. Rebuilding it can
     // remove that element (deselecting during the Rate step, say), and nothing
     // else re-ran the placement, so the cut-out stayed put over whatever now
@@ -71,7 +73,7 @@ class AppProps {
     // Touch layout: the props panel is a bottom sheet that only slides up when
     // there is something to show (a selection or an active rail feature).
     document.body.classList.toggle('props-open',
-      !!(this._selectedId || this._activeFeature || this._selCount > 1));
+      !this._knob && !!(this._selectedId || this._activeFeature || this._selCount > 1));
     this._syncPropsInert();
 
     // A diagram-rail feature takes over the panel when active, replacing the
@@ -98,10 +100,10 @@ class AppProps {
 
     if (this._selectedType === 'node') {
       const node = this.diagram.nodes.get(this._selectedId);
-      if (node) this._nodeProps(panel, node);
+      if (node) { this._nodeProps(panel, node); this._knobButton(panel, node.id); }
     } else if (this._selectedType === 'conn') {
       const conn = this.diagram.connections.get(this._selectedId);
-      if (conn) this._connProps(panel, conn);
+      if (conn) { this._connProps(panel, conn); this._knobButton(panel, conn.id); }
     } else if (this._selectedType === 'group') {
       const group = this.diagram.groups.get(this._selectedId);
       if (group) this._groupProps(panel, group);

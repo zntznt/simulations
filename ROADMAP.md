@@ -517,6 +517,13 @@ problems across the 11 templates, and the smallest fit zoom was 0.34.
       not due, a missed chance, a condition, stock, room or a share taken by others.
 - [ ] The same for converters, delays, queues, traders and what the player decided.
 
+## ✅ Turn a knob
+
+- [x] **Try a change** on any wire or node (rate, chance, weight, starting amount) while
+      watching another node: before and after from the same seed, where they split, where
+      they agree again and where the dice part. Nothing changes until it is applied.
+- [ ] Point at a moment on the line to find the settings that lead there.
+
 ## ✅ Find a setting
 
 - [x] **Search one parameter for a target** (batch window, `cli.js --find --target`):

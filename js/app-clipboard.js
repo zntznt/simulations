@@ -147,9 +147,11 @@ class AppClipboard {
         add('Duplicate', 'clone', () => this._duplicate(), { shortcut: 'Ctrl+D' });
         add('Copy', 'copy', () => this._copy(), { shortcut: 'Ctrl+C' });
         add('Save as component…', 'shapes', () => this._saveComponentPrompt());
+        if (n === 1 && knobsOf(this.diagram, this._selectedId).length) add('Try a change', 'sliders', () => this._openKnob(this._selectedId));
         sep();
         add(`Delete ${noun}`, 'trash-can', () => this._contextDelete(ctx), { shortcut: 'Del', danger: true });
       } else if (ctx.kind === 'element') {
+        if (ctx.type === 'conn' && knobsOf(this.diagram, ctx.id).length) add('Try a change', 'sliders', () => this._openKnob(ctx.id));
         const nouns = { conn: 'connection', group: 'group', note: 'note', chart: 'chart' };
         add(`Delete ${nouns[ctx.type] || 'item'}`, 'trash-can', () => this._contextDelete(ctx), { shortcut: 'Del', danger: true });
       } else {

@@ -67,6 +67,7 @@ per step. The emptier the shelf, the more likely the shop is to order a delivery
 1. In **Parameters → Try settings**, choose **EmptySteps** as the outcome.
    Change `delivery` as a control and `demand` as an assumption. Compare the
    preview with the controls-only run. **Discard** leaves the live model alone.
+   To turn any other setting, select a wire or node and choose **Try a change**.
 2. Run a **Monte Carlo** batch of 100 runs for 50 steps. Select a bar for low
    **Sales**, then choose an earlier step under **At**. The statistics and spread chart
    follow those same runs, and every bar shows their part in lime. Clear **To** to

@@ -3206,3 +3206,66 @@ class TrialReplay {
     return moved;
   }
 }
+
+// ── Turning one knob ────────────────────────────────────────────────────────
+// Try another value for one setting of one wire or node: the same model and seed from a
+// reset, with and without the change, step by step.
+
+// What can be turned on a wire or node: its value now and a range to turn it in.
+function knobsOf(diagram, id) {
+  const knob = (key, label, value, max) => ({ id, key, label, value, max: Math.max(value, max) });
+  const wide = (v, least) => Math.max(least, 2 * v);
+  const n = diagram.nodes.get(id), c = diagram.connections.get(id);
+  if (n) {
+    const start = n._initialResources, holds = [NodeType.POOL, NodeType.SOURCE, NodeType.CONVERTER, NodeType.GATE, NodeType.DELAY, NodeType.QUEUE];
+    return holds.includes(n.type) && isFinite(start) ? [knob('start', 'Start', start, Math.min(wide(start, 20), n.capacity))] : [];
+  }
+  if (!c || c.type !== ConnectionType.RESOURCE) return [];
+  const from = diagram.nodes.get(c.sourceId)?.type, to = diagram.nodes.get(c.targetId)?.type, out = [];
+  if (from === NodeType.GATE) return c.weightFormula ? [] : [knob('weight', 'Weight', Number(c.weight) || 0, wide(Number(c.weight) || 0, 10))];
+  if (from === NodeType.QUEUE) return [];   // it hands on one finished unit at a time
+  if (c.rateMode === RateMode.FIXED) out.push(knob('rate', 'Rate', Number(c.rate) || 0, wide(Number(c.rate) || 0, 10)));
+  if ([NodeType.POOL, NodeType.SOURCE, NodeType.TRADER].includes(from) || to === NodeType.TRADER) out.push(knob('chance', 'Chance %', Number(c.chance), 100));
+  return out;
+}
+
+// Set it, on a copy to try or on the diagram to keep.
+function turnKnob(diagram, { id, key }, value) {
+  value = Math.max(0, Number(value) || 0);
+  if (key !== 'start') { diagram.connections.get(id)[key] = key === 'chance' ? Math.min(100, value) : value; return; }
+  // From the starting stock: more of its main color, or less of each.
+  const n = diagram.nodes.get(id);
+  n.resources = n._initialResources;
+  n.colorMap = { ...n._initialColorMap };
+  if (value > n.resources) n.addResources(value - n.resources, dominantColor(n.colorMap) || DEFAULT_COLOR);
+  else n.takeResources(n.resources - value);
+  n._initialResources = n.resources;
+  n._initialColorMap = { ...n.colorMap };
+}
+
+// Play `base` from a reset, with a knob turned or not. Yields after each step. Returns
+// every node's value at every step, and where the dice stood, up to the last step.
+function* traceRun(base, knob, value, steps) {
+  const d = new Diagram(), seq = _idSeq;
+  // Loading builds nodes with throwaway ids first. Trying things must not use ids up.
+  try { d.loadJSON(structuredClone(base)); } finally { _idSeq = seq; }
+  if (knob) turnKnob(d, knob, value);
+  const eng = new SimEngine(d), values = new Map([...d.nodes.keys()].map(id => [id, []])), dice = [];
+  const note = () => { for (const [id, v] of values) v.push(d.nodes.get(id).chartValue); dice.push(eng._rng); };
+  eng.reset();
+  eng._checkEnd();
+  note();
+  while (eng.step < steps && !eng.ended) { eng.doStep(); note(); yield eng.step; }
+  return { last: eng.step, values, dice, ended: eng.ended };
+}
+
+// Two traces, seen from one node. `split`: the first step they differ, or where one ended
+// first. `same`: the step from which they agree again, to the end. `dice`: the first
+// step after which they have not drawn the same number of rolls, so luck differs too.
+function compareRuns(a, b, id) {
+  const x = a.values.get(id), y = b.values.get(id), end = Math.min(a.last, b.last), at = f => { for (let k = 0; k <= end; k++) if (f(k)) return k; return null; };
+  let split = at(k => !Object.is(x[k], y[k])), same = null;
+  if (split === null && a.last !== b.last) split = end;
+  else if (split !== null && a.last === b.last) { let k = end; while (Object.is(x[k], y[k])) k--; if (k < end) same = k + 1; }
+  return { from: x[a.last], to: y[b.last], split, same, dice: at(k => a.dice[k] !== b.dice[k]) };
+}
