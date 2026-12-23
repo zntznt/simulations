@@ -221,6 +221,7 @@ class AppAnalysis {
           + '<option value="here">only runs that got there</option></select></label>' : '')
         + '<button class="btn" id="mc-reset" hidden>Show all runs</button></div>'
         + '<p class="mc-summary" id="mc-population" role="status" hidden></p>'
+        + '<div id="mc-picks"></div>'
         + `<p class="mc-summary" id="mc-selection" role="status"${noSpread ? ' hidden' : ''}></p>`
         + '<div class="mc-table-wrap"><table id="mc-outcomes"><thead><tr><th>Node</th><th id="mc-count">All runs</th><th>mean</th>'
         + '<th title="Where the true mean lies, 95% of the time. More runs narrow it.">95% interval</th>'
@@ -254,7 +255,8 @@ class AppAnalysis {
           + '<span class="mc-key-median"></span>median<span class="mc-key-mean"></span>mean<span id="mc-bands-who"></span></p></div>';
       }
       html += '<p class="mc-actions"><button class="btn" id="mc-export-raw">'
-        + '<i class="fa-solid fa-download" aria-hidden="true"></i> Export raw results (CSV)</button></p>';
+        + '<i class="fa-solid fa-download" aria-hidden="true"></i> Export all runs (CSV)</button> '
+        + '<button class="btn" id="mc-export-picked" hidden><i class="fa-solid fa-download" aria-hidden="true"></i> <span></span></button></p>';
       out.innerHTML = html;
       document.getElementById('mc-export-raw')
         .addEventListener('click', () => this._exportMCRaw());
@@ -268,8 +270,10 @@ class AppAnalysis {
   // The outcomes table at one moment: each run's ending, or a sampled step. After a
   // goal, a step mixes runs that are there with finished ones holding their last
   // value, so it says how many of each, and `here` counts only the first.
-  // Selecting a bar pins trial indices, not a threshold: the same runs stay
-  // selected at another step or in the other count, even where none of them show.
+  // A mark is a range of one node's values at one moment (SimEngine.runsIn), and the
+  // runs inside every mark are the selection. A mark keeps the moment it was made at,
+  // so the same runs stay selected at another step or in the other count, even where
+  // none of them show, and removing one mark leaves the others as they were.
   _bindCohorts(out, res) {
     const table = out.querySelector('#mc-outcomes');
     const step = out.querySelector('#mc-at');
@@ -277,21 +281,50 @@ class AppAnalysis {
     const status = out.querySelector('#mc-selection');
     const reset = out.querySelector('#mc-reset');
     const node = out.querySelector('#mc-bands-node');
-    let selection = null;
+    const picks = out.querySelector('#mc-picks');
+    const save = out.querySelector('#mc-export-picked');
+    const nameOf = n => n.label || n.type;
+    const share = (n, of) => `${n}/${of}` + (of ? ` ${fmtStat(n / of * 100)}%` : '');
+    const whole = [res.endStep && 'Time to goal', res.marks.length && 'Milestones', out.querySelector('#mc-net') && 'Net per step'].filter(Boolean);
+    let marks = [], picked = null, shifted = false, update;   // picked: the selected trials, null with no marks
     const onlyHere = () => who?.value === 'here';
     const draw = () => {
       if (!node) return;
-      const n = res.nodes.find(n => n.id === node.value), ids = selection?.ids;
-      const of = xs => (ids ? ids.map(i => xs[i]) : xs);
-      const bands = ids || onlyHere() ? SimEngine.seriesBands(n.bands.steps, of(n.series), onlyHere() ? of(res.endAt) : null) : n.bands;
-      this._drawBands(out.querySelector('#mc-bands-chart'), { ...n, bands }, onlyHere());
+      const chart = out.querySelector('#mc-bands-chart'), n = res.nodes.find(n => n.id === node.value);
+      const of = xs => (picked ? picked.map(i => xs[i]) : xs);
+      const bands = picked || onlyHere() ? SimEngine.seriesBands(n.bands.steps, of(n.series), onlyHere() ? of(res.endAt) : null) : n.bands;
+      if (picked && !picked.length) chart.innerHTML = '<p class="mc-empty">No runs selected.</p>';
+      else this._drawBands(chart, { ...n, bands }, onlyHere(), picked ? 'selected runs' : 'runs');
       out.querySelector('#mc-bands-who').textContent = !who ? '' : onlyHere() ? 'only runs that got to each step' : 'finished runs hold their last value';
+    };
+    const listMarks = () => {
+      picks.innerHTML = marks.map((m, i) => {
+        const name = this._esc(`${nameOf(res.nodes[m.row])} ${m.when}`);
+        const end = (key, text, open) => `<label>${text} <input type="number" step="any" data-end="${key}" placeholder="${open}"`
+          + ` value="${Number.isFinite(m[key]) ? m[key] : ''}" aria-label="${name}, ${text.toLowerCase()}"></label>`;
+        return `<div class="mc-pick" data-mark="${i}"><span><b>${this._esc(nameOf(res.nodes[m.row]))}</b> ${m.when}</span>`
+          + `<span class="mc-pick-range">${end('lo', 'From', 'lowest')}${end('hi', 'To', 'highest')}</span><output></output>`
+          + `<button class="btn" aria-label="Remove ${name}" title="Remove"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button></div>`;
+      }).join('');
+    };
+    picks.onchange = event => {
+      const box = event.target, key = box.dataset.end, m = marks[box.closest('.mc-pick').dataset.mark];
+      if (box.validity.badInput) box.value = Number.isFinite(m[key]) ? m[key] : '';
+      else m[key] = box.value !== '' ? Number(box.value) : key === 'lo' ? -Infinity : Infinity;
+      update();
+    };
+    picks.onclick = event => {
+      const x = event.target.closest('button');
+      if (!x) return;
+      marks.splice(x.closest('.mc-pick').dataset.mark, 1);
+      listMarks(); update();
+      (picks.querySelector('button') || step || table.querySelector('button:enabled'))?.focus();
     };
     const render = () => {
       const k = step ? step.selectedIndex - 1 : -1, final = k < 0, at = final ? null : Number(step.value);
-      const view = `${final ? 'end' : at} ${!final && onlyHere()}`, when = final ? 'at the end' : `at step ${at}`;
+      const live = !final && onlyHere(), when = final ? 'at the end' : `at step ${at}`;
       const { here, ending, over } = SimEngine.runsAt(res.endAt, final ? 0 : at);
-      const counted = final || !onlyHere() ? res.endAt.map((_, i) => i) : here, shown = new Set(counted);
+      const counted = live ? here : res.endAt.map((_, i) => i);
       const people = out.querySelector('#mc-population');
       people.hidden = !who;
       people.textContent = final ? 'One ending per run, whenever it came.'
@@ -305,62 +338,82 @@ class AppAnalysis {
         return { values, groups: groups.map(g => g.map(i => counted[i])), peak: Math.max(0, ...counts) };
       });
       table.tBodies[0].innerHTML = res.nodes.map((n, row) => {
-        const { values, groups, peak } = columns[row];
-        const bars = groups.map((ids, bin) => {
-          if (!ids.length) return '<span class="mc-bar"></span>';
-          const range = this._mcRange(ids, values);
-          const label = this._esc(`${n.label || n.type}: ${range} ${when}, ${ids.length} of ${counted.length} runs`);
-          const h = Math.max(8, Math.round(ids.length / peak * 100));
-          return `<button class="mc-bar" data-bin="${bin}" title="${label}" aria-label="${label}"`
-            + ` aria-pressed="false" style="--bar:${h}%" ${peak === counted.length ? 'disabled' : ''}></button>`;
-        }).join('');
-        return `<tr><td>${this._esc(n.label || n.type)}</td><td class="mc-hist-cell"><div class="mc-hist">${bars}</div></td></tr>`;
+        const { groups, peak } = columns[row];
+        const bars = groups.map((ids, bin) => (!ids.length ? '<span class="mc-bar"></span>'
+          : `<button class="mc-bar" data-bin="${bin}" aria-pressed="false" ${peak === counted.length ? 'disabled' : ''}></button>`)).join('');
+        return `<tr><td>${this._esc(nameOf(n))}</td><td class="mc-hist-cell"><div class="mc-hist">${bars}</div></td></tr>`;
       }).join('');
+      const markHere = row => marks.find(m => m.row === row && m.k === k);
 
-      const update = () => {
-        reset.hidden = !selection;
-        const picked = selection ? selection.ids.filter(i => shown.has(i)) : counted;
-        status.textContent = selection
-          ? `${selection.ids.length} of ${res.runs} runs: ${selection.label}.` + (picked.length < selection.ids.length ? ` ${picked.length} of them got to step ${at}.` : '')
-            + ' Only the table statistics and spread chart follow this selection.'
-          : 'Select a bar to follow those runs across nodes and steps.';
-        table.querySelectorAll('[aria-pressed=true]').forEach(b => b.setAttribute('aria-pressed', 'false'));
-        if (selection && selection.view === view) {
-          table.tBodies[0].rows[selection.row].querySelector(`[data-bin="${selection.bin}"]`).setAttribute('aria-pressed', 'true');
-        }
+      update = () => {
+        picked = marks.length ? SimEngine.runsIn(marks, res.runs) : null;
+        const chosen = new Set(picked), there = picked ? counted.filter(i => chosen.has(i)) : counted;
+        const rest = picked ? counted.filter(i => !chosen.has(i)) : [];
+        reset.hidden = !picked;
+        save.hidden = !picked?.length;
+        // Only the words: replacing a pressed icon would swallow the click.
+        save.lastChild.textContent = save.hidden ? '' : `Export ${picked.length} selected (CSV)`;
+        picks.querySelectorAll('output').forEach((o, i) => { o.textContent = share(SimEngine.runsIn([marks[i]], res.runs).length, marks[i].ids.length); });
+        status.textContent = !picked ? 'Select a bar to follow those runs across nodes and steps. Hold Shift for a range.'
+          : `Selected ${share(picked.length, res.runs)}, rest ${share(res.runs - picked.length, res.runs)}.`
+            + (live && over.length ? ` Got to step ${at}: selected ${there.length}/${picked.length}, rest ${rest.length}/${res.runs - picked.length}.` : '')
+            + (whole.length ? ` Still all runs: ${whole.join(', ')}.` : '');
+        table.classList.toggle('mc-picking', !!picked);
+        table.querySelectorAll('button[data-bin]').forEach(bar => {
+          const row = bar.closest('tr').sectionRowIndex, { groups, values, peak } = columns[row], ids = groups[bar.dataset.bin];
+          const inside = picked ? ids.filter(i => chosen.has(i)).length : 0, [lo, hi] = this._mcRange(ids, values), m = markHere(row);
+          const h = Math.max(8, Math.round(ids.length / peak * 100));
+          bar.style.setProperty('--bar', h + '%');
+          bar.style.setProperty('--in', (inside && Math.max(6, Math.round(h * inside / ids.length))) + '%');
+          bar.title = `${nameOf(res.nodes[row])}: ${lo === hi ? lo : `${lo} to ${hi}`} ${when}, ${ids.length} of ${counted.length} runs (${fmtStat(ids.length / counted.length * 100)}%)`
+            + (picked ? `, ${inside} selected` : '');
+          bar.setAttribute('aria-label', bar.title);
+          bar.setAttribute('aria-pressed', String(!!m && m.live === live && lo >= m.lo && hi <= m.hi));
+        });
         columns.forEach(({ values }, row) => {
           const tr = table.tBodies[0].rows[row];
           while (tr.cells.length > 2) tr.deleteCell(2);
-          const all = final ? res.nodes[row] : counted.length ? this.engine._stats(counted.map(i => values[i])) : null;
-          const stats = !picked.length ? null : selection ? this.engine._stats(picked.map(i => values[i])) : all;
+          const statsOf = ids => (ids.length ? this.engine._stats(ids.map(i => values[i])) : null);
+          const stats = final && !picked ? res.nodes[row] : statsOf(there), others = statsOf(rest);
           const mean = tr.insertCell();
           mean.textContent = stats ? fmtStat(stats.mean) : 'no runs';
-          if (selection && all) {
+          if (others) {
             const note = document.createElement('small');
-            note.className = 'mc-all-mean';
-            note.textContent = 'all ' + fmtStat(all.mean);
+            note.className = 'mc-rest-mean';
+            note.textContent = 'rest ' + fmtStat(others.mean);
             mean.appendChild(note);
           }
           const ci = tr.insertCell();
           ci.className = 'mc-ci';
-          ci.textContent = !stats ? '' : selection ? 'n/a' : fmtStat(stats.lo) + ' to ' + fmtStat(stats.hi);
+          ci.textContent = !stats ? '' : picked ? 'n/a' : fmtStat(stats.lo) + ' to ' + fmtStat(stats.hi);
           for (const key of ['sd', 'min', 'p10', 'p50', 'p90', 'max']) tr.insertCell().textContent = stats ? fmtStat(stats[key]) : '';
         });
         draw();
       };
+      // One mark per node and moment: another bar there moves it, Shift stretches it,
+      // the same bar again drops it. A bar anywhere else adds a mark.
+      // Firefox leaves Shift out of a click made with the keyboard (detail 0).
+      table.onkeydown = event => { shifted = event.shiftKey && (event.key === 'Enter' || event.key === ' '); };
       table.onclick = event => {
         const bar = event.target.closest('button[data-bin]');
         if (!bar || bar.disabled) return;
-        const row = bar.closest('tr').sectionRowIndex, bin = Number(bar.dataset.bin);
-        const { groups, values } = columns[row], ids = groups[bin], n = res.nodes[row];
-        selection = bar.getAttribute('aria-pressed') === 'true' ? null : {
-          ids, row, bin, view, label: `${n.label || n.type} ${this._mcRange(ids, values)} ${when}`,
-        };
-        update();
+        const row = bar.closest('tr').sectionRowIndex, { groups, values } = columns[row], old = markHere(row);
+        const [lo, hi] = this._mcRange(groups[bar.dataset.bin], values);
+        const same = old && old.live === live && old.lo === lo && old.hi === hi;
+        const stretch = event.shiftKey || (!event.detail && shifted);
+        shifted = false;
+        // Stretching keeps the runs the mark was made over, whatever Count says now.
+        const mark = stretch && old ? { ...old, lo: Math.min(lo, old.lo), hi: Math.max(hi, old.hi) }
+          : { row, k, live, when: live ? `${when}, only runs that got there` : when, ids: counted, values, lo, hi };
+        if (!old) marks.push(mark);
+        else if (same && !stretch) marks = marks.filter(m => m !== old);
+        else marks[marks.indexOf(old)] = mark;
+        listMarks(); update();
       };
-      reset.onclick = () => { selection = null; update(); (step || table.querySelector('button:enabled'))?.focus(); };
       update();
     };
+    reset.onclick = () => { marks = []; listMarks(); update(); (step || table.querySelector('button:enabled'))?.focus(); };
+    save.onclick = () => this._exportTrials(res, picked);
     if (step) step.onchange = render;
     if (who) who.onchange = render;
     if (node) node.onchange = draw;
@@ -368,8 +421,8 @@ class AppAnalysis {
   }
 
   _mcRange(ids, values) {
-    const samples = ids.map(i => values[i]), lo = Math.min(...samples), hi = Math.max(...samples);
-    return lo === hi ? String(lo) : `${lo} to ${hi}`;
+    const samples = ids.map(i => values[i]);
+    return [Math.min(...samples), Math.max(...samples)];
   }
 
   // A resource's swatch and name. Hex only: the color comes from the loaded diagram.
@@ -403,7 +456,7 @@ class AppAnalysis {
 
   // A fan chart of one node's batch bands: the p10 to p90 band, the median
   // and a dashed mean, against the sampled steps.
-  _drawBands(el, n, onlyHere = false) {
+  _drawBands(el, n, onlyHere = false, runs = 'runs') {
     if (!el || !n || !n.bands) return;
     // Runs only ever leave, so steps nobody got to are all at the far end: the lines
     // stop where the last run does, and the axis still spans the batch.
@@ -417,7 +470,7 @@ class AppAnalysis {
     const area = line(b.p90) + ' ' + b.p10.map((v, k) => [k, v]).reverse()
       .map(([k, v]) => `L${x(b.steps[k]).toFixed(1)},${y(v).toFixed(1)}`).join(' ') + ' Z';
     const k = b.steps.length - 1;
-    const label = `${n.label || n.type}: at step ${b.steps[k]} the middle 80% of ${onlyHere ? `the ${b.n[k]} runs that got there` : 'runs'} lie between `
+    const label = `${n.label || n.type}: at step ${b.steps[k]} the middle 80% of ${onlyHere ? `the ${b.n[k]} ${runs} that got there` : runs} lie between `
       + `${fmtStat(b.p10[k])} and ${fmtStat(b.p90[k])}, median ${fmtStat(b.p50[k])}.`;
     el.innerHTML = `<svg class="mc-bands-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${this._esc(label)}">`
       + `<title>${this._esc(label)}</title>`
@@ -450,6 +503,15 @@ class AppAnalysis {
       href: URL.createObjectURL(blob), download: this._exportFilename('mc.csv'),
     });
     a.click();
+  }
+
+  // The selected runs at every sampled step (SimEngine.trialRows). Run numbers match
+  // the full export's.
+  _exportTrials(res, ids) {
+    const lines = SimEngine.trialRows(res, ids).map(r => r.map(c => this._csvCell(c)).join(','));
+    Object.assign(document.createElement('a'), {
+      href: URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' })), download: this._exportFilename('mc-selected.csv'),
+    }).click();
   }
 
   // Sweep results as CSV: one column per swept parameter value, one row per

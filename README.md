@@ -69,8 +69,11 @@ per step. The emptier the shelf, the more likely the shop is to order a delivery
    preview with the controls-only run. **Discard** leaves the live model alone.
 2. Run a **Monte Carlo** batch of 100 runs for 50 steps. Select a bar for low
    **Sales**, then choose an earlier step under **At**. The statistics and spread chart
-   follow those same runs. Histograms, goals, net flows and CSV still cover
-   the whole batch. Very large batches offer final values only.
+   follow those same runs, and every bar shows their part in lime. Clear **To** to
+   take that value and up, or select a bar on another node to keep only runs that
+   match both. **Export selected** saves just those runs. Goals, net flows and
+   **Export all runs** still cover the whole batch. Very large batches offer final
+   values only.
 3. In **Artificial player**, switch from **Top up** to **Default** to order
    every other step instead. Run the batch again. Which policy leaves the
    shelf empty more often?

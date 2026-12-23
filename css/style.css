@@ -958,7 +958,7 @@ input[type="range"] {
 .mc-section-row {
   display: flex; gap: 10px 12px; align-items: center; flex-wrap: wrap; margin-top: 8px;
 }
-#mc-seek-metric, #mc-who { width: auto; max-width: min(340px, 60vw); }   /* names such as Shop <= 0 held (% of steps) */
+#mc-seek-metric, #mc-at, #mc-who { width: auto; max-width: min(340px, 60vw); }   /* names such as Shop <= 0 held (% of steps) */
 .mc-section-hint { font-size: 11px; color: var(--text-dim); }
 
 /* Compact inputs/selects shared by the settings band and every section row. */
@@ -1243,7 +1243,7 @@ input[type="range"] {
 #mc-results th, #mc-results td { text-align: right; padding: 4px 6px; border-bottom: 1px solid var(--border-soft); }
 #mc-results td { font-family: var(--mono); }
 #mc-results th:first-child, #mc-results td:first-child { text-align: left; font-family: var(--font); }
-#mc-results td.mc-ci { white-space: nowrap; }
+#mc-results td.mc-ci, #mc-outcomes td { white-space: nowrap; }
 #mc-results th { color: var(--text-dim); font-weight: 600; font-family: var(--font); }
 #mc-results td.swatch-cell { text-align: left; }
 .mc-empty { color: var(--text-dim); font-size: 12px; padding: 8px 0; }
@@ -1288,8 +1288,25 @@ button.mc-bar:enabled { cursor: pointer; }
 button.mc-bar:enabled:hover, .mc-bar[aria-pressed=true] {
   opacity: 1; outline: 1px solid var(--text-bright); background-color: var(--accent-tint);
 }
-.mc-all-mean { display: block; color: var(--text-dim); }
-#mc-reset[hidden], #mc-selection[hidden] { display: none; }
+/* With runs selected, each bar shows their part of it in lime over the rest in gray. */
+.mc-picking .mc-bar {
+  background: linear-gradient(to top, var(--accent) var(--in, 0%), transparent var(--in, 0%)),
+    linear-gradient(to top, var(--text-faint) var(--bar, 0%), transparent var(--bar, 0%));
+  opacity: 1;
+}
+.mc-rest-mean { display: block; color: var(--text-dim); }
+#mc-reset[hidden], #mc-selection[hidden], #mc-export-picked[hidden] { display: none; }
+.mc-pick { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin: 0 0 6px; font-size: 12px; color: var(--text-dim); }
+.mc-pick b { color: var(--text-bright); }
+.mc-pick > span:first-child { min-width: 130px; }
+.mc-pick label, .mc-pick-range { display: flex; align-items: center; gap: 6px; }
+.mc-pick-range { gap: 12px; }
+@media (max-width: 600px) { .mc-pick-range { order: 1; flex-basis: 100%; } }
+.mc-pick input {
+  width: 84px; height: 28px; background-color: var(--canvas); border: 1px solid var(--border);
+  border-radius: 6px; color: var(--text-bright); padding: 4px 6px; font-family: var(--mono); font-size: 12px;
+}
+.mc-pick output { font-family: var(--mono); color: var(--text-bright); margin-left: auto; }
 
 /* Chart visualization-style picker (chart properties panel). */
 .chart-type-chips { margin-bottom: 12px; flex-wrap: wrap; }

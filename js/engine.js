@@ -2896,6 +2896,30 @@ class SimEngine {
     return { here, ending, over };
   }
 
+  // The trials inside every mark, in trial order. A mark is a range of one node's
+  // values at one moment: `values` by trial, the `ids` it was made over, and its
+  // bounds, both included (-Infinity or Infinity leaves an end open).
+  static runsIn(marks, runs) {
+    const pools = marks.map(m => new Set(m.ids));
+    return Array.from({ length: runs }, (_, i) => i)
+      .filter(i => marks.every((m, j) => pools[j].has(i) && m.values[i] >= m.lo && m.values[i] <= m.hi));
+  }
+
+  // Those trials as rows, header first: one per trial and sampled step, or just the
+  // last step when the batch kept no samples. A step after a trial's end repeats its
+  // final value, so the row says whether the value was observed there or held.
+  static trialRows(res, ids) {
+    const steps = res.nodes[0].series ? res.nodes[0].bands.steps : null;
+    const rows = [['run', 'last step', 'ended by', 'step', 'value is', ...res.nodes.map(n => n.label || n.type)]];
+    for (const i of ids) {
+      const last = res.endAt[i] ?? res.maxSteps, by = res.endNodes[i];
+      const ended = by === 'tie' ? 'tie' : by ? res.goals.find(g => g.id === by)?.label ?? '' : '';
+      (steps || [last]).forEach((step, k) => rows.push([i + 1, last, ended, step, step <= last ? 'observed' : 'held',
+        ...res.nodes.map(n => (steps ? n.series[i][Math.min(k, n.series[i].length - 1)] : n.samples[i]))]));
+    }
+    return rows;
+  }
+
   // One node's mean, p10, p50 and p90 across trials at each sampled step. A
   // trial that ended early holds its last value, as the CLI's --bands does. Given
   // endAt for the same trials, only those that got to a step count there: n says how

@@ -6708,6 +6708,37 @@ test('a batch read at a step: only runs that got there, or finished ones held', 
   eq(JSON.stringify([b.n, b.mean]), '[[3,2,1],[0,4.5,8]]', 'a run over at 3 or 6 is not at 4 or 8, though its last value was recorded there');
 });
 
+test('runsIn keeps the runs inside every mark, both bounds included', () => {
+  const values = [1, 5, 5, 8, 10], ids = [0, 1, 2, 3, 4], other = [0, 9, 0, 9, 9];
+  const mark = (lo, hi, o) => ({ ids, values, lo, hi, ...o }), pick = (...marks) => SimEngine.runsIn(marks, 5).join('');
+  eq(pick(), '01234', 'no marks: every run');
+  eq(pick(mark(5, 8)), '123', 'a value equal to either bound is in, ties and all');
+  eq(pick(mark(-Infinity, 5)) + '|' + pick(mark(8, Infinity)), '012|34', 'an open end is a tail');
+  const a = mark(5, Infinity), b = mark(9, 9, { values: other });
+  eq([pick(a, b), pick(b, a), pick(a), pick(b)].join('|'), '134|134|1234|134', 'marks intersect in any order and come apart whole');
+  eq(pick(mark(5, 8, { ids: [2, 3, 4] })), '23', 'only runs the mark was made over');
+  eq(pick(mark(8, 5)), '', 'nothing lies between crossed bounds');
+});
+
+test('trialRows lists a set of runs with where each stopped and what was observed', () => {
+  const d = new Diagram();
+  d.loadJSON(dslParse('economy v1\nseed: reach\nsource Roll\npool Score goal >= 10\nRoll -> Score : 1d6'));
+  const res = new SimEngine(d).runMonteCarlo(50, 10, { keepSeries: true });
+  const [head, ...rows] = SimEngine.trialRows(res, [7, 3]);
+  eq(head.join(), 'run,last step,ended by,step,value is,Score');
+  eq(rows.length, 2 * res.nodes[0].bands.steps.length, 'a row per run and sampled step');
+  eq([...new Set(rows.map(r => r[0]))].join(), '8,4', 'runs keep the numbers they have in the full export');
+  for (const [run, last, by, step, is, score] of rows) {
+    eq(last + by, res.endAt[run - 1] + 'Score', 'where it stopped and why');
+    eq(is, step <= last ? 'observed' : 'held', `run ${run} at step ${step}`);
+    if (step >= last) eq(score, res.nodes[0].samples[run - 1], 'from its end on, its final value');
+  }
+  assert(rows.some(r => r[4] === 'held') && rows.some(r => r[4] === 'observed'), 'both kinds are in there');
+  // Never ended, and a batch too large for time samples: one row, at its last step.
+  const flat = { ...res, endAt: res.endAt.map(() => null), endNodes: res.endAt.map(() => null), nodes: res.nodes.map(({ series, bands, ...n }) => n) };
+  eq(JSON.stringify(SimEngine.trialRows(flat, [0]).slice(1)), JSON.stringify([[1, 10, '', 10, 'observed', res.nodes[0].samples[0]]]));
+});
+
 test('seekTarget finds the smallest change that meets a target', () => {
   // f gives a value's mean; the interval is +-w around it.
   const run = (o, f, w = 0) => {
