@@ -5419,12 +5419,12 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     const area = !!document.querySelector('.mc-band-area')?.getAttribute('d');
     const selected = document.querySelector('#mc-outcomes button.mc-bar:enabled');
     selected?.click();
-    const followed = document.querySelectorAll('#mc-outcomes .mc-all-mean').length === app._mcLast.nodes.length;
+    const followed = document.querySelectorAll('#mc-outcomes .mc-rest-mean').length === app._mcLast.nodes.length;
     const step = document.getElementById('mc-at');
     step.value = '0'; step.dispatchEvent(new Event('change'));
-    const pinned = document.getElementById('mc-selection').textContent.includes('at the end');
+    const pinned = document.getElementById('mc-picks').textContent.includes('at the end');
     document.getElementById('mc-reset').click();
-    const reset = !document.querySelector('.mc-all-mean') && document.getElementById('mc-reset').hidden;
+    const reset = !document.querySelector('.mc-rest-mean') && document.getElementById('mc-reset').hidden;
     document.getElementById('mc-close')?.click();
     app._clearAll();
     const d = app.diagram;
@@ -5567,7 +5567,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     set('mc-at', '2'); set('mc-who', 'here');
     const bars = () => [...$('mc-outcomes').tBodies[0].rows[0].querySelectorAll('button')];
     bars().at(-1).click(); const picked = $('mc-selection').textContent; out.pressed = bars().at(-1).getAttribute('aria-pressed');
-    set('mc-at', '3'); out.gone = mean() + '|' + / 0 of them got to step 3\./.test($('mc-selection').textContent);
+    set('mc-at', '3'); out.gone = mean() + '|' + / Got to step 3: selected 0\/\d+, rest [1-9]\d*\/\d+\./.test($('mc-selection').textContent);
     set('mc-at', '2'); out.back = $('mc-selection').textContent === picked && bars().at(-1).getAttribute('aria-pressed') === 'true';
     set('mc-at', ''); out.kept = $('mc-selection').textContent === picked;
     $('mc-reset').click(); out.csv = app._mcLast.nodes[0].samples.length;
@@ -5586,6 +5586,21 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     && moment.gap === 'no runs|0|false' && moment.horizon === '11.62' && moment.pressed === 'true' && moment.gone === 'no runs|true' && moment.back && moment.kept && moment.csv === 1000
     && moment.nobody === 'No run got to step 17. Already ended and left out: 200.' && moment.point && moment.quiet && moment.same === '5 of 5 runs got to step 3, and 5 ended there.' && moment.after === 'no runs') ok('batch at a step: who is there, who has ended, a gap when nobody is, and the selection survives');
   else fail('batch at a step: ' + JSON.stringify(moment));
+  const keys = await (async () => {
+    const X = () => page.locator('#mc-outcomes tbody tr:first-child button'), ends = () => page.evaluate(() => [...document.querySelectorAll('.mc-pick input')].map(i => Number(i.value)));
+    await page.evaluate(async () => {
+      const app = window.app;
+      app._clearAll(); app.diagram.loadJSON(dslParse('source A\npool X\nA -> X : 1d6')); app.engine.reset(); app._openMonteCarlo();
+      document.getElementById('mc-runs').value = '200'; document.getElementById('mc-steps').value = '5'; document.getElementById('mc-seed').value = 'keys'; await app._runMonteCarlo();
+    });
+    await X().nth(2).focus(); await page.keyboard.press('Enter'); const one = await ends();
+    await X().nth(5).focus(); await page.keyboard.press('Shift+Enter'); const range = await ends();
+    await X().nth(6).focus(); await page.keyboard.press('Enter'); const moved = await ends();
+    await page.evaluate(() => { app._hideModal('mc-overlay'); app._clearAll(); app._resetHistory(); });
+    return { one, range, moved };
+  })();
+  if (keys.range[0] === keys.one[0] && keys.range[1] > keys.one[1] && keys.moved[0] > keys.range[1]) ok('batch marks: Enter picks a bar and Shift+Enter stretches it');
+  else fail('batch marks by keyboard: ' + JSON.stringify(keys));
   const narrow = await (async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } }), np = await ctx.newPage();
     await np.addInitScript(() => { try { localStorage.setItem('sim_seen_welcome', '1'); } catch (e) {} });
@@ -5596,12 +5611,47 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
       document.getElementById('mc-runs').value = '20'; document.getElementById('mc-steps').value = '10'; await app._runMonteCarlo();
       document.querySelector('#mc-outcomes button.mc-bar:enabled').click();   // shows the reset button too
       const edge = document.getElementById('mc-modal').getBoundingClientRect().right;
-      return Math.max(...[...document.getElementById('mc-who').closest('.mc-bands-head').children].map(c => c.getBoundingClientRect().right)) - edge;
+      return Math.max(...[...document.getElementById('mc-who').closest('.mc-bands-head').children, ...document.querySelectorAll('.mc-pick *')].map(c => c.getBoundingClientRect().right)) - edge;
     });
     await ctx.close();
     return over;
   })();
   if (narrow <= 0) ok('batch at a step: the controls fit a phone'); else fail(`batch controls run ${narrow}px off a phone`);
+
+  // Following a set: a range, an open end and a second mark, each count checked against
+  // the batch itself, and a CSV of just those runs.
+  const set2 = await page.evaluate(async () => {
+    const app = window.app, out = {}, $ = id => document.getElementById(id);
+    app._clearAll(); app.diagram.loadJSON(dslParse('economy v1\nsource A\nsource B\npool X\npool Y\nA -> X : 1d6\nB -> Y : 1d6')); app.engine.reset(); app._openMonteCarlo();
+    $('mc-runs').value = '400'; $('mc-steps').value = '5'; $('mc-seed').value = 'set'; await app._runMonteCarlo();
+    const [X, Y] = app._mcLast.nodes.map(n => n.samples), bars = row => [...$('mc-outcomes').tBodies[0].rows[row].querySelectorAll('button')];
+    const box = (i, end) => $('mc-picks').children[i].querySelector(`[data-end=${end}]`), type = (i, end, v) => { box(i, end).value = v; box(i, end).dispatchEvent(new Event('change', { bubbles: true })); };
+    const selected = () => Number(/^Selected (\d+)\/400 /.exec($('mc-selection').textContent)?.[1]), count = f => X.filter((x, i) => f(x, Y[i])).length;
+    const mean = f => { const v = X.filter((x, i) => f(x, Y[i])); return fmtStat(v.reduce((a, b) => a + b, 0) / v.length); };
+    out.plain = $('mc-export-picked').hidden && $('mc-picks').children.length === 0;
+    bars(0)[2].click(); const lo = Number(box(0, 'lo').value);
+    bars(0)[5].dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })); const hi = Number(box(0, 'hi').value);
+    out.range = lo < hi && selected() === count(x => x >= lo && x <= hi) && bars(0).filter(b => b.getAttribute('aria-pressed') === 'true').length === 4;
+    type(0, 'lo', '18'); type(0, 'hi', '');
+    out.tail = selected() === count(x => x >= 18) && $('mc-picks').querySelector('output').textContent.startsWith(`${selected()}/400 `);
+    out.part = bars(1).some(b => { const p = q => parseFloat(b.style.getPropertyValue(q)); return p('--in') > 0 && p('--in') < p('--bar'); });
+    bars(1)[3].click(); type(1, 'lo', ''); type(1, 'hi', '17'); const both = (x, y) => x >= 18 && y <= 17;
+    const cell = $('mc-outcomes').tBodies[0].rows[0].cells[2];
+    out.both = selected() === count(both) && cell.firstChild.textContent === mean(both) && cell.lastChild.textContent === 'rest ' + mean((x, y) => !both(x, y));
+    let blob; const make = URL.createObjectURL; URL.createObjectURL = b => { blob = b; return make.call(URL, b); };
+    out.button = $('mc-export-picked').textContent.trim() === `Export ${selected()} selected (CSV)`; $('mc-export-picked').click(); URL.createObjectURL = make;
+    const rows = (await blob.text()).split('\n').map(r => r.split(','));
+    out.csv = rows[0].join() === 'run,last step,ended by,step,value is,X,Y' && new Set(rows.slice(1).map(r => r[0])).size === selected()
+      && rows.filter(r => r[3] === '5').every(r => Number(r[5]) === X[r[0] - 1] && Number(r[6]) === Y[r[0] - 1] && r[4] === 'observed');
+    $('mc-picks').children[0].querySelector('button').click();
+    out.apart = $('mc-picks').children.length === 1 && box(0, 'hi').value === '17' && selected() === count((x, y) => y <= 17) && document.activeElement.closest('.mc-pick') !== null;
+    type(0, 'lo', '999'); out.none = selected() === 0 && $('mc-export-picked').hidden && $('mc-bands-chart').textContent === 'No runs selected.' && !/NaN|undefined|Infinity/.test($('mc-results').innerHTML);
+    $('mc-reset').click(); out.reset = $('mc-picks').children.length === 0 && !document.querySelector('.mc-rest-mean, .mc-picking');
+    app._hideModal('mc-overlay'); app._clearAll(); app._resetHistory();
+    return out;
+  });
+  if (Object.values(set2).every(v => v === true) && Object.keys(set2).length === 10) ok('batch: a range, a tail and a second mark follow the right runs, and export only those');
+  else fail('batch marks: ' + JSON.stringify(set2));
 
   // Find a setting: searches, explains, applies one value as one undo step, and says
   // so when nothing works.

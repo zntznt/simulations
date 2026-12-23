@@ -502,7 +502,10 @@ problems across the 11 templates, and the smallest fit zoom was 0.34.
 
 - [x] **The end of each run is not the last step.** After a goal, a step says how many
       runs got there, ended there or had already ended, and can count only the first.
-- [ ] Select a range or a tail of outcomes, not just one bar, and export the selection.
+- [x] **Follow a set of runs.** A range or a tail of one node's outcomes, narrowed by a
+      second one on another node or step, shown against the rest and exported run by run.
+- [ ] Separate the spread of outcomes from the uncertainty of an estimate: an inner 50%
+      band, tail percentiles and a warning when a tail has few runs.
 
 ## ✅ Find a setting
 

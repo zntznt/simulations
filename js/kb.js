@@ -516,14 +516,18 @@ const KB_ARTICLES = [
   },
   {
     id: 'monte-carlo', category: 'Running and analysis', title: 'Monte Carlo batch',
-    keywords: 'monte carlo batch random runs mean min max histogram seed sweep sensitivity statistics cancel spread over time fan chart bands percentile time to goal median steps until win rate win loss drop pity tries pulls unlucky 99th percentile quantile interval',
+    keywords: 'monte carlo batch random runs mean min max histogram select range tail at least at most follow export selected seed sweep sensitivity statistics cancel spread over time fan chart bands percentile time to goal median steps until win rate win loss drop pity tries pulls unlucky 99th percentile quantile interval',
     body: 'The Monte Carlo modal offers three analyses, all sharing the Runs, Steps '
       + 'and Seed settings at the top (an empty Seed uses the diagram\'s saved seed, '
       + 'if it has one, so a saved seed repeats batches as it does single runs). '
       + 'Batch run executes every trial and '
       + 'summarizes where each tracked node lands: mean, the 95% interval of the mean '
       + '(more runs narrow it), sd, min, max and a histogram. Select a bar to follow '
-      + 'the same runs across nodes. The table starts at the end of each run, '
+      + 'the same runs across nodes and steps. The lime part of every bar is those runs, '
+      + 'the gray part is the rest. Hold Shift and select another bar for a range, or '
+      + 'type From and To. Both ends count, and an empty one means no limit, so an empty To '
+      + 'reads as that value or more. A bar on another node, or at another step, keeps only '
+      + 'the runs that match both. Remove either one and the other stays as it was. The table starts at the end of each run, '
       + 'whenever that came. Change At to look back at a step instead. When a '
       + 'goal ends runs early, a step also says how many runs got that far '
       + 'and how many ended there. The rest had already ended. They count '
@@ -532,8 +536,10 @@ const KB_ARTICLES = [
       + 'finishers, the second is about the runs that took that long. When no '
       + 'run got there, you see no runs, not a zero. The statistics and '
       + 'spread chart follow the selection. '
-      + 'Histograms, goal counts, net flows and CSV still cover all runs. '
-      + 'Choose Show all runs to clear the selection. Below the table, '
+      + 'Goal counts, milestones, net flows and Export all runs still cover every run. '
+      + 'Export selected writes one row per run and recorded step: when the run stopped, what '
+      + 'ended it, and whether each value was observed then or is a finished run holding its '
+      + 'last one. Choose Show all runs to clear the selection. Below the table, '
       + 'Spread over time charts one node across the run: the band holds the middle '
       + '80% of runs (p10 to p90) at each step, with the median and the mean drawn '
       + 'through it, so you can see when outcomes split apart, not only where they end. '
