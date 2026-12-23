@@ -794,11 +794,8 @@ class AppAnalysis {
 
     let html = `<p class="mc-summary">Sensitivity: each parameter perturbed <b>±${pct}%</b>`
       + `, ${runs} runs × ${steps} steps per batch, seed <b>${esc(seed)}</b><br>`
-      + '<span style="color:var(--text-dim)">Cells show <b>elasticity</b>: the % change in a node’s '
-      + 'mean final value per 1% change in the parameter. '
-      + 'Green = moves the same way, red = moves the opposite way; brighter = stronger. '
-      + 'Faded cells could be chance (their 95% interval includes 0); hover for the interval. '
-      + 'With many cells, about 1 in 20 unmoved ones looks clear by chance.</span></p>';
+      + '<span style="color:var(--text-dim)"><b>Elasticity</b>: % change in a node per 1% change in the parameter. '
+      + 'Green same way, red opposite. Faded could be chance.</span></p>';
 
     if (topName != null && topScore > 0) {
       html += `<p class="sens-top">Most influential parameter: <b>${esc(topName)}</b> `
@@ -885,8 +882,6 @@ class AppAnalysis {
   // touching the live canvas state. CLI twin: `node cli.js <file> --check`.
 
   _designTestsPanel(panel) {
-    this._info(panel, 'Design tests are saved with the diagram and checked against a fresh run, so the canvas state is never touched. The command line runs the same checks with node cli.js file --check and exits with code 2 on failure, which makes balance regressions fail CI.');
-
     const list = this.diagram.assertions;
     list.forEach((src, i) => {
       const row = document.createElement('div');
@@ -924,7 +919,7 @@ class AppAnalysis {
     if (!list.length) {
       const p = document.createElement('p');
       p.className = 'props-empty';
-      p.textContent = 'No checks yet. Examples: always gold < 500, eventually score >= 100, at step 25: queue <= 3. Node labels (spaces become underscores), variables and step are all usable in the formula.';
+      p.textContent = 'No checks yet. Try: always gold < 500';
       panel.appendChild(p);
     }
 
@@ -1062,8 +1057,6 @@ class AppAnalysis {
   // (js/loops.js), classify it, and spotlight it on the canvas on click.
 
   _loopsPanel(panel) {
-    this._info(panel, 'Every feedback cycle in the diagram, found across flows, triggers, activators, modifiers and formula reads. R loops amplify (even count of negative links), B loops stabilize (odd count), F is a pure resource circulation and ? means a link has no clear direction. Click a loop to spotlight it on the canvas.');
-
     const { loops, truncated } = detectLoops(this.diagram);
     if (!loops.length) {
       const p = document.createElement('p');
@@ -1072,8 +1065,8 @@ class AppAnalysis {
       // saying so flatly told users of one long ring that their diagram had no
       // loops at all.
       p.textContent = truncated
-        ? 'No feedback loops found within the search limit. This graph is large enough that the search stopped early, so a longer or more tangled loop could still exist. Try splitting the diagram into smaller pieces to check.'
-        : 'No feedback loops found. Loops appear when influence returns to where it started, for example a pool feeding a converter whose output flows back, or a register that modifies the pool it reads.';
+        ? 'None found, but the diagram is large and the search stopped early. A longer loop could exist.'
+        : 'No feedback loops';
       panel.appendChild(p);
       return;
     }
@@ -1082,13 +1075,10 @@ class AppAnalysis {
     const badgeNames = { R: 'reinforcing (amplifies)', B: 'balancing (stabilizes)', F: 'resource circulation', '?': 'unclear link direction' };
     const signGlyph = s => (s > 0 ? '+' : (s < 0 ? '-' : '?'));
 
-    const count = document.createElement('div');
-    count.style.cssText = 'font-size:11px;color:var(--text-dim);margin-bottom:4px;';
-    const byType = loops.reduce((m, l) => { m[l.type] = (m[l.type] || 0) + 1; return m; }, {});
-    count.textContent = `${loops.length} loop${loops.length === 1 ? '' : 's'}: `
-      + ['R', 'B', 'F', '?'].filter(t => byType[t]).map(t => `${byType[t]} ${t}`).join(', ')
-      + (truncated ? ' (large graph, some longer loops omitted)' : '');
-    panel.appendChild(count);
+    // How many of each kind, which also says what the letters mean.
+    this._readout(panel, [['R', 'amplifies'], ['B', 'stabilizes'], ['F', 'circulates'], ['?', 'unclear']]
+      .map(([t, does]) => [`${t} ${does}`, loops.filter(l => l.type === t).length]).filter(([, n]) => n).map(([l, n]) => [l, () => String(n)]));
+    if (truncated) this._info(panel, 'Large diagram. Some longer loops are left out.');
 
     loops.forEach((loop, i) => {
       const row = document.createElement('div');
@@ -1197,7 +1187,7 @@ class AppAnalysis {
     } else if (data.register) {
       const p = document.createElement('div');
       p.style.cssText = 'color:var(--text-dim);';
-      p.textContent = 'A register recomputes its formula every step, so its change comes from the inputs the formula reads, not from flows.';
+      p.textContent = 'Changed by its formula, not by a flow.';
       pop.appendChild(p);
     } else if (!data.entries.length && data.delta === 0) {
       const p = document.createElement('div');

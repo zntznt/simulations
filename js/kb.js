@@ -544,7 +544,9 @@ const KB_ARTICLES = [
       + 'does not count toward the most influential parameter. When the model has a '
       + 'goal, extra rows show how the share of runs that reach it and the steps to '
       + 'reach it respond. Like '
-      + 'the batch runs it works on copies, so your live diagram is never touched.',
+      + 'the batch runs it works on copies, so your live diagram is never touched. '
+      + 'With many cells, about 1 in 20 that did not really move looks clear '
+      + 'by chance.',
   },
   {
     id: 'scenarios', category: 'Running and analysis', title: 'Scenario branching',
@@ -563,7 +565,9 @@ const KB_ARTICLES = [
       + 'the current one 200 times on shared seeds and gives each node\'s difference '
       + 'with a 95% interval, so you can tell a real effect from luck. Models with '
       + 'a goal also get goal reached (%) and steps to goal rows. It is '
-      + 'the tool for asking what if without rebuilding the run by hand.',
+      + 'the tool for asking what if without rebuilding the run by hand. '
+      + 'Forking keeps the current run as a branch. Checkpoints and branches '
+      + 'last for this visit only and are not saved with the diagram.',
   },
   {
     id: 'canvas-charts', category: 'Running and analysis', title: 'On-canvas charts',
@@ -579,7 +583,9 @@ const KB_ARTICLES = [
       + 'equilibrium, and a curve that runs off a corner means runaway growth. '
       + 'Charts are saved with your diagram, so the view you set up is there the '
       + 'next time you open it. Use them to keep an eye on the numbers that matter '
-      + 'while you build.',
+      + 'while you build. '
+      + 'On a phase chart a hollow dot marks the start and a solid one the '
+      + 'live end.',
   },
   {
     id: 'editing', category: 'Building diagrams', title: 'Selecting and editing',
@@ -745,7 +751,9 @@ const KB_ARTICLES = [
       + 'by accident. A type '
       + 'can also carry an icon: pick a built-in one (coin, gem, heart, bolt and '
       + 'more) or upload your own SVG file under its row. Its resources then travel '
-      + 'along connections as that icon, and pools and sources holding it show it.',
+      + 'along connections as that icon, and pools and sources holding it show it. '
+      + 'Pick a type from the color fields on sources and converters, or from '
+      + 'the color filter on a connection.',
   },
 
   // ── Running and analysis (additions) ──────────────────────────────────────
@@ -797,7 +805,9 @@ const KB_ARTICLES = [
       + 'at 10 it is zero and below 10 it rises again. Each rule reads the value '
       + 'at the start of the step. An attempt is a click, not a guaranteed transfer. '
       + 'Copy a profile to try different rules. Only the selected profile acts. '
-      + 'Reset with the same run seed to compare profiles from the same starting point.',
+      + 'Reset with the same run seed to compare profiles from the same starting point. '
+      + 'A node can be played once its Activation is set to interactive. Each '
+      + 'rule rolls on its own, and a target must be above zero.',
   },
   {
     id: 'live-vars', category: 'Running and analysis', title: 'Live variables',
@@ -935,7 +945,11 @@ const KB_ARTICLES = [
       + 'their operator, modifiers the sign of their amount, and formulas are '
       + 'probed numerically to see which way they lean. Click a loop to '
       + 'spotlight it on the canvas; click again to release. The command line '
-      + 'prints the same table with node cli.js diagram.json --loops.',
+      + 'prints the same table with node cli.js diagram.json --loops. '
+      + 'Loops appear when influence returns to where it started, such as a '
+      + 'pool feeding a converter whose output flows back, or a register that '
+      + 'modifies the pool it reads. In a very large diagram the search stops '
+      + 'early, so split it into smaller pieces to check for longer loops.',
   },
 
   {

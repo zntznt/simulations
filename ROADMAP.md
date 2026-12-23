@@ -493,9 +493,8 @@ problems across the 11 templates, and the smallest fit zoom was 0.34.
 - [x] **A stopped node says why**, from what the engine recorded: blocked, off, empty,
       a gate's real split (Stash 20/50%) or what a deal had over what it needed
       (Grain 1/5).
-- [x] **Settings show values, not lessons.** Node and connection settings carry live
-      readouts, and each section links to the guide instead of explaining itself.
-- [ ] The diagram, chart and analysis panels still explain themselves in paragraphs.
+- [x] **Panels show values, not lessons.** Settings and analysis panels carry live
+      readouts and link to the guide instead of explaining themselves.
 - [ ] Replay colors a wire by its latest resource, since history keeps no color per
       flow.
 

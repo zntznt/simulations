@@ -437,7 +437,6 @@
           <button class="btn btn-primary" id="mc-run">Run batch</button>
         </div>
       </div>
-      <p class="mc-section-desc">Run every trial and summarize where each tracked node lands, with a distribution per node.</p>
     </div>
 
     <div class="mc-section">
@@ -460,7 +459,7 @@
         <label>to <input type="number" id="mc-sweep2-to" value="10" disabled></label>
         <label>values <input type="number" id="mc-sweep2-count" value="3" min="2" max="11" disabled></label>
       </div>
-      <p id="mc-param-hint" class="mc-section-hint hidden">Sweep and sensitivity vary the diagram's parameters, and this one has none yet. <button class="btn">Add a parameter</button></p>
+      <p id="mc-param-hint" class="mc-section-hint hidden">No parameters to vary yet. <button class="btn">Add a parameter</button></p>
     </div>
 
     <div class="mc-section">
@@ -473,7 +472,6 @@
       </div>
       <div class="mc-section-row">
         <label title="Perturb every diagram parameter by ±this percent and measure each node's response">Perturb each parameter ±<input type="number" id="mc-sens-pct" value="10" min="1" max="50">%</label>
-        <span class="mc-section-hint">Ranks which knobs move which outputs (elasticity heatmap).</span>
       </div>
     </div>
 
