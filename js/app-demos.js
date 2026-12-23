@@ -64,8 +64,8 @@ class AppDemos {
       n => { n.setCount(80, '#7cb342'); n.capacity = 500; });
     const foxes = b.node(NodeType.POOL, 760, 340, 'Foxes', n => n.setCount(20, '#ef5350'));
 
-    b.st(rabbits, births, c => { c.variableName = 'prey'; c.label = 'prey'; c.labelT = 0.25; });
-    b.st(births, rabbits, c => { c.modifier = true; c.modFactor = 1; c.label = 'breed'; c.labelT = 0.45; });
+    b.st(rabbits, births, c => { c.variableName = 'prey'; c.label = 'prey'; });
+    b.st(births, rabbits, c => { c.modifier = true; c.modFactor = 1; c.label = 'breed'; });
     b.st(foxes, rabbits, c => { c.variableName = 'pred'; c.label = 'pred'; });
     b.res(rabbits, foxes, c => { c.rateMode = RateMode.FORMULA; c.formula = 'hunt * prey * pred'; c.label = 'hunt'; });
     b.st(foxes, foxes, c => { c.modifier = true; c.modFactor = -0.28; c.label = 'starve'; });
@@ -265,12 +265,12 @@ class AppDemos {
     // a state label also publishes a variable, and the seeded trace test pins them.
     const gold = b.node(NodeType.POOL, 800, 400, 'Gold', n=>{ n.setCount(80, C_GOLD); n.capacity=999999; });
     const xp   = b.node(NodeType.POOL, 800, 260, 'XP',   n=>{ n.setCount(0,  C_XP);   n.capacity=999999; });
-    b.st(wins, gold, c=>{ c.modifier=true; c.modMode='delta'; c.modFormula='goldPerWin'; c.label='+gold/win'; c.labelT=0.6; });
+    b.st(wins, gold, c=>{ c.modifier=true; c.modMode='delta'; c.modFormula='goldPerWin'; c.label='+gold/win'; });
     b.st(wins, xp,   c=>{ c.modifier=true; c.modMode='delta'; c.modFormula='xpPerWin';   c.label='+xp/win'; });
 
     // Win-streak register (informational): each win adds, drives nothing harmful.
     const streak = b.node(NodeType.REGISTER, 630, 420, 'streak', n=>{ n.formula='min(20, floor(winCount/3))'; });
-    b.st(wins, streak, c=>{ c.variableName='winCount'; c.labelT=0.45; });
+    b.st(wins, streak, c=>{ c.variableName='winCount'; });
 
     // ── PROGRESSION & CONTENT ───────────────────────────────────────────────────
     // XP → Level on a rising sqrt curve. Level gates Elite content via an activator.
@@ -287,7 +287,7 @@ class AppDemos {
     const eliteRun    = b.node(NodeType.CONVERTER, 1190, 140, 'Elite Stage',  n=>{ n.inputAmount=8; n.outputColor=C_LEG; });
     const eliteLoot   = b.node(NodeType.POOL,      1360, 140, 'Elite Loot',   n=>{ n.capacity=999999; });
     // The spill arcs over the core row into the Elite row.
-    b.res(energy, eliteEnergy, c=>{ c.rate=3; c.condEnabled=true; c.condRefMode='variable'; c.condVariable='level'; c.condOperator='>='; c.condValue=4; c.label='spill'; c.cpDy=-70; c.labelT=0.55; });
+    b.res(energy, eliteEnergy, c=>{ c.rate=3; c.condEnabled=true; c.condRefMode='variable'; c.condVariable='level'; c.condOperator='>='; c.condValue=4; c.label='spill'; c.cpDy=-70; });
     b.res(eliteEnergy, eliteRun, c=>{ c.rate=8; c.label='8 energy'; });
     b.res(eliteRun,    eliteLoot,c=>{ c.rate=2; c.label='loot'; });
     b.st(level, eliteRun, c=>{ c.activator=true; c.actOperator='>='; c.actValue=4; c.label='Lv>=4'; });
@@ -322,10 +322,10 @@ class AppDemos {
 
     // Publish rarity holdings to the power register. Common runs straight up;
     // the rest bow out to the right so they do not stack on it.
-    b.st(common, power, c=>{ c.variableName='cCommon'; c.labelT=0.6; });
-    b.st(rare,   power, c=>{ c.variableName='cRare'; c.cpDx=110; c.labelT=0.3; });
-    b.st(epic,   power, c=>{ c.variableName='cEpic'; c.cpDx=130; c.labelT=0.25; });
-    b.st(legend, power, c=>{ c.variableName='cLeg'; c.cpDx=150; c.labelT=0.2; });
+    b.st(common, power, c=>{ c.variableName='cCommon'; });
+    b.st(rare,   power, c=>{ c.variableName='cRare'; c.cpDx=110; });
+    b.st(epic,   power, c=>{ c.variableName='cEpic'; c.cpDx=130; });
+    b.st(legend, power, c=>{ c.variableName='cLeg'; c.cpDx=150; });
 
     // Dust sink: duplicate Commons get salvaged (a drain) once a stockpile builds.
     const dust = b.node(NodeType.DRAIN, 1160, 760, 'Salvage Dust');
@@ -355,12 +355,12 @@ class AppDemos {
     // Whale sink: high spenders burn surplus gems on cosmetics (a self-regulating
     // formula drain), keeping gems cycling around a setpoint instead of exploding.
     const skins = b.node(NodeType.DRAIN, 680, 1090, 'Cosmetic Skins');
-    b.res(gems, skins, c=>{ c.rateMode=RateMode.FORMULA; c.formula='round((gemBal-30) * 0.5)'; c.condEnabled=true; c.condRefMode='variable'; c.condVariable='gemBal'; c.condOperator='>'; c.condValue=30; c.label='whale'; c.cpDx=-40; c.labelT=0.4; });
-    b.st(gems, skins, c=>{ c.variableName='gemBal'; c.cpDx=40; c.labelT=0.8; });
+    b.res(gems, skins, c=>{ c.rateMode=RateMode.FORMULA; c.formula='round((gemBal-30) * 0.5)'; c.condEnabled=true; c.condRefMode='variable'; c.condVariable='gemBal'; c.condOperator='>'; c.condValue=30; c.label='whale'; c.cpDx=-40; });
+    b.st(gems, skins, c=>{ c.variableName='gemBal'; c.cpDx=40; });
 
     // Daily login retention pulse: returning players top up gems.
     const login = b.node(NodeType.SOURCE, 480, 1060, 'Daily Login', n=>{ n.resourceColor=C_GEM; });
-    b.res(login, gems,  c=>{ c.rate=10; c.interval=7; c.label='+10'; c.labelT=0.25; });
+    b.res(login, gems,  c=>{ c.rate=10; c.interval=7; c.label='+10'; });
 
     // ── CHARTS & NOTES ──────────────────────────────────────────────────────────
     b.note(80, 80, 400, 99,
@@ -462,23 +462,23 @@ class AppDemos {
     // rate and the condition, so the feeds carry no label of their own.
     const buildGranary = b.node(NodeType.CONVERTER, 480, 740, 'Build Granary', n => { n.inputAmount = 14; n.outputColor = C.food; });
     const granaryLvl   = b.node(NodeType.POOL,      640, 740, 'Granaries',     n => { n.setCount(0, C.food); n.capacity = 5; });
-    b.res(hammers, buildGranary, c => { c.rate = 4; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'granaries'; c.condOperator = '<'; c.condValue = 5; c.labelT = 0.45; });
+    b.res(hammers, buildGranary, c => { c.rate = 4; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'granaries'; c.condOperator = '<'; c.condValue = 5; });
     b.res(buildGranary, granaryLvl, c => { c.rate = 1; });
 
     const buildLibrary = b.node(NodeType.CONVERTER, 480, 850, 'Build Library', n => { n.inputAmount = 18; n.outputColor = C.sci; });
     const libraryLvl   = b.node(NodeType.POOL,      640, 850, 'Libraries',     n => { n.setCount(0, C.sci); n.capacity = 5; });
-    b.res(hammers, buildLibrary, c => { c.rate = 3; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'libraries'; c.condOperator = '<'; c.condValue = 5; c.labelT = 0.45; });
+    b.res(hammers, buildLibrary, c => { c.rate = 3; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'libraries'; c.condOperator = '<'; c.condValue = 5; });
     b.res(buildLibrary, libraryLvl, c => { c.rate = 1; });
 
     const buildMarket = b.node(NodeType.CONVERTER, 480, 960, 'Build Market', n => { n.inputAmount = 16; n.outputColor = C.gold; });
     const marketLvl   = b.node(NodeType.POOL,      640, 960, 'Markets',      n => { n.setCount(0, C.gold); n.capacity = 5; });
-    b.res(hammers, buildMarket, c => { c.rate = 3; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'markets'; c.condOperator = '<'; c.condValue = 5; c.labelT = 0.45; });
+    b.res(hammers, buildMarket, c => { c.rate = 3; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'markets'; c.condOperator = '<'; c.condValue = 5; });
     b.res(buildMarket, marketLvl, c => { c.rate = 1; });
 
     // Theaters: gated TWICE — a level cap condition AND a Drama-tech activator.
     const buildTheater = b.node(NodeType.CONVERTER, 480, 1070, 'Build Theater', n => { n.inputAmount = 20; n.outputColor = C.cult; });
     const theaterLvl   = b.node(NodeType.POOL,      640, 1070, 'Theaters',      n => { n.setCount(0, C.cult); n.capacity = 5; });
-    b.res(hammers, buildTheater, c => { c.rate = 2; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'theaters'; c.condOperator = '<'; c.condValue = 5; c.labelT = 0.45; });
+    b.res(hammers, buildTheater, c => { c.rate = 2; c.condEnabled = true; c.condRefMode = 'variable'; c.condVariable = 'theaters'; c.condOperator = '<'; c.condValue = 5; });
     b.res(buildTheater, theaterLvl, c => { c.rate = 1; });
 
     // Publish building levels. Variables are global, so the target is only for
@@ -532,7 +532,6 @@ class AppDemos {
     b.st(techDrama, buildTheater, c => {
       c.activator = true; c.actOperator = '>='; c.actValue = 1; c.label = '⊢ drama';
       c.pathStyle = 'ortho'; c.waypoints = [{ x: 1440, y: 315 }, { x: 1440, y: 1140 }, { x: 400, y: 1140 }, { x: 400, y: 1070 }];
-      c.labelT = 0.2;
     });
 
     // Point each building line at the register that reads it.
@@ -647,8 +646,8 @@ class AppDemos {
     // Circuit Lab: a multi-ingredient recipe — gears + wire pushed into one
     // converter (inputAmount=3 held resources per circuit).
     const circuitLab = b.node(NodeType.CONVERTER, 1240, 300, 'Circuit Lab', n=>{ n.inputAmount=3; n.outputColor=C.circuit; n.capacity=9; });
-    b.res(gearBuf, circuitLab, c=>{ c.rate=2; c.label='gear'; c.labelT=0.6; });
-    b.res(wireBuf, circuitLab, c=>{ c.rate=3; c.label='wire'; c.labelT=0.25; });
+    b.res(gearBuf, circuitLab, c=>{ c.rate=2; c.label='gear'; });
+    b.res(wireBuf, circuitLab, c=>{ c.rate=3; c.label='wire'; });
 
     // ── Parallel STEEL sub-line (structural frames) ──
     // Iron plates also feed a steel furnace (2 plate -> 1 beam); beams weld into
@@ -685,7 +684,7 @@ class AppDemos {
     // The line wraps here: Tier 3 sits on the row below, so this feed runs as
     // a conveyor out past Tier 2, back along the gutter and into the station.
     b.res(circuitBuf, assemblyQ, c=>{ c.rate=2; c.label='feed'; c.pathStyle='ortho';
-      c.waypoints=[{x:1490,y:300},{x:1490,y:670},{x:510,y:670},{x:510,y:800}]; c.labelT=0.55; });
+      c.waypoints=[{x:1490,y:300},{x:1490,y:670},{x:510,y:670},{x:510,y:800}]; });
 
     // Packer: 1 assembled circuit -> 1 widget.
     const packer = b.node(NodeType.CONVERTER, 760, 800, 'Widget Packer', n=>{ n.inputAmount=1; n.outputColor=C.widget; n.capacity=6; });
@@ -721,7 +720,7 @@ class AppDemos {
     // wipRegister — total work-in-progress held across the component buffers
     // (a one-step-lagged live readout of how clogged the mid-line is).
     const wip = b.node(NodeType.REGISTER, 1240, 160, 'wip', n=>{ n.formula='gearsHeld + wireHeld + circHeld'; });
-    b.st(gearBuf, wip, c=>{ c.variableName='gearsHeld'; c.label='gears'; c.labelT=0.1; });
+    b.st(gearBuf, wip, c=>{ c.variableName='gearsHeld'; c.label='gears'; });
     b.st(wireBuf, wip, c=>{ c.variableName='wireHeld'; c.label='wire'; });
     b.st(circuitBuf, wip, c=>{ c.variableName='circHeld'; c.label='circ'; });
 
@@ -821,7 +820,7 @@ class AppDemos {
     b.res(incomeSplit, goodsMkt,  c => { c.weight = 60; c.label = 'consume (C)'; });
     b.res(incomeSplit, deposits,  c => { c.weight = 22; c.label = 'save (S)'; });
     b.res(incomeSplit, treasury,  c => { c.weight = 18; c.label = 'tax (T)';
-      c.pathStyle = 'ortho'; c.waypoints = [{ x: 360, y: 660 }, { x: 1160, y: 660 }]; c.labelT = 0.75; });
+      c.pathStyle = 'ortho'; c.waypoints = [{ x: 360, y: 660 }, { x: 1160, y: 660 }]; });
     b.res(goodsMkt, production,    c => { c.rate = 1e7; c.label = 'demand'; c.cpDx = -40; c.cpDy = 80; });
     b.res(production, firms,       c => { c.rate = 1;   c.label = 'output'; });   // 1:1 conversion (conserves money)
     b.res(firms, wagePool,        c => { c.rateMode = RateMode.FORMULA; c.formula = 'wageShare * fm'; c.label = 'wages'; c.cpDx = 180; });
@@ -842,7 +841,7 @@ class AppDemos {
     b.res(treasury, govSpend, c => { c.rateMode = RateMode.FORMULA; c.formula = 'govProp * tre'; c.label = 'budget'; });
     b.res(govSpend, firms,    c => { c.rate = 1e7; c.label = 'spend (G)'; });
     b.res(reserves, bonds,    c => { c.rateMode = RateMode.FORMULA; c.formula = 'gap > 0 ? round(gap * 0.06) : 0'; c.label = 'bond sale';
-      c.pathStyle = 'ortho'; c.waypoints = [{ x: 360, y: 1060 }, { x: 860, y: 1060 }, { x: 860, y: 860 }, { x: 1360, y: 860 }]; c.labelT = 0.6; });
+      c.pathStyle = 'ortho'; c.waypoints = [{ x: 360, y: 1060 }, { x: 860, y: 1060 }, { x: 860, y: 860 }, { x: 1360, y: 860 }]; });
     b.res(bonds, treasury,    c => { c.rate = 1e7; c.label = 'finance'; });
 
     // ── CENTRAL BANK: countercyclical money creation, capped, through a policy lag (overshoot -> cycle) ──
@@ -850,7 +849,7 @@ class AppDemos {
     b.res(policyLag, stimulus,    c => { c.rate = 1e7; c.label = 'arrive'; });
     // Runs along the corridor under the indicator row, clear of the circular flow.
     b.res(stimulus, households,   c => { c.rate = 1e7; c.label = 'transfer'; c.pathStyle = 'ortho';
-      c.waypoints = [{ x: 960, y: 500 }, { x: 110, y: 500 }, { x: 110, y: 580 }]; c.labelT = 0.3; });
+      c.waypoints = [{ x: 960, y: 500 }, { x: 110, y: 500 }, { x: 110, y: 580 }]; });
     b.st(gdpGap, centralBank, c => { c.activator = true; c.actOperator = '>'; c.actValue = 0; });   // policy fires only while below target
 
     // ── ANIMAL SPIRITS: random (Poisson) investment-confidence bursts, likelier in slumps ──
@@ -1124,15 +1123,13 @@ class AppDemos {
       set(conn(pool, reg), { cpDx: -64 });
       set(conn(reg, pool), { cpDx: 64 });
     }
-    // Deaths: a short stub right of the pool (where the pill sits), down a lane,
+    // Deaths: a short stub right of the pool, down a lane,
     // along the bus at y 940 and into the top of Detritus.
     const BUS = 940;
     for (const [n, lane] of [[grass, 540], [algae, 540], [rabbits, 780], [insects, 780], [zoopl, 780], [foxes, 1020], [birds, 1020], [hawk, 1260]]) {
       const c = conn(n, detritus);
       const wps = lane === detritus.x ? [{ x: lane, y: n.y }] : [{ x: lane, y: n.y }, { x: lane, y: BUS }, { x: detritus.x, y: BUS }];
-      const stub = lane - n.x - 32;
-      const len = stub + Math.abs(BUS - n.y) + Math.abs(lane - detritus.x) + (detritus.y - 32 - BUS);
-      set(c, { pathStyle: 'ortho', waypoints: wps, labelT: +(stub / 2 / len).toFixed(3) });
+      set(c, { pathStyle: 'ortho', waypoints: wps });
     }
     set(conn(worms, detritus), { cpDy: -36 });
     set(conn(detritus, worms), { cpDy: 36 });
@@ -1142,7 +1139,6 @@ class AppDemos {
     set(conn(detritus, decomposer, 'res'), { cpDx: 40, cpDy: 40 });
     set(conn(nutrients, grassReg), { cpDx: 20, cpDy: 30 });
     set(conn(grassReg, nutrients), { cpDx: -20, cpDy: -30 });
-    set(conn(algaeReg, nutrients), { labelT: 0.7 });
 
     // ───── charts ─────
     b.chart(1340, 40, 320, 400, 'Grazers chase the producers', [grass.id, algae.id, rabbits.id, insects.id, zoopl.id]);
@@ -1183,7 +1179,7 @@ class AppDemos {
     // One row per good, read left to right: gather, refine, stock, then the
     // auction house (price, sale, vault) and the players who buy it back.
     // Sellers' gold drops down a lane into the Guild Bank at the bottom left.
-    b.group(40, 140, 760, 780, 'Gathering and refining', '#8d6e63');
+    b.group(40, 118, 760, 802, 'Gathering and refining', '#8d6e63');
     b.group(820, 40, 500, 880, 'Auction house', '#f06292');
     b.group(1340, 40, 280, 1220, 'Players', '#fdd835');
     b.group(400, 960, 400, 160, 'Guild treasury', '#90a4ae');
@@ -1341,21 +1337,16 @@ class AppDemos {
     // ── WIRING LAYOUT ───────────────────────────────────────────────────────────
     const conn = (s, t, key) => [...b.d.connections.values()].find(c => c.sourceId === s.id && c.targetId === t.id
       && (key == null || c.colorFilter === key || c.variableName === key || (key === 'res' && c.type === ConnectionType.RESOURCE)));
-    // Ortho route whose pill sits `at` px along the path.
-    const route = (c, s, t, wps, at) => {
-      const pts = [s, ...wps, t]; let len = -64;
-      for (let i = 1; i < pts.length; i++) len += Math.abs(pts[i].x - pts[i - 1].x) + Math.abs(pts[i].y - pts[i - 1].y);
-      Object.assign(c, { pathStyle: 'ortho', waypoints: wps, labelT: +(at / len).toFixed(3) });
-    };
+    const route = (c, wps) => Object.assign(c, { pathStyle: 'ortho', waypoints: wps });
     // Sellers' gold: down a lane right of the stocks, along y 940, into the Guild Bank.
     for (const st of [barStock, toolStock, plankStock, potionStock])
-      route(conn(st, guildVault), st, guildVault, [{ x: 920, y: st.y }, { x: 920, y: 940 }, { x: guildVault.x, y: 940 }], 8 + 100);
+      route(conn(st, guildVault), [{ x: 920, y: st.y }, { x: 920, y: 940 }, { x: guildVault.x, y: 940 }]);
     // Players' gold: down a lane right of the buyers into the Player Purse.
     for (const t of [buyBars, buyTools, buyPlanks, buyPotions])
-      route(conn(t, playerGold), t, playerGold, [{ x: 1580, y: t.y }, { x: 1580, y: playerGold.y }], 28 + 100);
+      route(conn(t, playerGold), [{ x: 1580, y: t.y }, { x: 1580, y: playerGold.y }]);
     // The four kinds of goods used up: one curve each, pills stacked.
     [BAR, PLANK, TOOL, POTION].forEach((col, i) => { conn(playerGold, playerUse, col).cpDy = -75 + 50 * i; });
-    conn(ahGold, buyBars).labelT = 0.4;
+    
     conn(guildVault, taxSink, 'res').cpDy = 36;
     conn(guildVault, taxSink, 'guild_gold').cpDy = -36;
 

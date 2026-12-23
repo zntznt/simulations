@@ -83,7 +83,7 @@ class Editor {
   _projLabelT(conn, src, tgt, mx, my) {
     const style = conn.pathStyle || 'curve';
     if (style === 'straight') {
-      const p1 = nodeBoundaryPoint(src, tgt.x, tgt.y);
+      const p1 = nodeBoundaryPoint(src, tgt.x, tgt.y, 0);
       const p2 = nodeBoundaryPoint(tgt, src.x, src.y);
       const dx = p2.x - p1.x, dy = p2.y - p1.y;
       const len2 = dx*dx + dy*dy;
@@ -112,7 +112,7 @@ class Editor {
       return Math.max(0.05, Math.min(0.95, best));
     }
     // curve: sample quadratic bezier at 20 points, find closest t
-    const p1 = nodeBoundaryPoint(src, tgt.x, tgt.y);
+    const p1 = nodeBoundaryPoint(src, tgt.x, tgt.y, 0);
     const p2 = nodeBoundaryPoint(tgt, src.x, src.y);
     const cp = connCP(conn, p1, p2);
     let best = 0.5, bestD = Infinity;
@@ -602,7 +602,7 @@ class Editor {
       // drag-to-reposition does not fire a stray shot.
       if (this.engine.running && srcId && dist < 5) {
         const node = this.diagram.nodes.get(srcId);
-        if (node && node.activation === ActivationMode.INTERACTIVE) this.engine.fireInteractive(srcId);
+        if (node && node.activation === ActivationMode.INTERACTIVE) { this.renderer.tap(srcId); this.engine.fireInteractive(srcId); }
       }
       return;
     }
@@ -978,6 +978,7 @@ class Editor {
     // Select tool: mirror what a click does mid-run, which is to fire an
     // interactive node (see the click path in _onUp).
     if (selected && this.engine.running && selected.activation === ActivationMode.INTERACTIVE) {
+      this.renderer.tap(selected.id);
       this.engine.fireInteractive(selected.id);
       return true;
     }

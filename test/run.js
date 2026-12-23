@@ -186,6 +186,42 @@ test('capacity caps inflow without losing extra into the void', () => {
   eq(p.resources, 5, 'pool clamps to capacity');
 });
 
+test('a blocked delay never makes units: it holds what it was given, no more', () => {
+  const { d, e } = setup();
+  const mine = Object.assign(node(d, NodeType.SOURCE), { limited: true }); mine.setCount(40);
+  const belt = Object.assign(node(d, NodeType.DELAY), { delay: 3, capacity: 12 }), shelf = Object.assign(node(d, NodeType.POOL), { capacity: 6 }), shop = node(d, NodeType.DRAIN);
+  const c = (a, b, o) => d.addConnection(Object.assign(new MConnection(a.id, b.id), o));
+  c(mine, belt, { rate: 4 }); c(belt, shelf, { rate: 4 }); c(shelf, shop, { rate: 1, interval: 3 });
+  for (let i = 0; i < 400; i++) {
+    e.doStep();
+    eq(belt._queue.reduce((s, b) => s + b.amount, 0), belt.resources, `step ${i + 1}: the batches inside add up to the shown amount`);
+    eq(mine.resources + belt.resources + shelf.resources + shop.drained, 40, `step ${i + 1}: nothing made or lost`);
+  }
+  eq(shop.drained, 40, 'all of it arrives in the end');
+});
+
+test('delays and gates in any arrangement neither make nor lose units', () => {
+  for (let seed = 1; seed <= 60; seed++) {
+    let s = seed * 7919; const rnd = n => (s = (s * 48271) % 2147483647) % n;
+    const { d, e } = setup();
+    const src = Object.assign(node(d, NodeType.SOURCE), { limited: true }); src.setCount(60);
+    const mids = Array.from({ length: 3 }, () => rnd(2)
+      ? Object.assign(node(d, NodeType.DELAY), { delay: 1 + rnd(4), capacity: 3 + rnd(12) })
+      : Object.assign(node(d, NodeType.GATE), { gateMode: ['deterministic', 'priority', 'least'][rnd(3)] }));
+    const ends = Array.from({ length: 3 }, () => Object.assign(node(d, NodeType.POOL), { capacity: 4 + rnd(30) }));
+    const c = (a, b, o) => d.addConnection(Object.assign(new MConnection(a.id, b.id), o));
+    c(src, mids[0], { rate: 1 + rnd(5) }); c(src, mids[1], { rate: 1 + rnd(3) });
+    mids.forEach((m, i) => { for (const t of ends) if (rnd(3)) c(m, t, { rate: 1 + rnd(4), weight: 1 + rnd(4) }); if (i < 2) c(m, mids[2], { rate: 1 + rnd(3), weight: 1 + rnd(3) }); });
+    const drain = node(d, NodeType.DRAIN); c(ends[0], drain, { rate: 1, interval: 1 + rnd(4) });
+    for (let i = 0; i < 80; i++) {
+      e.doStep();
+      const held = [src, ...mids, ...ends].reduce((x, n) => x + n.resources, 0) + drain.drained;
+      eq(held, 60, `arrangement ${seed}, step ${i + 1}: total`);
+      for (const m of mids) if (m.type === NodeType.DELAY) eq((m._queue || []).reduce((x, b) => x + b.amount, 0), m.resources, `arrangement ${seed}, step ${i + 1}: batches match the count`);
+    }
+  }
+});
+
 test('color filter only passes matching resources', () => {
   const { d, e } = setup();
   const s = node(d, NodeType.SOURCE); s.resourceColor = '#ff0000';
@@ -3645,6 +3681,31 @@ test('resource types are copied, not aliased, on load', () => {
   const d2 = new Diagram(); d2.loadJSON(JSON.parse(JSON.stringify(json)));
   d2.resourceTypes[0].name = 'Silver';
   eq(d.resourceTypes[0].name, 'Gold', 'source diagram unaffected by mutating the loaded copy');
+});
+
+test('recoloring a resource moves everything of that color and changes no result', () => {
+  const build = () => {
+    const { d, e } = setup();
+    d.resourceTypes = [{ name: 'Ore', color: '#90A4AE' }, { name: 'Coal', color: '#455a64' }];
+    const s = Object.assign(node(d, NodeType.SOURCE), { resourceColor: '#90a4ae' }), delay = node(d, NodeType.DELAY), pool = node(d, NodeType.POOL);
+    const conv = Object.assign(node(d, NodeType.CONVERTER), { outputColor: '#ffd700', inputRecipe: [{ color: '#90a4ae', amount: 2 }] }), out = node(d, NodeType.POOL);
+    pool.setCount(5, '#90a4ae'); pool.addResources(3, '#455a64');
+    d.addConnection(new MConnection(s.id, delay.id)); d.addConnection(new MConnection(delay.id, pool.id));
+    const f = d.addConnection(new MConnection(pool.id, conv.id)); f.colorFilter = '#90a4ae'; f.rate = 2;
+    d.addConnection(new MConnection(conv.id, out.id));
+    return { d, e, f, pool, delay, conv, s, out };
+  };
+  const plain = build(), re = build();
+  for (let i = 0; i < 6; i++) { plain.e.doStep(); re.e.doStep(); }
+  assert(re.d.usesColor('#90a4ae') && !re.d.usesColor('#e91e63'), 'knows which colors are taken');
+  re.d.recolorResource('#90A4AE', '#e91e63');
+  assert(![re.s, re.pool, re.delay, re.conv].some(n => JSON.stringify([n.resourceColor, n.colorMap, n._initialColorMap, n._queue, n.inputRecipe]).toLowerCase().includes('#90a4ae')), 'no node keeps the old color');
+  eq(re.f.colorFilter, '#e91e63', 'filter follows');
+  eq(Object.keys(re.pool.colorMap).join(), Object.keys(plain.pool.colorMap).join().replace('#90a4ae', '#e91e63'), 'other colors and their order untouched');
+  for (let i = 0; i < 12; i++) { plain.e.doStep(); re.e.doStep(); }
+  for (const k of ['pool', 'delay', 'conv', 'out']) eq(re[k].resources, plain[k].resources, `${k} runs on exactly as before`);
+  re.e.reset();
+  eq(re.pool.colorMap['#e91e63'], 5, 'Reset returns to the starting amount in the new color');
 });
 
 test('default diagram omits resourceTypes from JSON', () => {

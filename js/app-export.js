@@ -47,12 +47,16 @@ class AppExport {
     // Render once with the selection cleared so glow filters, reshape handles
     // and resize corners never leak into the file, then restore.
     const sel = r.selectedId, multi = r.selectedIds;
+    // `still` leaves out what belongs to a moment (lit wires, changes per step),
+    // so the same diagram exports the same whether or not it just ran.
     r.selectedId = null; r.selectedIds = new Set();
+    r.still = true;
     r.render();
     const content = svgEl('g');
     for (const layer of [r.groupLayer, r.connLayer, r.nodeLayer, r.chartLayer, r.noteLayer, r.labelLayer])
       content.appendChild(layer.cloneNode(true));
     r.selectedId = sel; r.selectedIds = multi;
+    r.still = false;
     r.render();
 
     const out = svgEl('svg', { width: w, height: h, viewBox: `${x} ${y} ${w} ${h}` });
@@ -66,7 +70,7 @@ class AppExport {
     out.appendChild(content);
 
     // Strip the editing affordances that exist regardless of selection.
-    for (const el of content.querySelectorAll('.conn-hitbox, .conn-handles, .resize-handles, .chart-hover'))
+    for (const el of content.querySelectorAll('.conn-hitbox, .conn-sig, .conn-label-bg, .n-hit, .lvl-trail, .sel-orbit, .conn-handles, .resize-handles, .chart-hover'))
       el.remove();
 
     // Resolve the styling the live canvas gets from the app stylesheet: the
@@ -79,22 +83,22 @@ class AppExport {
       if (el.getAttribute('font-family').startsWith('var(')) el.setAttribute('font-family', font);
     const mono = tok('--mono');
     const style = svgEl('style');
+    const halo = `paint-order: stroke; stroke: ${bg}; stroke-width: 4px; stroke-linejoin: round;`;
+    // Sizes, weights and fills that css/style.css gives these classes. Anything
+    // missing here falls back to the SVG defaults in the file: black, 16px, serif.
+    const light = document.getElementById('canvas').classList.contains('light');
     style.textContent = [
-      '.n-count { fill: #fff; font-size: 13px; font-weight: 700; font-family: monospace; }',
-      `.n-label, .n-badge, .grp-label { paint-order: stroke; stroke: ${tok('--bg')}; stroke-width: 3px; stroke-linejoin: round; }`,
-      // font-family belongs here, not only in the var() rewrite above: that loop
-      // only reaches elements that already carry the attribute, so node labels,
-      // badges and connection pills fell back to the browser serif in the file.
-      `.n-label { fill: ${tok('--text')}; font-size: 11px; font-family: ${font}; }`,
-      `.n-badge { fill: ${tok('--text-dim')}; font-size: 11px; font-family: ${font}; }`,
-      `.conn-label { fill: ${tok('--text')}; font-family: ${font}; }`,
-      // A converter's recipe caption carries no inline fill or size, so without
-      // a rule it took the SVG defaults: black at 16px on the exported #0d0e11
-      // background, a contrast ratio of about 1.09 to 1, and overrunning the
-      // node's label zone at nearly twice the intended size.
-      `.n-caption { fill: ${tok('--text-dim')}; font-size: 9px; font-family: ${mono}; }`,
+      `.n-count { fill: #fff; font-weight: 600; font-family: ${mono}; paint-order: stroke; stroke: rgba(13,14,17,0.55); stroke-width: 3px; stroke-linejoin: round; }`,
+      `.n-label, .n-badge, .grp-label, .n-caption, .conn-label { ${halo} }`,
+      `.n-label { fill: ${light ? '#1b1e25' : tok('--text-bright')}; font-size: 12.5px; font-weight: 500; font-family: ${font}; }`,
+      `.n-badge { fill: ${light ? '#4a5162' : tok('--text-dim')}; font-size: 11px; font-family: ${font}; }`,
+      `.n-caption { fill: ${tok('--text-dim')}; font-size: 10.5px; font-weight: 500; font-family: ${mono}; }`,
+      `.conn-label { font-family: ${mono}; }`,
     ].join('\n');
     out.insertBefore(style, defs);
+    // Vector editors do not resolve CSS variables, so none may reach the file.
+    for (const el of out.querySelectorAll('*')) for (const a of [...el.attributes])
+      if (a.value.includes('var(')) el.setAttribute(a.name, a.value.replace('var(--cv)', bg).replace(/var\((--[\w-]+)\)/g, (_, k) => tok(k)));
     return { svg: out, w, h, bg };
   }
 
@@ -218,7 +222,6 @@ class AppExport {
       [e.onStep, e.onEnd] = hooks;
       e.restoreState(state);
       this.renderer.balls.clear();
-      this.renderer.flowFx.clear();
       this.renderer.render();
       this._gifBusy = false;
     }

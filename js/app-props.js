@@ -122,6 +122,8 @@ class AppProps {
   _applyMeta() {
     const meta = this.diagram.meta || (this.diagram.meta = Diagram.defaultMeta());
     this.renderer.setBackground(meta.bgColor);
+    const doc = document.getElementById('doc-name');
+    if (doc) { doc.textContent = meta.name || 'Untitled'; doc.classList.toggle('untitled', !meta.name); }
 
     const rootStyle = document.documentElement.style;
     const scheme = COLOR_SCHEMES[meta.scheme];
@@ -235,43 +237,61 @@ class AppProps {
     desc.addEventListener('change', () => { meta.description = desc.value.trim(); this._commit(); });
     panel.appendChild(desc);
 
-    // ── Thumbnail ───────────────────────────────────────────────────────────
+    // ── Run ───────────────────────────────────────────────────────────────────
+    // A run seed pins the RNG so a live run is reproducible — the GUI counterpart
+    // to the CLI's --seed and the Monte Carlo modal's batch seed. Set-once and
+    // saved with the diagram, so it belongs here rather than on the mechanics rail.
     this._sep(panel);
-    field('Thumbnail');
-    const thumbBox = document.createElement('div');
-    thumbBox.className = 'sim-thumb';
-    if (meta.thumbnail) {
-      const img = document.createElement('img');
-      img.src = meta.thumbnail; img.alt = 'Diagram thumbnail';
-      thumbBox.appendChild(img);
-    } else {
-      thumbBox.classList.add('empty');
-      thumbBox.textContent = 'No thumbnail yet';
+    const seedLbl = document.createElement('div');
+    seedLbl.className = 'field-label field-label-row';
+    // In its own span so the input's name is "Run seed", not that plus the
+    // help button's label.
+    const seedText = document.createElement('span');
+    seedText.textContent = 'Run seed';
+    seedText.id = this._uid();
+    seedLbl.appendChild(seedText);
+    if (typeof KB_ARTICLES !== 'undefined' && KB_ARTICLES.some(a => a.id === 'seed')) {
+      const help = document.createElement('button');
+      help.className = 'props-help';
+      help.type = 'button';
+      help.innerHTML = '<i class="fa-solid fa-circle-question" aria-hidden="true"></i>';
+      help.setAttribute('aria-label', 'Learn about the run seed in the guide');
+      help.title = 'Learn about this in the guide';
+      help.addEventListener('click', () => this._openKB('seed'));
+      seedLbl.appendChild(help);
     }
-    panel.appendChild(thumbBox);
-    const thumbRow = document.createElement('div');
-    thumbRow.className = 'sim-thumb-actions';
-    const capBtn = document.createElement('button');
-    capBtn.className = 'btn';
-    capBtn.appendChild(this._faIcon('camera'));
-    capBtn.appendChild(document.createTextNode(' Capture from canvas'));
-    capBtn.addEventListener('click', () => {
-      capBtn.disabled = true;
-      this._captureThumbnail(url => {
-        capBtn.disabled = false;
-        if (!url) { alert('Could not capture the canvas in this browser.'); return; }
-        meta.thumbnail = url;
-        this._commit(); this._renderProps();
-      });
+    panel.appendChild(seedLbl);
+
+    const seedInp = document.createElement('input');
+    seedInp.type = 'text';
+    seedInp.setAttribute('aria-labelledby', seedText.id);
+    seedInp.className = 'wide-input';
+    seedInp.value = this.diagram.seed || '';
+    seedInp.placeholder = 'blank = fresh randomness each run';
+    seedInp.title = 'Any text or number. The same seed reproduces the exact same run.';
+    seedInp.addEventListener('change', () => {
+      const v = seedInp.value.trim();
+      if (v === (this.diagram.seed || '')) return;
+      this.diagram.seed = v;
+      this._commit();
+      this._renderProps();
+      // Re-arm the RNG immediately when we're at the start, so the next Run is
+      // reproducible without a manual Reset. Mid-run we leave the live stream
+      // alone; the new seed then takes effect on the next Reset.
+      if (this.engine.step === 0 && !this.engine.running) {
+        this.engine.reset();
+        this.renderer.render();
+        if (this._timelineVisible) this.timeline.update();
+      }
     });
-    thumbRow.appendChild(capBtn);
-    if (meta.thumbnail) {
-      const clr = document.createElement('button');
-      clr.className = 'btn'; clr.textContent = 'Remove';
-      clr.addEventListener('click', () => { meta.thumbnail = ''; this._commit(); this._renderProps(); });
-      thumbRow.appendChild(clr);
-    }
-    panel.appendChild(thumbRow);
+    panel.appendChild(seedInp);
+
+    const seedInfo = document.createElement('p');
+    seedInfo.className = 'props-info';
+    seedInfo.textContent = this.diagram.seed
+      ? 'Seeded. Every run replays the same sequence. Clear the field for fresh randomness. Changes apply on Reset.'
+      : 'Set a seed to make runs reproducible; the same seed always plays out identically. Leave blank for fresh randomness each run.';
+    panel.appendChild(seedInfo);
 
     // ── Appearance ──────────────────────────────────────────────────────────
     this._sep(panel);
@@ -332,64 +352,53 @@ class AppProps {
     });
     panel.appendChild(fontSel);
 
-    // ── Run ───────────────────────────────────────────────────────────────────
-    // A run seed pins the RNG so a live run is reproducible — the GUI counterpart
-    // to the CLI's --seed and the Monte Carlo modal's batch seed. Set-once and
-    // saved with the diagram, so it belongs here rather than on the mechanics rail.
+    // ── File and thumbnail, folded: rarely needed while designing ──
     this._sep(panel);
-    const seedLbl = document.createElement('div');
-    seedLbl.className = 'field-label field-label-row';
-    // In its own span so the input's name is "Run seed", not that plus the
-    // help button's label.
-    const seedText = document.createElement('span');
-    seedText.textContent = 'Run seed';
-    seedText.id = this._uid();
-    seedLbl.appendChild(seedText);
-    if (typeof KB_ARTICLES !== 'undefined' && KB_ARTICLES.some(a => a.id === 'seed')) {
-      const help = document.createElement('button');
-      help.className = 'props-help';
-      help.type = 'button';
-      help.innerHTML = '<i class="fa-solid fa-circle-question" aria-hidden="true"></i>';
-      help.setAttribute('aria-label', 'Learn about the run seed in the guide');
-      help.title = 'Learn about this in the guide';
-      help.addEventListener('click', () => this._openKB('seed'));
-      seedLbl.appendChild(help);
+    const outer = panel;
+    {
+    const panel = document.createElement('details');
+    panel.className = 'props-fold';
+    const sum = document.createElement('summary');
+    sum.textContent = 'File details';
+    panel.appendChild(sum);
+    outer.appendChild(panel);
+    const field = (text) => { const l = document.createElement('div'); l.className = 'field-label'; l.textContent = text; panel.appendChild(l); };
+    field('Thumbnail');
+    const thumbBox = document.createElement('div');
+    thumbBox.className = 'sim-thumb';
+    if (meta.thumbnail) {
+      const img = document.createElement('img');
+      img.src = meta.thumbnail; img.alt = 'Diagram thumbnail';
+      thumbBox.appendChild(img);
+    } else {
+      thumbBox.classList.add('empty');
+      thumbBox.textContent = 'No thumbnail yet';
     }
-    panel.appendChild(seedLbl);
-
-    const seedInp = document.createElement('input');
-    seedInp.type = 'text';
-    seedInp.setAttribute('aria-labelledby', seedText.id);
-    seedInp.className = 'wide-input';
-    seedInp.value = this.diagram.seed || '';
-    seedInp.placeholder = 'blank = fresh randomness each run';
-    seedInp.title = 'Any text or number. The same seed reproduces the exact same run.';
-    seedInp.addEventListener('change', () => {
-      const v = seedInp.value.trim();
-      if (v === (this.diagram.seed || '')) return;
-      this.diagram.seed = v;
-      this._commit();
-      this._renderProps();
-      // Re-arm the RNG immediately when we're at the start, so the next Run is
-      // reproducible without a manual Reset. Mid-run we leave the live stream
-      // alone; the new seed then takes effect on the next Reset.
-      if (this.engine.step === 0 && !this.engine.running) {
-        this.engine.reset();
-        this.renderer.render();
-        if (this._timelineVisible) this.timeline.update();
-      }
+    panel.appendChild(thumbBox);
+    const thumbRow = document.createElement('div');
+    thumbRow.className = 'sim-thumb-actions';
+    const capBtn = document.createElement('button');
+    capBtn.className = 'btn';
+    capBtn.appendChild(this._faIcon('camera'));
+    capBtn.appendChild(document.createTextNode(' Capture from canvas'));
+    capBtn.addEventListener('click', () => {
+      capBtn.disabled = true;
+      this._captureThumbnail(url => {
+        capBtn.disabled = false;
+        if (!url) { alert('Could not capture the canvas in this browser.'); return; }
+        meta.thumbnail = url;
+        this._commit(); this._renderProps();
+      });
     });
-    panel.appendChild(seedInp);
+    thumbRow.appendChild(capBtn);
+    if (meta.thumbnail) {
+      const clr = document.createElement('button');
+      clr.className = 'btn'; clr.textContent = 'Remove';
+      clr.addEventListener('click', () => { meta.thumbnail = ''; this._commit(); this._renderProps(); });
+      thumbRow.appendChild(clr);
+    }
+    panel.appendChild(thumbRow);
 
-    const seedInfo = document.createElement('p');
-    seedInfo.className = 'props-info';
-    seedInfo.textContent = this.diagram.seed
-      ? 'Seeded. Every run replays the same sequence. Clear the field for fresh randomness. Changes apply on Reset.'
-      : 'Set a seed to make runs reproducible; the same seed always plays out identically. Leave blank for fresh randomness each run.';
-    panel.appendChild(seedInfo);
-
-    // ── File metadata ───────────────────────────────────────────────────────
-    this._sep(panel);
     field('File');
     const metaList = document.createElement('div');
     metaList.className = 'sim-meta';
@@ -411,13 +420,8 @@ class AppProps {
     }
     panel.appendChild(metaList);
 
-    this._sep(panel);
-    const p = document.createElement('p');
-    p.className = 'props-empty';
-    p.innerHTML = 'The mechanics are on the rail to the right: <b>time mode</b>, <b>parameters</b>, '
-      + '<b>variables</b>, <b>resource types</b>, the <b>artificial player</b>, and a live '
-      + '<b>variable watch</b> <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>';
-    panel.appendChild(p);
+    }
+
   }
 
   // ── Diagram rail + settings panel ────────────────────────────────────────
@@ -812,10 +816,10 @@ class AppProps {
       kept = this._saveBranch();
     }
     this.engine.restoreState(cp.state);
+    this.renderer.clearStep();
     document.getElementById('step-counter').textContent = `Step ${this.engine.step}`;
     document.getElementById('sim-status').textContent = '';
     this.renderer.balls.clear();
-    this.renderer.flowFx.clear();
     this._clearSparklines();
     this.renderer.render();
     this._refreshScrubber();
@@ -1145,7 +1149,7 @@ class AppProps {
         const vals = hist.map(h => h.snap[nid] ?? 0);
         const min = Math.min(...vals), max = Math.max(...vals);
         const ctx = cv.getContext('2d');
-        ctx.strokeStyle = '#b6e94d'; ctx.lineWidth = 1;
+        ctx.strokeStyle = accentColor(); ctx.lineWidth = 1;
         ctx.beginPath();
         vals.forEach((val, i) => {
           const x = (i / (vals.length - 1)) * 63 + 0.5;
@@ -1588,8 +1592,20 @@ class AppProps {
       ci.type = 'color'; ci.value = t.color || '#ffa726';
       ci.setAttribute('aria-label', `Color of ${t.name || 'this resource type'}`);
       ci.style.cssText = 'width:36px;height:28px;padding:1px;border-radius:4px;cursor:pointer;border:1px solid var(--border);background:none;flex:0 0 auto;';
-      ci.addEventListener('input', () => { t.color = ci.value; this.renderer.render(); });
-      ci.addEventListener('change', () => this._commit());
+      let iconRow = this._resourceIconRow(t);
+      ci.addEventListener('input', () => {
+        if (!this._recolorType(t, ci.value)) return;   // passing over a taken color on the way to another
+        const fresh = this._resourceIconRow(t);
+        iconRow.replaceWith(fresh); iconRow = fresh;
+        this.renderer.render();
+      });
+      ci.addEventListener('change', () => {
+        if (ci.value.toLowerCase() !== (t.color || '').toLowerCase()) {
+          this._toast('Another resource already uses that color. Pick a different one.');
+          ci.value = t.color;
+        }
+        this._commit();
+      });
       const del = document.createElement('button');
       del.appendChild(this._faIcon('xmark'));
       del.setAttribute('aria-label', 'Delete resource type');
@@ -1598,14 +1614,16 @@ class AppProps {
       del.addEventListener('click', () => { types.splice(i, 1); this._renderProps(); this._commit(); });
       row.appendChild(ni); row.appendChild(ci); row.appendChild(del);
       panel.appendChild(row);
-      panel.appendChild(this._resourceIconRow(t));
+      panel.appendChild(iconRow);
     });
 
     const add = document.createElement('button');
     add.textContent = '+ Add resource type'; add.className = 'btn var-add-btn';
     add.addEventListener('click', () => {
       const swatches = ['#ffd700', '#8d6e63', '#4caf50', '#42a5f5', '#ef5350', '#ab47bc', '#ff7043', '#26c6da'];
-      types.push({ name: 'Type ' + (types.length + 1), color: swatches[types.length % swatches.length] });
+      const free = swatches.find(c => !this.diagram.usesColor(c));
+      const spare = () => { let c; do c = '#' + Math.floor(Math.random() * 0x1000000).toString(16).padStart(6, '0'); while (this.diagram.usesColor(c)); return c; };
+      types.push({ name: 'Type ' + (types.length + 1), color: free || spare() });
       this._renderProps(); this._commit();
     });
     panel.appendChild(add);
@@ -1619,6 +1637,25 @@ class AppProps {
     tot.className = 'type-readout'; tot.id = 'diagram-totals';
     panel.appendChild(tot);
     this._fillTotals(tot);
+  }
+
+  // Give a type a new color and bring its resource along, everywhere it is kept.
+  // Returns false, changing nothing, when the color already belongs to another
+  // resource: merging the two could never be undone by recoloring back.
+  _recolorType(t, color) {
+    const from = (t.color || '').toLowerCase(), to = color.toLowerCase(), d = this.diagram;
+    if (from === to) return true;
+    if (to === '#ffa726' || to === DEFAULT_COLOR || d.usesColor(to)) return false;
+    // Of two types sharing a color, the first is the one its units count as.
+    const owns = from && d.resourceTypes.find(x => (x.color || '').toLowerCase() === from) === t;
+    t.color = to;
+    if (!owns) return true;
+    d.recolorResource(from, to);
+    this.engine.ledger = swapColor(this.engine.ledger, from, to);
+    for (const cp of this._checkpoints) cp.state = swapColor(cp.state, from, to);
+    for (const br of this._branches) br.diagram = swapColor(br.diagram, from, to);
+    this.renderer.recolorFlow(from, to);
+    return true;
   }
 
   // Icon picker under a resource type's row: none, a built-in, or the user's
@@ -1809,7 +1846,7 @@ class AppProps {
       units.textContent = `${b.amount} unit${b.amount !== 1 ? 's' : ''}`;
       const rel = document.createElement('span');
       rel.className = 'delay-batch-release';
-      rel.textContent = `releases step ${this.engine.step + (b.stepsLeft || 0)}`;
+      rel.textContent = b.held ? 'waiting for room' : `releases step ${this.engine.step + (b.stepsLeft || 0)}`;
       head.appendChild(units); head.appendChild(rel);
       const bar = document.createElement('div');
       bar.className = 'delay-batch-bar';
@@ -2006,7 +2043,10 @@ class AppProps {
 
   _nodeProps(panel, node) {
     const typeColor = (typeof NODE_STROKE !== 'undefined' && NODE_STROKE[node.type]) || 'var(--accent)';
-    this._titleTyped(panel, `${node.type} node`, node.label || '(unnamed)', typeColor, `node-${node.type}`);
+    this._titleTyped(panel, node.type[0].toUpperCase() + node.type.slice(1), node.label || '(unnamed)', typeColor, `node-${node.type}`);
+    // The same silhouette the palette and the canvas use, instead of a plain dot.
+    const glyph = document.querySelector(`[data-tool="place-${node.type}"] svg`);
+    if (glyph) panel.querySelector('.props-dot')?.replaceWith(glyph.cloneNode(true));
 
     // Hero readout: the node's headline value, front and centre (4a).
     if (node.type !== NodeType.SOURCE) this._heroCard(panel, node);
@@ -2017,7 +2057,7 @@ class AppProps {
     // Type-specific fields
     if (node.type === NodeType.SOURCE) {
       this._colorField(panel, 'Resource color', node.resourceColor || '#ffa726', v => {
-        node.resourceColor = v; this.renderer.render();
+        node.resourceColor = v; if (!this.engine.running) this.renderer.forgetFlowFrom(node.id); this.renderer.render();
       }, false, true);
       this._checkRow(panel, 'Limited stock', node.limited, v => {
         node.limited = v;
@@ -2032,7 +2072,10 @@ class AppProps {
       });
       if (node.limited) {
         this._field(panel, 'Stock', 'number', isFinite(node.resources) ? node.resources : 0, v => {
+          // Mid-run this is the stock left, not a new start for Reset to return to.
+          const base = [node._initialResources, node._initialColorMap];
           node.setCount(Math.max(0, parseInt(v) || 0), node.resourceColor || DEFAULT_COLOR);
+          if (this.engine.step > 0) [node._initialResources, node._initialColorMap] = base;
           this.renderer.render();
         });
         this._info(panel, 'Finite starting stock. The source runs dry when depleted.');
@@ -2075,17 +2118,15 @@ class AppProps {
       }, '', pipelineNode ? 'change' : 'input');
       // Quick +/- steppers for adjusting the current amount during play
       // (these nudge the live value without changing the starting baseline).
-      const stepRow = document.createElement('div');
-      stepRow.className = 'prop-row';
-      stepRow.appendChild(document.createElement('label'));
+      const stepRow = panel.lastElementChild;
+      stepRow.classList.add('amount-row');
       const stepBtns = document.createElement('div');
-      stepBtns.style.cssText = 'display:flex;gap:4px;flex:1;';
+      stepBtns.className = 'stepper';
       for (const [icon, aria, delta] of [['minus', 'Remove one resource', -1], ['plus', 'Add one resource', 1]]) {
         const b = document.createElement('button');
         b.appendChild(this._faIcon(icon));
         b.setAttribute('aria-label', aria);
         b.className = 'btn';
-        b.style.cssText = 'flex:1;padding:2px 0;font-size:12px;';
         b.addEventListener('click', () => {
           if (delta < 0 && node.resources <= 0) return;
           if (delta > 0 && node.capacity !== Infinity && node.resources >= node.capacity) return;
@@ -2101,7 +2142,6 @@ class AppProps {
         stepBtns.appendChild(b);
       }
       stepRow.appendChild(stepBtns);
-      panel.appendChild(stepRow);
     }
 
     if (node.type === NodeType.POOL || node.type === NodeType.CONVERTER) {
@@ -2157,7 +2197,7 @@ class AppProps {
         panel.appendChild(pair);
 
         this._colorField(panel, 'Output color', node.outputColor || '#ffa726', v => {
-          node.outputColor = v; this.renderer.render();
+          node.outputColor = v; if (!this.engine.running) this.renderer.forgetFlowFrom(node.id); this.renderer.render();
         }, false, true);
         this._info(panel, 'Consumes this many held resources per conversion, then emits each output connection\'s rate in the output color.');
 
@@ -2260,7 +2300,7 @@ class AppProps {
 
         this._sep(panel);
         this._colorField(panel, 'Default output', node.outputColor || '#ffa726', v => {
-          node.outputColor = v; this.renderer.render();
+          node.outputColor = v; if (!this.engine.running) this.renderer.forgetFlowFrom(node.id); this.renderer.render();
         }, false, true);
         this._info(panel, 'Each conversion consumes exactly these ingredients. Per-connection output color can be set on each outgoing connection. Default output is the fallback when none is set.');
 
@@ -2382,7 +2422,7 @@ class AppProps {
             row.className = 'gate-out-row';
             const slider = document.createElement('input');
             slider.type = 'range';
-            slider.min = '0'; slider.max = String(Math.max(10, Math.ceil(getW(c)))); slider.step = '1';
+            slider.min = '0'; slider.max = String(Math.max(10, ...outs.map(o => Math.ceil(getW(o)))));   // one scale for all, so lengths compare slider.step = '1';
             slider.value = String(getW(c));
             slider.setAttribute('aria-label', `Weight for ${tgtNode ? tgtNode.label : 'output'}`);
             const num = document.createElement('input');

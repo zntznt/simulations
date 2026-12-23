@@ -72,16 +72,12 @@ const SimRandom = {
 // explicit color (e.g. resources typed directly into the properties panel).
 const DEFAULT_COLOR = '#9e9e9e';
 
-const NODE_FILL = {
-  pool: '#10233f', source: '#10240f', drain: '#2b0f0f',
-  gate: '#23102f', converter: '#2b1a05', register: '#161b21', delay: '#06262a',
-  queue: '#141632', trader: '#2d0f1c',
-};
-
+// Type colors are muted on purpose: full color inside a node or on a wire is a
+// resource, and the outline must not be mistaken for one.
 const NODE_STROKE = {
-  pool: '#4a9eff', source: '#4caf50', drain: '#ef5350',
-  gate: '#ba68c8', converter: '#ffa726', register: '#90a4bc', delay: '#26c6da',
-  queue: '#7c83ff', trader: '#f06292',
+  pool: '#669fe4', source: '#67aa72', drain: '#d16e72',
+  gate: '#af7cc0', converter: '#dca557', register: '#94a3b8', delay: '#4fb9cc',
+  queue: '#868ee4', trader: '#d2789d',
 };
 
 const VALID_IDENT = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
@@ -724,6 +720,25 @@ function dominantColor(colorMap, fallback = null) {
   return best;
 }
 
+// Swap one resource color for another inside any stored value: a color string, a
+// { color: count } map (key order kept, since units are taken in that order), a
+// Map, or a whole checkpoint. Looks of groups, notes and charts are not resources.
+const COSMETIC_KEYS = new Set(['groups', 'notes', 'charts', 'meta', 'label', 'name']);
+function swapColor(v, from, to) {
+  const same = s => typeof s === 'string' && s.toLowerCase() === from;
+  if (same(v)) return to;
+  if (Array.isArray(v)) return v.map(x => swapColor(x, from, to));
+  const pairs = v instanceof Map ? [...v] : v && typeof v === 'object' ? Object.entries(v) : null;
+  if (!pairs) return v;
+  const out = new Map();
+  for (const [k, x] of pairs) {
+    const key = same(k) ? to : k, val = COSMETIC_KEYS.has(k) ? x : swapColor(x, from, to);
+    out.set(key, out.has(key) && typeof val === 'number' ? out.get(key) + val : val);
+  }
+  return v instanceof Map ? out : Object.fromEntries(out);
+}
+const NODE_COLOR_FIELDS = ['resourceColor', 'outputColor', 'colorMap', '_initialColorMap', 'inputRecipe', '_queue', '_fifo', '_procs'];
+
 let _idSeq = 0;
 function genId(prefix) { return `${prefix}_${++_idSeq}_${Math.random().toString(36).slice(2, 7)}`; }
 
@@ -1351,6 +1366,23 @@ class Diagram {
     const target = String(color).toLowerCase();
     const t = this.resourceTypes.find(rt => rt.color && rt.color.toLowerCase() === target);
     return t ? t.name : null;
+  }
+
+  // The engine tracks a resource by its color, so recoloring a type has to move
+  // everything of that color with it: what makes it, holds it, waits with it and
+  // filters for it. Otherwise the type keeps its name and loses its resource.
+  recolorResource(from, to) {
+    from = String(from).toLowerCase();
+    for (const n of this.nodes.values())
+      for (const k of NODE_COLOR_FIELDS) if (n[k]) n[k] = swapColor(n[k], from, to);
+    for (const c of this.connections.values()) if (c.colorFilter) c.colorFilter = swapColor(c.colorFilter, from, to);
+  }
+
+  // Whether any type, node or filter already uses this color.
+  usesColor(color) {
+    const probe = String(color).toLowerCase(), hit = v => JSON.stringify(v ?? null).toLowerCase().includes(`"${probe}"`);
+    return this.resourceTypes.some(t => hit(t.color)) || [...this.connections.values()].some(c => hit(c.colorFilter))
+      || [...this.nodes.values()].some(n => NODE_COLOR_FIELDS.some(k => hit(n[k])));
   }
 
   // Icon of the resource type whose color matches (built-in name or SVG data URL), or null.
