@@ -210,7 +210,7 @@ class App {
     try { seen = localStorage.getItem('sim_seen_mc_hint') === '1'; } catch { /* ignore */ }
     if (seen || !this._hasRandomness()) return;
     try { localStorage.setItem('sim_seen_mc_hint', '1'); } catch { /* ignore */ }
-    this._toast('This model has randomness. Try Analysis ▸ Batch (Monte Carlo) to run it many times and see the spread of outcomes.');
+    this._toast('This model has randomness. Try Analysis ▸ Batch to run it many times and see the spread of outcomes.');
   }
 
   // ── Interactive tour ─────────────────────────────────────────────────────────
@@ -330,7 +330,7 @@ class App {
       {
         target: '#mc-modal',
         info: true,
-        text: 'Balancing an economy? <b>Batch (Monte Carlo)</b> runs your model hundreds of times and shows the spread of outcomes, the fastest way to tune a curve. Find it under <b>Analysis</b>.',
+        text: 'Balancing an economy? <b>Batch</b> runs your model hundreds of times and shows the spread of outcomes, the fastest way to tune a curve. Find it under <b>Analysis</b>.',
         enter: () => {
           this._openMonteCarlo();
           return () => this._hideModal('mc-overlay');
@@ -2137,7 +2137,7 @@ _scrollRails() {
       this._openMenu(r.right - 210, r.bottom + 6, (add, sep) => {
         add('Reset', 'arrows-rotate', () => document.getElementById('btn-reset').click());
         add('Timeline chart', 'chart-line', () => document.getElementById('btn-timeline').click());
-        add('Batch (Monte Carlo), sweep and sensitivity…', 'dice', () => document.getElementById('btn-batch').click());
+        add('Batch, sweep, find a setting and sensitivity…', 'dice', () => document.getElementById('btn-batch').click());
         sep();
         // This layout hides the Setup rail outright, so its panels (parameters,
         // variables, resource types, design tests, feedback loops and the rest)
