@@ -27,14 +27,20 @@ function pairedDiff(a, b) {
   return { mean, lo, hi, sign: a.length < 2 ? 0 : lo > 0 ? 1 : hi < 0 ? -1 : 0 };
 }
 
+// What to call a flow's resource. Text output adds the color code to one without a
+// type name; the page shows a swatch instead.
+function resourceLabel(f, code = false) {
+  return f.name || (f.origin || 'Unnamed resource') + (code ? ` (${f.color})` : '');
+}
+
 // Each resource's net per step at every sweep value, from the batches'
 // flows: [{color, name, cells: [{mean, lo, hi, sign, samples}]}], first seen
 // first. A resource that did not move at a value counts as 0 in every run,
 // so cells pair run by run with pairedDiff.
 function sweepFlows(results) {
   const names = new Map();
-  for (const r of results) for (const f of r.flows || []) if (!names.has(f.color)) names.set(f.color, f.name);
-  return [...names].map(([color, name]) => ({ color, name, cells: results.map(r => {
+  for (const r of results) for (const f of r.flows || []) if (!names.has(f.color)) names.set(f.color, f);
+  return [...names].map(([color, { name, origin }]) => ({ color, name, origin, cells: results.map(r => {
     const f = (r.flows || []).find(x => x.color === color);
     const samples = f ? f.samples : new Array(r.runs).fill(0);
     const { mean, lo, hi } = meanInterval(samples, 1.959964, false);
@@ -174,7 +180,7 @@ function faucetSinkReport(diagram, ledger, steps) {
   };
   const byColor = new Map();
   const at = color => {
-    if (!byColor.has(color)) byColor.set(color, { color, name: diagram.resourceTypeName(color), faucets: [], sinks: [] });
+    if (!byColor.has(color)) byColor.set(color, { color, name: diagram.resourceTypeName(color), origin: diagram.resourceOrigin(color), faucets: [], sinks: [] });
     return byColor.get(color);
   };
   for (const [kind, list] of [['made', 'faucets'], ['used', 'sinks']]) {
@@ -2751,9 +2757,9 @@ class SimEngine {
       // Per milestone: first step (null: never), share of the run's steps, longest stretch.
       marks: (job.marks || []).map(k => { const m = eng.marks.get(k.id); return [m.first, eng.step ? m.held / eng.step : 0, m.longest]; }),
       series,
-      // Net per step per resource colour: [colour, type name, net] (an array,
+      // Net per step per resource colour: [colour, type name, net, origin] (an array,
       // not an object keyed by colour, since colours come from the diagram).
-      net: faucetSinkReport(dg, eng.ledger, eng.step).map(g => [g.color, g.name, g.netPerStep]),
+      net: faucetSinkReport(dg, eng.ledger, eng.step).map(g => [g.color, g.name, g.netPerStep, g.origin]),
     };
   }
 
@@ -2817,12 +2823,12 @@ class SimEngine {
   // where a resource never moved counts as 0. Busiest first.
   _mcFlows(trials) {
     const names = new Map();
-    for (const t of trials) for (const [color, name] of t.net || []) if (!names.has(color)) names.set(color, name);
-    const out = [...names].map(([color, name]) => {
+    for (const t of trials) for (const [color, name, , origin] of t.net || []) if (!names.has(color)) names.set(color, { name, origin });
+    const out = [...names].map(([color, { name, origin }]) => {
       const samples = trials.map(t => { const e = (t.net || []).find(x => x[0] === color); return e ? e[2] : 0; });
       const { mean, lo, hi } = meanInterval(samples, 1.959964, false);
       const sign = samples.length < 2 ? 0 : lo > 0 ? 1 : hi < 0 ? -1 : 0;
-      return { color, name, mean, lo, hi, sign, samples };
+      return { color, name, origin, mean, lo, hi, sign, samples };
     });
     return out.sort((a, b) => Math.abs(b.mean) - Math.abs(a.mean));
   }

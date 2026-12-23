@@ -1062,7 +1062,7 @@ class AppProps {
       sw.className = 'fs-swatch';
       // Hex only: the colour comes from the loaded diagram.
       if (/^#[0-9a-f]{3,8}$/i.test(g.color)) sw.style.background = g.color;
-      head.append(sw, g.name || 'Untyped resources');
+      head.append(sw, resourceLabel(g));
       if (!g.name) head.title = g.color;
       panel.appendChild(head);
       const table = document.createElement('table');
@@ -1702,13 +1702,13 @@ class AppProps {
     container.innerHTML = '';
     if (node.type === NodeType.SOURCE && !node.limited) {
       const color = node.resourceColor || DEFAULT_COLOR;
-      this._typeRow(container, color, this.diagram.resourceTypeName(color) || color, '∞');
+      this._typeRow(container, color, this.diagram.resourceTypeName(color) || this.diagram.resourceOrigin(color), '∞');
       return;
     }
     const entries = Object.entries(node.colorMap || {}).filter(([, c]) => c > 0);
     if (!entries.length) { container.innerHTML = '<p class="props-info">Empty.</p>'; return; }
     for (const [color, count] of entries) {
-      this._typeRow(container, color, this.diagram.resourceTypeName(color) || color, count);
+      this._typeRow(container, color, this.diagram.resourceTypeName(color) || this.diagram.resourceOrigin(color), count);
     }
   }
 
@@ -1761,7 +1761,7 @@ class AppProps {
     }
     for (const [color, cnt] of Object.entries(totals)) {
       if (shown.has(color.toLowerCase())) continue;
-      this._typeRow(container, color, this.diagram.resourceTypeName(color) || color, cnt);
+      this._typeRow(container, color, this.diagram.resourceTypeName(color) || this.diagram.resourceOrigin(color), cnt);
     }
     if (!container.childElementCount) container.innerHTML = '<p class="props-info">No resources held yet.</p>';
   }

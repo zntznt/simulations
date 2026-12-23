@@ -1370,6 +1370,18 @@ class Diagram {
   addChart(c) { this.charts.set(c.id, c); return c; }
   removeChart(id) { this.charts.delete(id); }
 
+  // Where a resource without a type name comes from, to tell unnamed ones apart: a
+  // new source makes orange units and a pool's starting amount is grey, so even a
+  // small model holds two.
+  resourceOrigin(color) {
+    const is = c => String(c || '').toLowerCase() === String(color || '').toLowerCase();
+    const makers = [...this.nodes.values()].filter(n => (n.type === NodeType.SOURCE && is(n.resourceColor))
+      || (n.type === NodeType.CONVERTER && this.outgoing(n.id).some(c => c.type === ConnectionType.RESOURCE && is(c.colorFilter || n.outputColor))));
+    if (makers.length) return `From ${makers[0].label || makers[0].type}${makers.length > 1 ? ` and ${makers.length - 1} more` : ''}`;
+    if ([...this.nodes.values()].some(n => Object.keys(n._initialColorMap || {}).some(is))) return 'Starting stock';
+    return is(DEFAULT_COLOR) && [...this.connections.values()].some(c => c.modifier) ? 'From modifiers' : 'Unnamed resource';
+  }
+
   // Human-readable name of the resource type whose color matches, or null.
   resourceTypeName(color) {
     if (!color) return null;
