@@ -19,7 +19,7 @@ class AppProps {
     if (id && this._activeFeature) { this._activeFeature = null; this._syncRailButtons(); }
     this._renderProps();
     // With the knob open, picking a wire or node turns that one instead.
-    if (this._knob && id && count <= 1 && id !== this._knob.id) this._openKnob(id);
+    if (this._knob && id && count <= 1 && id !== this._knob.id) this._openKnob(id, true);
     // A tour step can spotlight a field inside this panel. Rebuilding it can
     // remove that element (deselecting during the Rate step, say), and nothing
     // else re-ran the placement, so the cut-out stayed put over whatever now
@@ -73,7 +73,7 @@ class AppProps {
     // Touch layout: the props panel is a bottom sheet that only slides up when
     // there is something to show (a selection or an active rail feature).
     document.body.classList.toggle('props-open',
-      !this._knob && !!(this._selectedId || this._activeFeature || this._selCount > 1));
+      !!(this._activeFeature || (!this._knob && (this._selectedId || this._selCount > 1))));
     this._syncPropsInert();
 
     // A diagram-rail feature takes over the panel when active, replacing the

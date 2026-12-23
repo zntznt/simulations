@@ -746,6 +746,14 @@ class SimEngine {
     // condition still holds after the next step).
     this.ended = null;
     this.running = true;
+    this._beginRun();
+    const ms = Math.round(1000 / Math.max(0.1, this.speed));
+    this._tid = setInterval(() => this.doStep(), ms);
+  }
+
+  // What Run does before its first step. It can roll dice (variables drawn on play, a
+  // random register), so a preview of Run has to do it too.
+  _beginRun() {
     this._withRng(() => {
       // Pressing Play resamples 'play'-updated random variables once.
       this._sampleCustomVars('play');
@@ -756,8 +764,6 @@ class SimEngine {
         this._evalRegisters();
       }
     });
-    const ms = Math.round(1000 / Math.max(0.1, this.speed));
-    this._tid = setInterval(() => this.doStep(), ms);
   }
 
   stop() {
@@ -3218,7 +3224,7 @@ function knobsOf(diagram, id) {
   const n = diagram.nodes.get(id), c = diagram.connections.get(id);
   if (n) {
     const start = n._initialResources, holds = [NodeType.POOL, NodeType.SOURCE, NodeType.CONVERTER, NodeType.GATE, NodeType.DELAY, NodeType.QUEUE];
-    return holds.includes(n.type) && isFinite(start) ? [knob('start', 'Start', start, Math.min(wide(start, 20), n.capacity))] : [];
+    return holds.includes(n.type) && isFinite(start) ? [knob('start', 'Start', start, Math.floor(Math.min(wide(start, 20), n.capacity)))] : [];
   }
   if (!c || c.type !== ConnectionType.RESOURCE) return [];
   const from = diagram.nodes.get(c.sourceId)?.type, to = diagram.nodes.get(c.targetId)?.type, out = [];
@@ -3233,17 +3239,19 @@ function knobsOf(diagram, id) {
 function turnKnob(diagram, { id, key }, value) {
   value = Math.max(0, Number(value) || 0);
   if (key !== 'start') { diagram.connections.get(id)[key] = key === 'chance' ? Math.min(100, value) : value; return; }
-  // From the starting stock: more of its main color, or less of each.
-  const n = diagram.nodes.get(id);
-  n.resources = n._initialResources;
-  n.colorMap = { ...n._initialColorMap };
-  if (value > n.resources) n.addResources(value - n.resources, dominantColor(n.colorMap) || DEFAULT_COLOR);
-  else n.takeResources(n.resources - value);
-  n._initialResources = n.resources;
+  // Whole units, in the mix it starts with. An empty one gets the color its panel gives it.
+  const n = diagram.nodes.get(id), mix = Object.entries(n._initialColorMap || {}).filter(([, v]) => v > 0), total = mix.reduce((t, [, v]) => t + v, 0);
+  value = Math.round(value);
+  if (!total) { n.setCount(value, (n.type === NodeType.SOURCE ? n.resourceColor : n.type === NodeType.CONVERTER ? n.outputColor : null) || DEFAULT_COLOR); return; }
+  const parts = mix.map(([color, v]) => ({ color, n: Math.floor(v * value / total), rest: v * value / total % 1 }));
+  let left = value - parts.reduce((t, p) => t + p.n, 0);
+  for (const p of [...parts].sort((a, b) => b.rest - a.rest)) if (left > 0) { p.n++; left--; }
+  n.setCount(value);
+  n.colorMap = Object.fromEntries(parts.filter(p => p.n > 0).map(p => [p.color, p.n]));
   n._initialColorMap = { ...n.colorMap };
 }
 
-// Play `base` from a reset, with a knob turned or not. Yields after each step. Returns
+// Play `base` from a reset as Run does, with a knob turned or not. Yields after each step. Returns
 // every node's value at every step, and where the dice stood, up to the last step.
 function* traceRun(base, knob, value, steps) {
   const d = new Diagram(), seq = _idSeq;
@@ -3253,7 +3261,7 @@ function* traceRun(base, knob, value, steps) {
   const eng = new SimEngine(d), values = new Map([...d.nodes.keys()].map(id => [id, []])), dice = [];
   const note = () => { for (const [id, v] of values) v.push(d.nodes.get(id).chartValue); dice.push(eng._rng); };
   eng.reset();
-  eng._checkEnd();
+  eng._beginRun();
   note();
   while (eng.step < steps && !eng.ended) { eng.doStep(); note(); yield eng.step; }
   return { last: eng.step, values, dice, ended: eng.ended };
@@ -3265,8 +3273,9 @@ function* traceRun(base, knob, value, steps) {
 // step after which they have not drawn the same number of rolls, so luck differs too.
 function compareRuns(a, b, id) {
   const x = a.values.get(id), y = b.values.get(id), end = Math.min(a.last, b.last), at = f => { for (let k = 0; k <= end; k++) if (f(k)) return k; return null; };
-  let split = at(k => !Object.is(x[k], y[k])), same = null;
+  const differ = k => x[k] !== y[k] && !(Number.isNaN(x[k]) && Number.isNaN(y[k]));
+  let split = at(differ), same = null;
   if (split === null && a.last !== b.last) split = end;
-  else if (split !== null && a.last === b.last) { let k = end; while (Object.is(x[k], y[k])) k--; if (end - k >= Math.max(2, end / 10)) same = k + 1; }
+  else if (split !== null && a.last === b.last) { let k = end; while (!differ(k)) k--; if (end - k >= Math.max(2, end / 10)) same = k + 1; }
   return { from: x[a.last], to: y[b.last], split, same, dice: at(k => a.dice[k] !== b.dice[k]) };
 }

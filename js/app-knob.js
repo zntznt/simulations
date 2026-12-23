@@ -4,7 +4,7 @@
 
 class AppKnob {
   // Open on a wire or node, or move the open knob to it. The watched node stays put.
-  _openKnob(id) {
+  _openKnob(id, following = false) {
     if (!knobsOf(this.diagram, id).length) return;
     const $ = i => document.getElementById(i);
     if (!this._knob) {
@@ -16,10 +16,10 @@ class AppKnob {
     if (k.id !== id) { k.id = id; k.key = null; k.value = null; }
     this._refreshKnob();
     if (!k.watch) this._watchFrom(id);
-    // Phone: the settings sheet would cover it.
-    document.body.classList.remove('props-open');
+    // Phone: the sheet with this item's settings would cover it.
+    if (!this._activeFeature) document.body.classList.remove('props-open');
     this._syncPropsInert();
-    $('knob-range').focus();
+    if (!following) $('knob-range').focus();   // picking on the canvas keeps the keyboard there
   }
 
   // The way in from the settings of a wire or node, right under its name.
@@ -45,15 +45,18 @@ class AppKnob {
   _bindKnob() {
     this._knobBound = true;
     const $ = i => document.getElementById(i), turn = v => { this._knob.value = v; this._showKnob(); this._playKnob(); };
+    // Closing takes focus from a field being typed in, which commits it to no knob at all.
+    const open = f => () => { if (this._knob) f(); };
     $('knob-key').onchange = () => { this._knob.key = $('knob-key').value; this._knob.value = null; this._refreshKnob(); };
     $('knob-range').oninput = () => turn($('knob-range').valueAsNumber);
     $('knob-range').ondblclick = $('knob-start').onclick = () => turn(this._knob.start);
-    $('knob-value').onchange = () => {
-      const v = $('knob-value').valueAsNumber;
-      turn(isFinite(v) ? Math.max(0, this._knob.key === 'chance' ? Math.min(100, v) : v) : this._knob.start);
-    };
+    $('knob-value').onchange = open(() => {
+      const { key, start } = this._knob, v = $('knob-value').valueAsNumber;
+      turn(!isFinite(v) ? start : key === 'chance' ? Math.max(0, Math.min(100, v)) : key === 'start' ? Math.max(0, Math.round(v)) : Math.max(0, v));
+      $('knob-value').value = String(this._knob.value);
+    });
     $('knob-watch').onchange = () => { this._knob.watch = $('knob-watch').value; this._drawKnob(); };
-    $('knob-steps').onchange = () => { this._mcNum('knob-steps', 1, 1000, 50); this._knob.before = null; this._playKnob(); };
+    $('knob-steps').onchange = open(() => { this._mcNum('knob-steps', 1, 1000, 50); this._knob.before = null; this._playKnob(); });
     $('knob-apply').onclick = () => this._applyKnob();
     $('knob-close').onclick = () => this._closeKnob();
     $('knob').addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); this._closeKnob(); } });
@@ -74,13 +77,14 @@ class AppKnob {
     if (!knobs.length) { this._closeKnob(); return; }
     const knob = knobs.find(x => x.key === k.key) || knobs[0], name = n => n?.label || n?.type || '?';
     // Not turned: it follows an edit made elsewhere. Turned: it keeps what is being tried.
-    if (k.value == null || k.value === k.start) k.value = knob.value;
+    // Another setting (its old one is gone, or another was picked): start from its own value.
+    if (k.value == null || k.value === k.start || knob.key !== k.key) k.value = knob.value;
     k.key = knob.key; k.start = knob.value; k.max = knob.max;
     const c = d.connections.get(k.id);
     $('knob-name').textContent = c ? `${name(d.nodes.get(c.sourceId))} → ${name(d.nodes.get(c.targetId))}` : name(d.nodes.get(k.id));
     $('knob-key').replaceChildren(...knobs.map(x => new Option(x.label, x.key, false, x === knob)));
     $('knob-watch').replaceChildren(...[...d.nodes.values()].filter(n => n.type !== NodeType.SOURCE || n.limited).map(n => new Option(name(n), n.id, false, n.id === k.watch)));
-    if (k.watch && !d.nodes.has(k.watch)) k.watch = $('knob-watch').value;
+    if (k.watch && ![...$('knob-watch').options].some(o => o.value === k.watch)) k.watch = $('knob-watch').value;
     const base = structuredClone(d.toJSON());
     base.seed ||= 'try';
     const key = modelKey(base) + base.seed;
@@ -90,7 +94,7 @@ class AppKnob {
   }
 
   _showKnob() {
-    const k = this._knob, $ = i => document.getElementById(i), range = $('knob-range'), whole = Number.isInteger(k.start) && Number.isInteger(k.max);
+    const k = this._knob, $ = i => document.getElementById(i), range = $('knob-range'), whole = k.key === 'start' || (Number.isInteger(k.start) && Number.isInteger(k.max));
     const max = Math.max(k.max, k.value);
     range.max = String(max);
     range.step = String(whole ? 1 : Number((max / 100).toPrecision(1)));

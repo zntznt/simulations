@@ -6928,19 +6928,29 @@ test('turnKnob sets one value, and a mixed start keeps its colors', () => {
   turnKnob(d, { id: wire.id, key: 'rate' }, 5); turnKnob(d, { id: wire.id, key: 'chance' }, 250); eq([wire.rate, wire.chance].join(), '5,100', 'a chance stays a chance');
   turnKnob(d, { id: wire.id, key: 'rate' }, -2); eq(wire.rate, 0);
   A.colorMap = { '#111111': 3, '#222222': 1 }; A._initialColorMap = { ...A.colorMap };
-  turnKnob(d, start, 10); eq(JSON.stringify([A.resources, A._initialResources, A._initialColorMap]), '[10,10,{"#111111":9,"#222222":1}]');
+  turnKnob(d, start, 10); eq(JSON.stringify([A.resources, A._initialResources, A._initialColorMap]), '[10,10,{"#111111":8,"#222222":2}]', 'up, in the same mix');
+  turnKnob(d, start, 5); eq(JSON.stringify(A._initialColorMap), '{"#111111":4,"#222222":1}', 'and down, none of them first'); turnKnob(d, start, 2.6); eq(A.resources, 3, 'whole units');
   turnKnob(d, start, 0); eq(JSON.stringify([A.resources, A._initialColorMap]), '[0,{}]');
   turnKnob(d, start, 2); new SimEngine(d).reset(); eq(A.resources, 2, 'and a reset returns to it');
+  // An empty source or converter starts in its own color, as its settings do.
+  const own = (type, field) => { const n = d.addNode(new MNode(type, 0, 0)); if (type === NodeType.SOURCE) n.limited = true; n[field] = '#ff0000'; n.setCount(0); turnKnob(d, { id: n.id, key: 'start' }, 10); return JSON.stringify(n._initialColorMap); };
+  eq(own(NodeType.SOURCE, 'resourceColor') + own(NodeType.CONVERTER, 'outputColor'), '{"#ff0000":10}{"#ff0000":10}');
 });
 
-test('traceRun is the run itself, step by step, and leaves id counting alone', () => {
+test('traceRun is what Run gives, step by step, and leaves id counting alone', () => {
   for (const name of Object.getOwnPropertyNames(API.demos).filter(n => n.startsWith('_demo'))) {
     const d = buildDemo(name), seen = []; d.seed = 'knob'; const base = d.toJSON();
-    const e = new SimEngine(d); e.reset(); e._checkEnd(); const note = () => seen.push(Object.fromEntries([...d.nodes.values()].map(n => [n.id, n.chartValue]))); note();
+    const e = new SimEngine(d); e.reset(); e.run(); e.stop(); const note = () => seen.push(Object.fromEntries([...d.nodes.values()].map(n => [n.id, n.chartValue]))); note();
     while (e.step < 40 && !e.ended) { e.doStep(); note(); }
     const t = runOut(traceRun(base, null, 0, 40));
     eq(t.last, seen.length - 1, name);
     for (const [id, vals] of t.values) assert(vals.every((v, k) => Object.is(v, seen[k][id])), `${name}: ${id}`);
+  }
+  // Run rolls dice before its first step here: a variable drawn on play and a random register.
+  for (const src of ['source A\npool X\nA -> X : (round(v))', 'source A\npool X\nregister R = "random()"\nA -> X : 1d6']) {
+    const m = new Diagram(); m.loadJSON(dslParse(src)); m.seed = 'abc'; if (/round/.test(src)) m.customVars = [{ name: 'v', kind: 'interval', min: 1, max: 9, dist: 'uniform', update: 'play' }];
+    const X = [...m.nodes.keys()][1], t = runOut(traceRun(m.toJSON(), null, 0, 10)), e = new SimEngine(m); e.reset(); e.run(); e.stop(); for (let i = 0; i < 10; i++) e.doStep();
+    eq(t.values.get(X)[10], m.nodes.get(X).chartValue, src);
   }
   const d = new Diagram(); d.loadJSON(dslParse('source A\npool B\nA -> B : 1')); const at = d.toJSON()._idSeq; runOut(traceRun(d.toJSON(), null, 0, 5)); eq(d.toJSON()._idSeq, at);
 });
@@ -6959,6 +6969,7 @@ test('compareRuns: where two runs part, when they agree again and when the dice 
   eq(go('source A\npool X goal >= 12\nA -> X : 3', 'rate', 6), '12,12,1,null,null,4,2', 'they end at different steps, so they never agree again');
   const trace = v => ({ last: v.length - 1, values: new Map([['x', v]]), dice: v.map(() => 1) }), flat = n => Array(n).fill(5), meets = (n, tail) => compareRuns(trace(flat(n + 1)), trace([...Array(n + 1 - tail).fill(1), ...flat(tail)]), 'x').same;
   eq([meets(100, 1), meets(100, 9), meets(100, 10), meets(10, 1), meets(10, 2)].map(String).join(), 'null,null,91,null,9', 'meeting at the last moment is not agreeing again');
+  eq(compareRuns(trace([0, 0]), trace([-0, 0]), 'x').split, null, 'zero is zero');
   // A changed chance uses the same rolls. A roll that disappears moves every later one.
   const luck = go('source A\npool X\nA -> X : 1d6', 'chance', 50).split(','); assert(Number(luck[2]) > 0); eq(luck[4], '1', 'the chance roll is an extra one from step 1');
   const paired = 'source A\npool X\nA -> X : 3', half = d => [...d.connections.values()][0];

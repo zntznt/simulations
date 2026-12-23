@@ -5625,6 +5625,10 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
       const said = document.getElementById('run-why-text'); document.getElementById('run-overlay').classList.remove('hidden'); said.innerHTML = '<b>' + 'x'.repeat(60) + '</b>';
       const spill = said.getBoundingClientRect().right - document.getElementById('run-modal').getBoundingClientRect().right; said.innerHTML = ''; document.getElementById('run-overlay').classList.add('hidden');
       if (spill > 0) return spill;
+      // The knob on a phone: it fits, and a setup panel opened from the menu still shows.
+      app._hideModal('mc-overlay'); app._openKnob([...app.diagram.connections.keys()][0]); const out = document.getElementById('knob').getBoundingClientRect().right - innerWidth;
+      app._toggleFeature('params'); const shown = document.body.classList.contains('props-open') && !document.getElementById('props-panel').inert; app._closeFeature(); const hidden = !document.body.classList.contains('props-open'); app._closeKnob(); app._openMonteCarlo();
+      if (out > 0 || !shown || !hidden) return 999;
       return Math.max(...[...document.getElementById('mc-who').closest('.mc-bands-head').children, ...document.querySelectorAll('.mc-pick *, .mc-follow *')].map(c => c.getBoundingClientRect().right)) - edge;
     });
     await ctx.close();
@@ -5844,10 +5848,22 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     turn('knob-steps', 1000); for (let v = 1; v <= 90; v++) turn('knob-range', v); await rest(); await rest(); await rest(); out.last = $('knob-value').value === '90' && app._knob.after !== app._knob.before && $('knob-value').value === String(app._knob.value); turn('knob-steps', 50);
     $('knob-range').focus(); $('knob-range').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); out.escape = $('knob').classList.contains('hidden') && app._knob === null && document.activeElement === $('canvas');
     app._openKnob(w3.id); await rest(); out.remembers = $('knob-watch').value === shop.id; app.diagram.removeConnection(w3.id); app.editor._select(null, null); app._commit(); out.gone = $('knob').classList.contains('hidden');
+    // The rate mode changes under a turned rate: the chance that is left starts from its own value.
+    app._clearAll(); app.diagram.loadJSON(dslParse('economy v1\nsource Tap @ 100,100 = 9 limited\npool Cup @ 300,100\npool Jug @ 500,100\nTap -> Cup : 3\nCup -> Jug : 1')); app._resetHistory(); app.engine.reset(); app.renderer.render(); const [a, b] = [...app.diagram.connections.values()], tap = [...app.diagram.nodes.values()][0];
+    app._openKnob(a.id); turn('knob-value', 7); a.rateMode = 'dice'; app._commit(); await rest(); out.mode = $('knob-key').value === 'chance' && $('knob-value').value === '100' && $('knob-apply').disabled; app.undo(); await rest();
+    // Escape in the middle of typing is not an error.
+    let broke = null; const onError = e => { broke = e.message; }; addEventListener('error', onError); const [first, second] = [a.id, b.id];
+    for (const id of ['knob-value', 'knob-steps']) { app._openKnob(first); $(id).focus(); $(id).value = '6'; app._closeKnob(); $(id).dispatchEvent(new Event('change', { bubbles: true })); } removeEventListener('error', onError); out.typing = broke === null; $('knob-steps').value = '50';
+    // Ctrl+Z on the slider undoes the Apply that put the focus there.
+    app._openKnob(first); await rest(); turn('knob-value', 5); $('knob-apply').click(); const kept = app.diagram.connections.get(first).rate; $('knob-range').dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true })); await rest(); out.undoKey = kept === 5 && app.diagram.connections.get(first).rate === 3;
+    // Following the canvas leaves the keyboard on it, and a number typed too high is shown as used.
+    $('canvas').focus(); app.editor._select(second, 'conn'); out.focus = document.activeElement === $('canvas') && $('knob-name').textContent === 'Cup → Jug'; turn('knob-key', 'chance'); $('knob-value').focus(); turn('knob-value', 250); out.shown = $('knob-value').value === '100';
+    // What was watched stops being measurable: the menu and the words agree on another.
+    turn('knob-watch', tap.id); await rest(); const watched = said().startsWith('Tap '); app.diagram.nodes.get(tap.id).limited = false; app._commit(); await rest(); out.option = watched && said().startsWith($('knob-watch').selectedOptions[0].text + ' '); app._closeKnob();
     app._openKnob(w1.id); app._clearAll(); out.cleared = $('knob').classList.contains('hidden'); app._resetHistory();
     return out;
   });
-  { const { words, ...rest } = knob; if (Object.values(rest).every(v => v === true) && Object.keys(rest).length === 21) ok('try a change: turns one setting on a copy, keeps the watched node, and applies as one undo step'); else fail('try a change: ' + JSON.stringify(knob)); }
+  { const { words, ...rest } = knob; if (Object.values(rest).every(v => v === true) && Object.keys(rest).length === 27) ok('try a change: turns one setting on a copy, keeps the watched node, and applies as one undo step'); else fail('try a change: ' + JSON.stringify(knob)); }
 
   // Find a setting: searches, explains, applies one value as one undo step, and says
   // so when nothing works.
