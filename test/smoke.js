@@ -5571,6 +5571,9 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     set('mc-at', '2'); out.back = $('mc-selection').textContent === picked && bars().at(-1).getAttribute('aria-pressed') === 'true';
     set('mc-at', ''); out.kept = $('mc-selection').textContent === picked;
     $('mc-reset').click(); out.csv = app._mcLast.nodes[0].samples.length;
+    // Over before the second sample: one point is still drawn, and the words say nobody.
+    await batch(die, 200, 1000); set('mc-who', 'here'); set('mc-at', '17');
+    out.nobody = who(); out.point = !!document.querySelector('#mc-bands-chart circle');
     // No goal: nothing to tell apart, so nothing extra on screen.
     await batch(die.replace(' goal >= 10', ''), 50, 10); out.quiet = !$('mc-who') && $('mc-population').hidden;
     // Every run ends on the same step.
@@ -5578,11 +5581,27 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     app._hideModal('mc-overlay'); app._clearAll(); app._resetHistory();
     return out;
   });
-  if (moment.final === 'true|11.62|One ending per run, whenever it came.' && moment.held === '11.15|395 of 1000 runs got to step 4, and 283 ended there. The other 605 had already ended and count with their last value.'
-    && moment.here === '10.8|395 of 1000 runs got to step 4, and 283 ended there. The other 605 had already ended and are left out.|395 runs' && /^Score: at step 7 the middle 80% of the 5 runs that got there/.test(moment.chart)
+  if (moment.final === 'true|11.62|One ending per run, whenever it came.' && moment.held === '11.15|395 of 1000 runs got to step 4, and 283 ended there. Already ended and counted with their last value: 605.'
+    && moment.here === '10.8|395 of 1000 runs got to step 4, and 283 ended there. Already ended and left out: 605.|395 runs' && /^Score: at step 7 the middle 80% of the 5 runs that got there/.test(moment.chart)
     && moment.gap === 'no runs|0|false' && moment.horizon === '11.62' && moment.pressed === 'true' && moment.gone === 'no runs|true' && moment.back && moment.kept && moment.csv === 1000
-    && moment.quiet && moment.same === '5 of 5 runs got to step 3, and 5 ended there.' && moment.after === 'no runs') ok('batch at a step: who is there, who has ended, a gap when nobody is, and the selection survives');
+    && moment.nobody === 'No run got to step 17. Already ended and left out: 200.' && moment.point && moment.quiet && moment.same === '5 of 5 runs got to step 3, and 5 ended there.' && moment.after === 'no runs') ok('batch at a step: who is there, who has ended, a gap when nobody is, and the selection survives');
   else fail('batch at a step: ' + JSON.stringify(moment));
+  const narrow = await (async () => {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } }), np = await ctx.newPage();
+    await np.addInitScript(() => { try { localStorage.setItem('sim_seen_welcome', '1'); } catch (e) {} });
+    await np.goto(URL, { waitUntil: 'networkidle' });
+    const over = await np.evaluate(async () => {
+      const app = window.app;
+      app.diagram.loadJSON(dslParse('source Roll\npool Score goal >= 10\nRoll -> Score : 1d6')); app.engine.reset(); app._openMonteCarlo();
+      document.getElementById('mc-runs').value = '20'; document.getElementById('mc-steps').value = '10'; await app._runMonteCarlo();
+      document.querySelector('#mc-outcomes button.mc-bar:enabled').click();   // shows the reset button too
+      const edge = document.getElementById('mc-modal').getBoundingClientRect().right;
+      return Math.max(...[...document.getElementById('mc-who').closest('.mc-bands-head').children].map(c => c.getBoundingClientRect().right)) - edge;
+    });
+    await ctx.close();
+    return over;
+  })();
+  if (narrow <= 0) ok('batch at a step: the controls fit a phone'); else fail(`batch controls run ${narrow}px off a phone`);
 
   // Find a setting: searches, explains, applies one value as one undo step, and says
   // so when nothing works.

@@ -292,12 +292,12 @@ class AppAnalysis {
       const view = `${final ? 'end' : at} ${!final && onlyHere()}`, when = final ? 'at the end' : `at step ${at}`;
       const { here, ending, over } = SimEngine.runsAt(res.endAt, final ? 0 : at);
       const counted = final || !onlyHere() ? res.endAt.map((_, i) => i) : here, shown = new Set(counted);
-      const people = out.querySelector('#mc-population'), left = over.length === 1 ? 'The other 1 had' : `The other ${over.length} had`;
+      const people = out.querySelector('#mc-population');
       people.hidden = !who;
       people.textContent = final ? 'One ending per run, whenever it came.'
-        : `${here.length} of ${res.runs} runs got to step ${at}, and ${ending.length} ended there.`
-          + (over.length ? ` ${left} already ended and ${onlyHere() ? 'are left out' : `count${over.length === 1 ? 's' : ''} with their last value`}.` : '');
-      out.querySelector('#mc-count').textContent = counted.length === res.runs ? 'All runs' : `${counted.length} runs`;
+        : (here.length ? `${here.length} of ${res.runs} runs got to step ${at}, and ${ending.length || 'none'} ended there.` : `No run got to step ${at}.`)
+          + (over.length ? ` Already ended and ${onlyHere() ? 'left out' : 'counted with their last value'}: ${over.length}.` : '');
+      out.querySelector('#mc-count').textContent = counted.length === res.runs ? 'All runs' : `${counted.length} run${counted.length === 1 ? '' : 's'}`;
       const bins = 14;
       const columns = res.nodes.map(n => {
         const values = final ? n.samples : SimEngine.seriesColumn(n.series, k);
@@ -422,9 +422,12 @@ class AppAnalysis {
     el.innerHTML = `<svg class="mc-bands-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${this._esc(label)}">`
       + `<title>${this._esc(label)}</title>`
       + `<line class="mc-band-axis" x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}"/>`
-      + `<path class="mc-band-area" d="${area}"/>`
-      + `<path class="mc-band-mean" d="${line(b.mean)}"/>`
-      + `<path class="mc-band-median" d="${line(b.p50)}"/>`
+      + (k ? `<path class="mc-band-area" d="${area}"/>`
+        + `<path class="mc-band-mean" d="${line(b.mean)}"/>`
+        + `<path class="mc-band-median" d="${line(b.p50)}"/>`
+        // Every run was over by the second sample: one moment, so a bar and a dot.
+        : `<line class="mc-band-median" x1="${x(b.steps[0])}" y1="${y(b.p10[0]).toFixed(1)}" x2="${x(b.steps[0])}" y2="${y(b.p90[0]).toFixed(1)}"/>`
+          + `<circle cx="${x(b.steps[0])}" cy="${y(b.p50[0]).toFixed(1)}" r="4" fill="var(--accent)"/>`)
       + `<text class="mc-band-tick" x="${L - 6}" y="${T + 8}" text-anchor="end">${fmtStat(hi)}</text>`
       + `<text class="mc-band-tick" x="${L - 6}" y="${H - B}" text-anchor="end">${fmtStat(lo)}</text>`
       + `<text class="mc-band-tick" x="${L}" y="${H - 5}">step 0</text>`

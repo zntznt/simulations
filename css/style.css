@@ -1252,7 +1252,7 @@ input[type="range"] {
    sideways with them. */
 .mc-table-wrap { overflow-x: auto; }
 .mc-bands { margin-top: 14px; }
-.mc-bands-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; font-size: 12px; color: var(--text-bright); }
+.mc-bands-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 6px; font-size: 12px; color: var(--text-bright); }
 .mc-bands-head label { display: flex; align-items: center; gap: 6px; color: var(--text-dim); }
 .mc-bands-svg { width: 100%; height: auto; display: block; }
 .mc-band-area { fill: var(--accent); fill-opacity: 0.18; }
