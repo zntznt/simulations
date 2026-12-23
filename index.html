@@ -281,6 +281,35 @@
           <button class="btn" id="btn-fit" title="Fit diagram to view (Ctrl+0)" aria-label="Fit diagram to view"><i class="fa-solid fa-expand" aria-hidden="true"></i></button>
           <button class="btn" id="btn-minimap" title="Toggle minimap overview" aria-label="Toggle minimap overview" aria-pressed="false"><i class="fa-solid fa-map" aria-hidden="true"></i></button>
         </div>
+        <!-- Turn one knob: a wire or node setting, and the node that is watched -->
+        <div id="knob" class="hidden" role="group" aria-label="Try a change">
+          <div class="knob-turn">
+            <div class="knob-row">
+              <b id="knob-name"></b>
+              <select id="knob-key" aria-label="Setting"></select>
+            </div>
+            <div class="knob-row">
+              <button class="btn" id="knob-start"></button><span aria-hidden="true">→</span>
+              <input type="range" id="knob-range" min="0" aria-label="Turn">
+              <input type="number" id="knob-value" min="0" step="any" aria-label="Value to try">
+            </div>
+            <div class="knob-row">
+              <label>Watch <select id="knob-watch"></select></label>
+              <label>Steps <input type="number" id="knob-steps" value="50" min="1" max="1000"></label>
+            </div>
+            <div class="knob-row">
+              <button class="btn btn-primary" id="knob-apply" title="Keep this value. The run goes back to step 0." disabled>Apply</button>
+            </div>
+          </div>
+          <div class="knob-hear">
+            <div id="knob-chart"></div>
+            <p id="knob-said" role="status"></p>
+          </div>
+          <div class="knob-corner">
+            <button class="btn" data-kb-article="try-change" title="Learn about trying a change in the guide" aria-label="Learn about trying a change in the guide"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></button>
+            <button class="btn" id="knob-close" title="Close" aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+          </div>
+        </div>
         <div id="minimap" class="hidden" aria-hidden="true">
           <canvas id="minimap-canvas"></canvas>
         </div>
@@ -736,6 +765,7 @@
 <script src="js/app-library.js"></script>
 <script src="js/app-export.js"></script>
 <script src="js/app-replay.js"></script>
+<script src="js/app-knob.js"></script>
 <script src="js/app-demos.js"></script>
 <script src="js/app-analysis.js"></script>
 <script src="js/app-clipboard.js"></script>

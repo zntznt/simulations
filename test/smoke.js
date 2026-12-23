@@ -5625,6 +5625,10 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
       const said = document.getElementById('run-why-text'); document.getElementById('run-overlay').classList.remove('hidden'); said.innerHTML = '<b>' + 'x'.repeat(60) + '</b>';
       const spill = said.getBoundingClientRect().right - document.getElementById('run-modal').getBoundingClientRect().right; said.innerHTML = ''; document.getElementById('run-overlay').classList.add('hidden');
       if (spill > 0) return spill;
+      // The knob on a phone: it fits, and a setup panel opened from the menu still shows.
+      app._hideModal('mc-overlay'); app._openKnob([...app.diagram.connections.keys()][0]); const out = document.getElementById('knob').getBoundingClientRect().right - innerWidth;
+      app._toggleFeature('params'); const shown = document.body.classList.contains('props-open') && !document.getElementById('props-panel').inert; app._closeFeature(); const hidden = !document.body.classList.contains('props-open'); app._closeKnob(); app._openMonteCarlo();
+      if (out > 0 || !shown || !hidden) return 999;
       return Math.max(...[...document.getElementById('mc-who').closest('.mc-bands-head').children, ...document.querySelectorAll('.mc-pick *, .mc-follow *')].map(c => c.getBoundingClientRect().right)) - edge;
     });
     await ctx.close();
@@ -5812,6 +5816,54 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   });
   if (Object.values(replayed).every(v => v === true) && Object.keys(replayed).length === 33) ok('run replay: any run and any step of a batch, checked against it, and the open model is left alone');
   else fail('run replay: ' + JSON.stringify(replayed));
+
+  // Try a change: turning never touches the model, the watched node stays while another
+  // wire is turned, and Apply is one undo step that gives what the preview showed.
+  const knob = await page.evaluate(async () => {
+    const app = window.app, out = {}, $ = id => document.getElementById(id), rest = () => new Promise(r => setTimeout(r, 60));
+    const turn = (id, v) => { $(id).value = String(v); $(id).dispatchEvent(new Event(id === 'knob-range' ? 'input' : 'change', { bubbles: true })); }, said = () => [...$('knob-said').querySelectorAll('b, span')].map(e => e.textContent).join('; ');
+    app._clearAll(); app.diagram.loadJSON(dslParse('economy v1\nsource Truck @ 100,100\npool Shop @ 300,100 = 12 cap=40\ndrain Sold @ 500,100\npool Bin @ 300,300\nTruck -> Shop : 3\nShop -> Sold : 5\nTruck -> Bin : 1')); app._resetHistory(); app.engine.reset(); app.renderer.render();
+    const [w1, w2, w3] = [...app.diagram.connections.values()], [, shop, sold, bin] = [...app.diagram.nodes.values()], model = () => modelKey(app.diagram.toJSON()), before = model(), seq = app.diagram.toJSON()._idSeq;
+    app.editor._select(w1.id, 'conn'); $('try-change').click(); await rest();
+    out.opens = $('knob-name').textContent === 'Truck → Shop' && $('knob-watch').value === shop.id && said() === 'Shop 3 at step 50' && $('knob-apply').disabled && document.activeElement === $('knob-range');
+    turn('knob-range', 6); await rest(); out.turned = said() === 'Shop 3 → 35 at step 50; Splits at step 1';
+    out.words = said(); out.lines = !!$('knob-chart').querySelector('.knob-before') && !!$('knob-chart').querySelector('.knob-split'); out.untouched = model() === before && app.diagram.toJSON()._idSeq === seq && app._undoStack.length === 0 && w1.rate === 3;
+    $('knob-start').click(); await rest(); out.back = $('knob-range').value === '3' && said() === 'Shop 3 at step 50' && $('knob-apply').disabled;
+    // Another wire: it turns, the watched node stays. Then watch something it cannot reach.
+    app.editor._select(w2.id, 'conn'); await rest(); out.moves = $('knob-name').textContent === 'Shop → Sold' && $('knob-watch').value === shop.id && $('knob-value').value === '5';
+    turn('knob-watch', bin.id); turn('knob-value', 2); await rest(); out.apart = said() === 'Bin 50 → 50 at step 50; No difference';
+    turn('knob-steps', 10); await rest(); out.steps = said() === 'Bin 10 → 10 at step 10; No difference'; turn('knob-watch', shop.id); await rest(); out.watch = said() === 'Shop 3 → 22 at step 10; Splits at step 1';
+    // Keep it, look at the run it promised, undo it.
+    app.engine.doStep(); $('knob-apply').click(); await rest(); out.applied = w2.rate === 2 && app.engine.step === 0 && app._undoStack.length === 1 && $('knob-start').textContent === '2' && $('knob-apply').disabled;
+    for (let i = 0; i < 10; i++) app.engine.doStep(); out.promised = shop.resources === 22; app.undo(); await rest();
+    out.undone = model() === before && $('knob-start').textContent === '5' && $('knob-value').value === '5' && !$('knob').classList.contains('hidden');
+    // Not turned, it follows an edit made elsewhere. Turned, it keeps what is being tried.
+    const wire = () => app.diagram.connections.get(w2.id); wire().rate = 7; app._commit(); await rest(); const follows = $('knob-value').value === '7'; turn('knob-value', 1); wire().rate = 6; app._commit(); await rest();
+    out.edits = follows && $('knob-value').value === '1' && $('knob-start').textContent === '6'; app.undo(); app.undo(); await rest();
+    // A node turns its start, up to its capacity. A drain has nothing to turn, so nothing moves.
+    app.editor._select(shop.id, 'node'); await rest(); out.node = $('knob-key').textContent === 'Start' && $('knob-range').max === '24' && $('knob-start').textContent === '12'; app.editor._select(sold.id, 'node'); await rest(); out.stays = $('knob-name').textContent === 'Shop' && !$('try-change');
+    // Dice: a chance adds rolls.
+    app.diagram.connections.get(w2.id).rateMode = 'dice'; app._commit(); app.editor._select(w1.id, 'conn'); turn('knob-key', 'chance'); turn('knob-value', 250); const capped = $('knob-value').value; turn('knob-value', 40); await rest(); out.dice = capped === '100' && /Dice differ from step 1$/.test(said());
+    // Only the last of many turns is shown, and Escape or deleting what is turned closes it.
+    turn('knob-steps', 1000); for (let v = 1; v <= 90; v++) turn('knob-range', v); await rest(); await rest(); await rest(); out.last = $('knob-value').value === '90' && app._knob.after !== app._knob.before && $('knob-value').value === String(app._knob.value); turn('knob-steps', 50);
+    $('knob-range').focus(); $('knob-range').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); out.escape = $('knob').classList.contains('hidden') && app._knob === null && document.activeElement === $('canvas');
+    app._openKnob(w3.id); await rest(); out.remembers = $('knob-watch').value === shop.id; app.diagram.removeConnection(w3.id); app.editor._select(null, null); app._commit(); out.gone = $('knob').classList.contains('hidden');
+    // The rate mode changes under a turned rate: the chance that is left starts from its own value.
+    app._clearAll(); app.diagram.loadJSON(dslParse('economy v1\nsource Tap @ 100,100 = 9 limited\npool Cup @ 300,100\npool Jug @ 500,100\nTap -> Cup : 3\nCup -> Jug : 1')); app._resetHistory(); app.engine.reset(); app.renderer.render(); const [a, b] = [...app.diagram.connections.values()], tap = [...app.diagram.nodes.values()][0];
+    app._openKnob(a.id); turn('knob-value', 7); a.rateMode = 'dice'; app._commit(); await rest(); out.mode = $('knob-key').value === 'chance' && $('knob-value').value === '100' && $('knob-apply').disabled; app.undo(); await rest();
+    // Escape in the middle of typing is not an error.
+    let broke = null; const onError = e => { broke = e.message; }; addEventListener('error', onError); const [first, second] = [a.id, b.id];
+    for (const id of ['knob-value', 'knob-steps']) { app._openKnob(first); $(id).focus(); $(id).value = '6'; app._closeKnob(); $(id).dispatchEvent(new Event('change', { bubbles: true })); } removeEventListener('error', onError); out.typing = broke === null; $('knob-steps').value = '50';
+    // Ctrl+Z on the slider undoes the Apply that put the focus there.
+    app._openKnob(first); await rest(); turn('knob-value', 5); $('knob-apply').click(); const kept = app.diagram.connections.get(first).rate; $('knob-range').dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true })); await rest(); out.undoKey = kept === 5 && app.diagram.connections.get(first).rate === 3;
+    // Following the canvas leaves the keyboard on it, and a number typed too high is shown as used.
+    $('canvas').focus(); app.editor._select(second, 'conn'); out.focus = document.activeElement === $('canvas') && $('knob-name').textContent === 'Cup → Jug'; turn('knob-key', 'chance'); $('knob-value').focus(); turn('knob-value', 250); out.shown = $('knob-value').value === '100';
+    // What was watched stops being measurable: the menu and the words agree on another.
+    turn('knob-watch', tap.id); await rest(); const watched = said().startsWith('Tap '); app.diagram.nodes.get(tap.id).limited = false; app._commit(); await rest(); out.option = watched && said().startsWith($('knob-watch').selectedOptions[0].text + ' '); app._closeKnob();
+    app._openKnob(w1.id); app._clearAll(); out.cleared = $('knob').classList.contains('hidden'); app._resetHistory();
+    return out;
+  });
+  { const { words, ...rest } = knob; if (Object.values(rest).every(v => v === true) && Object.keys(rest).length === 27) ok('try a change: turns one setting on a copy, keeps the watched node, and applies as one undo step'); else fail('try a change: ' + JSON.stringify(knob)); }
 
   // Find a setting: searches, explains, applies one value as one undo step, and says
   // so when nothing works.

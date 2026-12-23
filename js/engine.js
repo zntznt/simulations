@@ -746,6 +746,14 @@ class SimEngine {
     // condition still holds after the next step).
     this.ended = null;
     this.running = true;
+    this._beginRun();
+    const ms = Math.round(1000 / Math.max(0.1, this.speed));
+    this._tid = setInterval(() => this.doStep(), ms);
+  }
+
+  // What Run does before its first step. It can roll dice (variables drawn on play, a
+  // random register), so a preview of Run has to do it too.
+  _beginRun() {
     this._withRng(() => {
       // Pressing Play resamples 'play'-updated random variables once.
       this._sampleCustomVars('play');
@@ -756,8 +764,6 @@ class SimEngine {
         this._evalRegisters();
       }
     });
-    const ms = Math.round(1000 / Math.max(0.1, this.speed));
-    this._tid = setInterval(() => this.doStep(), ms);
   }
 
   stop() {
@@ -3205,4 +3211,71 @@ class TrialReplay {
     eng.onStep = null;
     return moved;
   }
+}
+
+// ── Turning one knob ────────────────────────────────────────────────────────
+// Try another value for one setting of one wire or node: the same model and seed from a
+// reset, with and without the change, step by step.
+
+// What can be turned on a wire or node: its value now and a range to turn it in.
+function knobsOf(diagram, id) {
+  const knob = (key, label, value, max) => ({ id, key, label, value, max: Math.max(value, max) });
+  const wide = (v, least) => Math.max(least, 2 * v);
+  const n = diagram.nodes.get(id), c = diagram.connections.get(id);
+  if (n) {
+    const start = n._initialResources, holds = [NodeType.POOL, NodeType.SOURCE, NodeType.CONVERTER, NodeType.GATE, NodeType.DELAY, NodeType.QUEUE];
+    return holds.includes(n.type) && isFinite(start) ? [knob('start', 'Start', start, Math.floor(Math.min(wide(start, 20), n.capacity)))] : [];
+  }
+  if (!c || c.type !== ConnectionType.RESOURCE) return [];
+  const from = diagram.nodes.get(c.sourceId)?.type, to = diagram.nodes.get(c.targetId)?.type, out = [];
+  if (from === NodeType.GATE) return c.weightFormula ? [] : [knob('weight', 'Weight', Number(c.weight) || 0, wide(Number(c.weight) || 0, 10))];
+  if (from === NodeType.QUEUE) return [];   // it hands on one finished unit at a time
+  if (c.rateMode === RateMode.FIXED) out.push(knob('rate', 'Rate', Number(c.rate) || 0, wide(Number(c.rate) || 0, 10)));
+  if ([NodeType.POOL, NodeType.SOURCE, NodeType.TRADER].includes(from) || to === NodeType.TRADER) out.push(knob('chance', 'Chance %', Number(c.chance), 100));
+  return out;
+}
+
+// Set it, on a copy to try or on the diagram to keep.
+function turnKnob(diagram, { id, key }, value) {
+  value = Math.max(0, Number(value) || 0);
+  if (key !== 'start') { diagram.connections.get(id)[key] = key === 'chance' ? Math.min(100, value) : value; return; }
+  // Whole units, in the mix it starts with. An empty one gets the color its panel gives it.
+  const n = diagram.nodes.get(id), mix = Object.entries(n._initialColorMap || {}).filter(([, v]) => v > 0), total = mix.reduce((t, [, v]) => t + v, 0);
+  value = Math.round(value);
+  if (!total) { n.setCount(value, (n.type === NodeType.SOURCE ? n.resourceColor : n.type === NodeType.CONVERTER ? n.outputColor : null) || DEFAULT_COLOR); return; }
+  const parts = mix.map(([color, v]) => ({ color, n: Math.floor(v * value / total), rest: v * value / total % 1 }));
+  let left = value - parts.reduce((t, p) => t + p.n, 0);
+  for (const p of [...parts].sort((a, b) => b.rest - a.rest)) if (left > 0) { p.n++; left--; }
+  n.setCount(value);
+  n.colorMap = Object.fromEntries(parts.filter(p => p.n > 0).map(p => [p.color, p.n]));
+  n._initialColorMap = { ...n.colorMap };
+}
+
+// Play `base` from a reset as Run does, with a knob turned or not. Yields after each step. Returns
+// every node's value at every step, and where the dice stood, up to the last step.
+function* traceRun(base, knob, value, steps) {
+  const d = new Diagram(), seq = _idSeq;
+  // Loading builds nodes with throwaway ids first. Trying things must not use ids up.
+  try { d.loadJSON(structuredClone(base)); } finally { _idSeq = seq; }
+  if (knob) turnKnob(d, knob, value);
+  const eng = new SimEngine(d), values = new Map([...d.nodes.keys()].map(id => [id, []])), dice = [];
+  const note = () => { for (const [id, v] of values) v.push(d.nodes.get(id).chartValue); dice.push(eng._rng); };
+  eng.reset();
+  eng._beginRun();
+  note();
+  while (eng.step < steps && !eng.ended) { eng.doStep(); note(); yield eng.step; }
+  return { last: eng.step, values, dice, ended: eng.ended };
+}
+
+// Two traces, seen from one node. `split`: the first step they differ, or where one ended
+// first. `same`: the step from which they agree again to the end, if that is a tenth of the
+// run or more (a swinging value meets by chance now and then). `dice`: the first
+// step after which they have not drawn the same number of rolls, so luck differs too.
+function compareRuns(a, b, id) {
+  const x = a.values.get(id), y = b.values.get(id), end = Math.min(a.last, b.last), at = f => { for (let k = 0; k <= end; k++) if (f(k)) return k; return null; };
+  const differ = k => x[k] !== y[k] && !(Number.isNaN(x[k]) && Number.isNaN(y[k]));
+  let split = at(differ), same = null;
+  if (split === null && a.last !== b.last) split = end;
+  else if (split !== null && a.last === b.last) { let k = end; while (!differ(k)) k--; if (end - k >= Math.max(2, end / 10)) same = k + 1; }
+  return { from: x[a.last], to: y[b.last], split, same, dice: at(k => a.dice[k] !== b.dice[k]) };
 }

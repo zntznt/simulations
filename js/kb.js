@@ -433,6 +433,25 @@ const KB_ARTICLES = [
       + 'the panel to drop the preview. Roles apply to this preview only.',
   },
   {
+    id: 'try-change', category: 'Running and analysis', title: 'Try a change',
+    keywords: 'try a change knob turn slider rate chance start starting amount weight watch what if compare before after preview split dice differ apply',
+    body: 'Turn one setting and see what it does before you keep it. Select a wire or a node and '
+      + 'choose Try a change, in its settings or with a right click. A wire turns its rate or '
+      + 'chance, a wire out of a gate its weight, and a node its starting amount. '
+      + 'Watch picks the node you care about. It stays while you '
+      + 'select other wires and nodes to turn those instead. '
+      + 'The gray line is the model as it is, the lime line is with the change. Both start from a '
+      + 'reset and from the same seed. (A model without a seed borrows one here, and rolls its own '
+      + 'when you run it.) Splits at step 3 is where they first differ. Same from '
+      + 'step 12 means they agree again from there to the end, for a tenth of the run or more. The same value does not mean the '
+      + 'same story: look at another node too. '
+      + 'Dice differ from step 4 means the change made the model roll more or fewer dice, so from '
+      + 'there on some of the gap can be luck. This is one run. To know if a change really '
+      + 'helps, apply it and run a batch. '
+      + 'Your model does not change while you turn. Apply keeps the value as one undo step and '
+      + 'takes the run back to step 0. Click the old value, or double-click the slider, to go back.',
+  },
+  {
     id: 'custom-vars', category: 'Values and formulas', title: 'Custom variables',
     keywords: 'custom variable list array interval dice math random gaussian uniform values table row record column weight',
     body: 'Custom variables are named values that any formula can read, defined in '

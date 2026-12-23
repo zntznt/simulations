@@ -682,6 +682,7 @@ class App {
     this._lastState = snap;
     this._updateUndoButtons();
     this._persistAutosave();
+    this._refreshKnob();
   }
 
   // localStorage is shared by every tab on this origin and sim_autosave is a
@@ -769,6 +770,7 @@ class App {
     this._lastState = snap;
     this._updateUndoButtons();
     this._persistAutosave();
+    this._refreshKnob();
     // Only Find a setting edits the model with its result on screen. Any other edit is
     // checked when the window opens again.
     if (!document.getElementById('mc-overlay').classList.contains('hidden')) this._markMCStale();
@@ -839,6 +841,7 @@ class App {
     this.editor._select(null, null);
     this.renderer.render();
     if (this._timelineVisible) this.timeline.update();
+    this._refreshKnob();
   }
 
   _updateUndoButtons() {
@@ -1033,6 +1036,7 @@ class App {
   }
 
   _clearAll() {
+    this._closeKnob();
     this.diagram.nodes.clear();
     this.diagram.connections.clear();
     this.diagram.groups.clear();
@@ -2066,7 +2070,9 @@ _scrollRails() {
     // Keyboard: tool shortcuts (plain) + undo/redo/etc (mod).
     window.addEventListener('keydown', (e) => {
       const tag = e.target.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      // A slider has no undo of its own, so Ctrl+Z on one means the diagram's.
+      const undoing = e.target.type === 'range' && (e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key);
+      if (!undoing && (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT')) return;
       // Clicking a dialog's own chrome (its title, a section heading, the
       // results area) puts focus on <body>, and from there these shortcuts used
       // to reach the diagram behind the dialog: Ctrl+A selected every node,
