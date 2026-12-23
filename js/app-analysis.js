@@ -256,7 +256,7 @@ class AppAnalysis {
       }
       html += '<p class="mc-actions"><button class="btn" id="mc-export-raw">'
         + '<i class="fa-solid fa-download" aria-hidden="true"></i> Export all runs (CSV)</button> '
-        + '<button class="btn" id="mc-export-picked" hidden></button></p>';
+        + '<button class="btn" id="mc-export-picked" hidden><i class="fa-solid fa-download" aria-hidden="true"></i> <span></span></button></p>';
       out.innerHTML = html;
       document.getElementById('mc-export-raw')
         .addEventListener('click', () => this._exportMCRaw());
@@ -351,7 +351,8 @@ class AppAnalysis {
         const rest = picked ? counted.filter(i => !chosen.has(i)) : [];
         reset.hidden = !picked;
         save.hidden = !picked?.length;
-        save.innerHTML = save.hidden ? '' : `<i class="fa-solid fa-download" aria-hidden="true"></i> Export ${picked.length} selected (CSV)`;
+        // Only the words: replacing a pressed icon would swallow the click.
+        save.lastChild.textContent = save.hidden ? '' : `Export ${picked.length} selected (CSV)`;
         picks.querySelectorAll('output').forEach((o, i) => { o.textContent = share(SimEngine.runsIn([marks[i]], res.runs).length, marks[i].ids.length); });
         status.textContent = !picked ? 'Select a bar to follow those runs across nodes and steps. Hold Shift for a range.'
           : `Selected ${share(picked.length, res.runs)}, rest ${share(res.runs - picked.length, res.runs)}.`
@@ -392,16 +393,18 @@ class AppAnalysis {
       // One mark per node and moment: another bar there moves it, Shift stretches it,
       // the same bar again drops it. A bar anywhere else adds a mark.
       // Firefox leaves Shift out of a click made with the keyboard (detail 0).
-      table.onkeydown = event => { shifted = event.shiftKey; };
+      table.onkeydown = event => { shifted = event.shiftKey && (event.key === 'Enter' || event.key === ' '); };
       table.onclick = event => {
         const bar = event.target.closest('button[data-bin]');
         if (!bar || bar.disabled) return;
         const row = bar.closest('tr').sectionRowIndex, { groups, values } = columns[row], old = markHere(row);
-        let [lo, hi] = this._mcRange(groups[bar.dataset.bin], values);
+        const [lo, hi] = this._mcRange(groups[bar.dataset.bin], values);
         const same = old && old.live === live && old.lo === lo && old.hi === hi;
         const stretch = event.shiftKey || (!event.detail && shifted);
-        if (stretch && old) { lo = Math.min(lo, old.lo); hi = Math.max(hi, old.hi); }
-        const mark = { row, k, live, when, ids: counted, values, lo, hi };
+        shifted = false;
+        // Stretching keeps the runs the mark was made over, whatever Count says now.
+        const mark = stretch && old ? { ...old, lo: Math.min(lo, old.lo), hi: Math.max(hi, old.hi) }
+          : { row, k, live, when: live ? `${when}, only runs that got there` : when, ids: counted, values, lo, hi };
         if (!old) marks.push(mark);
         else if (same && !stretch) marks = marks.filter(m => m !== old);
         else marks[marks.indexOf(old)] = mark;

@@ -5571,6 +5571,12 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     set('mc-at', '2'); out.back = $('mc-selection').textContent === picked && bars().at(-1).getAttribute('aria-pressed') === 'true';
     set('mc-at', ''); out.kept = $('mc-selection').textContent === picked;
     $('mc-reset').click(); out.csv = app._mcLast.nodes[0].samples.length;
+    // A range made over every run keeps them all when stretched under the other count.
+    set('mc-who', 'held'); set('mc-at', '4'); bars().at(-1).click(); set('mc-who', 'here');
+    bars()[0].dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true })); const ends = [...document.querySelectorAll('.mc-pick input')].map(i => Number(i.value));
+    const col = SimEngine.seriesColumn(app._mcLast.nodes[0].series, 4), wide = document.querySelector('.mc-pick output').textContent;
+    $('mc-reset').click(); bars()[0].click(); out.stretch = wide.startsWith(`${col.filter(v => v >= ends[0] && v <= ends[1]).length}/1000 `) && $('mc-picks').textContent.includes('at step 4, only runs that got there');
+    $('mc-reset').click();
     // Over before the second sample: one point is still drawn, and the words say nobody.
     await batch(die, 200, 1000); set('mc-who', 'here'); set('mc-at', '17');
     out.nobody = who(); out.point = !!document.querySelector('#mc-bands-chart circle');
@@ -5583,7 +5589,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   });
   if (moment.final === 'true|11.62|One ending per run, whenever it came.' && moment.held === '11.15|395 of 1000 runs got to step 4, and 283 ended there. Already ended and counted with their last value: 605.'
     && moment.here === '10.8|395 of 1000 runs got to step 4, and 283 ended there. Already ended and left out: 605.|395 runs' && /^Score: at step 7 the middle 80% of the 5 runs that got there/.test(moment.chart)
-    && moment.gap === 'no runs|0|false' && moment.horizon === '11.62' && moment.pressed === 'true' && moment.gone === 'no runs|true' && moment.back && moment.kept && moment.csv === 1000
+    && moment.gap === 'no runs|0|false' && moment.horizon === '11.62' && moment.pressed === 'true' && moment.gone === 'no runs|true' && moment.back && moment.kept && moment.csv === 1000 && moment.stretch
     && moment.nobody === 'No run got to step 17. Already ended and left out: 200.' && moment.point && moment.quiet && moment.same === '5 of 5 runs got to step 3, and 5 ended there.' && moment.after === 'no runs') ok('batch at a step: who is there, who has ended, a gap when nobody is, and the selection survives');
   else fail('batch at a step: ' + JSON.stringify(moment));
   const keys = await (async () => {
@@ -5596,10 +5602,15 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     await X().nth(2).focus(); await page.keyboard.press('Enter'); const one = await ends();
     await X().nth(5).focus(); await page.keyboard.press('Shift+Enter'); const range = await ends();
     await X().nth(6).focus(); await page.keyboard.press('Enter'); const moved = await ends();
+    // Shift+Tab, then a click with no key press (assistive tools): a plain click.
+    await X().nth(8).focus(); await page.keyboard.press('Shift+Tab'); await page.evaluate(() => document.activeElement.click()); const plain = await ends();
+    // A bound typed and not yet left, then the export icon: one click is enough.
+    await page.locator('.mc-pick [data-end=lo]').fill('6');
+    const saved = await Promise.all([page.waitForEvent('download', { timeout: 3000 }).catch(() => null), page.locator('#mc-export-picked i').click()]).then(([d]) => !!d);
     await page.evaluate(() => { app._hideModal('mc-overlay'); app._clearAll(); app._resetHistory(); });
-    return { one, range, moved };
+    return { one, range, moved, plain, saved };
   })();
-  if (keys.range[0] === keys.one[0] && keys.range[1] > keys.one[1] && keys.moved[0] > keys.range[1]) ok('batch marks: Enter picks a bar and Shift+Enter stretches it');
+  if (keys.range[0] === keys.one[0] && keys.range[1] > keys.one[1] && keys.moved[0] > keys.range[1] && keys.plain[0] > keys.moved[1] && keys.saved) ok('batch marks: Enter picks a bar, Shift+Enter stretches it, and export takes one click');
   else fail('batch marks by keyboard: ' + JSON.stringify(keys));
   const narrow = await (async () => {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } }), np = await ctx.newPage();
