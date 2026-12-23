@@ -464,6 +464,27 @@
 
     <div class="mc-section">
       <div class="mc-section-head">
+        <span class="mc-section-title">Find a setting</span>
+        <div style="display:flex;align-items:center;gap:6px">
+          <button class="props-help" data-kb-article="find-setting" title="Learn about finding a setting in the guide" aria-label="Learn about finding a setting"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></button>
+          <button class="btn btn-primary" id="mc-seek-run" title="Search a parameter for the value that meets a target">Find</button>
+        </div>
+      </div>
+      <div class="mc-section-row">
+        <label>Get <select id="mc-seek-metric"></select></label>
+        <select id="mc-seek-op" aria-label="Target direction"><option value="&lt;=">at most</option><option value="&gt;=">at least</option></select>
+        <input type="number" id="mc-seek-target" value="5" step="any" aria-label="Target">
+      </div>
+      <div class="mc-section-row">
+        <label>by changing <select id="mc-seek-param"></select></label>
+        <label>from <input type="number" id="mc-seek-from" value="0" step="any"></label>
+        <label>to <input type="number" id="mc-seek-to" value="10" step="any"></label>
+        <label title="Try only multiples of this. 1 means whole numbers.">nearest <input type="number" id="mc-seek-step" value="1" min="0" step="any"></label>
+      </div>
+    </div>
+
+    <div class="mc-section">
+      <div class="mc-section-head">
         <span class="mc-section-title">Sensitivity</span>
         <div style="display:flex;align-items:center;gap:6px">
           <button class="props-help" data-kb-article="sensitivity" title="Learn about sensitivity analysis in the guide" aria-label="Learn about sensitivity analysis"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></button>

@@ -2105,6 +2105,8 @@ _scrollRails() {
       .addEventListener('change', (e) => this._seedSweepRange(e.target.value));
     document.getElementById('mc-sweep-param2')
       .addEventListener('change', (e) => this._pickSweep2(e.target.value));
+    document.getElementById('mc-seek-run').addEventListener('click', () => this._runSeek());
+    document.getElementById('mc-seek-param').addEventListener('change', (e) => this._seedSeek(e.target.value));
     document.getElementById('mc-sens-run').addEventListener('click', () => this._runSensitivity());
 
     // Touch layout ☰ overflow: the controls the collapsed topbar hides

@@ -142,9 +142,14 @@ function markMetrics(res) {
   return (res.marks || []).flatMap(m => {
     const of = k => r => { const x = (r.marks || []).find(o => o.id === m.id && o.op === m.op && o.value === m.value); return x ? x.runs.map(k) : null; };
     return [['reached (%)', t => (t[0] === null ? 0 : 1), 100, true], ['held (% of steps)', t => t[1], 100, false], ['longest stretch', t => t[2], 1, false]]
-      .map(([what, k, x, share]) => ({ label: `${m.label} ${m.op} ${m.value} ${what}`, of: of(t => k(t) * x),
-        stat: r => { const s = meanInterval(of(k)(r), 1.959964, share); return { mean: s.mean * x, lo: s.lo * x, hi: s.hi * x }; } }));
+      .map(([what, k, x, share]) => metric(`${m.label} ${m.op} ${m.value} ${what}`, of(t => k(t) * x), x, share));
   });
+}
+
+// One thing measured of a batch: of(res) its value in every run, stat(res) the mean
+// and 95% interval. A share of runs is measured in units of x = 100 percent.
+function metric(label, of, x = 1, share = true) {
+  return { label, of, stat: r => { const s = meanInterval(of(r).map(v => v / x), 1.959964, share); return { mean: s.mean * x, lo: s.lo * x, hi: s.hi * x }; } };
 }
 
 // The rows a sensitivity analysis measures for a batch result: each tracked
@@ -152,13 +157,52 @@ function markMetrics(res) {
 // values in run order, so batches that share seeds pair up.
 function sensitivityRows(res, steps) {
   const hits = id => r => r.endNodes.map(e => ((id == null ? e != null : e === id) ? 100 : 0));
-  const rows = res.nodes.map((n, i) => ({ label: n.label || n.type, of: r => r.nodes[i].samples }));
+  const rows = res.nodes.map((n, i) => metric(n.label || n.type, r => r.nodes[i].samples));
   if (res.goals.length || res.endedRate > 0) {
-    rows.push({ label: 'Goal reached (%)', of: hits(null) });
-    rows.push({ label: `Steps to goal (capped at ${steps})`, of: r => r.endAt.map(e => (e == null ? steps : e)) });
-    if (res.goals.length > 1) res.goals.forEach(g => rows.push({ label: `Ended by ${g.label} (%)`, of: hits(g.id) }));
+    rows.push(metric('Goal reached (%)', hits(null), 100));
+    rows.push(metric(`Steps to goal (capped at ${steps})`, r => r.endAt.map(e => (e == null ? steps : e)), 1, false));
+    if (res.goals.length > 1) res.goals.forEach(g => rows.push(metric(`Ended by ${g.label} (%)`, hits(g.id), 100)));
   }
   return [...rows, ...markMetrics(res)];
+}
+
+// Search one parameter for the setting that meets a target: a rough pass over the
+// range, then halving towards the edge nearest the current value, the smallest
+// change that does it. A generator, so the page and the CLI drive it each their
+// own way: it yields a value to test and is sent back that value's {mean, lo, hi}.
+// `just` meets the target on the mean, `clear` with its whole interval. A target
+// met only in a gap between two rough points is missed; `edges` counts the places
+// it starts or stops being met.
+function* seekTarget({ from, to, step, current, op, target }) {
+  if (from > to) [from, to] = [to, from];
+  const seen = new Map();
+  const snap = v => Math.min(to, Math.max(from, Number((Math.round(v / step) * step).toPrecision(12))));
+  function* at(v) { if (!seen.has(v)) seen.set(v, yield v); return seen.get(v); }
+  const points = () => [...seen].sort((a, b) => a[0] - b[0]);
+  for (let i = 0; i <= 6; i++) yield* at(snap(from + (to - from) * i / 6));
+  if (current >= from && current <= to) yield* at(current);
+  const meets = v => (op === '<=' ? v <= target : v >= target);
+  function* edge(ok, near) {
+    const pts = points(), pairs = [];
+    const closest = list => list.reduce((b, p) => (Math.abs(p[0] - near) < Math.abs(b[0] - near) ? p : b));
+    if (!pts.some(p => ok(p[1]))) return null;
+    if (pts.every(p => ok(p[1]))) { const [value, stat] = closest(pts); return { value, stat, edges: 0 }; }
+    pts.forEach((p, i) => { const q = pts[i + 1]; if (q && ok(p[1]) !== ok(q[1])) pairs.push(ok(p[1]) ? [p[0], q[0]] : [q[0], p[0]]); });
+    // By the middle of the gap: both sides of a narrow window share its one good point.
+    let [, yes, no] = closest(pairs.map(([y, n]) => [(y + n) / 2, y, n]));
+    for (;;) {
+      const mid = snap((yes + no) / 2);
+      if (mid <= Math.min(yes, no) || mid >= Math.max(yes, no)) break;
+      if (ok(yield* at(mid))) yes = mid; else no = mid;
+    }
+    return { value: yes, stat: seen.get(yes), edges: pairs.length };
+  }
+  const just = yield* edge(s => meets(s.mean), current);
+  const clear = just && (yield* edge(s => meets(op === '<=' ? s.hi : s.lo), just.value));
+  const pts = points();
+  const [value, stat] = pts.reduce((b, p) => (Math.abs(p[1].mean - target) < Math.abs(b[1].mean - target) ? p : b));
+  return { just, clear, closest: { value, stat }, now: seen.get(current) || null, met: seen.has(current) && meets(seen.get(current).mean),
+    points: pts.map(([value, stat]) => ({ value, stat })) };
 }
 
 // Faucets and sinks: where each resource colour enters and leaves the

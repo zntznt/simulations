@@ -950,14 +950,15 @@ input[type="range"] {
   color: var(--text-bright);
 }
 .mc-section-head .btn { white-space: nowrap; }
-/* Secondary run actions (sweep, sensitivity) read as lime outline buttons. */
-#mc-sweep-run, #mc-sens-run {
+/* Secondary run actions (sweep, find, sensitivity) read as lime outline buttons. */
+#mc-sweep-run, #mc-seek-run, #mc-sens-run {
   background: transparent; border-color: var(--accent); color: var(--accent); font-weight: 600;
 }
-#mc-sweep-run:hover, #mc-sens-run:hover { background: var(--accent-tint); }
+#mc-sweep-run:hover, #mc-seek-run:hover, #mc-sens-run:hover { background: var(--accent-tint); }
 .mc-section-row {
   display: flex; gap: 10px 12px; align-items: center; flex-wrap: wrap; margin-top: 8px;
 }
+#mc-seek-metric { width: auto; max-width: min(340px, 60vw); }   /* names such as Shop <= 0 held (% of steps) */
 .mc-section-hint { font-size: 11px; color: var(--text-dim); }
 
 /* Compact inputs/selects shared by the settings band and every section row. */
