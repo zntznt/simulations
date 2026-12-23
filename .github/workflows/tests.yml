@@ -30,8 +30,6 @@ jobs:
       fail-fast: false
       matrix:
         browser: [firefox, webkit]
-        n: [1, 2, 3, 4]
-        exclude: [{ browser: firefox, n: 3 }, { browser: firefox, n: 4 }]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
