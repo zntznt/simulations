@@ -5622,6 +5622,9 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
       document.getElementById('mc-runs').value = '20'; document.getElementById('mc-steps').value = '10'; await app._runMonteCarlo();
       document.querySelector('#mc-outcomes button.mc-bar:enabled').click();   // shows the reset button too
       const edge = document.getElementById('mc-modal').getBoundingClientRect().right;
+      const said = document.getElementById('run-why-text'); document.getElementById('run-overlay').classList.remove('hidden'); said.innerHTML = '<b>' + 'x'.repeat(60) + '</b>';
+      const spill = said.getBoundingClientRect().right - document.getElementById('run-modal').getBoundingClientRect().right; said.innerHTML = ''; document.getElementById('run-overlay').classList.add('hidden');
+      if (spill > 0) return spill;
       return Math.max(...[...document.getElementById('mc-who').closest('.mc-bands-head').children, ...document.querySelectorAll('.mc-pick *, .mc-follow *')].map(c => c.getBoundingClientRect().right)) - edge;
     });
     await ctx.close();
@@ -5783,7 +5786,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     // run, in the engine's own words, and gone on a click beside it.
     app._hideModal('mc-overlay'); app._clearAll(); app.diagram.loadJSON(dslParse('economy v1\nsource Truck @ 100,150\npool "Shop <b>" @ 340,150 = 4 cap=8\ndrain Sold @ 600,90\ndrain Lost @ 600,260\nTruck -> "Shop <b>" : 6\n"Shop <b>" -> Sold : 1d6\n"Shop <b>" -> Lost : 2')); const wires = [...app.diagram.connections.values()]; wires[0].interval = 3;
     app._resetHistory(); app.engine.reset(); app._openMonteCarlo(); $('mc-runs').value = '20'; $('mc-steps').value = '12'; $('mc-seed').value = 'why'; await app._runMonteCarlo(); $('mc-open-run').click(); await checked();
-    const press = (el, x, y) => { for (const t of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(t, { bubbles: true, pointerId: 1, clientX: x, clientY: y })); }, words = () => [...$('run-why-text').children].map(e => e.textContent).join('; '), hit = i => $('run-canvas').querySelector(`[data-id="${wires[i].id}"] .conn-hitbox`);
+    const press = (el, x, y) => { for (const t of ['pointerdown', 'pointerup']) el.dispatchEvent(new PointerEvent(t, { bubbles: true, pointerId: 1, clientX: x, clientY: y })); }, words = () => [...$('run-why-text').querySelectorAll('b, span')].map(e => e.textContent).join('; '), hit = i => $('run-canvas').querySelector(`[data-id="${wires[i].id}"] .conn-hitbox`);
     const capture = SVGElement.prototype.setPointerCapture; SVGElement.prototype.setPointerCapture = () => {};
     out.unpicked = words() === '' && $('run-wire').options.length === 4 && $('run-wire').options[1].text === 'Truck → Shop <b>';
     press(hit(0), 50, 50); const heard = [1, 2, 3, 4].map(k => { set('run-step', k); return words(); }); set('run-step', 0);
@@ -5791,13 +5794,23 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     set('run-wire', wires[1].id); set('run-step', 1); const r1 = words(); $('run-next').click(); await checked(); out.follows = /^Sent \d\/\d/.test(r1) && $('run-wire').value === wires[1].id && words() === flowReadout(app._runView.run.engine.why.get(wires[1].id), app._runView.run.diagram).join('; ') && app._runView.renderer.selectedId === wires[1].id;
     press($('run-canvas'), 5, 5); out.cleared = words() === '' && $('run-wire').value === '' && app._runView.renderer.selectedId === null; SVGElement.prototype.setPointerCapture = capture; app._hideModal('run-overlay');
     out.quietBatch = app.engine.why === null;
+    // Drawing asks the engine whether nodes are on. That must not rewrite what happened, and
+    // the words must read apart, wait for the check and fit.
+    app._hideModal('mc-overlay'); app._clearAll(); const long = 'Averyveryverylongnamewithoutanyspacesinitatall'; app.diagram.loadJSON(dslParse(`economy v1\nsource Tap @ 100,100\npool ${long} @ 300,100 = 9\npool B @ 500,100\npool Key @ 300,300 = 5\npool X @ 500,300\n${long} -> B : 3\nKey -> X : 5`));
+    const [, big, , key] = [...app.diagram.nodes.values()], act = app.diagram.addConnection(new MConnection(key.id, big.id)); act.type = ConnectionType.STATE; act.activator = true; act.actOperator = '>='; act.actValue = 2; const first = [...app.diagram.connections.values()][0].id;
+    app._resetHistory(); app.engine.reset(); app._openMonteCarlo(); $('mc-runs').value = '5'; $('mc-steps').value = '3'; await app._runMonteCarlo(); $('mc-open-run').click(); await checked(); set('run-wire', first); set('run-step', 1); const sentThen = words();
+    app._runView.renderer.render(); set('run-step', 2); out.drawn = sentThen === 'Sent 3/3' && words() === `${long} is off; Key 0, needs >= 2` && $('run-why-text').textContent === `${long} is off, Key 0, needs >= 2`;
+    const again = TrialReplay.prototype.play; TrialReplay.prototype.play = function* () { const t0 = performance.now(); while (performance.now() - t0 < 60) yield 0; return yield* again.call(this); };
+    $('run-next').click(); set('run-wire', first); out.waits = $('run-check').textContent === 'Checking' && words() === ''; await checked(); out.waits &&= words() !== ''; TrialReplay.prototype.play = again;
+    press($('run-canvas'), 5, 5); SVGElement.prototype.setPointerCapture = () => {}; const wander = $('run-canvas').querySelector(`[data-id="${first}"] .conn-hitbox`);
+    for (const [t, x] of [['pointerdown', 50], ['pointermove', 110], ['pointermove', 50], ['pointerup', 50]]) wander.dispatchEvent(new PointerEvent(t, { bubbles: true, pointerId: 1, clientX: x, clientY: 50 })); out.drag = $('run-wire').value === ''; SVGElement.prototype.setPointerCapture = capture; app._hideModal('run-overlay');
     // Something other than the seed had a say: it is not passed off as the batch's run.
     const drop = SimEngine.use({ onStepEnd(e) { if (e.step === 2) [...e.diagram.nodes.values()][1].setCount(1); } });
     $('mc-open-run').click(); await checked(); out.differs = $('run-check').textContent === 'Differs from the batch at step 2' && $('run-check').className === 'bad'; drop(); app._hideModal('run-overlay');
     app._hideModal('mc-overlay'); app._clearAll(); app._resetHistory();
     return out;
   });
-  if (Object.values(replayed).every(v => v === true) && Object.keys(replayed).length === 30) ok('run replay: any run and any step of a batch, checked against it, and the open model is left alone');
+  if (Object.values(replayed).every(v => v === true) && Object.keys(replayed).length === 33) ok('run replay: any run and any step of a batch, checked against it, and the open model is left alone');
   else fail('run replay: ' + JSON.stringify(replayed));
 
   // Find a setting: searches, explains, applies one value as one undo step, and says

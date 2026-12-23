@@ -582,11 +582,13 @@ const KB_ARTICLES = [
       + 'means all of what it asked for moved. Anything less comes with what held it back. '
       + 'Not due 2/5: it sends every 5 steps and this is the second. Chance missed 30%: the '
       + 'roll failed. Condition off: with the value it saw and the one it needs. Stock 1/3: '
-      + 'the source had 1 of the 3. Room 1/3: the target could take 1. Shared stock and '
-      + 'Shared room: other wires got part of it. All or nothing: a node that pulls all its '
+      + 'the source had 1 of the 3. Room 1/3: the target could take 1 '
+      + 'at that moment, before anything it sent on in the same step. Shared stock and '
+      + 'Shared room: it was split with other wires that asked. Taken earlier this step: a pull, a '
+      + 'trade or another wire was served first. All or nothing: a node that pulls all its '
       + 'inputs together was missing one of them, and it says which. The reason is written '
-      + 'down while the step is played, never worked out afterward. Wires out of delays, queues and '
-      + 'converters, and those of traders, are not traced yet and say so. '
+      + 'down while the step is played, never worked out afterward. Wires out of gates, delays, '
+      + 'queues and converters, and those of traders, are not traced all the way yet and say so. '
       + 'The replay has its own copy of the model, as it was when the batch ran. Your '
       + 'diagram stays as it is, and closing the replay takes you back to the batch.',
   },

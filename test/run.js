@@ -6839,6 +6839,13 @@ test('why a wire did not move: each limit is named where the engine meets it', (
   // Colors: the filter wants something the source does not have.
   one('type Wood = #8d6e63\npool A = 9\npool B\nA -> B : 3', 'Wood 0/3', 1, d => { wire(d).colorFilter = '#8d6e63'; });
   one('type Wood = #8d6e63\nsource A\npool B\nA -> B : 3', 'Wood 0/3', 1, d => { wire(d).colorFilter = '#8d6e63'; });
+  one('pool A = 9\npool B\nA -> B : 3', 'Filtered color 0/3', 1, d => { wire(d).colorFilter = '#123456'; });
+  one('source A\npool B\nA -> B : 3', 'Filtered color 0/3', 1, d => { wire(d).colorFilter = '#123456'; });
+  // Tried and stuck is not the same as never tried.
+  const triggered = type => d => { const t = d.addNode(new MNode(NodeType.SOURCE, 0, 0)), o = d.addNode(new MNode(NodeType.POOL, 0, 0)), n = [...d.nodes.values()].find(n => n.type === type); d.addConnection(new MConnection(t.id, o.id));
+    n.activation = ActivationMode.PASSIVE; const c = d.addConnection(new MConnection(t.id, n.id)); c.type = ConnectionType.STATE; c.trigger = true; };
+  eq(whyAfter('converter C\npool B\nC -> B : 1', 1, triggered(NodeType.CONVERTER))[0], 'Not traced for a converter');
+  eq(whyAfter('gate G = 5\npool B = 4 cap=4\nG -> B', 1, triggered(NodeType.GATE))[0], 'Not traced for a gate');
   // Not plain wires yet: it says what is known, and does not guess.
   eq(whyAfter('pool A = 9\ngate G\npool B\nA -> G : 2\nG -> B').join(' | '), 'Sent 2/2 | Stock 0');
   eq(whyAfter('pool A\ndelay W = 3\npool B\nA -> W : 2\nW -> B').join(' | '), 'Stock 0 | Not traced for a delay');
@@ -6855,12 +6862,17 @@ test('why a wire got less: shared stock, shared room, pulls and all-or-nothing',
   eq(whyAfter('pool A = 9\npool B = 4 cap=4\nA -> B : 3', 1, pull('B'))[0], 'Room 0/3');
   eq(whyAfter('pool A = 4\npool B\npool C\nA -> B : 3\nA -> C : 3', 1, pull('B', 'C')).join(' | '), 'Sent 2/3; Shared stock 2/3 | Sent 2/3; Shared stock 2/3');
   eq(whyAfter('pool A = 9\npool C = 1\npool B\nA -> B : 3\nC -> B : 3', 1, all('B')).join(' | '), 'All or nothing; C 1/3 | Stock 1/3');
+  // Shared means somebody else was given some.
+  const mixed = d => { all('Y')(d); pull('X')(d); [...d.nodes.values()].find(n => n.label === 'X').pullPolicy = 'any'; };
+  eq(whyAfter('pool A = 5\npool X\npool Y\nA -> X : 6\nA -> Y : 4', 1, mixed).join(' | '), 'Sent 5/6; Stock 5/6 | All or nothing; A 2/4');
+  eq(whyAfter('pool A = 3\npool X\npool Y\nA -> X : 3\nA -> Y : 3', 1, all('X', 'Y')).join(' | '), 'All or nothing; A 2/3 | All or nothing; A 1/3');
+  eq(whyAfter('pool A = 3\npool B\npool M = 5\ntrader T\nA -> B : 3\nA -> T : 3\nT -> M : 1')[0], 'Stock 0/3; taken earlier this step', 'a trade is not a pull');
   eq(whyAfter('pool A = 9\npool C = 9\npool B cap=5\nA -> B : 3\nC -> B : 3', 1, all('B')).join(' | '), 'Room 5/6 | Room 5/6');
   // Two all-or-nothing pulls on one stock that serves only one of them: the other backs out whole.
   const two = whyAfter('pool A = 3\npool X = 9\npool B\npool C\nA -> B : 3\nX -> B : 1\nA -> C : 3', 1, all('B', 'C'));
-  assert(two.some(t => /^(Shared stock|All or nothing)/.test(t)) && !two.some(t => /unknown|undefined|NaN/.test(t)), two.join(' | '));
+  assert(two.some(t => /^All or nothing/.test(t)) && !two.some(t => /unknown|undefined|NaN/.test(t)), two.join(' | '));
   // A pull goes first and leaves the push short.
-  eq(whyAfter('pool A = 3\npool B\npool C\nA -> B : 3\nA -> C : 3', 1, pull('B')).join(' | '), 'Sent 3/3 | Stock 0/3; taken by pulls');
+  eq(whyAfter('pool A = 3\npool B\npool C\nA -> B : 3\nA -> C : 3', 1, pull('B')).join(' | '), 'Sent 3/3 | Stock 0/3; taken earlier this step');
 });
 
 test('recording why changes no run, and accounts for every plain wire at every step', () => {
@@ -6874,9 +6886,13 @@ test('recording why changes no run, and accounts for every plain wire at every s
       plain.doStep(); traced.doStep();
       const vals = e => JSON.stringify([...e.diagram.nodes.values()].map(n => [n.resources, n.chartValue, n.colorMap])) + e._rng;
       assert(vals(plain) === vals(traced), `${name}, step ${step}: same with and without`);
+      // The canvas asks these on every draw. Asking must not rewrite the record.
+      const kept = new Map(traced.why), record = JSON.stringify([...kept]);
+      for (const n of traced.diagram.nodes.values()) { traced._nodeEnabled(n, true); traced._nodeEnabled(n); }
+      assert(JSON.stringify([...traced.why]) === record, `${name}, step ${step}: looking changes nothing`);
       for (const c of traced.diagram.connections.values()) {
         if (c.type !== ConnectionType.RESOURCE) continue;
-        const w = traced.why.get(c.id), sent = moved.filter(t => t.connId === c.id).reduce((t, m) => t + m.amount, 0), at = `${name}, step ${step}, ${c.id}: ${JSON.stringify(w)}`;
+        const w = kept.get(c.id), sent = moved.filter(t => t.connId === c.id).reduce((t, m) => t + m.amount, 0), at = `${name}, step ${step}, ${c.id}: ${JSON.stringify(w)}`;
         assert(w && w.sent === sent, `what moved: ${at}`);
         const s = traced.diagram.nodes.get(c.sourceId), t = traced.diagram.nodes.get(c.targetId);
         const text = flowReadout(w, traced.diagram).join('; ');

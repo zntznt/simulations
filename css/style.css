@@ -956,7 +956,7 @@ input[type="range"] {
   border-radius: 6px; color: var(--text-bright); padding: 4px 6px; font-family: var(--font); font-size: 12px;
 }
 #run-why { padding-bottom: 0; }
-#run-why-text { font-family: var(--mono); }
+#run-why-text { font-family: var(--mono); min-width: 0; overflow-wrap: anywhere; }
 #run-why-text b { color: var(--text-bright); }
 #run-why-text span { margin-left: 12px; }
 .run-bar input[type=range] { flex: 1 1 160px; min-width: 0; }

@@ -966,7 +966,13 @@ class SimEngine {
     for (let qi = 0; qi < queue.length && guard++ < 5000; qi++) {
       const { node, forced, live } = queue[qi];
       if (!node || activated.has(node.id)) continue;
-      if (!this._nodeEnabled(node, live)) continue;
+      const shut = this._shutBy(node, live);
+      if (shut) {
+        if (this.why) this._sayAll(node, 'off', shut);
+        continue;
+      }
+      // Tried from here on. What a gate or converter does next is not followed.
+      if (this.why && (node.type === NodeType.GATE || node.type === NodeType.CONVERTER)) this._sayAll(node, 'untraced', { kind: node.type });
       if (!this._fireNode(node, ctx, forced)) continue;
       activated.add(node.id);
       fired.push(node.id);
@@ -989,17 +995,20 @@ class SimEngine {
   // current mid-step state: a cascade is a causal reaction within the step
   // whose order is defined by the graph, so live reads there stay
   // deterministic and are intentional.
-  _nodeEnabled(node, live = false) {
+  _nodeEnabled(node, live = false) { return !this._shutBy(node, live); }
+
+  // The first activator that does not hold, with the value it saw. The canvas asks this
+  // too, on every draw, so it must not write anything down.
+  _shutBy(node, live) {
     for (const conn of this.diagram.incoming(node.id)) {
       if (conn.type !== ConnectionType.STATE || !conn.activator) continue;
       const src = this.diagram.nodes.get(conn.sourceId);
       const val = live ? this._stateValueOf(src) : this._condValueOf(src);
       if (!this._evalCond(val, conn.actOperator, conn.actValue, conn.actValue2)) {
-        if (this.why) this._sayAll(node, 'off', { node: node.id, name: src?.label || src?.type, value: val, op: conn.actOperator, than: conn.actValue, than2: conn.actValue2 });
-        return false;
+        return { node: node.id, name: src?.label || src?.type, value: val, op: conn.actOperator, than: conn.actValue, than2: conn.actValue2 };
       }
     }
-    return true;
+    return null;
   }
 
   // ── Why a wire moved what it moved ──────────────────────────────────────────
@@ -1520,10 +1529,10 @@ class SimEngine {
       // Release the room claimed at fire time that was not filled.
       if (total < c.want) this._reserve(c.node.id, total - c.want, ctx);
       if (this.why && total < c.want) {
-        const b = blame.get(c.node.id), alone = !c.inf && bySrc.get(c.src.id).length === 1;
-        if (b && b.c !== c) this._limit(c.conn.id, 'all', { node: b.c.src.id, short: b.has, of: b.c.want });
-        else if (total < amt || alone) this._limit(c.conn.id, 'stock', { has: b ? b.has : total, color: c.conn.colorFilter });
-        else this._limit(c.conn.id, 'split', { has: b ? b.has : total });
+        const b = blame.get(c.node.id), others = !c.inf && bySrc.get(c.src.id).some(o => o !== c && grant.get(o) > 0);
+        if (b) this._limit(c.conn.id, 'all', { node: b.c.src.id, short: b.has, of: b.c.want });
+        else if (total < amt || !others) this._limit(c.conn.id, 'stock', { has: total, color: c.conn.colorFilter });
+        else this._limit(c.conn.id, 'split', { has: total });
       }
     }
   }
@@ -1611,7 +1620,7 @@ class SimEngine {
     const alloc = this._fairAllocate(node.resources, reqs.map(r => r.want), node.id + '|' + reqs.map(r => r.conn.id).join(','));
     let any = false;
     reqs.forEach((r, i) => {
-      if (this.why && alloc[i] < r.want) this._limit(r.conn.id, reqs.length > 1 ? 'split' : 'stock', { has: alloc[i] });
+      if (this.why && alloc[i] < r.want) this._limit(r.conn.id, alloc.some((a, j) => j !== i && a > 0) ? 'split' : 'stock', { has: alloc[i] });
       if (alloc[i] <= 0) return;
       ctx.pushProposals.push({
         srcNode: node, srcId: node.id,
@@ -1674,7 +1683,7 @@ class SimEngine {
       srcEntries.forEach((entry, gi) => {
         let budget = groupAllocs[gi];
         for (const p of entry.proposals) {
-          if (this.why && budget < p.want) this._limit(p.connId, srcEntries.length > 1 ? 'crowd' : 'room', { has: budget });
+          if (this.why && budget < p.want) this._limit(p.connId, groupAllocs.some((a, j) => j !== gi && a > 0) ? 'crowd' : 'room', { has: budget });
           if (budget <= 0) continue;
           const give = Math.min(p.want, budget);
           if (give <= 0) continue;
@@ -1691,8 +1700,9 @@ class SimEngine {
               this._give(tgtId, color, amount, p.connId, ctx);
               moved += amount;
             }
-            // Pulls took theirs from this stock first, or it lacks the wanted color.
-            if (this.why && moved < give) this._limit(p.connId, 'stock', { has: moved, color: p.colorFilter, pulled: !p.colorFilter });
+            // There was enough when the node fired, so a pull, a trade or another wire took
+            // it first. With a color filter it may never have had that color.
+            if (this.why && moved < give) this._limit(p.connId, 'stock', { has: moved, color: p.colorFilter, taken: !p.colorFilter });
             if (moved > 0) {
               if (p.trackProduced) p.srcNode.produced += moved;
               this._reserve(tgtId, moved, ctx);
@@ -3101,7 +3111,7 @@ function flowReadout(w, diagram) {
     cond: () => ['Condition off', test()],
     off: () => [`${label(w.node)} is off`, test()],
     rate: () => [`Rate ${fmtStat(w.rate)}${w.rate > 0 ? ', rounded to 0' : ''}`],
-    stock: () => [`${(w.color && diagram.resourceTypeName(w.color)) || 'Stock'} ${part(w.has, w.need)}`, ...(w.pulled ? ['taken by pulls'] : [])],
+    stock: () => [`${w.color ? diagram.resourceTypeName(w.color) || 'Filtered color' : 'Stock'} ${part(w.has, w.need)}`, ...(w.taken ? ['taken earlier this step'] : [])],
     room: () => [`Room ${part(w.has, w.of ?? w.need)}`],
     split: () => [`Shared stock ${part(w.has, w.need)}`],
     crowd: () => [`Shared room ${part(w.has, w.need)}`],

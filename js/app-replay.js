@@ -51,9 +51,10 @@ class AppReplay {
       v.press = { x: e.clientX, y: e.clientY, wire: e.target.closest('.conn-hitbox')?.parentNode.dataset.id || '' };
     });
     svg.addEventListener('pointerup', e => {
-      if (v.press && Math.hypot(e.clientX - v.press.x, e.clientY - v.press.y) < 4) this._pickRunWire(v.press.wire);
+      if (v.press) this._pickRunWire(v.press.wire);
       v.press = null;
     });
+    svg.addEventListener('pointermove', e => { if (v.press && Math.hypot(e.clientX - v.press.x, e.clientY - v.press.y) >= 4) v.press = null; });
     v.wires = $('run-wire');
     v.wires.onchange = () => this._pickRunWire(v.wires.value);
     svg.addEventListener('pointermove', e => { if (svg.hasPointerCapture(e.pointerId)) renderer.setPan(renderer._panX + e.movementX, renderer._panY + e.movementY); });
@@ -74,6 +75,7 @@ class AppReplay {
     document.getElementById('run-end').textContent = '';
     check.className = '';
     check.textContent = 'Checking';
+    v.ready = false;
     document.getElementById('run-why-text').textContent = '';
     steps.disabled = true;
     const play = run.play();
@@ -91,6 +93,7 @@ class AppReplay {
     v.range.max = v.step.max = String(run.last);
     document.getElementById('run-last').textContent = `/${run.last}`;
     document.getElementById('run-end').textContent = run.engine.ended ? this._endText(run.engine.ended) : `Ran all ${run.last} steps`;
+    v.ready = true;
     v.renderer.diagram = run.diagram;
     v.renderer.engine = run.engine;
     if (!v.fitted) v.wires.replaceChildren(new Option('(click one)', ''), ...this._runWires(run.diagram));
@@ -141,11 +144,12 @@ class AppReplay {
 
   // What the picked wire did in the step on screen, as the engine wrote it down.
   _sayRunWire() {
-    const { run, wire, timer } = this._runView, out = document.getElementById('run-why-text');
+    const { run, wire, timer, ready } = this._runView, out = document.getElementById('run-why-text');
+    if (!ready) return;   // still being played through for the check
     const [head, ...rest] = run.engine.step ? flowReadout(run.engine.why.get(wire), run.diagram) : ['Nothing moves before step 1'];
     out.setAttribute('aria-live', timer ? 'off' : 'polite');
-    out.replaceChildren(...(wire ? [Object.assign(document.createElement('b'), { textContent: head || '' }),
-      ...rest.map(t => Object.assign(document.createElement('span'), { textContent: t }))] : []));
+    const el = (tag, textContent, className = '') => Object.assign(document.createElement(tag), { textContent, className });
+    out.replaceChildren(...(wire ? [el('b', head || ''), ...rest.flatMap(t => [el('i', ', ', 'sr-only'), el('span', t)])] : []));
   }
 
   _playRun() {
