@@ -35,13 +35,13 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
     ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,' +
-    ' MARK_COLUMNS, markRows, markMetrics, sensitivityRows, dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
+    ' MARK_COLUMNS, markRows, markMetrics, resourceLabel, sensitivityRows, dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
 
 const API = loadEngine();
-const { goalSummary, markRows, markMetrics, sensitivityRows, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange } = API;
+const { goalSummary, markRows, markMetrics, resourceLabel, sensitivityRows, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange } = API;
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
   MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, parseTableSpec, tableSpecText,
@@ -6669,8 +6669,25 @@ test('cli --sinks prints faucets, sinks and net per step after a run', () => {
   const b = cli('--sinks', '--runs', '5', '--steps', '10', '--seed', 'x');
   eq(b.status, 0, b.stderr);
   assert(/Net per step over 5 runs/.test(b.stderr), `batch header (${b.stderr})`);
-  assert(/^Untyped resources \(#[0-9a-f]+\)\s+\+1\.2 \(1\.2\.\.1\.2\) \*\s+inflating$/m.test(b.stderr), `batch net row (${b.stderr})`);
-  assert(/^Untyped resources \(#[0-9a-f]+\)$/m.test(r.stderr), `single-run heading (${r.stderr})`);
+  assert(/^From \S.* \(#[0-9a-f]+\)\s+\+1\.2 \(1\.2\.\.1\.2\) \*\s+inflating$/m.test(b.stderr), `batch net row (${b.stderr})`);
+  assert(/^From \S.* \(#[0-9a-f]+\)$/m.test(r.stderr), `single-run heading (${r.stderr})`);
+});
+
+test('unnamed resources are told apart by where they come from', () => {
+  const { d, e } = setup();
+  const truck = node(d, NodeType.SOURCE), shop = node(d, NodeType.POOL), sold = node(d, NodeType.DRAIN), forge = node(d, NodeType.CONVERTER), bars = node(d, NodeType.POOL);
+  truck.label = 'Truck'; forge.label = 'Forge'; shop.setCount(6); forge.outputColor = '#123456';
+  conn(d, truck, shop).rate = 2; conn(d, shop, sold).rate = 3; conn(d, forge, bars); conn(d, shop, forge).rate = 1;
+  eq([DEFAULT_COLOR, truck.resourceColor.toUpperCase(), '#123456', '#abcdef'].map(c => d.resourceOrigin(c)).join('; '), 'Starting stock; From Truck; From Forge; Unnamed resource', 'origins');
+  e.reset(); steps(e, 5);
+  const labels = faucetSinkReport(d, e.ledger, 5).map(g => resourceLabel(g));
+  assert(labels.length > 1 && new Set(labels).size === labels.length, `each its own name (${labels})`);
+  const res = e.runMonteCarlo(3, 5, { seed: 'x' });
+  eq(sweepFlows([res, res]).map(f => resourceLabel(f)).sort().join(), [...labels].sort().join(), 'the same names in batches and sweeps');
+  d.resourceTypes = [{ name: 'Crates', color: truck.resourceColor }];
+  assert(faucetSinkReport(d, e.ledger, 5).some(g => resourceLabel(g, true) === 'Crates'), 'a type name wins, without a code');
+  const second = node(d, NodeType.SOURCE); second.label = 'Van';
+  eq(d.resourceOrigin(truck.resourceColor), 'From Truck and 1 more', 'two makers');
 });
 
 test('sweepFlows lines up each resource across sweep values; a missing one is 0', () => {
@@ -6755,8 +6772,8 @@ test('cli --sweep --sinks adds net per step per value and its run-by-run differe
   const z = spawnSync(process.execPath, [path.join(__dirname, '..', 'cli.js'), f2, '--sweep', 'rate=1:4:2', '--sinks', '--runs', '3', '--steps', '10', '--seed', 'x'], { encoding: 'utf8' });
   assert(/Balanced \(net per step crosses 0\)/.test(z.stdout), z.stdout);
   assert(/rate ≈ 2 \(95% range 2\.\.2\)/.test(z.stdout), `crossing (${z.stdout})`);
-  assert(/^Untyped resources \(#9e9e9e\)  rate ≈ 2/m.test(z.stdout), `balance label (${z.stdout})`);
-  assert(/net_Untyped resources \(#9e9e9e\)_mean/.test(spawnSync(process.execPath, [path.join(__dirname, '..', 'cli.js'), f2, '--sweep', 'rate=1:4:2', '--sinks', '--runs', '3', '--steps', '10', '--seed', 'x', '--csv'], { encoding: 'utf8' }).stdout), 'csv label');
+  assert(/^\S.* \(#9e9e9e\)  rate ≈ 2/m.test(z.stdout), `balance label (${z.stdout})`);
+  assert(/net_[^,]+ \(#9e9e9e\)_mean/.test(spawnSync(process.execPath, [path.join(__dirname, '..', 'cli.js'), f2, '--sweep', 'rate=1:4:2', '--sinks', '--runs', '3', '--steps', '10', '--seed', 'x', '--csv'], { encoding: 'utf8' }).stdout), 'csv label');
   const csv = cli('--sweep', 'rate=2:4:2', '--sinks', '--runs', '5', '--steps', '10', '--seed', 'x', '--csv').stdout.trim().split('\n');
   const h = csv[0].split(','), row = csv[2].split(',');
   const i = h.findIndex(c => /^net_.*_mean$/.test(c));

@@ -98,7 +98,7 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'attribution.js'), 'utf8') + '\n' +
     'return { NodeType, Diagram, SimEngine, SimRandom, dslSerialize, dslParse,' +
     ' parseAssertion, AssertionChecker, summarizeAverages, buildEconomyModule, detectLoops, attributeChange,' +
-    ' diagramFormulaProblems, formulaRuntimeErrors, fmtStat, goalSummary, MARK_COLUMNS, markRows, markMetrics, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
+    ' diagramFormulaProblems, formulaRuntimeErrors, fmtStat, goalSummary, MARK_COLUMNS, markRows, markMetrics, resourceLabel, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
@@ -199,7 +199,7 @@ function csvCell(s) {
 const opts = parseArgs(process.argv.slice(2));
 const {
   NodeType, Diagram, SimEngine, SimRandom,
-  dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, fmtStat, goalSummary, MARK_COLUMNS, markRows, markMetrics, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange, buildEconomyModule, detectLoops, attributeChange,
+  dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, fmtStat, goalSummary, MARK_COLUMNS, markRows, markMetrics, resourceLabel, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange, buildEconomyModule, detectLoops, attributeChange,
   diagramFormulaProblems, formulaRuntimeErrors,
 } = loadEngine();
 
@@ -328,7 +328,7 @@ const whySpecs = opts.whys.map(spec => {
 });
 
 // A resource's name, as the app shows it; the hex stands in for the swatch.
-const resourceName = g => g.name || `Untyped resources (${g.color})`;
+const resourceName = g => resourceLabel(g, true);
 
 function reportSinks() {
   const rep = faucetSinkReport(diagram, engine.ledger, engine.step);

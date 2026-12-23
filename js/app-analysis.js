@@ -219,7 +219,7 @@ class AppAnalysis {
           + '<div class="mc-table-wrap"><table><thead><tr><th>Resource</th><th>net per step</th><th>verdict</th></tr></thead><tbody>';
         for (const f of res.flows) {
           const verdict = f.sign > 0 ? 'inflating' : f.sign < 0 ? 'deflating' : 'could be either';
-          html += `<tr><td title="${this._esc(f.color)}">${this._esc(f.name || 'Untyped resources')}</td>`
+          html += `<tr><td>${this._resourceHtml(f)}</td>`
             + `<td>${this._esc(fmtDiff(f))}</td><td>${verdict}</td></tr>`;
         }
         html += '</tbody></table></div></div>';
@@ -340,6 +340,12 @@ class AppAnalysis {
     return lo === hi ? String(lo) : `${lo} to ${hi}`;
   }
 
+  // A resource's swatch and name. Hex only: the color comes from the loaded diagram.
+  _resourceHtml(f) {
+    const sw = /^#[0-9a-f]{3,8}$/i.test(f.color) ? `<span class="fs-swatch" style="background:${f.color}" title="${f.color}"></span>` : '';
+    return sw + this._esc(resourceLabel(f));
+  }
+
   // Share of all runs that had reached the goal by each step: a rising
   // staircase that stops below 100% when some runs never got there.
   _goalCurve(res) {
@@ -431,7 +437,7 @@ class AppAnalysis {
       lines.push([this._csvCell(m.label), ...s.results.map(r => m.stat(r).mean)].join(','));
     }
     for (const f of sweepFlows(s.results)) {
-      lines.push([this._csvCell(`Net per step: ${f.name || 'Untyped resources'}`), ...f.cells.map(c => c.mean)].join(','));
+      lines.push([this._csvCell(`Net per step: ${resourceLabel(f, true)}`), ...f.cells.map(c => c.mean)].join(','));
     }
     const blob = new Blob([lines.join('\n')], { type: 'text/csv' });
     const a = Object.assign(document.createElement('a'), {
@@ -534,7 +540,7 @@ class AppAnalysis {
       // Each resource's net per step (faucets minus sinks) per value: which
       // value brings it back to balanced?
       const net = sweepFlows(results);
-      const netLabel = f => `Net per step: ${this._esc(f.name || 'Untyped resources')}`;
+      const netLabel = f => `Net per step: ${this._resourceHtml(f)}`;
       for (const f of net) {
         html += `<tr class="sweep-net"><td title="Faucets minus sinks, mean across runs">${netLabel(f)}</td>`
           + f.cells.map(c => `<td title="95% interval ${fmtStat(c.lo)} to ${fmtStat(c.hi)}, `
@@ -544,13 +550,13 @@ class AppAnalysis {
       html += '</tbody></table></div>';
       if (net.length) {
         html += '<p class="mc-summary sweep-balance"><b>Balanced</b> (net per step crosses 0, straight line between the two values either side)<br>'
-          + net.map(f => `${this._esc(f.name || 'Untyped resources')}: ${this._esc(balanceText(name, values, f.cells))}`).join('<br>') + '</p>';
+          + net.map(f => `${this._resourceHtml(f)}: ${this._esc(balanceText(name, values, f.cells))}`).join('<br>') + '</p>';
         // Zoom in: rerun the sweep around a balance point's 95% range.
         const zooms = net.map(f => {
           const z = zoomRange(values, f.cells);
           if (!z) return '';
           return `<button class="btn sweep-zoom" data-from="${z.from}" data-to="${z.to}">`
-            + `<i class="fa-solid fa-magnifying-glass-plus" aria-hidden="true"></i> Zoom in on ${this._esc(f.name || 'Untyped resources')} (${fmtStat(z.from)}..${fmtStat(z.to)})</button>`;
+            + `<i class="fa-solid fa-magnifying-glass-plus" aria-hidden="true"></i> Zoom in on ${this._resourceHtml(f)} (${fmtStat(z.from)}..${fmtStat(z.to)})</button>`;
         }).join(' ');
         if (zooms.trim()) html += `<p class="mc-actions">${zooms}</p>`;
       }
