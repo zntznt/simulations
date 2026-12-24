@@ -141,6 +141,9 @@ class AppKnob {
     if (k.moves === moves && k.moved === moves.length) return;
     if (k.moves) k.same = '';
     k.moves = moves; k.moved = moves.length;
+    // The chart is easily taken for the run on screen once that run was changed.
+    $('knob-what').textContent = `Model from step 0${moves.length ? ', not this run' : ''}`;
+    if (k.after) this._drawKnob();
     $('knob-moves').classList.toggle('hidden', !moves.length);
     $('knob-same').textContent = k.same || '';
     $('knob-log').replaceChildren(...moves.map(m => {
@@ -266,7 +269,7 @@ class AppKnob {
     }
     const W = 320, H = 110, L = 40, R = 8, T = 8, B = 18, lo = all.reduce((m, v) => Math.min(m, v), Infinity), hi = all.reduce((m, v) => Math.max(m, v), -Infinity), span = hi - lo || 1;
     const px = s => (L + s / (last || 1) * (W - L - R)).toFixed(1), py = v => (T + (1 - (v - lo) / span) * (H - T - B)).toFixed(1);
-    const line = v => v.map((q, s) => `${s ? 'L' : 'M'}${px(s)},${py(isFinite(q) ? q : hi)}`).join(' '), text = this._esc(said.join('. '));
+    const line = v => v.map((q, s) => `${s ? 'L' : 'M'}${px(s)},${py(isFinite(q) ? q : hi)}`).join(' '), text = this._esc([document.getElementById('knob-what').textContent, ...said].join('. '));
     const fan = [watch, lo, hi, last, k.lines.size].join();
     if (k.fan?.key !== fan) k.fan = { key: fan, path: lines.map(line).join(' ') };
     Object.assign(k, { said, view: { W, H, L, R, T, B, lo, hi, last, px, py, line } });

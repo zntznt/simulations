@@ -600,6 +600,7 @@ class Editor {
   }
 
   _onUp(e) {
+    if (e.button === 2) return;   // it opens the menu, and finishes nothing
     if (this._panDrag) { this._panDrag = null; this._restoreCursor(); return; }
 
     if (this._labelDrag) {

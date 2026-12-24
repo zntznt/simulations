@@ -340,6 +340,7 @@ body.embed #sim-status { left: 12px; }
 #knob-log li { white-space: nowrap; }
 #knob-log b { color: var(--text-dim); font-weight: 400; }
 #knob-log .btn { width: 26px; height: 26px; min-height: 26px; padding: 0; background: transparent; }
+#knob-same:not(:empty) { margin-bottom: 8px; }
 #knob-same { margin: 0; font-family: var(--mono); font-size: 11px; color: var(--text-dim); }
 .knob-hear { min-width: 0; }
 .knob-before { fill: none; stroke: var(--text-dim); stroke-width: 1.5; }
@@ -349,6 +350,7 @@ body.embed #sim-status { left: 12px; }
 .knob-point circle { fill: var(--text-bright); }
 #knob-chart { cursor: crosshair; touch-action: none; border-radius: 6px; }
 .knob-split { stroke: var(--text-faint); stroke-dasharray: 2 3; }
+#knob-what { margin: 0 0 4px; padding-right: 38px; font-size: 11px; color: var(--text); }   /* clear of the corner buttons */
 #knob-said { height: 4.5em; overflow: auto; margin: 4px 0 0; font-family: var(--mono); font-size: 11px; line-height: 1.5; }
 #knob-said b, #knob-said span { display: inline-block; margin-right: 12px; }   /* fixed height: pointing must not move the chart */
 #knob-said b { color: var(--text-bright); }

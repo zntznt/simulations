@@ -662,6 +662,13 @@ class AppProps {
     const br = this._branches.at(-1);
     const out = document.getElementById('branch-batch');
     if (!br?.diagram || !out) return;
+    // The same model twice can only give zeros, which would read as proof that a change made in
+    // the run did nothing.
+    if (modelKey(br.diagram) === modelKey(this.diagram.toJSON())) {
+      out.textContent = 'Same model on both sides, so there is nothing to compare.'
+        + (this.engine.moves.length || br.moves ? ' A batch leaves out changes made in a run.' : '');
+      return;
+    }
     const runs = 200, steps = br.history[br.history.length - 1].step;
     const seed = this.diagram.seed || br.seed || Math.random().toString(36).slice(2, 10);
     btn.disabled = true;
@@ -949,7 +956,7 @@ class AppProps {
         <input id="try-steps" type="number" value="50" min="1" max="1000"></div>
       <output aria-live="polite"></output>
       <div class="prop-row inline-row">
-        <button class="btn btn-primary" title="Resets the run and saves the controls, not the assumptions" disabled>Apply controls</button>
+        <button class="btn btn-primary" title="Keeps the controls, not the assumptions. The run goes back to step 0." disabled>Apply to model</button>
         <button class="btn">Discard</button>
       </div>`);
     const outcome = box.querySelector('#try-outcome');
@@ -1037,8 +1044,10 @@ class AppProps {
             return;
           }
           for (const [k, value] of controls) this.diagram.params[k] = value;
+          const ran = this.engine.step;
           document.getElementById('btn-reset').click();
           this._commit();
+          this._toast((controls.length === 1 ? `${controls[0][0]} is now ${controls[0][1]}` : `${controls.length} parameters changed`) + (ran ? '. Run back at step 0' : ''));
           document.getElementById('try-settings')?.focus();
         };
       };
