@@ -113,6 +113,7 @@ class App {
       this._refreshResourceCount();
       this._refreshTypeReadouts();
       this._showMoves();
+      this._refreshRunUndo();
       // Keep the live "Watch" panel ticking with the run.
       if (this._activeFeature === 'monitor' || this._activeFeature === 'sinks') this._renderProps();
       else if (this._activeFeature === 'branches') this._renderBranchDiff();
@@ -732,15 +733,6 @@ class App {
   // own text. Comparing the raw strings therefore reported a change after every
   // undo, and the next commit, even one that changed nothing at all, pushed an
   // undo entry and wiped the redo stack.
-  // The same diagram, whatever its run has reached: amounts are compared as they start.
-  _sameModel(a, b) {
-    const model = snap => {
-      const { _idSeq, meta: { modified, ...meta } = {}, nodes, customVars = [], ...rest } = JSON.parse(snap);
-      return JSON.stringify([rest, meta, customVars.map(({ value, ...v }) => v), nodes.map(({ resources, colorMap, initialResources, initialColorMap, value, ...n }) => [n, initialResources ?? resources, initialColorMap ?? colorMap ?? {}])]);
-    };
-    return a != null && b != null && model(a) === model(b);
-  }
-
   _sameSnapshot(a, b) {
     if (a === b) return true;
     if (a == null || b == null) return false;
@@ -881,20 +873,28 @@ class App {
     this._runChanged = false;
     this._undoneRun = run;
     this._updateUndoButtons();
-    this._toast(`${n === 1 ? 'Change' : `${n} changes`} in this run undone. Back to step 0`);
+    this._toast(`${n === 1 ? 'Change' : `${n} changes`} in this run undone. Run back at step 0`);
+  }
+
+  // Redo has the run that undo took back until another one is played.
+  _refreshRunUndo() {
+    if (this._undoneRun && this.engine.step) this._undoneRun = null;
+    this._updateUndoButtons();
   }
 
   // Go to a snapshot. When that is another diagram, say which one it closed: on a small screen, or
   // from an empty canvas, nothing else tells.
   _travel(snap, said) {
-    const doc = this._doc, name = this.diagram.meta.name || 'Untitled', had = this.diagram.nodes.size;
+    const doc = this._doc, title = () => this.diagram.meta.name || 'Untitled', name = title(), had = this.diagram.nodes.size + this.diagram.notes.size, ran = this.engine.step;
     this._runChanged = false;
     this._undoneRun = null;
     this._lastState = this._recall(snap);
     this._restoreState(this._lastState);
     this._persistAutosave();
     this._updateUndoButtons();
-    if (said === 'Undone' && had && doc !== this._doc) this._toast(`Closed "${name}". Redo opens it again`);
+    if (doc !== this._doc && said === 'Undone' && had) this._toast(`Closed "${name}". Redo opens it again`);
+    else if (doc !== this._doc) this._toast(`Opened "${title()}"`);
+    else if (ran) this._toast(`${said}. Run back at step 0`);
     else this._announce(said);
   }
 
@@ -906,10 +906,10 @@ class App {
       this._exitScrub();
       this.engine.restoreState({ ...run, json: this._withFolds(run.json, true) });
       this._syncRunButton();
-      this._showRestored(null);
+      this._showRestored(null, false);
       this._runChanged = true;
       this._updateUndoButtons();
-      this._announce('Redone');
+      this._toast(`Run back at step ${this.engine.step}`);
       return;
     }
     if (!this._redoStack.length) return;
@@ -974,6 +974,7 @@ class App {
   // Sync the scrubber's range/labels/enabled-state to the current history.
   _refreshScrubber() {
     this._showMoves();
+    this._refreshRunUndo();
     const range = document.getElementById('tl-range');
     const play = document.getElementById('tl-play');
     const live = document.getElementById('tl-live');
