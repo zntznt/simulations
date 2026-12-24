@@ -60,6 +60,8 @@ class AppKnob {
     $('knob-steps').onchange = open(() => { this._mcNum('knob-steps', 1, 1000, 50); this._knob.before = null; this._playKnob(); });
     $('knob-all').onclick = () => { $('knob-all').setAttribute('aria-pressed', String($('knob-all').getAttribute('aria-pressed') !== 'true')); this._playKnob(); };
     $('knob-apply').onclick = () => this._applyKnob();
+    $('knob-run').onclick = () => this._applyToRun();
+    $('knob-rerun').onclick = () => this._rerun();
     $('knob-close').onclick = () => this._closeKnob();
     // Pointing shows, letting go inside the chart (or Enter) turns the knob to it. Leaving puts it back.
     const chart = $('knob-chart'), take = () => { const v = this._knob?.hit?.values[0]; this._pointKnob(null); if (v !== undefined) turn(v); };
@@ -126,6 +128,77 @@ class AppKnob {
     $('knob-start').title = `Back to ${fmtStat(k.start)}`;
     $('knob-start').setAttribute('aria-label', $('knob-start').title);
     $('knob-apply').disabled = k.value === k.start;
+    this._showMoves();
+  }
+
+  // The changes made in the run on screen, and whether this value would be another.
+  _showMoves() {
+    const k = this._knob;
+    if (!k) return;
+    const $ = i => document.getElementById(i), { moves, step } = this.engine, d = this.diagram, name = id => d.nodes.get(id)?.label || d.nodes.get(id)?.type || '?';
+    const last = moves.findLast(m => m.id === k.id && m.key === k.key);
+    $('knob-run').disabled = !step || k.key === 'start' || k.value === (last ? last.value : k.start);
+    if (k.moves === moves && k.moved === moves.length) return;
+    if (k.moves) k.same = '';
+    k.moves = moves; k.moved = moves.length;
+    $('knob-moves').classList.toggle('hidden', !moves.length);
+    $('knob-same').textContent = k.same || '';
+    $('knob-log').replaceChildren(...moves.map(m => {
+      const c = d.connections.get(m.id), li = document.createElement('li'), text = document.createElement('span'), at = document.createElement('b'), b = document.createElement('button');
+      const wire = c ? `${name(c.sourceId)} → ${name(c.targetId)}` : 'Deleted wire', turned = `${{ rate: 'Rate', chance: 'Chance', weight: 'Weight' }[m.key]} ${fmtStat(m.from)} → ${fmtStat(m.value)}`;
+      at.textContent = `Step ${m.step}`;
+      text.textContent = text.title = wire;
+      b.className = 'btn'; b.title = 'Rerun without this';
+      b.setAttribute('aria-label', `Rerun without step ${m.step}, ${wire}, ${turned}`);
+      b.append(this._faIcon('xmark'));
+      b.onclick = () => this._rerun(m);
+      li.append(at, text, turned, b);
+      return li;
+    }));
+  }
+
+  // Use the value from the next step on, in the run on screen. The model stays as it is.
+  _applyToRun() {
+    const k = this._knob;
+    this._exitScrub();
+    const move = this.engine.move(k.id, k.key, k.value);
+    this._showMoves();
+    this._renderProps();
+    if (move) this._toast(`${document.getElementById('knob-name').textContent}: ${document.getElementById('knob-key').selectedOptions[0].text} ${fmtStat(k.value)} from step ${move.step}`);
+    document.getElementById('knob-range').focus();
+  }
+
+  // Play the run again from its log and compare it with the one on screen. Without one change:
+  // the run on screen is kept as a branch and the new one takes its place. That is only fair when
+  // the log explains the run, so a run that something else changed is left alone.
+  async _rerun(without = null) {
+    const k = this._knob, e = this.engine;
+    e.stop(); this._syncRunButton(); this._exitScrub();
+    const say = t => { k.same = t; document.getElementById('knob-same').textContent = t; };
+    if (without && without.step > e.step) { e.moves = e.moves.filter(m => m !== without); this._showMoves(); this._renderProps(); return; }
+    const log = e.runLog(), base = this.diagram.toJSON(), key = modelKey(base), rng = e._rng, moves = e.moves, job = k.rerun = {};
+    const over = () => this._knob !== k || k.rerun !== job || e.moves !== moves || moves.length !== log.moves.length || e._rng !== rng || e.step !== log.step || modelKey(this.diagram.toJSON()) !== key;
+    const play = async log => {
+      const run = playLog(base, log);
+      for (let t0 = performance.now(); ;) {
+        const r = run.next();
+        if (r.done) return r.value;
+        if (performance.now() - t0 < 10) continue;
+        await new Promise(done => setTimeout(done, 0));
+        if (over()) return null;
+        t0 = performance.now();
+      }
+    };
+    say('Checking');
+    const again = await play(log), differs = again && sameRun(e, again);
+    if (!again || !without || differs !== null) { say(!again ? '' : differs === null ? `Same run to step ${log.step}` : `Differs from step ${differs}`); return; }
+    const next = await play({ ...log, moves: log.moves.filter((_, i) => moves[i] !== without) });
+    if (!next) { say(''); return; }
+    const kept = this._saveBranch();
+    e.restoreState(next.captureState());
+    this._showRestored(kept);
+    say(`Kept the other run as ${kept.name}`);
+    document.getElementById('knob-range').focus();
   }
 
   // Before and after, then the rest of the range, a slice at a time. A newer turn drops the one

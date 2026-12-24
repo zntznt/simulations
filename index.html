@@ -298,8 +298,14 @@
               <label>Steps <input type="number" id="knob-steps" value="50" min="1" max="1000"></label>
             </div>
             <div class="knob-row">
-              <button class="btn btn-primary" id="knob-apply" title="Keep this value. The run goes back to step 0." disabled>Apply</button>
+              <button class="btn btn-primary" id="knob-apply" title="Keep this value. The run goes back to step 0." disabled>Apply to model</button>
+              <button class="btn" id="knob-run" title="Use this value from the next step on, in this run only. The model stays as it is." disabled>Apply to run</button>
               <button class="btn" id="knob-all" title="Lines for the whole range" aria-pressed="true">Range</button>
+            </div>
+            <!-- What was changed in the run on screen -->
+            <div id="knob-moves" class="hidden">
+              <ol id="knob-log" aria-label="Changes in this run"></ol>
+              <div class="knob-row"><button class="btn" id="knob-rerun" title="Play the run again with the same seed and changes, and compare">Rerun</button><span id="knob-same" role="status"></span></div>
             </div>
           </div>
           <div class="knob-hear">
@@ -528,6 +534,7 @@
 
     <!-- Inside the dialog: aria-modal hides the page's other live regions. -->
     <p id="mc-status" class="sr-only" role="status"></p>
+    <p id="mc-moves" class="mc-empty hidden"></p>
     <div id="mc-results" tabindex="-1" role="region" aria-label="Results"></div>
   </div>
 </div>

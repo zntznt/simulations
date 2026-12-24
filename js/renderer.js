@@ -1904,6 +1904,9 @@ class Renderer {
       // users unsure a rate was even editable. Gate outputs distribute by weight
       // (shown below), not rate, so they're excluded.
       segs = [];
+      // What this run uses. Changed while running, it reads 3→6: the model's, then this run's.
+      const inRun = (c, key) => this.engine ? this.engine.valueOf(c, key) : c[key], now = (key, of = '') => of + (Number(inRun(conn, key)) === Number(conn[key]) ? '' : `${conn[key]}→`) + inRun(conn, key), tint = (key, color) => now(key) === String(conn[key]) ? color : legible('#b6e94d');
+      const chance = inRun(conn, 'chance'), weight = inRun(conn, 'weight');
       if (txt) segs.push({ t: txt, color: SEG.base });
       else if (conn.rateMode === RateMode.DICE) segs.push({ t: conn.dice, color: SEG.base });
       else if (conn.rateMode === RateMode.FORMULA) {
@@ -1915,9 +1918,9 @@ class Renderer {
           : conn.distType === 'uniform' ? `~U(${p1}, ${p2 ?? p1})`
           : `~${conn.distType || 'dist'}(${p1})`;
         segs.push({ t: d, color: SEG.base });
-      } else if (!fromGate) segs.push({ t: String(conn.rate), color: SEG.base });
+      } else if (!fromGate) segs.push({ t: now('rate'), color: tint('rate', SEG.base) });
       if (conn.interval > 1) segs.push({ t: `⏱${conn.interval}`, color: SEG.interval });
-      if (conn.chance < 100) segs.push({ t: `${conn.chance}%`, color: SEG.chance });
+      if (chance < 100 || conn.chance < 100) segs.push({ t: `${now('chance')}%`, color: tint('chance', SEG.chance) });
       if (conn.colorFilter) segs.push({ t: '●', color: conn.colorFilter });
       if (conn.condEnabled && conn.condRefMode === 'formula') {
         const f = conn.condFormula || '';
@@ -1939,7 +1942,7 @@ class Renderer {
         // different results depending on how much the user moved the mouse.
         // detectLoops guards its own probes the same way.
         const getW = c => {
-          if (!c.weightFormula) { const w = Number(c.weight); return isFinite(w) && w >= 0 ? w : 1; }
+          if (!c.weightFormula) { const w = Number(inRun(c, 'weight')); return isFinite(w) && w >= 0 ? w : 1; }
           const rng = SimRandom.getState();
           try {
             const w = evalFormula(c.weightFormula, this.diagram.variables);
@@ -1952,12 +1955,12 @@ class Renderer {
           const totalW = allOuts.reduce((s, c) => s + getW(c), 0);
           if (totalW > 0) {
             const pct = Math.round(getW(conn) / totalW * 100);
-            segs.push({ t: `${pct}%`, color: SEG.chance });
+            segs.push({ t: `${pct}%`, color: tint('weight', SEG.chance) });
           }
         } else if (conn.weightFormula) {
           segs.push({ t: `⚖${conn.weightFormula}`, color: SEG.formula });
-        } else if (Number(conn.weight) !== 1) {
-          segs.push({ t: `⚖${conn.weight}`, color: SEG.base });
+        } else if (Number(weight) !== 1 || Number(conn.weight) !== 1) {
+          segs.push({ t: now('weight', '⚖'), color: tint('weight', SEG.base) });
         }
       }
       // The pull pill replaces the rate story: the target decides what moves.
@@ -2301,7 +2304,7 @@ class Renderer {
     }
     // An exit set to send nothing is not a way out, so it neither blocks nor frees.
     const began = e.stepStart?.get(node.id) ?? node.resources;
-    const exits = outs.filter(c => T === NodeType.GATE ? c.weightFormula || e._connWeight(c) > 0 : c.rateMode !== RateMode.FIXED || c.rate > 0);
+    const exits = outs.filter(c => T === NodeType.GATE ? c.weightFormula || e._connWeight(c) > 0 : c.rateMode !== RateMode.FIXED || e.valueOf(c, 'rate') > 0);
     if (outs.length && exits.every(c => e.shutWires.has(c.id))) return 'off';
     const ready = T === NodeType.CONVERTER ? this._converterFill(node, Math.min(began, node.resources)) >= 1
       : T === NodeType.GATE ? Math.min(began, node.resources) >= 1 : T === NodeType.SOURCE && node.activation === ActivationMode.AUTOMATIC;
@@ -2501,7 +2504,7 @@ class Renderer {
       const inN = node.inputRecipe && node.inputRecipe.length
         ? node.inputRecipe.reduce((n, r) => n + (Number(r.amount) || 0), 0) : (Number(node.inputAmount) || 1);
       const outs = this.diagram.outgoing(node.id).filter(c => c.type === ConnectionType.RESOURCE);
-      cap = outs.length && outs.every(c => c.rateMode === RateMode.FIXED) ? `${inN}:${outs.reduce((s, c) => s + (Number(c.rate) || 0), 0)}` : `${inN} in`;
+      cap = outs.length && outs.every(c => c.rateMode === RateMode.FIXED) ? `${inN}:${outs.reduce((s, c) => s + (Number(this.engine ? this.engine.valueOf(c, 'rate') : c.rate) || 0), 0)}` : `${inN} in`;
     }
     facets();
     this._liveNode(el, node, hue, val);

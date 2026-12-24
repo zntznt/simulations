@@ -68,6 +68,7 @@ per step. The emptier the shelf, the more likely the shop is to order a delivery
    Change `delivery` as a control and `demand` as an assumption. Compare the
    preview with the controls-only run. **Discard** leaves the live model alone.
    To turn any other setting, select a wire or node and choose **Try a change**.
+   **Apply to run** uses a wire's new rate, chance or weight from the next step on, in the run on screen only.
 2. Run a **Monte Carlo** batch of 100 runs for 50 steps. Select a bar for low
    **Sales**, then choose an earlier step under **At**. The statistics and spread chart
    follow those same runs, and every bar shows their part in lime. Clear **To** to

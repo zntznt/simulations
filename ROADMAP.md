@@ -529,6 +529,9 @@ problems across the 11 templates, and the smallest fit zoom was 0.34.
 - [x] **Point at a spot on the chart** to find the values that lead there, out of about
       twenty played across the range: every value that ties, and the nearest when none
       comes close.
+- [x] **Apply to run**: a wire's rate, chance or weight from the next step on, listed with its step.
+  Rerun plays the run again and says whether it is the same; a change can be left out
+- [ ] Amounts and node clicks in that list
 
 ## ✅ Find a setting
 

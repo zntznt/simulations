@@ -103,7 +103,7 @@ class AppProps {
       if (node) { this._nodeProps(panel, node); this._knobButton(panel, node.id); }
     } else if (this._selectedType === 'conn') {
       const conn = this.diagram.connections.get(this._selectedId);
-      if (conn) { this._connProps(panel, conn); this._knobButton(panel, conn.id); }
+      if (conn) { this._connProps(panel, conn); this._heldReadout(panel, conn); this._knobButton(panel, conn.id); }
     } else if (this._selectedType === 'group') {
       const group = this.diagram.groups.get(this._selectedId);
       if (group) this._groupProps(panel, group);
@@ -687,7 +687,7 @@ class AppProps {
         if (pd) rows.unshift([row.label, pd]);
       }
       out.replaceChildren(`Current vs "${br.name}", ${runs} runs × ${steps} steps, seed ${seed}. `
-        + 'Mean difference, 95% interval, * = clear:');
+        + (this.engine.moves.length || br.moves ? 'Leaves out changes made in a run. ' : '') + 'Mean difference, 95% interval, * = clear:');
       for (const [label, pd] of rows.slice(0, 10)) {
         const line = document.createElement('div');
         const val = document.createElement('span');
@@ -770,6 +770,7 @@ class AppProps {
       name: name || `Branch ${this._branchSeq}`,
       history: structuredClone(this.engine.history),
       seed: this.engine.runSeed,
+      moves: this.engine.moves.length,
       // The model as it was, so "Check with a batch" can rerun this version.
       diagram: this.diagram.toJSON(),
       visible: true,
@@ -797,6 +798,14 @@ class AppProps {
       kept = this._saveBranch();
     }
     this.engine.restoreState(cp.state);
+    this._showRestored(kept);
+    this._toast(kept
+      ? `Forked from "${cp.name}". Previous run kept as "${kept.name}".`
+      : `Back at "${cp.name}" (step ${cp.step})`);
+  }
+
+  // Another run took the place of the one on screen; `kept` is the branch it is compared with.
+  _showRestored(kept) {
     this.renderer.clearStep();
     document.getElementById('step-counter').textContent = `Step ${this.engine.step}`;
     document.getElementById('sim-status').textContent = '';
@@ -808,9 +817,6 @@ class AppProps {
     // The timeline is where the comparison lives — make sure it's on screen.
     if (kept && !this._timelineVisible) document.getElementById('btn-timeline').click();
     if (this._timelineVisible) this.timeline.update();
-    this._toast(kept
-      ? `Forked from "${cp.name}". Previous run kept as "${kept.name}".`
-      : `Back at "${cp.name}" (step ${cp.step})`);
     this._renderProps();
   }
 
@@ -2153,7 +2159,7 @@ class AppProps {
         arrow.appendChild(this._faIcon('arrow-right'));
         const emits = [...this.diagram.connections.values()]
           .filter(c => c.sourceId === node.id && c.type === ConnectionType.RESOURCE)
-          .reduce((s, c) => s + (Number(c.rate) || 0), 0);
+          .reduce((s, c) => s + (Number(this.engine.valueOf(c, 'rate')) || 0), 0);
         const outCell = mk('emits');
         const outVal = document.createElement('div');
         outVal.className = 'conv-pair-num conv-pair-ro';
@@ -2556,8 +2562,8 @@ class AppProps {
         this._section(panel, 'Rate', 'node-delay');
         rateField();
         this._readout(panel, [['Share', () => {
-          const all = this.diagram.outgoing(src.id).filter(c => c.type === ConnectionType.RESOURCE).reduce((s, c) => s + (Number(c.rate) || 0), 0);
-          return all > 0 ? `${Math.round((Number(conn.rate) || 0) / all * 100)}%` : '0%';
+          const all = this.diagram.outgoing(src.id).filter(c => c.type === ConnectionType.RESOURCE).reduce((s, c) => s + (Number(this.engine.valueOf(c, 'rate')) || 0), 0);
+          return all > 0 ? `${Math.round((Number(this.engine.valueOf(conn, 'rate')) || 0) / all * 100)}%` : '0%';
         }]]);
       } else {
         // Source / Pool / Converter: rate (fixed / dice / formula / dist).
@@ -2870,7 +2876,7 @@ class AppProps {
   _weightOf(c) {
     const rng = SimRandom.getState();
     let w;
-    try { w = c.weightFormula ? evalFormula(c.weightFormula, this.diagram.variables) : Number(c.weight); } finally { SimRandom.setState(rng); }
+    try { w = c.weightFormula ? evalFormula(c.weightFormula, this.diagram.variables) : Number(this.engine.valueOf(c, 'weight')); } finally { SimRandom.setState(rng); }
     return isFinite(w) && w >= 0 ? w : c.weightFormula ? 0 : 1;
   }
 
@@ -2890,7 +2896,18 @@ class AppProps {
   }
 
   _rateText(c) {
-    return { [RateMode.DICE]: c.dice, [RateMode.FORMULA]: c.formula, [RateMode.DISTRIBUTION]: c.distType }[c.rateMode] ?? String(c.rate);
+    return { [RateMode.DICE]: c.dice, [RateMode.FORMULA]: c.formula, [RateMode.DISTRIBUTION]: c.distType }[c.rateMode] ?? String(this.engine.valueOf(c, 'rate'));
+  }
+
+  // The fields above edit the model. This is what the run on screen uses instead.
+  _heldReadout(panel, conn) {
+    const held = Object.entries({ rate: 'Rate', chance: 'Chance', weight: 'Weight' }).filter(([key]) => this.engine.moves.some(m => m.id === conn.id && m.key === key));
+    if (!held.length) return;
+    this._section(panel, 'This run', 'try-change');
+    this._readout(panel, held.map(([key, label]) => [label, () => fmtStat(Number(this.engine.valueOf(conn, key)))]));
+    // Right under the name: the fields that edit the model come after it.
+    const first = panel.querySelector('.props-sec');
+    if (first !== panel.children[panel.children.length - 2]) first.before(...[...panel.children].slice(-2));
   }
 
   // "Moved last step / total this run" rows for a resource connection, from

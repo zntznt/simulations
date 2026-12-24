@@ -18,6 +18,9 @@ class AppAnalysis {
     // The last result is still there, selection and all, until another replaces it.
     if (!this._mcKept) document.getElementById('mc-results').innerHTML = '<p class="mc-empty">Choose runs &amp; steps, then press Run.</p>';
     this._markMCStale();
+    const n = this.engine.moves.length, left = document.getElementById('mc-moves');
+    left.classList.toggle('hidden', !n);
+    left.textContent = `Leaves out ${n} change${n === 1 ? '' : 's'} made in this run`;
     // Sweep needs a named parameter to vary — offer whatever the diagram defines.
     const sel = document.getElementById('mc-sweep-param');
     sel.innerHTML = '';
