@@ -221,7 +221,8 @@ class Editor {
     // any more, whichever was last.
     // Touch events go to the element the finger started on, and nowhere once a redraw has replaced
     // that one, as it does with a handle. Then the finger's pointer events stand in for them.
-    const orphan = e => e.pointerType === 'touch' && !!this._touchEl && !this._touchEl.isConnected;
+    // Only that finger's: another one may be scrolling a panel.
+    const orphan = e => e.pointerType === 'touch' && e.pointerId === this._pressId && !!this._touchEl && !this._touchEl.isConnected;
     window.addEventListener('pointermove', e => {
       if (this._gestureActive() && orphan(e)) this._onMove(e);
     });
@@ -239,7 +240,7 @@ class Editor {
     window.addEventListener('keydown', e => this._onKey(e));
     // Focus arriving from outside the canvas and its properties panel restarts
     // the Tab walk at the top; a click (which also focuses the svg) does not.
-    this.svg.addEventListener('pointerdown', () => { this._ptrAt = performance.now(); });
+    this.svg.addEventListener('pointerdown', e => { this._ptrAt = performance.now(); this._pressId = e.pointerId; });
     this.svg.addEventListener('focus', e => {
       const from = e.relatedTarget;
       this._tabFresh = performance.now() - (this._ptrAt || 0) > 300
