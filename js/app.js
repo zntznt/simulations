@@ -2265,7 +2265,12 @@ _scrollRails() {
           if (!meta[name]) continue;
           const icon = [...(btn.querySelector('i')?.classList || [])]
             .find(c => c.startsWith('fa-') && c !== 'fa-solid');
-          add(meta[name].title, icon ? icon.slice(3) : 'sliders', () => this._toggleFeature(name));
+          add(meta[name].title, icon ? icon.slice(3) : 'sliders', () => {
+            this._toggleFeature(name);
+            // The sheet covers what Tab would reach next. The panel and not its first field, which
+            // would bring up the keyboard of a phone.
+            if (this._activeFeature) document.getElementById('props-panel').focus({ preventScroll: true });
+          });
         }
         sep();
         add('Fit to view', 'expand', () => this.renderer.fitView());
