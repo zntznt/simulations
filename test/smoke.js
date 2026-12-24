@@ -5910,9 +5910,13 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     start(); app._resetHistory(); step(2); turn(9); $('knob-run').click(); $('btn-reset').click(); out.afterReset = $('btn-undo').disabled; step(2); turn(8); $('knob-run').click(); $('knob-log').querySelector('button').click(); out.waiting = $('btn-undo').disabled; start();
     // With nothing else to undo, the button is still there for it.
     app._resetHistory(); step(2); turn(4); $('knob-run').click(); out.button = !$('btn-undo').disabled; $('btn-undo').click(); out.off = $('btn-undo').disabled && !e.moves.length && d.nodes.size > 0;
+    // By keyboard the focus goes to the other button; a run brought back is undone first again; and
+    // once Undo has gone on to another diagram, Redo opens that one and not the run.
+    start(); app._resetHistory(); step(2); turn(4); $('knob-run').click(); step(1); $('btn-undo').focus(); $('btn-undo').click(); out.focus = document.activeElement === $('btn-redo'); $('btn-redo').click(); out.focus &&= document.activeElement === $('btn-undo') && e.step === 3;
+    start(); step(2); turn(4); $('knob-run').click(); step(1); key('z'); key('y'); key('z'); out.twice = d.nodes.size > 0 && e.step === 0; key('z'); key('y'); out.other = d.nodes.size > 0 && e.step === 0 && !e.moves.length && /^Opened "Supply Chain"/.test(toast());
     app._closeKnob(); app._clearAll(); app._resetHistory(); return out;
   });
-  if (Object.values(takenBack).every(v => v === true) && Object.keys(takenBack).length === 21) ok('undo after a change in the run keeps the model, and says when it closes one'); else fail('undo after a change in the run: ' + JSON.stringify(takenBack));
+  if (Object.values(takenBack).every(v => v === true) && Object.keys(takenBack).length === 24) ok('undo after a change in the run keeps the model, and says when it closes one'); else fail('undo after a change in the run: ' + JSON.stringify(takenBack));
 
   // The same run again: a model built part by part gives what Reset gives, however it is started,
   // and moving the speed slider does not change a seeded run.

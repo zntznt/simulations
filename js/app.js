@@ -869,9 +869,10 @@ class App {
   // any step of the model, and keep the run for Redo.
   _undoRunChanges() {
     const n = this.engine.moves.length, run = this.engine.captureState();
-    this._restoreState(this._lastState);
+    // Before the buttons are refreshed: with both off for a moment, the focus would leave them.
     this._runChanged = false;
     this._undoneRun = run;
+    this._restoreState(this._lastState);
     this._updateUndoButtons();
     this._toast(`${n === 1 ? 'Change' : `${n} changes`} in this run undone. Run back at step 0`);
   }
@@ -893,21 +894,21 @@ class App {
     this._persistAutosave();
     this._updateUndoButtons();
     if (doc !== this._doc && said === 'Undone' && had) this._toast(`Closed "${name}". Redo opens it again`);
-    else if (doc !== this._doc) this._toast(`Opened "${title()}"`);
+    else if (doc !== this._doc) this._toast(this.diagram.nodes.size + this.diagram.notes.size ? `Opened "${title()}"` : `Closed "${name}"`);
     else if (ran) this._toast(`${said}. Run back at step 0`);
-    else this._announce(said);
+    else { document.getElementById('app-toast')?.classList.remove('show'); this._announce(said); }   // what it said is past
   }
 
   redo() {
     this.editor.flushPending();
     if (this._undoneRun) {
       const run = this._undoneRun;
-      this._undoneRun = null;
       this._exitScrub();
       this.engine.restoreState({ ...run, json: this._withFolds(run.json, true) });
+      this._undoneRun = null;
+      this._runChanged = true;
       this._syncRunButton();
       this._showRestored(null, false);
-      this._runChanged = true;
       this._updateUndoButtons();
       this._toast(`Run back at step ${this.engine.step}`);
       return;
