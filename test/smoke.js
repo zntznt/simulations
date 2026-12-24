@@ -5667,6 +5667,16 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   if (Object.values(sure).every(v => v === true) && Object.keys(sure).length === 11) ok('batch: spread apart from estimate, rare and unseen outcomes counted, tails flagged');
   else fail('batch spread and estimate: ' + JSON.stringify(sure));
 
+  // Two .econ files reuse the ids n1, n2...: undo between them draws each node as its own kind.
+  const swapIds = await page.evaluate(() => {
+    const app = window.app, d = app.diagram, open = src => { const prev = app._snapshot(); app._clearAll(); d.loadJSON(dslParse(src)); app.engine.reset(); app.renderer.render(); app._commitReplace(prev); };
+    const right = kinds => { const els = [...document.querySelectorAll('#canvas .node')]; return els.length === d.nodes.size && [...d.nodes.values()].map(n => n.type).join() === kinds && els.every(e => e.querySelector('.ns').getAttribute('d') === NODE_D[d.nodes.get(e.dataset.id).type] && e.classList.contains('n-' + d.nodes.get(e.dataset.id).type)); };
+    app._resetHistory(); open('economy v1\npool A\nqueue Q\nregister R = "1"\nA -> Q : 1'); open('economy v1\nsource S\ntrader T\npool P\nS -> T : 1'); const out = [right('source,trader,pool')];
+    try { app.undo(); out.push(right('pool,queue,register')); app.engine.doStep(); app.redo(); out.push(right('source,trader,pool')); } catch (e) { out.push(e.message); }
+    app._clearAll(); app._resetHistory(); return out;
+  });
+  if (swapIds.join() === 'true,true,true') ok('undo between two .econ files draws every node as its own kind'); else fail('undo between .econ files: ' + JSON.stringify(swapIds));
+
   // Following a set: a range, an open end and a second mark, each count checked against
   // the batch itself, and a CSV of just those runs.
   const set2 = await page.evaluate(async () => {
