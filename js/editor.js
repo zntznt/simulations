@@ -23,6 +23,7 @@ class Editor {
     this.isKeyboardBlocked = null; // callback() -> true while a modal dialog owns the keyboard
     this._dragSourceNodeId = null; // node id where a select-mode drag originated
     this._touchMode = null;      // 'single' | 'pinch'
+    this._touchEl = null;        // what the finger started on
     this._pinch = null;          // last pinch state {dist, cx, cy}
     this._specialDrag = null;    // {type:'note'|'group', id, origX, origY, nodeItems?, startX, startY, moved}
     this._resizeDrag = null;     // {type, id, corner, origX, origY, origW, origH, startX, startY, moved}
@@ -158,7 +159,9 @@ class Editor {
       || !!(this._resizeDrag && this._resizeDrag.moved)
       || !!(this._specialDrag && this._specialDrag.moved)
       || !!this._labelDrag || !!this._connHandleDrag;
+    const boxing = !!this._marquee;
     this.letGo();
+    if (boxing) { this.renderer.selectedIds = this.selection; this.renderer.render(); }   // the preview marked more
     if (moved) this._changed();
   }
 
@@ -214,15 +217,24 @@ class Editor {
     window.addEventListener('mousemove', e => {
       if (this._gestureActive() && !this.svg.contains(e.target)) this._onMove(e);
     });
-    // pointerup as well: a grayed out button swallows the mouseup. Touch has its own end.
-    for (const type of ['pointerup', 'mouseup']) window.addEventListener(type, e => {
-      if (this._gestureActive() && e.pointerType !== 'touch' && !this.svg.contains(e.target)) this._onUp(e);
+    // pointerup as well: a grayed out button swallows the mouseup. It comes when no button is held
+    // any more, whichever was last.
+    // Touch events go to the element the finger started on, and nowhere once a redraw has replaced
+    // that one, as it does with a handle. Then the finger's pointer events stand in for them.
+    const orphan = e => e.pointerType === 'touch' && !!this._touchEl && !this._touchEl.isConnected;
+    window.addEventListener('pointermove', e => {
+      if (this._gestureActive() && orphan(e)) this._onMove(e);
+    });
+    window.addEventListener('pointerup', e => {
+      if (this._gestureActive() && (e.pointerType === 'touch' ? orphan(e) : !this.svg.contains(e.target)))
+        this._onUp({ button: 0, clientX: e.clientX, clientY: e.clientY });
+    });
+    window.addEventListener('mouseup', e => {
+      if (this._gestureActive() && !this.svg.contains(e.target)) this._onUp(e);
     });
     // The browser can take a drag away, and then sends no release. Scrolling a panel does this
     // too, so a wire that waits for its second click stays.
-    for (const type of ['pointercancel', 'touchcancel']) window.addEventListener(type, () => {
-      if (this._gestureActive()) this.endGesture();
-    });
+    window.addEventListener('pointercancel', () => { if (this._gestureActive()) this.endGesture(); });
 
     window.addEventListener('keydown', e => this._onKey(e));
     // Focus arriving from outside the canvas and its properties panel restarts
@@ -870,6 +882,7 @@ class Editor {
   _onTouchStart(e) {
     if (e.touches.length === 1) {
       this._touchMode = 'single';
+      this._touchEl = e.target;
       this._onDown(this._touchShim(e.touches[0], e));
     } else if (e.touches.length === 2) {
       // Two fingers: pinch-zoom / pan. End what the first one was doing.

@@ -647,7 +647,8 @@ class Minimap {
     let dragging = false;
     this.canvas.addEventListener('mousedown', (e) => { dragging = true; this._panToEvent(e); e.preventDefault(); });
     window.addEventListener('mousemove', (e) => { if (dragging) this._panToEvent(e); });
-    window.addEventListener('mouseup', () => { dragging = false; });
+    // A grayed out button swallows the mouseup.
+    for (const type of ['pointerup', 'mouseup']) window.addEventListener(type, () => { dragging = false; });
   }
 }
 

@@ -5954,8 +5954,26 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   await page.mouse.move(...grip); await page.mouse.down(); await page.mouse.move(grip[0], grip[1] + 40, { steps: 3 }); await finger('_onTouchStart', grip, [grip[0] + 120, grip[1] + 90]); const bent = await still(); ends.grip = !bent.on && bent.saved && bent.bend !== 0; await page.mouse.up();
   await fresh(); await pickUp('A'); await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true }))); ends.wire = await wires() === '1 true true'; await page.keyboard.press('Escape');
   await page.evaluate(() => { const app = window.app; app._activateTool('select'); app._resetHistory(); app.editor._select([...app.diagram.nodes.values()][0].id, 'node'); document.getElementById('canvas').focus(); }); await page.keyboard.press('ArrowRight'); await page.waitForFunction(() => window.app._undoStack.length === 1); ends.keys = (await still()).saved;
-  await page.evaluate(() => { window.app.editor.letGo(); window.app._clearAll(); window.app._resetHistory(); });
-  if (Object.values(ends).every(v => v === true) && Object.keys(ends).length === 8) ok('a drag ends wherever it is let go, and when it is taken away, and what it moved is saved'); else fail('how a drag ends: ' + JSON.stringify(ends));
+  // A finger on a handle: the first redraw replaces the handle, and from then on only pointer events arrive.
+  ends.corner = await page.evaluate(async () => {
+    const app = window.app, ed = app.editor, d = app.diagram, n = d.addNote(new MNote(200, 320)); app._commit(); const steps = app._undoStack.length; ed._select(n.id, 'note'); app.renderer.render();
+    const h = document.querySelector('.resize-handle[data-corner=se]'), box = h.getBoundingClientRect(), x = box.x + 5, y = box.y + 5, w = n.w, touch = (kind, dx) => ed[kind]({ touches: [{ clientX: x + dx, clientY: y + dx }], changedTouches: [{ clientX: x + dx, clientY: y + dx }], target: h, cancelable: false });
+    const point = (type, dx, pointerType = 'touch') => window.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType, clientX: x + dx, clientY: y + dx }));
+    touch('_onTouchStart', 0); touch('_onTouchMove', 10); for (let i = 0; i < 60 && h.isConnected; i++) await new Promise(requestAnimationFrame); const gone = !h.isConnected; point('pointermove', 60); point('pointerup', 60); const wide = Math.round(n.w - w); point('pointermove', 200);
+    return gone && !ed._gestureActive() && wide === Math.round(60 / app.renderer._scale) && Math.round(n.w - w) === wide && app._undoStack.length === steps + 1 && JSON.parse(app._lastState).notes[0].w === n.w || JSON.stringify([gone, ed._gestureActive(), wide, n.w - w, app._undoStack.length - steps]);
+  });
+  // Taking a box selection away leaves the nodes as they were: none marked that is not selected.
+  await fresh(); await page.mouse.move(120, 120); await page.mouse.down(); const wide = await page.evaluate(() => { const r = [...document.querySelectorAll('#canvas .node')].map(e => e.getBoundingClientRect()); return { x0: Math.min(...r.map(b => b.x)) - 25, y0: Math.min(...r.map(b => b.y)) - 25, x1: Math.max(...r.map(b => b.right)) + 25, y1: Math.max(...r.map(b => b.bottom)) + 25 }; }); await page.mouse.up();
+  await page.mouse.move(wide.x0, wide.y0); await page.mouse.down(); await page.mouse.move(wide.x1, wide.y1, { steps: 4 }); const marked = await page.evaluate(() => window.app.renderer.selectedIds.size); await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true })));
+  ends.box = marked === 2 && await page.evaluate(() => window.app.renderer.selectedIds.size === 0 && window.app.editor.selection.size === 0 && !document.querySelector('#canvas .node.selected')); await page.mouse.up();
+  // The minimap and the edge of the timeline have drags of their own.
+  await page.evaluate(() => { const app = window.app; app._resetHistory(); if (document.getElementById('minimap').classList.contains('hidden')) document.getElementById('btn-minimap').click(); if (!app._timelineVisible) document.getElementById('btn-timeline').click(); });
+  for (const [name, sel, read] of [['map', '#minimap', () => window.app.renderer._panX], ['edge', '#tl-resize', () => document.getElementById('timeline').offsetHeight]]) {
+    const b = await page.locator(sel).boundingBox(), at = { x: b.x + b.width / 2, y: b.y + b.height / 2 }; await page.mouse.move(at.x, at.y); await page.mouse.down(); await page.mouse.move(at.x + 4, at.y - 6); const moving = await page.evaluate(read); await page.mouse.move(gray.x, gray.y, { steps: 3 }); await page.mouse.up(); const was = await page.evaluate(read);
+    await page.mouse.move(640, 300, { steps: 3 }); ends[name] = await page.evaluate(read) === was && was !== moving; await page.mouse.move(at.x, at.y); await page.mouse.down(); await page.mouse.up();
+  }
+  await page.evaluate(() => { const app = window.app; document.getElementById('timeline').style.height = ''; document.getElementById('btn-timeline').click(); document.getElementById('btn-minimap').click(); app.editor.letGo(); app._clearAll(); app._resetHistory(); });
+  if (Object.values(ends).every(v => v === true) && Object.keys(ends).length === 12) ok('a drag ends wherever it is let go, and when it is taken away, and what it moved is saved'); else fail('how a drag ends: ' + JSON.stringify(ends));
 
   // The same run again: a model built part by part gives what Reset gives, however it is started,
   // and moving the speed slider does not change a seeded run.

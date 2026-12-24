@@ -2118,10 +2118,10 @@ _scrollRails() {
       };
       const onUp = () => {
         document.removeEventListener('mousemove', onMove);
-        document.removeEventListener('mouseup', onUp);
+        for (const type of ['pointerup', 'mouseup']) document.removeEventListener(type, onUp);
       };
       document.addEventListener('mousemove', onMove);
-      document.addEventListener('mouseup', onUp);
+      for (const type of ['pointerup', 'mouseup']) document.addEventListener(type, onUp);   // a grayed out button swallows the mouseup
     });
 
     // Undo / redo
