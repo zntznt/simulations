@@ -5883,6 +5883,41 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   });
   if (Object.values(inrun).every(v => v === true) && Object.keys(inrun).length === 25) ok('change the run on screen: next step, model untouched, rerun checked'); else fail('change the run on screen: ' + JSON.stringify(inrun));
 
+  // Undo after a change in the run takes that back and leaves the model; Redo returns the run.
+  // Only then does it go to the model's own steps, and it says when that closes the diagram.
+  const takenBack = await page.evaluate(async () => {
+    const app = window.app, e = app.engine, d = app.diagram, $ = id => document.getElementById(id), out = {}, by = l => [...d.nodes.values()].find(n => n.label === l), step = n => { for (let i = 0; i < n; i++) $('btn-step').click(); }, key = k => $('canvas').dispatchEvent(new KeyboardEvent('keydown', { key: k, ctrlKey: true, bubbles: true, cancelable: true }));
+    const until = async f => { const t0 = performance.now(); while (!f() && performance.now() - t0 < 5000) await new Promise(r => setTimeout(r, 20)); return f(); }, toast = () => $('app-toast')?.textContent || '', turn = v => { $('knob-value').value = String(v); $('knob-value').dispatchEvent(new Event('change')); };
+    const start = (name = 'Supply Chain') => { app._clearAll(); app._resetHistory(); app._installTemplate(app._templates.find(t => t.name === name)); const w = [...d.connections.values()].find(c => knobsOf(d, c.id).length); app.editor._select(w.id, 'conn'); $('try-change').click(); return w.id; };
+    const id = start(), was = app._undoStack.length, model = () => JSON.stringify([d.nodes.size, d.connections.size, d.meta.name, modelKey(d.toJSON())]), before = model(); step(5); turn(7); $('knob-run').click(); step(5); const at = [...d.nodes.values()].map(n => n.resources).join();
+    const g = [...d.groups.values()][0]; app._toggleFold(g.id); app._toggleFold(g.id); $('canvas').focus();
+    key('z'); out.kept = model() === before && e.step === 0 && !e.moves.length && app._undoStack.length === was; out.says = /^Change in this run undone/.test(toast()); out.redoOn = !$('btn-redo').disabled;
+    key('y'); out.redo = e.step === 10 && e.moves.length === 1 && [...d.nodes.values()].map(n => n.resources).join() === at && app._undoStack.length === was; step(1); out.goesOn = e.step === 11 && e.valueOf(d.connections.get(id), 'rate') === 7;
+    $('btn-undo').click(); step(3); $('btn-undo').click(); out.closes = d.nodes.size === 0 && /Supply Chain.*Redo/.test(toast()); key('y'); out.opens = model() === before;
+    // A later edit of the model comes first, and a rerun without the change is no step of its own.
+    start(); step(3); turn(9); $('knob-run').click(); step(3); const n = [...d.nodes.values()][1]; n.label = 'Renamed'; app._commit(); key('z'); out.edit = !by('Renamed') && d.nodes.size > 0;
+    start(); let own = model(); step(3); turn(9); $('knob-run').click(); step(3); $('knob-log').querySelector('button').click(); await until(() => $('knob-same').textContent.startsWith('Kept the other run'));
+    key('z'); out.rerun = model() === own && app._branches.length === 1 && e.step === 0 && /Run back at step 0/.test(toast());
+    start(); own = model(); step(5); app._addCheckpoint(); step(5); app._forkFrom(app._checkpoints[0]); key('z'); out.fork = model() === own && app._checkpoints.length === 1 && app._branches.length === 1;
+    // Redo of the run leaves the model's own steps alone, in a model whose run sets variables too.
+    for (const name of ['Supply Chain', 'Predator & Prey']) {
+      start(name); const first = [...d.nodes.values()][0].id, label = () => d.nodes.get(first).label, old = label(), knob = $('knob-key').value; d.nodes.get(first).label = 'Edited'; app._commit(); key('z'); step(5); turn(knob === 'chance' ? 40 : 9); $('knob-run').click(); step(3); const depth = app._undoStack.length;
+      key('z'); key('y'); out['returns ' + name] = e.step === 8 && e.moves.length === 1 && app._undoStack.length === depth && !/undone/.test(toast()); key('y'); out['edit ' + name] = old !== 'Edited' && label() === 'Edited';
+    }
+    // The run waits for Redo only until something else is done.
+    const again = () => { start(); step(3); turn(9); $('knob-run').click(); step(2); key('z'); };
+    again(); step(4); out.newRun = $('btn-redo').disabled; key('y'); out.newRun &&= e.step === 4; again(); [...d.nodes.values()][1].label = 'Later'; app._commit(); key('y'); out.newEdit = !!by('Later') && e.step === 0; again(); app._installTemplate(app._templates.find(t => t.name === 'Service Desk')); key('y'); out.newFile = d.meta.name !== 'Supply Chain' && e.step === 0;
+    start(); app._resetHistory(); step(2); turn(9); $('knob-run').click(); $('btn-reset').click(); out.afterReset = $('btn-undo').disabled; step(2); turn(8); $('knob-run').click(); $('knob-log').querySelector('button').click(); out.waiting = $('btn-undo').disabled; start();
+    // With nothing else to undo, the button is still there for it.
+    app._resetHistory(); step(2); turn(4); $('knob-run').click(); out.button = !$('btn-undo').disabled; $('btn-undo').click(); out.off = $('btn-undo').disabled && !e.moves.length && d.nodes.size > 0;
+    // By keyboard the focus goes to the other button; a run brought back is undone first again; and
+    // once Undo has gone on to another diagram, Redo opens that one and not the run.
+    start(); app._resetHistory(); step(2); turn(4); $('knob-run').click(); step(1); $('btn-undo').focus(); $('btn-undo').click(); out.focus = document.activeElement === $('btn-redo'); $('btn-redo').click(); out.focus &&= document.activeElement === $('btn-undo') && e.step === 3;
+    start(); step(2); turn(4); $('knob-run').click(); step(1); key('z'); key('y'); key('z'); out.twice = d.nodes.size > 0 && e.step === 0; key('z'); key('y'); out.other = d.nodes.size > 0 && e.step === 0 && !e.moves.length && /^Opened "Supply Chain"/.test(toast());
+    app._closeKnob(); app._clearAll(); app._resetHistory(); return out;
+  });
+  if (Object.values(takenBack).every(v => v === true) && Object.keys(takenBack).length === 24) ok('undo after a change in the run keeps the model, and says when it closes one'); else fail('undo after a change in the run: ' + JSON.stringify(takenBack));
+
   // The same run again: a model built part by part gives what Reset gives, however it is started,
   // and moving the speed slider does not change a seeded run.
   const repeat = await page.evaluate(async () => {

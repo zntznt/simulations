@@ -163,6 +163,8 @@ class AppKnob {
     const k = this._knob;
     this._exitScrub();
     const move = this.engine.move(k.id, k.key, k.value);
+    if (move) { this._runChanged = true; this._undoneRun = null; }
+    this._updateUndoButtons();
     this._showMoves();
     this._renderProps();
     if (move) this._toast(`${document.getElementById('knob-name').textContent}: ${document.getElementById('knob-key').selectedOptions[0].text} ${fmtStat(k.value)} from step ${move.step}`);
@@ -176,7 +178,7 @@ class AppKnob {
     const k = this._knob, e = this.engine;
     e.stop(); this._syncRunButton(); this._exitScrub();
     const say = t => { k.same = t; document.getElementById('knob-same').textContent = t; };
-    if (without && without.step > e.step) { e.moves = e.moves.filter(m => m !== without); this._showMoves(); this._renderProps(); document.getElementById('knob-range').focus(); return; }
+    if (without && without.step > e.step) { e.moves = e.moves.filter(m => m !== without); this._showMoves(); this._updateUndoButtons(); this._renderProps(); document.getElementById('knob-range').focus(); return; }
     const log = e.runLog(), base = this.diagram.toJSON(), key = modelKey(base), rng = e._rng, moves = e.moves, state = this._lastState, job = k.rerun = {};
     const over = () => this._knob !== k || k.rerun !== job || e.moves !== moves || moves.length !== log.moves.length || e._rng !== rng || e.step !== log.step || this._lastState !== state;
     // A newer check says its own; one the run or the model has left behind says so.

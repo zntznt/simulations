@@ -805,7 +805,8 @@ class AppProps {
   }
 
   // Another run took the place of the one on screen; `kept` is the branch it is compared with.
-  _showRestored(kept) {
+  // Redo passes no commit: it brings back a run of the model that is there.
+  _showRestored(kept, commit = true) {
     this.renderer.clearStep();
     document.getElementById('step-counter').textContent = `Step ${this.engine.step}`;
     document.getElementById('sim-status').textContent = this.engine.ended ? this._endText(this.engine.ended) : '';
@@ -813,7 +814,7 @@ class AppProps {
     this._clearSparklines();
     this.renderer.render();
     this._refreshScrubber();
-    this._commit();
+    if (commit) this._commit();
     // The timeline is where the comparison lives — make sure it's on screen.
     if (kept && !this._timelineVisible) document.getElementById('btn-timeline').click();
     if (this._timelineVisible) this.timeline.update();
