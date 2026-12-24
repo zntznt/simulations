@@ -69,10 +69,12 @@ class AppKnob {
     chart.onpointerup = e => { if (down && e.button === 0) take(); down = false; };
     chart.onpointerleave = chart.onpointercancel = chart.onblur = () => { down = false; this._pointKnob(null); };
     chart.onkeydown = e => {
-      // A plain key stays here: the canvas would move or delete what is selected.
-      if (e.key === 'Escape' || e.key === 'Tab' || e.ctrlKey || e.metaKey || e.altKey) return;
+      // Keys stay here: the canvas would move or delete what is selected, with Ctrl or Alt held
+      // too. Undo and the other shortcuts go through.
+      const k = this._knob, go = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowDown: [0, -1], ArrowUp: [0, 1] }[e.key], held = e.ctrlKey || e.metaKey || e.altKey;
+      if (e.key === 'Escape' || e.key === 'Tab' || (held && !go && e.key !== 'Delete' && e.key !== 'Backspace')) return;
       e.stopPropagation();
-      const k = this._knob, go = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowDown: [0, -1], ArrowUp: [0, 1] }[e.key];
+      if (held) return;
       if (!go && e.key !== 'Enter' && e.key !== ' ') return;
       e.preventDefault();
       if (!go) take(); else if (k?.after) this._pointKnob(this._knobStep(...go));
