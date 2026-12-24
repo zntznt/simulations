@@ -5721,6 +5721,24 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   const grab = await spot('Two'); await page.mouse.move(grab.x, grab.y); await page.mouse.down(); await page.mouse.move(grab.x + 30, grab.y + 30, { steps: 3 }); await page.evaluate(() => window.app.undo()); await page.mouse.move(grab.x + 90, grab.y + 60, { steps: 3 }); await page.mouse.up();
   letGo.push(await page.evaluate(() => { const app = window.app, n = [...app.diagram.nodes.values()][0], ok = n.label === 'One' && n.x === 200 && n.y === 200 && app._redoStack.length === 1; app._clearAll(); app._resetHistory(); return ok; }));
   if (letGo.length === 9 && letGo.every(Boolean)) ok('an unfinished wire or drag is let go when another diagram takes its place'); else fail('unfinished wire or drag: ' + JSON.stringify(letGo));
+  // A wire whose source goes while it is being drawn is never made, Escape drops it, undo ends a
+  // comparison of two steps, and dragging over a title does not select its text.
+  const loose2 = {}, src3 = 'economy v1\npool Far @ 200,200\npool Near @ 400,200', pickUp = async (label, tool = 'connect-resource') => { await page.evaluate(t => window.app._activateTool(t), tool); const at = await spot(label); await page.mouse.click(at.x, at.y); return at; };
+  for (const how of ['delete', 'fork']) {
+    await openEcon(src3); if (how === 'fork') await page.evaluate(() => { const app = window.app; app._addCheckpoint(); const n = new MNode('pool', 300, 350); n.label = 'Late'; app.diagram.addNode(n); app._commit(); app.renderer.render(); });
+    const from = how === 'fork' ? 'Late' : 'Near'; await pickUp(from); await page.mouse.move(640, 420, { steps: 2 });
+    await page.evaluate(([how, l]) => { const app = window.app, n = [...app.diagram.nodes.values()].find(n => n.label === l); if (how === 'fork') app._forkFrom(app._checkpoints[0]); else { app.diagram.removeNode(n.id); app.renderer.render(); app._commit(); } }, [how, from]);
+    await page.mouse.move(620, 400, { steps: 2 }); const line = await page.evaluate(() => window.app.renderer.tempLayer.querySelectorAll('line').length); await page.mouse.click(...Object.values(await spot('Far')));
+    loose2[how] = line === 0 && await wires() === '0 true true';
+  }
+  await openEcon(src3); await pickUp('Far'); await page.keyboard.press('Escape'); loose2.escape = await wires() === '0 true false';
+  loose2.compare = await page.evaluate(() => { const app = window.app, n = new MNode('pool', 300, 350); app._activateTool('select'); app.diagram.addNode(n); app._commit(); for (let i = 0; i < 4; i++) app.engine.doStep(); app.timeline._sel = [1, 3]; app.undo(); return !app.timeline._sel; });
+  await openEcon('economy v1\npool Far @ 200,200\ngroup "A title to cross" @ 500,100 220x200\nnote "hi" @ 560,360'); const place = (x, y) => page.evaluate(([x, y]) => { const r = window.app.renderer, c = r.canvasRect(); return { x: c.left + r._panX + x * r._scale, y: c.top + r._panY + y * r._scale }; }, [x, y]);
+  const drag = async (a, ...to) => { await page.mouse.move(a.x, a.y); await page.mouse.down(); for (const q of to) await page.mouse.move(q.x, q.y, { steps: 5 }); await page.mouse.up(); }, note = () => page.evaluate(() => { const n = [...window.app.diagram.notes.values()][0]; return [n.x, n.y, n.w, n.h]; });
+  let [nx, ny, nw, nh] = await note(); await drag(await place(nx + nw / 2, ny + nh / 2), await place(690, 430), await place(530, 112), await place(620, 330)); loose2.unselected = await page.evaluate(() => getSelection().toString() === '');
+  [nx, ny, nw, nh] = await note(); const mid = await place(nx + nw / 2, ny + nh / 2); await drag(mid, { x: mid.x + 30, y: mid.y + 20 }); const put = (await note()).join(); await page.mouse.move(mid.x + 200, mid.y - 90, { steps: 4 }); loose2.released = (await note()).join() === put && put !== [nx, ny, nw, nh].join();
+  await page.evaluate(() => { window.app._activateTool('select'); window.app._clearAll(); window.app._resetHistory(); });
+  if (Object.values(loose2).every(v => v === true) && Object.keys(loose2).length === 6) ok('no wire without a source, and a drag over text lets go'); else fail('loose wires and drags: ' + JSON.stringify(loose2));
   // Adding runs: the same result as one big batch, on the model as it was, with what was
   // being looked at still there, and an estimate that sets the number to add.
   const more = await page.evaluate(async () => {
