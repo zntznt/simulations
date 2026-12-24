@@ -5938,6 +5938,27 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   });
   if (Object.values(takenBack).every(v => v === true) && Object.keys(takenBack).length === 24) ok('undo after a change in the run keeps the model, and says when it closes one'); else fail('undo after a change in the run: ' + JSON.stringify(takenBack));
 
+  // A results table wider than its box can be read with the keyboard: with the focus in it, on a bar in
+  // Chromium and on the box itself in Firefox, the arrow keys bring the interval and the tails into view.
+  {
+    const wideTable = {}, size = page.viewportSize(), sees = p => page.evaluate(p => { const box = document.querySelector('#mc-outcomes').parentElement, b = box.getBoundingClientRect(), th = [...document.querySelectorAll('#mc-outcomes thead tr:last-child th')].find(t => (t.dataset.p ? 'p' + t.dataset.p : t.textContent) === p), r = th.getBoundingClientRect(); return r.width > 0 && r.left >= b.left - 1 && r.right <= b.right + 1; }, p);
+    const on = () => page.evaluate(() => { const e = document.activeElement, st = getComputedStyle(e); return { box: e === document.querySelector('#mc-outcomes')?.parentElement, bar: !!e.closest('#mc-outcomes') && e.matches('.mc-bar'), name: e.getAttribute('aria-label'), role: e.getAttribute('role'), ring: st.outlineStyle !== 'none' && parseFloat(st.outlineWidth) >= 2, id: e.id, left: e.scrollLeft }; });
+    const text = () => page.evaluate(() => document.getElementById('mc-results').textContent), stops = () => page.evaluate(() => [...document.querySelectorAll('.mc-table-wrap')].map(b => b.getAttribute('tabindex')).join());
+    const press = async (key, n = 1) => { for (let i = 0; i < n; i++) await page.keyboard.press(key); };
+    await page.evaluate(async () => { const app = window.app, $ = id => document.getElementById(id); app._clearAll(); app.diagram.loadJSON(dslParse('economy v1\nsource S @ 100,100\npool Shelf @ 300,100\npool Till @ 300,250\nS -> Shelf : 1d6\nS -> Till : 2d6')); app._resetHistory(); app.engine.reset(); app._openMonteCarlo(); $('mc-runs').value = '60'; $('mc-steps').value = '20'; $('mc-seed').value = 'wide'; if (app._mcTails) app._mcTails = false; await app._runMonteCarlo(); });
+    wideTable.desktop = !/0/.test(await stops()) && await sees('max'); const before = await text();
+    await page.setViewportSize({ width: 390, height: 844 }); await page.waitForFunction(() => { const b = document.querySelector('#mc-outcomes').parentElement; return b.scrollWidth > b.clientWidth + 1; });
+    await page.evaluate(() => document.getElementById('mc-open-run').focus()); await press('Tab'); const box = await on(); wideTable.stop = (box.box || box.bar) && box.ring || JSON.stringify(box);
+    wideTable.hidden = !await sees('95% interval'); await press('ArrowRight', 4); await page.waitForTimeout(400); wideTable.interval = await sees('95% interval');
+    await page.evaluate(() => document.getElementById('mc-tails').focus()); await press('Enter'); await press('Tab', 2); const first = await on(); wideTable.tails = first.box || first.bar; await press('ArrowRight', 30); await page.waitForTimeout(400); wideTable.p99 = await sees('p99') && await sees('max'); await press('ArrowLeft', 30); await page.waitForTimeout(400); const left = () => page.evaluate(() => document.querySelector('#mc-outcomes').parentElement.scrollLeft); wideTable.back = await left() === 0;
+    // No trap: out on both sides.
+    await press('Tab'); wideTable.bars = (await on()).bar; await press('Shift+Tab', 2); wideTable.out = (await on()).id === 'mc-open-run'; await press('Tab'); let steps = 0; while (steps < 60 && (steps === 0 || (await on()).bar || (await on()).box)) { await press('Tab'); steps++; } wideTable.through = steps < 60;
+    const at = await page.locator('#mc-outcomes').boundingBox(); await page.mouse.move(200, at.y + 40); await page.mouse.wheel(200, 0); await page.waitForTimeout(300); wideTable.drag = await page.evaluate(() => { const b = document.querySelector('#mc-outcomes').parentElement; return b.scrollLeft > 0 && getComputedStyle(b).touchAction === 'auto'; });
+    await page.evaluate(() => document.getElementById('mc-tails').click()); wideTable.same = await text() === before; await page.setViewportSize(size);
+    await page.evaluate(() => { const app = window.app; app._hideModal('mc-overlay'); app._clearAll(); app._resetHistory(); });
+    if (Object.values(wideTable).every(v => v === true) && Object.keys(wideTable).length === 12) ok('batch table on a phone: the arrow keys reach the interval and the tails, and nothing is trapped'); else fail('batch table by keyboard: ' + JSON.stringify(wideTable));
+  }
+
   // The same run again: a model built part by part gives what Reset gives, however it is started,
   // and moving the speed slider does not change a seeded run.
   const repeat = await page.evaluate(async () => {
