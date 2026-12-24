@@ -842,6 +842,7 @@ class App {
 
   _recall(snap) {
     const json = this._withFolds(JSON.parse(snap));
+    if (json._doc !== this._doc) this._dropScenarioState();   // its checkpoints are of the diagram being left
     this._doc = json._doc;
     return JSON.stringify(json);
   }

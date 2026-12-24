@@ -5730,11 +5730,12 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     // Opening another diagram is undoable. Each keeps its own folds, though both files use the same ids.
     fresh('economy v1\npool Gold @ 700,100\npool Ore @ 200,150\ngroup "Mining" @ 100,60 300x220'); const before = app._snapshot(); app._clearAll();
     d.loadJSON(dslParse('economy v1\npool X @ 200,150\npool Y @ 300,150\ngroup "Shop" @ 100,60 300x220 folded=X,Y')); app.engine.reset(); R.render(); app._commitReplace(before);
-    app.undo(); const one = [...d.groups.values()][0]; out.other = one.label === 'Mining' && !R.isFolded(one) && nodes() === 2; app._toggleFold(one.id); app.redo(); out.other2 = nodes() === 0 && [...d.groups.values()][0].label === 'Shop';
+    app._checkpoints.push({ name: 'two', step: 0, state: app.engine.captureState() });
+    app.undo(); const one = [...d.groups.values()][0]; out.stale = !app._checkpoints.length; out.other = one.label === 'Mining' && !R.isFolded(one) && nodes() === 2; app._toggleFold(one.id); app.redo(); out.other2 = nodes() === 0 && [...d.groups.values()][0].label === 'Shop';
     app.undo(); out.other3 = nodes() === 1;
     app._clearAll(); app._resetHistory(); app.editor._snapEnabled = false; return out;
   });
-  if (Object.values(fold).every(v => v === true) && Object.keys(fold).length === 27) ok('fold a group: numbers, luck and redo untouched, wires meet the edge, nodes travel along and come back');
+  if (Object.values(fold).every(v => v === true) && Object.keys(fold).length === 28) ok('fold a group: numbers, luck and redo untouched, wires meet the edge, nodes travel along and come back');
   else fail('fold a group: ' + JSON.stringify(fold));
 
   // Following a set: a range, an open end and a second mark, each count checked against
