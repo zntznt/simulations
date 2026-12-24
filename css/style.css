@@ -300,8 +300,6 @@ body.embed #sim-status { left: 12px; }
 /* A drag across text must not select it: the browser would then drag the text and keep the release. */
 #canvas { width: 100%; height: 100%; display: block; touch-action: none; -webkit-user-select: none; user-select: none; }
 #canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-#props-panel:focus { outline: none; }
-#props-panel:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 /* Minimap overview (bottom-right of the canvas) */
 #minimap {
