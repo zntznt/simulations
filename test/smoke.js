@@ -5636,6 +5636,37 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   })();
   if (narrow <= 0) ok('batch at a step: the controls fit a phone'); else fail(`batch controls run ${narrow}px off a phone`);
 
+  // Spread and estimate: a rare loss, a loss that never came up, no chance at all, and tails
+  // that have too few runs.
+  const sure = await page.evaluate(async () => {
+    const app = window.app, out = {}, $ = id => document.getElementById(id);
+    const batch = async (src, runs, steps) => { app._clearAll(); app.diagram.loadJSON(dslParse(src)); app.engine.reset(); app._openMonteCarlo(); $('mc-runs').value = String(runs); $('mc-steps').value = String(steps); $('mc-seed').value = 's'; await app._runMonteCarlo(); };
+    const row = () => $('mc-outcomes').tBodies[0].rows[0], ci = () => row().cells[3], badge = () => document.querySelector('.mc-stale-badge')?.textContent || '';
+    const few = () => [...document.querySelectorAll('#mc-outcomes th.mc-few')].filter(t => t.offsetParent).map(t => t.textContent).join(' '), key = () => document.querySelector('.mc-bands-key').textContent;
+    const storm = 'source Storm\npool Lost\nStorm -> Lost : 50 chance=0.05', die = 'source A\npool X\nA -> X : 1d6';
+    await batch(storm, 1000, 10);
+    const r = app._mcLast.nodes[0]; out.rare = r.p50 === 0 && r.apart > 0 && r.apart < 10 && ci().querySelector('.mc-few').textContent === `${r.apart}/1000 not 0`;
+    out.strip = !!document.querySelector('.mc-band-sure') && /mean 0\.\d+ \(95% interval /.test(document.querySelector('#mc-bands-chart svg').getAttribute('aria-label'));
+    await batch(storm, 60, 10); out.unseen = ci().textContent === 'same in 60/60' && /^Same in all 60 runs/.test(badge()) && /Up to 4\.87% /.test(ci().title);
+    await batch(die.replace('1d6', '2'), 60, 10); $('mc-tails').click(); out.fixed = ci().textContent === 'exact' && /left to chance/.test(badge()) && few() === ''; $('mc-tails').click();
+    await batch(die, 100, 20); out.closed = few() === '' && row().cells[6].offsetParent === null;
+    $('mc-tails').click(); out.tails = few() === 'p1100/368 p99100/368' && row().cells[6].offsetParent !== null && $('mc-tails').getAttribute('aria-pressed') === 'true';
+    out.groups = (() => { const a = $('mc-spread').getBoundingClientRect(), h = [...document.querySelectorAll('#mc-outcomes thead tr:last-child th')]; return Math.abs(a.right - h.at(-1).getBoundingClientRect().right) < 1 && Math.abs(a.left - h[4].getBoundingClientRect().left) < 1; })();
+    // Hand-picked runs are not a sample: no interval for them, in the table or the chart.
+    document.querySelector('#mc-outcomes button.mc-bar:enabled').click();
+    out.picked = ci().textContent === 'n/a' && !document.querySelector('.mc-band-sure') && !/interval/.test(key()) && !!document.querySelector('.mc-band-inner');
+    await batch(die, 12, 20); out.stays = $('mc-tails').getAttribute('aria-pressed') === 'true' && few().includes('p1012/36') && /12 runs, needs 36/.test(key());
+    // Goals met between samples: the values agree, the runs do not.
+    await batch('source A\npool Gold goal >= 3\nA -> Gold : 1 chance=50', 100, 1000); out.apart = badge() === 'No variation across runs at the recorded steps.';
+    // Small values keep their axis: step 0 is certain.
+    await batch('source B\npool Y\nB -> Y : 1d6\nregister Rate = "Y/10000"\nY ~> Rate name=Y', 50, 20); $('mc-bands-node').value = app._mcLast.nodes.find(n => n.label === 'Rate').id; $('mc-bands-node').dispatchEvent(new Event('change'));
+    out.axis = Number(document.querySelector('#mc-bands-chart .mc-band-tick').textContent) < 0.02;
+    $('mc-tails').click(); app._hideModal('mc-overlay'); app._clearAll(); app._resetHistory();
+    return out;
+  });
+  if (Object.values(sure).every(v => v === true) && Object.keys(sure).length === 11) ok('batch: spread apart from estimate, rare and unseen outcomes counted, tails flagged');
+  else fail('batch spread and estimate: ' + JSON.stringify(sure));
+
   // Following a set: a range, an open end and a second mark, each count checked against
   // the batch itself, and a CSV of just those runs.
   const set2 = await page.evaluate(async () => {

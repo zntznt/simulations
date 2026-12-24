@@ -292,6 +292,37 @@ function quantileRanks(n, p, conf = 0.95) {
   return { lo, hi };
 }
 
+// Runs it takes before quantile p has a 95% bound on both sides (quantileRanks):
+// 36 for p10 and p90, 72 for p5 and p95, 368 for p1 and p99.
+function tailRuns(p) {
+  return Math.ceil(Math.log(0.025) / Math.log(Math.max(p, 1 - p)));
+}
+
+// How sure a batch is of a mean, as a table cell: the 95% interval, and a note when
+// fewer than ten runs stand apart from a value most of them share. Runs that all
+// agree have no interval to give: `drew` false (nothing random was drawn) makes the
+// value exact, and otherwise a different run may just not have come up yet.
+function meanReadout(s, drew = true) {
+  if (!drew) return { text: 'exact', note: '' };
+  if (s.n < 2) return { text: 'n/a', note: '' };
+  if (!s.apart) return { text: `same in ${s.n}/${s.n}`, note: '' };
+  return { text: `${fmtStat(s.lo)} to ${fmtStat(s.hi)}`,
+    note: s.apart < 10 && s.apart < s.n / 2 ? `${s.apart}/${s.n} not ${fmtStat(s.p50)}` : '' };
+}
+
+// The most runs in 100 that could still differ, 95% sure, when none of n did.
+const unseenRate = n => fmtStat((1 - 0.05 ** (1 / n)) * 100);
+
+// One line for a batch whose values agree at every recorded step. Runs can still differ
+// between those steps, which shows in when they ended, their milestones or their flows.
+function sameSummary(res) {
+  if (!res.drew) return 'Every run is the same. Nothing in it was left to chance.';
+  if (res.runs < 2) return 'One run shows no spread.';
+  const alike = xs => xs.every(x => String(x) === String(xs[0]));
+  if (![res.endAt, res.endNodes, ...res.marks.map(m => m.runs), ...res.flows.map(f => f.samples)].every(alike)) return 'No variation across runs at the recorded steps.';
+  return `Same in all ${res.runs} runs at the recorded steps. Chance was in play, so up to ${unseenRate(res.runs)}% of runs could still differ (95% sure).`;
+}
+
 // One line on a batch's goal: how often runs reached it, the steps by which
 // half and 90% of ALL runs had, and the end step among those that did.
 function goalSummary(res) {
@@ -367,7 +398,8 @@ function zConfidence(z) {
 // 1000). Used by the batch table (95%) and 'on average' (99.9%).
 function meanInterval(xs, z, share = true) {
   const n = xs.length;
-  const mean = xs.reduce((t, v) => t + v, 0) / n;
+  // Values that all agree are their own mean: summing 0.1 a hundred times is not quite 10.
+  const mean = xs.every(v => v === xs[0]) ? xs[0] : xs.reduce((t, v) => t + v, 0) / n;
   const sd = n > 1 ? Math.sqrt(xs.reduce((t, v) => t + (v - mean) ** 2, 0) / (n - 1)) : 0;
   // share false: values that only look like hits (paired differences of 0 and
   // 1, which could as well be -1) take the t interval.
@@ -566,7 +598,7 @@ class SimEngine {
     this.runSeed = this.diagram.seed || (this.pickSeed ? this.pickSeed() : null) || null;
     const outer = SimRandom.getState();
     SimRandom.seed(this.runSeed);
-    this._rng = SimRandom.getState();
+    this._rng = this._rngStart = SimRandom.getState();
     SimRandom.setState(outer);
     this._withRng(() => this._resetRun());
   }
@@ -2929,6 +2961,8 @@ class SimEngine {
     if (opts.onTrialEnd) opts.onTrialEnd(eng, r);
     return {
       vals: job.tracked.map(t => { const n = dg.nodes.get(t.id); return n ? n.chartValue : 0; }),
+      // Whether the run drew anything random. Unseeded, or with a plugin, there is no telling.
+      drew: job.seed == null || SimEngine.plugins.length > 0 || eng._rng !== eng._rngStart,
       end: eng.ended ? eng.ended.step : null,
       endNode: eng.ended ? (eng.ended.tied ? 'tie' : eng.ended.nodeId) : null,
       // Per milestone: first step (null: never), share of the run's steps, longest stretch.
@@ -2952,7 +2986,7 @@ class SimEngine {
     const atRank = k => (k < 1 ? 0 : k <= ends.length ? ends[k - 1] : null);
     const ci = p => { const r = quantileRanks(job.runs, p); return [atRank(r.lo), atRank(r.hi)]; };
     return {
-      runs: job.runs, maxSteps: job.maxSteps, seed: job.seed,
+      runs: job.runs, maxSteps: job.maxSteps, seed: job.seed, drew: trials.some(t => t.drew),
       nodes: job.tracked.map((t, i) => {
         const samples = trials.map(x => x.vals[i]);
         // Raw final values, one per run — lets the UI draw distributions.
@@ -3053,20 +3087,23 @@ class SimEngine {
     return rows;
   }
 
-  // One node's mean, p10, p50 and p90 across trials at each sampled step. A
+  // One node's mean with its 95% interval (lo, hi), and p10, p25, p50, p75 and p90
+  // across trials at each sampled step. A
   // trial that ended early holds its last value, as the CLI's --bands does. Given
   // endAt for the same trials, only those that got to a step count there: n says how
   // many, and a step nobody reached is null, a gap.
   static seriesBands(steps, series, endAt = null) {
-    const b = { steps, mean: [], p10: [], p50: [], p90: [], n: [] };
+    const b = { steps, mean: [], lo: [], hi: [], p10: [], p25: [], p50: [], p75: [], p90: [], n: [] };
     steps.forEach((step, k) => {
       const col = SimEngine.seriesColumn(series, k);
       const v = (endAt ? SimEngine.runsAt(endAt, step).here.map(i => col[i]) : col).sort((x, y) => x - y);
       b.n.push(v.length);
-      if (!v.length) { for (const q of ['mean', 'p10', 'p50', 'p90']) b[q].push(null); return; }
-      const pct = p => quantile(v, p);
-      b.mean.push(v.reduce((t, x) => t + x, 0) / v.length);
-      b.p10.push(pct(0.1)); b.p50.push(pct(0.5)); b.p90.push(pct(0.9));
+      if (!v.length) { for (const q in b) if (q !== 'steps' && q !== 'n') b[q].push(null); return; }
+      const { mean, lo, hi } = meanInterval(v, 1.959964);
+      // Runs that all agree leave no interval to draw (meanReadout), least of all at step 0.
+      const agree = v[0] === v[v.length - 1];
+      b.mean.push(mean); b.lo.push(agree ? mean : lo); b.hi.push(agree ? mean : hi);
+      for (const p of [10, 25, 50, 75, 90]) b['p' + p].push(quantile(v, p / 100));
     });
     return b;
   }
@@ -3090,15 +3127,16 @@ class SimEngine {
   }
 
   _stats(arr) {
-    if (!arr || !arr.length) return { mean: 0, sd: 0, lo: 0, hi: 0, min: 0, max: 0, p10: 0, p50: 0, p90: 0 };
+    if (!arr || !arr.length) return { mean: 0, sd: 0, lo: 0, hi: 0, min: 0, max: 0, p1: 0, p5: 0, p10: 0, p50: 0, p90: 0, p95: 0, p99: 0, n: 0, apart: 0 };
     const s = [...arr].sort((a, b) => a - b);
-    const pct = p => quantile(s, p);
+    const pct = p => quantile(s, p), p50 = pct(0.5);
     // Full precision: rounding here showed a 0.4% rate as 0. Displays round.
     const { mean, sd, lo, hi } = meanInterval(arr, 1.959964);
     return {
       mean, sd, lo, hi,
       min: s[0], max: s[s.length - 1],
-      p10: pct(0.10), p50: pct(0.50), p90: pct(0.90),
+      p1: pct(0.01), p5: pct(0.05), p10: pct(0.10), p50, p90: pct(0.90), p95: pct(0.95), p99: pct(0.99),
+      n: s.length, apart: s.filter(v => v !== p50).length,   // runs that differ from the median one
     };
   }
 }

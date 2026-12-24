@@ -504,8 +504,8 @@ problems across the 11 templates, and the smallest fit zoom was 0.34.
       runs got there, ended there or had already ended, and can count only the first.
 - [x] **Follow a set of runs.** A range or a tail of one node's outcomes, narrowed by a
       second one on another node or step, shown against the rest and exported run by run.
-- [ ] Separate the spread of outcomes from the uncertainty of an estimate: an inner 50%
-      band, tail percentiles and a warning when a tail has few runs.
+- [x] **Spread apart from estimate**: a 50% band inside the 80% one, the mean's own 95%
+      interval, tail percentiles, and a count when a tail or a rare outcome has few runs.
 
 ## ✅ Keep a result
 
