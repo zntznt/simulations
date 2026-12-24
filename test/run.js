@@ -7373,7 +7373,24 @@ test('cli --sweep --sinks adds net per step per value and its run-by-run differe
   test('what the log does not know shows as a difference, with its step', () => {
     const e = load(FLAT); go(e, 3); named(e, 'Gold').addResources(5); go(e, 3); eq(sameRun(e, finish(playLog(e.diagram.toJSON(), e.runLog()))), 4, 'an amount changed by hand');
   });
+  test('a hand edit after the last recorded step is not passed off as the same run', () => {
+    const again = e => sameRun(e, finish(playLog(e.diagram.toJSON(), e.runLog())));
+    const e = load(FLAT); go(e, 4); e.move(wire(e).id, 'rate', 6); go(e, 4); eq(again(e), null, 'untouched'); named(e, 'Gold').addResources(64); eq(again(e), 8, 'an amount');
+    const f = load(FLAT); go(f, 3); const g = named(f, 'Gold'); g.colorMap = { '#ff0000': g.resources }; eq(again(f), 3, 'only its color');
+    const long = load(FLAT); go(long, 1202); named(long, 'Gold').addResources(5); go(long, 1); eq(long._histStride > 1, true, 'thinned'); eq(again(long), 1203, 'between two recorded steps');
+    const dice = load('economy v1\nsource S\npool P\nS -> P : 1d1'); go(dice, 3); dice._rng = 1; eq(again(dice), 3, 'only the dice');
+    const paid = load(FLAT); go(paid, 3); paid.history[2].flows.conns[wire(paid).id] = 1; eq(again(paid), 2, 'only what moved');
+  });
+  test('Run past a goal, a goal reached again and a seed of its own are as in the run', () => {
+    const e = load('economy v1\nsource S\npool P goal >= 6\nS -> P : 3', ''); e.pickSeed = () => 'own'; e.reset(); go(e, 2); eq(e.ended.step, 2, 'goal'); e.run(); e.stop(); go(e, 2);
+    const r = finish(playLog(e.diagram.toJSON(), e.runLog())); eq(r.ended.step, e.ended.step, 'the later goal'); eq(r.runSeed, 'own', 'same luck'); eq(r.diagram.toJSON().seed, e.diagram.toJSON().seed, 'the model gets no seed');
+    e.reset(); eq(e.plays.length, 0, 'Reset forgets the presses');
+  });
+  test('a rate kept as text is a number to a run, changed or not', () => {
+    const e = load(FLAT); wire(e).rate = '4'; go(e, 1); eq(line(e, 'Gold'), '0,4', 'plays'); eq(e.move(wire(e).id, 'rate', 6).from, 4, 'and is told as one');
+  });
   test('a checkpoint carries the changes, played and waiting', () => {
+    { const e = load(FLAT); e.run(); e.stop(); go(e, 1); e.move(wire(e).id, 'rate', 6); go(e, 1); const at = e.captureState(); e.reset(); e.restoreState(at); go(e, 1); eq(line(e, 'Gold'), '0,3,9,15', 'one in force'); eq(e.plays.join(), '0', 'and the Run presses'); }
     const e = load(FLAT), id = wire(e).id; go(e, 2); e.move(id, 'rate', 6); go(e, 2); e.move(id, 'rate', 1); const at = e.captureState(); go(e, 2); const first = line(e, 'Gold');
     e.reset(); e.restoreState(at); eq(e.moves.length, 2, 'both'); go(e, 2); eq(line(e, 'Gold'), first, 'and goes on the same'); eq(first, '0,3,6,12,18,19,20', 'as told');
   });

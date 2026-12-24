@@ -462,8 +462,9 @@ const KB_ARTICLES = [
       + 'from step 0. The wire reads 3→6: 3 in the model, 6 in this run. Each change is listed '
       + 'with its step. Reset or undo drops them all and plays the model. They are not saved, and a batch leaves them out. '
       + 'Rerun plays the run again with the same seed and the same changes, and compares. Differs from step 12 '
-      + 'means something that is not in the list changed the run there: an amount changed by hand, a clicked node or an '
-      + 'edit. The cross plays the run again without that change and keeps the other run as a branch. '
+      + 'means something that is not in the list changed the run by then: an amount changed by hand or a clicked node. '
+      + 'An edit to the model counts from step 0 in the rerun, so it can show much earlier than you made it. The cross plays the run again without that change and keeps the other run as a branch. If the rerun differs, nothing is removed. '
+      + 'While a change is on, editing the same setting changes the model and not this run. '
       + 'Later changes stay, and the dice can fall differently, so the gap between two single runs is not all due to the change.',
   },
   {

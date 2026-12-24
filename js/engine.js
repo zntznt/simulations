@@ -538,6 +538,9 @@ class SimEngine {
   // A wire's rate, chance or weight as this run has it now.
   valueOf(conn, key) { return (this.held.size ? this.held.get(`${conn.id} ${key}`) : undefined) ?? conn[key]; }
 
+  // The same as it was at a step.
+  valueAt(conn, key, step) { return this.moves.findLast(m => m.id === conn.id && m.key === key && m.step <= step)?.value ?? conn[key]; }
+
   // What it takes to play this run again (playLog).
   runLog() { return structuredClone({ seed: this.runSeed, step: this.step, moves: this.moves, plays: this.plays }); }
 
@@ -3437,7 +3440,7 @@ function* traceRun(base, knob, value, steps) {
 function* playLog(base, { seed, step, moves, plays }) {
   const d = new Diagram(), seq = _idSeq;
   try { d.loadJSON(structuredClone(base)); } finally { _idSeq = seq; }
-  const eng = new SimEngine(d), own = d.seed, press = () => { for (const at of plays) if (at === eng.step) { eng.plays.push(at); eng._beginRun(); } };
+  const eng = new SimEngine(d), own = d.seed, press = () => { for (const at of plays) if (at === eng.step) { eng.plays.push(at); eng.ended = null; eng._beginRun(); } };
   d.seed = seed;
   eng.reset();
   d.seed = own;
@@ -3448,11 +3451,14 @@ function* playLog(base, { seed, step, moves, plays }) {
 }
 
 // The first recorded step at which two runs are not the same run, or null. Beyond the amounts it
-// checks what moved and, at the end, where the dice stand.
+// checks what moved and, at the end, where the dice stand and everything the nodes hold: a hand
+// edit after the last recorded step is in no history.
 function sameRun(a, b) {
   const n = Math.max(a.history.length, b.history.length), say = h => JSON.stringify([h?.step, h?.snap, h?.flows]);
   for (let i = 0; i < n; i++) if (say(a.history[i]) !== say(b.history[i])) return (a.history[i] || b.history[i]).step;
-  return a.step === b.step && a._rng === b._rng ? null : Math.min(a.step, b.step);
+  const sorted = (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1))) : v;
+  const holds = e => JSON.stringify([...e.diagram.nodes.values()].map(node => ({ ...node })), sorted);
+  return a.step === b.step && a._rng === b._rng && holds(a) === holds(b) ? null : Math.min(a.step, b.step);
 }
 
 // Two traces, seen from one node. `split`: the first step they differ, or where one ended

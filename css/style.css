@@ -331,13 +331,15 @@ body.embed #sim-status { left: 12px; }
 #knob-name { color: var(--text-bright); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: auto; }
 #knob-start { font-family: var(--mono); padding: 3px 8px; }
 #knob-apply { min-width: 96px; }
+#knob-moves.hidden, #mc-moves.hidden { display: none; }
+#mc-moves { padding: 0 16px; }
 #knob-log { list-style: none; margin: 0 0 6px; padding: 0; max-height: 84px; overflow: auto; font-family: var(--mono); font-size: 11px; }
 #knob-log li { display: flex; align-items: center; gap: 8px; }
 #knob-log span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #knob-log li { white-space: nowrap; }
 #knob-log b { color: var(--text-dim); font-weight: 400; }
 #knob-log .btn { width: 26px; height: 26px; min-height: 26px; padding: 0; background: transparent; }
-#knob-same { font-family: var(--mono); font-size: 11px; color: var(--text-dim); }
+#knob-same { margin: 0; font-family: var(--mono); font-size: 11px; color: var(--text-dim); }
 .knob-hear { min-width: 0; }
 .knob-before { fill: none; stroke: var(--text-dim); stroke-width: 1.5; }
 .knob-fan { fill: none; stroke: var(--text-faint); stroke-width: 1; stroke-opacity: 0.45; }

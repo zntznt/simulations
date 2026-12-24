@@ -5748,23 +5748,29 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   const inrun = await page.evaluate(async () => {
     const app = window.app, d = app.diagram, e = app.engine, $ = id => document.getElementById(id), out = {}, by = l => [...d.nodes.values()].find(n => n.label === l), step = n => { for (let i = 0; i < n; i++) $('btn-step').click(); }, line = l => e.history.map(h => h.snap[by(l).id]).join();
     const until = async f => { const t0 = performance.now(); while (!f() && performance.now() - t0 < 5000) await new Promise(r => setTimeout(r, 20)); return f(); }, turn = v => { $('knob-value').value = String(v); $('knob-value').dispatchEvent(new Event('change')); };
-    const same = () => $('knob-same').textContent, rows = () => [...$('knob-log').children].map(li => li.innerText.replace(/\s+/g, ' ').trim()), pill = id => document.querySelector(`#canvas [data-id="${id}"]`)?.textContent + (R._connEls.get(id)?._labelG?.textContent || ''), R = app.renderer;
+    const seen = id => getComputedStyle($(id)).display !== 'none' && $(id).getClientRects().length > 0, same = () => seen('knob-same') ? $('knob-same').textContent : '', rows = () => [...$('knob-log').children].map(li => li.innerText.replace(/\s+/g, ' ').trim()), pill = id => document.querySelector(`#canvas [data-id="${id}"]`)?.textContent + (R._connEls.get(id)?._labelG?.textContent || ''), R = app.renderer;
     app._clearAll(); d.loadJSON(dslParse('economy v1\nsource S @ 100,100\npool Gold @ 300,100\npool Luck @ 300,250\nS -> Gold : 3\nS -> Luck : 1d6')); d.seed = 'inrun'; app._resetHistory(); e.reset(); R.render();
     const [w, dice] = [...d.connections.values()], key = modelKey(d.toJSON()), file = () => JSON.stringify(d.toJSON().connections), wires = file(), undo = app._undoStack.length;
-    app.editor._select(w.id, 'conn'); $('try-change').click(); turn(6); out.start = $('knob-run').disabled && !$('knob-apply').disabled && $('knob-moves').classList.contains('hidden');
-    step(4); out.ready = !$('knob-run').disabled; $('knob-run').click(); out.row = rows().join() === 'Step 5 S → Gold Rate 3 → 6' && $('knob-run').disabled && !$('knob-moves').classList.contains('hidden');
+    app.editor._select(w.id, 'conn'); $('try-change').click(); turn(6); out.start = $('knob-run').disabled && !$('knob-apply').disabled && !seen('knob-rerun');
+    app._openMonteCarlo(); out.quietBatch = !seen('mc-moves'); app._hideModal('mc-overlay');
+    step(4); out.ready = !$('knob-run').disabled; $('knob-run').click(); out.row = rows().join() === 'Step 5 S → Gold Rate 3 → 6' && $('knob-run').disabled && seen('knob-rerun');
     out.waits = pill(w.id).includes('3') && !pill(w.id).includes('6'); step(4); out.plays = line('Gold') === '0,3,6,9,12,18,24,30,36' && pill(w.id).includes('3→6');
     out.model = modelKey(d.toJSON()) === key && file() === wires && app._undoStack.length === undo && w.rate === 3; app.editor._select(w.id, 'conn'); out.panel = /This run\s*Rate\s*6/.test($('props-panel')?.textContent || document.body.textContent);
     $('knob-rerun').click(); out.same = await until(() => same() === 'Same run to step 8') && line('Gold').endsWith(',36') && app._branches.length === 0;
     turn(3); out.back = !$('knob-run').disabled; $('knob-run').click(); step(2); out.two = line('Gold').endsWith(',36,39,42') && rows().length === 2;
     $('knob-log').querySelector('button').click(); out.without = await until(() => same().startsWith('Kept the other run as')) && line('Gold') === '0,3,6,9,12,15,18,21,24,27,30' && app._branches.length === 1 && app._branches[0].history.at(-1).snap[by('Gold').id] === 42 && d.connections.get(w.id).rate === 3;
-    out.kept = rows().join() === 'Step 9 S → Gold Rate 3 → 3' || rows().length === 1; app._openMonteCarlo(); out.batch = $('mc-moves').textContent === 'Leaves out 1 change made in this run' && !$('mc-moves').classList.contains('hidden'); app._hideModal('mc-overlay');
+    out.kept = rows().join() === 'Step 9 S → Gold Rate 3 → 3' || rows().length === 1; app._openMonteCarlo(); out.batch = $('mc-moves').textContent === 'Leaves out 1 change made in this run' && seen('mc-moves'); app._hideModal('mc-overlay');
     // Something the list does not have: the run on screen stays.
-    by('Gold').addResources(5); step(1); const now = line('Gold'); $('knob-log').querySelector('button').click(); out.differs = await until(() => same() === 'Differs from step 11') && line('Gold') === now && rows().length === 1;
-    $('btn-reset').click(); out.reset = $('knob-moves').classList.contains('hidden') && $('knob-run').disabled; step(2); out.fresh = line('Gold') === '0,3,6';
+    by('Gold').addResources(5); step(1); const now = line('Gold'); $('knob-log').querySelector('button').click(); out.differs = await until(() => same() === 'Not removed. The rerun differs from step 11') && line('Gold') === now && rows().length === 1;
+    $('btn-reset').click(); step(4); turn(6); $('knob-run').click(); $('knob-log').querySelector('button').click(); out.waiting = !e.moves.length && document.activeElement === $('knob-range') && !seen('knob-rerun');
+    turn(5); turn(6); $('knob-run').click(); step(4); by('Gold').addResources(64); $('knob-rerun').click(); out.late = await until(() => same() === 'Differs from step 8');
+    app.editor._select(null, null); app._scrubTo(2); out.past = !pill(w.id).includes('→'); app._scrubTo(6); out.then = pill(w.id).includes('3→6'); app._exitScrub();
+    const live = d.connections.get(w.id); app.editor._select(w.id, 'conn'); const told = () => /This run/.test($('props-panel').textContent), had = told(); app.editor._select(null, null); live.rateMode = 'formula'; live.formula = '1'; app.editor._select(w.id, 'conn'); out.mode = had && !told(); live.rateMode = 'fixed'; app.editor._select(w.id, 'conn');
+    $('btn-reset').click(); step(1); turn(6); $('knob-run').click(); step(1); $('knob-log').querySelector('button').click(); out.told = await until(() => same().startsWith('Kept the other run as')) && !seen('knob-rerun');
+    $('btn-reset').click(); out.reset = !seen('knob-rerun') && $('knob-run').disabled; step(2); out.fresh = line('Gold') === '0,3,6';
     app.editor._select(dice.id, 'conn'); out.dice = ![...$('knob-key').options].some(o => o.value === 'rate'); app.editor._select(by('Gold').id, 'node'); turn(9); out.start2 = $('knob-run').disabled; app._closeKnob(); app._clearAll(); app._resetHistory(); return out;
   });
-  if (Object.values(inrun).every(v => v === true) && Object.keys(inrun).length === 18) ok('change the run on screen: next step, model untouched, rerun checked'); else fail('change the run on screen: ' + JSON.stringify(inrun));
+  if (Object.values(inrun).every(v => v === true) && Object.keys(inrun).length === 25) ok('change the run on screen: next step, model untouched, rerun checked'); else fail('change the run on screen: ' + JSON.stringify(inrun));
 
   // The same run again: a model built part by part gives what Reset gives, however it is started,
   // and moving the speed slider does not change a seeded run.

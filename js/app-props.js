@@ -808,7 +808,7 @@ class AppProps {
   _showRestored(kept) {
     this.renderer.clearStep();
     document.getElementById('step-counter').textContent = `Step ${this.engine.step}`;
-    document.getElementById('sim-status').textContent = '';
+    document.getElementById('sim-status').textContent = this.engine.ended ? this._endText(this.engine.ended) : '';
     this.renderer.balls.clear();
     this._clearSparklines();
     this.renderer.render();
@@ -2901,7 +2901,7 @@ class AppProps {
 
   // The fields above edit the model. This is what the run on screen uses instead.
   _heldReadout(panel, conn) {
-    const held = Object.entries({ rate: 'Rate', chance: 'Chance', weight: 'Weight' }).filter(([key]) => this.engine.moves.some(m => m.id === conn.id && m.key === key));
+    const held = Object.entries({ rate: 'Rate', chance: 'Chance', weight: 'Weight' }).filter(([key]) => this.engine.moves.some(m => m.id === conn.id && m.key === key) && knobsOf(this.diagram, conn.id).some(k => k.key === key));
     if (!held.length) return;
     this._section(panel, 'This run', 'try-change');
     this._readout(panel, held.map(([key, label]) => [label, () => fmtStat(Number(this.engine.valueOf(conn, key)))]));

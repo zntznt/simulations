@@ -155,6 +155,7 @@ class AppKnob {
       li.append(at, text, turned, b);
       return li;
     }));
+    $('knob-log').scrollTop = $('knob-log').scrollHeight;   // the newest is last
   }
 
   // Use the value from the next step on, in the run on screen. The model stays as it is.
@@ -175,9 +176,11 @@ class AppKnob {
     const k = this._knob, e = this.engine;
     e.stop(); this._syncRunButton(); this._exitScrub();
     const say = t => { k.same = t; document.getElementById('knob-same').textContent = t; };
-    if (without && without.step > e.step) { e.moves = e.moves.filter(m => m !== without); this._showMoves(); this._renderProps(); return; }
-    const log = e.runLog(), base = this.diagram.toJSON(), key = modelKey(base), rng = e._rng, moves = e.moves, job = k.rerun = {};
-    const over = () => this._knob !== k || k.rerun !== job || e.moves !== moves || moves.length !== log.moves.length || e._rng !== rng || e.step !== log.step || modelKey(this.diagram.toJSON()) !== key;
+    if (without && without.step > e.step) { e.moves = e.moves.filter(m => m !== without); this._showMoves(); this._renderProps(); document.getElementById('knob-range').focus(); return; }
+    const log = e.runLog(), base = this.diagram.toJSON(), key = modelKey(base), rng = e._rng, moves = e.moves, state = this._lastState, job = k.rerun = {};
+    const over = () => this._knob !== k || k.rerun !== job || e.moves !== moves || moves.length !== log.moves.length || e._rng !== rng || e.step !== log.step || this._lastState !== state;
+    // A newer check says its own; one the run or the model has left behind says so.
+    const drop = () => { if (this._knob === k && k.rerun === job) say('Not checked, the run moved on'); };
     const play = async log => {
       const run = playLog(base, log);
       for (let t0 = performance.now(); ;) {
@@ -190,10 +193,13 @@ class AppKnob {
       }
     };
     say('Checking');
-    const again = await play(log), differs = again && sameRun(e, again);
-    if (!again || !without || differs !== null) { say(!again ? '' : differs === null ? `Same run to step ${log.step}` : `Differs from step ${differs}`); return; }
+    const again = await play(log);
+    if (!again || modelKey(this.diagram.toJSON()) !== key) return drop();
+    const differs = sameRun(e, again);
+    if (differs !== null) return say(`${without ? 'Not removed. The rerun differs' : 'Differs'} from step ${differs}`);
+    if (!without) return say(`Same run to step ${log.step}`);
     const next = await play({ ...log, moves: log.moves.filter((_, i) => moves[i] !== without) });
-    if (!next) { say(''); return; }
+    if (!next || sameRun(e, again) !== null) return drop();
     const kept = this._saveBranch();
     e.restoreState(next.captureState());
     this._showRestored(kept);

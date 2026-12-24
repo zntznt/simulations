@@ -1905,10 +1905,12 @@ class Renderer {
       // (shown below), not rate, so they're excluded.
       segs = [];
       // What this run uses. Changed while running, it reads 3→6: the model's, then this run's.
-      const inRun = (c, key) => this.engine ? this.engine.valueOf(c, key) : c[key], now = (key, of = '') => of + (Number(inRun(conn, key)) === Number(conn[key]) ? '' : `${conn[key]}→`) + inRun(conn, key), tint = (key, color) => now(key) === String(conn[key]) ? color : legible('#b6e94d');
+      const seen = this._scrubAt == null ? null : this.engine?.history[this._scrubAt]?.step, inRun = (c, key) => !this.engine ? c[key] : seen == null ? this.engine.valueOf(c, key) : this.engine.valueAt(c, key, seen), now = (key, of = '') => of + (Number(inRun(conn, key)) === Number(conn[key]) ? '' : `${conn[key]}→`) + inRun(conn, key), tint = (key, color) => now(key) === String(conn[key]) ? color : legible('#b6e94d');
       const chance = inRun(conn, 'chance'), weight = inRun(conn, 'weight');
-      if (txt) segs.push({ t: txt, color: SEG.base });
-      else if (conn.rateMode === RateMode.DICE) segs.push({ t: conn.dice, color: SEG.base });
+      if (txt) {
+        segs.push({ t: txt, color: SEG.base });
+        if (!fromGate && conn.rateMode === RateMode.FIXED && now('rate') !== String(conn.rate)) segs.push({ t: now('rate'), color: tint('rate') });
+      } else if (conn.rateMode === RateMode.DICE) segs.push({ t: conn.dice, color: SEG.base });
       else if (conn.rateMode === RateMode.FORMULA) {
         const f = conn.formula.length > 18 ? conn.formula.slice(0, 17) + '…' : conn.formula;
         segs.push({ t: `ƒ ${f}`, color: SEG.formula });
@@ -1941,8 +1943,8 @@ class Renderer {
         // about to make. The same diagram under the same seed then produced
         // different results depending on how much the user moved the mouse.
         // detectLoops guards its own probes the same way.
-        const getW = c => {
-          if (!c.weightFormula) { const w = Number(inRun(c, 'weight')); return isFinite(w) && w >= 0 ? w : 1; }
+        const getW = (c, read = inRun) => {
+          if (!c.weightFormula) { const w = Number(read(c, 'weight')); return isFinite(w) && w >= 0 ? w : 1; }
           const rng = SimRandom.getState();
           try {
             const w = evalFormula(c.weightFormula, this.diagram.variables);
@@ -1952,11 +1954,9 @@ class Renderer {
         if (gmode === 'probabilistic') {
           const allOuts = [...this.diagram.connections.values()]
             .filter(c => c.sourceId === src.id && c.type === ConnectionType.RESOURCE);
-          const totalW = allOuts.reduce((s, c) => s + getW(c), 0);
-          if (totalW > 0) {
-            const pct = Math.round(getW(conn) / totalW * 100);
-            segs.push({ t: `${pct}%`, color: tint('weight', SEG.chance) });
-          }
+          const share = read => { const all = allOuts.reduce((s, c) => s + getW(c, read), 0); return all > 0 ? Math.round(getW(conn, read) / all * 100) : null; };
+          const pct = share(inRun), own = share((c, key) => c[key]);
+          if (pct !== null) segs.push({ t: `${own === pct || own === null ? '' : `${own}→`}${pct}%`, color: own === pct ? SEG.chance : legible('#b6e94d') });
         } else if (conn.weightFormula) {
           segs.push({ t: `⚖${conn.weightFormula}`, color: SEG.formula });
         } else if (Number(weight) !== 1 || Number(conn.weight) !== 1) {
