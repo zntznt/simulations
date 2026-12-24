@@ -163,7 +163,9 @@ and add a round-trip assertion in `test/run.js`.
 
 `js/mc-pool.js` (browser only, loaded after `engine.js`) sets `SimEngine.mcPool`;
 `runMonteCarloAsync` hands it plain batches and keeps batches with `perStep` /
-`onTrialEnd` callbacks in-page. Each worker (`js/workers/mc-worker.js`,
+`onTrialEnd` callbacks in-page. Workers run the page's own code, taken when the page loads and
+checked against `String(SimEngine)`: a worker that fetched `engine.js` itself could get a newer one
+after the site was updated, and mix two engines in one batch. Each worker (`js/workers/mc-worker.js`,
 deliberately not a `<script>` tag) runs a slice of trial indices with the same
 `_mcTrial`, and the pool merges the slices with `_mcSummary`. That is only sound
 because trials are independent: keep each trial's randomness on its own sub-seed

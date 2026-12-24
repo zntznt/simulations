@@ -1,6 +1,6 @@
 // Monte Carlo worker for js/mc-pool.js: runs trials [from, to) of a batch with
-// the same engine code the page uses, and posts back each trial's outcome.
-importScripts('../../vendor/math.min.js', '../model.js', '../engine.js');
+// the same engine code the page uses, and posts back each trial's outcome. The
+// pool puts that code (math.js, model.js, engine.js) in front of this file.
 
 onmessage = ({ data: { job, from, to } }) => {
   try {

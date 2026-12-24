@@ -5,8 +5,20 @@
 // Browser only, and optional: SimEngine.runMonteCarloAsync uses it when it is
 // installed, and anything that stops a worker (file://, a load error) falls
 // back to the in-page path for that batch.
+//
+// Workers run the code of this page, taken when it loads. A worker that loaded the
+// files when it starts would get what the site has by then: after an update, added
+// runs came from another engine than the ones they joined, and a replay could not
+// match. So a result never needs a note of which engine made it: it is the page's.
 SimEngine.mcPool = {
-  url: 'js/workers/mc-worker.js',
+  // Resolves to the workers' script, or to null when there is none to trust.
+  url: location.protocol === 'file:' ? null
+    : Promise.all(['vendor/math.min.js', 'js/model.js', 'js/engine.js', 'js/workers/mc-worker.js']
+      // As cached a moment ago for this page, also when that is stale by now.
+      .map(f => fetch(f, { cache: 'force-cache' }).then(r => (r.ok ? r.text() : Promise.reject(new Error(f))))))
+      .then(code => (code[1].includes(String(Diagram)) && code[2].includes(String(SimEngine))
+        ? URL.createObjectURL(new Blob(code.map(c => c + '\n'), { type: 'text/javascript' })) : null))
+      .catch(() => null),
   // ponytail: a fresh set of workers per batch; keep them alive between
   // batches if sweep start-up time ever shows up.
   size: Math.max(1, Math.min(8, navigator.hardwareConcurrency || 2)),
@@ -36,9 +48,11 @@ SimEngine.mcPool = {
       };
       const fallback = () => settle(() => engine._mcAsyncLocal(runs, maxSteps, opts));
       poll = setInterval(() => { if (opts.shouldCancel && opts.shouldCancel()) settle(null); }, 50);
-      try {
+      Promise.resolve(this.url).then(url => {
+        if (settled) return;
+        if (!url) { fallback(); return; }
         for (let i = 0; i < n; i++) {
-          const w = new Worker(this.url);
+          const w = new Worker(url);
           workers.push(w);
           w.onerror = e => { e.preventDefault(); fallback(); };
           w.onmessage = ({ data }) => {
@@ -53,7 +67,7 @@ SimEngine.mcPool = {
           };
           w.postMessage({ job, from: prior.length + Math.floor(i * left / n), to: prior.length + Math.floor((i + 1) * left / n) });
         }
-      } catch { fallback(); }
+      }).catch(fallback);
     });
   },
 };
