@@ -526,6 +526,12 @@ problems across the 11 templates, and the smallest fit zoom was 0.34.
       twenty played across the range: every value that ties, and the nearest when none
       comes close.
 
+## ✅ Move between scales
+
+- [x] **Fold a group** into its own frame: one chosen value, how many nodes and how many of
+      them are blocked. Wires stop at the edge, and no run, seed or result changes.
+- [ ] Groups inside groups, and folding that gives the space back.
+
 ## ✅ Find a setting
 
 - [x] **Search one parameter for a target** (batch window, `cli.js --find --target`):

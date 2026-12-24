@@ -5667,6 +5667,48 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   if (Object.values(sure).every(v => v === true) && Object.keys(sure).length === 11) ok('batch: spread apart from estimate, rare and unseen outcomes counted, tails flagged');
   else fail('batch spread and estimate: ' + JSON.stringify(sure));
 
+  // Folding a group: a run, its luck, its history and redo are left alone, what is hidden
+  // stays with its frame, and opening gives back what was there.
+  const fold = await page.evaluate(async () => {
+    const app = window.app, d = app.diagram, out = {}, R = app.renderer, J = JSON.stringify, $ = id => document.getElementById(id), svg = R.svg;
+    app._installTemplate(app._templates.find(t => t.name.startsWith('Megafactory'))); d.seed = 'fold'; app.engine.reset(); app._resetHistory(); R.fitView(); R.render();
+    const groups = [...d.groups.values()], g = groups[1], other = new SimEngine(new Diagram()); other.diagram.loadJSON(JSON.parse(J(d.toJSON()))); other.reset();
+    const state = e => { const { json, ...rest } = e.captureState(); for (const n of Object.values(rest.nodes)) { delete n.x; delete n.y; } return J([rest, json.connections, [...e.diagram.nodes.keys()]]); };
+    const nodes = () => svg.querySelectorAll('.node').length, all = d.nodes.size, inside = d.groupMembers(g), wires = c => [c.sourceId, c.targetId].filter(id => inside.some(n => n.id === id)).length;
+    const press = (type, x, y) => { const r = R.canvasRect(); svg.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: r.left + x * R._scale + R._panX, clientY: r.top + y * R._scale + R._panY })); };
+    const step = n => { for (let i = 0; i < n; i++) { app.engine.doStep(); other.doStep(); } };
+    step(9);
+    // By the button on its corner, with a node inside selected.
+    app.editor._select(inside[2].id, 'node'); app.editor._select(g.id, 'group'); app.editor._select(inside[2].id, 'node'); app._toggleFold(g.id);
+    out.fold = nodes() === all - inside.length && app._selectedId === g.id && $('group-fold').textContent === 'Open' && svg.querySelectorAll('.conn').length === [...d.connections.values()].filter(c => wires(c) < 2).length;
+    out.edge = [...d.connections.values()].filter(c => wires(c) === 1).every(c => { const pts = R.connPolyline(c.id), end = inside.some(n => n.id === c.sourceId) ? pts[0] : pts.at(-1);
+      return Math.min(Math.abs(end.x - g.x), Math.abs(end.x - g.x - g.w), Math.abs(end.y - g.y), Math.abs(end.y - g.y - g.h)) < 5; });
+    const btn = R._foldBtns.find(b => b.id === g.id), k = 1 / R._scale; press('mousedown', btn.x - 26 * k, btn.y + 26 * k); press('mouseup', btn.x - 26 * k, btn.y + 26 * k);
+    out.open = nodes() === all && app._selectedId === inside[2].id && app.editor.selection.has(inside[2].id);
+    // All of them, between steps, against the same model never touched.
+    for (const x of groups) { app._toggleFold(x.id); step(3); }
+    out.count = nodes() === 0 && svg.querySelectorAll('.grp-card').length === 4; step(60);
+    out.stuck = /\d+ blocked/.test(R.foldReadout(g).stuck) === inside.some(n => /blocked/.test(R._stopNote(n)));
+    out.same = state(app.engine) === state(other) && app._undoStack.length === 0;
+    out.value = svg.querySelectorAll('.grp-value')[1].textContent === String(d.groupReading(g).displayCount);
+    app._selectAll(); out.all = app.editor.selection.size === 0;
+    // Dragged and nudged, a frame takes its hidden nodes along by exactly as much.
+    app.editor._select(g.id, 'group'); const off = () => J(inside.map(n => [+(n.x - g.x).toFixed(6), +(n.y - g.y).toFixed(6)])), was = off(), x0 = g.x;
+    app.editor._snapEnabled = true; inside[0].x += 3; const kept = off(); press('mousedown', g.x + 30, g.y + g.h - 20); press('mousemove', g.x + 77, g.y + g.h + 11); press('mouseup', g.x + 77, g.y + g.h + 11);
+    const dragged = g.x !== x0 && off() === kept; svg.focus(); svg.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); app.editor.flushPending(); out.drag = dragged && off() === kept && was !== kept;
+    // Undoing that edit keeps the groups folded, and redo survives a fold.
+    app.undo(); out.undo = [...d.groups.values()].every(x => x.folded.length) && nodes() === 0; app._toggleFold(g.id); app._toggleFold(g.id); out.redo = app._redoStack.length === 1;
+    // Saved, and the same file again; a wire cannot start at a folded group.
+    const file = JSON.parse(J(d.toJSON())), back = new Diagram(); back.loadJSON(dslParse(dslSerialize(file))); out.file = [...back.groups.values()].every((x, i) => x.folded.length === [...d.groups.values()][i].folded.length);
+    app.editor.setTool('connect-resource'); const h = d.groups.get(g.id); press('mousedown', h.x + 30, h.y + h.h - 20); out.connect = !app.editor._connecting && /^Open .* first/.test($('app-toast')?.textContent || ''); app.editor.setTool('select');
+    // Tab meets the group once and none of its nodes. Deleting the frame brings them back.
+    const order = app.editor._itemsInReadingOrder(); out.tab = !order.some(i => i.kind === 'node') && /^group .*, folded, \d+ nodes?, /.test(app.editor._describeItem(h, 'group'));
+    d.removeGroup(h.id); R.render(); out.del = nodes() === inside.length;
+    app._clearAll(); app._resetHistory(); app.editor._snapEnabled = false; return out;
+  });
+  if (Object.values(fold).every(v => v === true) && Object.keys(fold).length === 15) ok('fold a group: numbers, luck and redo untouched, wires meet the edge, nodes travel along and come back');
+  else fail('fold a group: ' + JSON.stringify(fold));
+
   // Following a set: a range, an open end and a second mark, each count checked against
   // the batch itself, and a CSV of just those runs.
   const set2 = await page.evaluate(async () => {

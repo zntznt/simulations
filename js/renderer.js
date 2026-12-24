@@ -379,6 +379,18 @@ function connPolyline(conn, src, tgt) {
   return pts;
 }
 
+// The part of a route outside a frame at one of its ends, from where it last leaves the
+// frame. All of it when it never crosses the edge.
+function cutAtFrame(pts, { x, y, w, h }, gap = 0) {
+  const l = x - gap, t = y - gap, r = x + w + gap, b = y + h + gap, inside = p => p.x >= l && p.x <= r && p.y >= t && p.y <= b;
+  let i = pts.length - 2;
+  while (i >= 0 && !(inside(pts[i]) && !inside(pts[i + 1]))) i--;
+  if (i < 0) return pts;
+  const p = pts[i], q = pts[i + 1], dx = q.x - p.x, dy = q.y - p.y;
+  const k = Math.min(dx > 0 ? (r - p.x) / dx : dx < 0 ? (l - p.x) / dx : 1, dy > 0 ? (b - p.y) / dy : dy < 0 ? (t - p.y) / dy : 1);
+  return [{ x: p.x + dx * k, y: p.y + dy * k }, ...pts.slice(i + 1)];
+}
+
 function polyLength(pts) {
   let len = 0;
   for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
@@ -597,6 +609,7 @@ class Minimap {
     // Nodes as dots, coloured by type.
     const NS = (typeof NODE_STROKE !== 'undefined') ? NODE_STROKE : {};
     for (const n of this.diagram.nodes.values()) {
+      if (this.renderer.isHidden(n.id)) continue;
       ctx.fillStyle = NS[n.type] || '#4a9eff';
       ctx.beginPath(); ctx.arc(wx(n.x), wy(n.y), 2, 0, Math.PI * 2); ctx.fill();
     }
@@ -653,6 +666,9 @@ class Renderer {
     this._chartHover = null;  // { id, idx } — on-canvas chart hover readout
     this._scrubSnap = null;   // { nodeId: value } — history preview during scrubbing
     this.emphasis = null;     // { nodes:Set, conns:Set } — spotlight (Loops panel)
+    this.unfolded = false;    // draw every group open, whatever the diagram says (replay)
+    this._hid = new Map();    // node id -> the folded group it is put away in
+    this._folds = new Map();  // group id -> its hidden nodes, for folded groups
     this._panX = 0;
     this._panY = 0;
     this._scale = 1;
@@ -802,6 +818,7 @@ class Renderer {
   _updateTransform() {
     const t = `translate(${this._panX},${this._panY}) scale(${this._scale})`;
     this.root.setAttribute('transform', t);
+    for (const b of this._foldBtns || []) this._placeFoldButton(b);
     // Keep the grid in lock-step with the content so panning reads as motion.
     if (this._gridPat) this._gridPat.setAttribute('patternTransform', t);
     if (this._dotPat) this._dotPat.setAttribute('patternTransform', t);
@@ -851,7 +868,7 @@ class Renderer {
       maxX = Math.max(maxX, x1); maxY = Math.max(maxY, y1);
     };
     const NR = 40; // node half-extent incl. label padding
-    for (const n of this.diagram.nodes.values()) ext(n.x - NR, n.y - NR, n.x + NR, n.y + NR);
+    for (const n of this.diagram.nodes.values()) if (!this.isHidden(n.id)) ext(n.x - NR, n.y - NR, n.x + NR, n.y + NR);
     for (const g of this.diagram.groups.values()) ext(g.x, g.y, g.x + g.w, g.y + g.h);
     for (const nt of this.diagram.notes.values()) ext(nt.x, nt.y, nt.x + (nt.w || 160), nt.y + (nt.h || 100));
     for (const c of this.diagram.charts.values()) ext(c.x, c.y, c.x + (c.w || 280), c.y + (c.h || 180));
@@ -894,15 +911,56 @@ class Renderer {
   connPolyline(connId) {
     const d = this.diagram, c = d.connections.get(connId);
     const src = c && d.nodes.get(c.sourceId), tgt = c && d.nodes.get(c.targetId);
-    return src && tgt ? this._geometry(c, src, tgt).pts : null;
+    return src && tgt && !this._putAway(c) ? this._geometry(c, src, tgt).pts : null;
+  }
+
+  // ── Folded groups ──────────────────────────────────────────────────────────
+  // A folded group keeps its frame. The nodes in it and the wires between them are not
+  // drawn, and a wire that comes out is drawn from where it crosses the edge.
+
+  isHidden(nodeId) { return this._hid.has(nodeId); }
+  isFolded(group) { return !!this._folds?.has(group.id); }
+
+  // Both ends in the same folded group.
+  _putAway(conn) { const g = this._hid.get(conn.sourceId); return !!g && this._hid.get(conn.targetId) === g; }
+
+  // Whether part of a wire is out of sight. Its shape cannot be edited then.
+  isCut(conn) { return this._hid.has(conn.sourceId) || this._hid.has(conn.targetId); }
+
+  // Read what is folded. When that changed, everything is drawn afresh, so what comes back
+  // keeps its place in the paint order. The model's own order is never touched: runs depend on it.
+  _readFolds() {
+    const d = this.diagram;
+    this._hid = this.unfolded ? new Map() : d.foldedNodes();
+    this._folds = new Map();   // group id -> its nodes
+    for (const [id, g] of this._hid) (this._folds.get(g.id) || this._folds.set(g.id, []).get(g.id)).push(d.nodes.get(id));
+    const key = [...this._hid].map(([id, g]) => `${id}:${g.id}`).join();
+    if (key === (this._foldKey || '')) return;
+    this._foldKey = key;
+    for (const [id, el] of this._connEls) {
+      el.remove(); el._labelG?.remove();
+      const c = d.connections.get(id);
+      if (!c || this._putAway(c)) this.balls.reroute(id, null);
+    }
+    for (const el of this._nodeEls.values()) el.remove();
+    this._connEls.clear(); this._nodeEls.clear();
+    this._lit = new Set();
+    this._nodesMoved = true;
   }
 
   // A wire's route, worked out again only when something that shapes it changed.
   _geometry(conn, src, tgt) {
     const el = this._connEls.get(conn.id), w = conn.waypoints;
-    const key = `${src.x},${src.y},${src.type},${tgt.x},${tgt.y},${tgt.type},${conn.pathStyle},${conn.cpDx},${conn.cpDy},${conn.bendPct},${w && w.length ? w.map(p => p.x + ':' + p.y).join() : ''},${src === tgt}`;
+    const key = `${src.x},${src.y},${src.type},${tgt.x},${tgt.y},${tgt.type},${conn.pathStyle},${conn.cpDx},${conn.cpDy},${conn.bendPct},${w && w.length ? w.map(p => p.x + ':' + p.y).join() : ''},${src === tgt}`
+      + [this._hid.get(src.id), this._hid.get(tgt.id)].map(g => (g ? `|${g.x},${g.y},${g.w},${g.h}` : '|')).join('');
     if (el?._geo?.key === key) return el._geo;
-    const pts = connPolyline(conn, src, tgt), geo = { key, d: connPathD(conn, src, tgt), pts, len: polyLength(pts) };
+    const out = this._hid.get(src.id), into = this._hid.get(tgt.id);
+    // A hidden node that is not inside its frame, which only a file can say, stands in the middle of it.
+    const at = (n, g) => (!g || (n.x > g.x && n.x < g.x + g.w && n.y > g.y && n.y < g.y + g.h) ? n : { id: n.id, type: n.type, x: g.x + g.w / 2, y: g.y + g.h / 2 });
+    let pts = connPolyline(conn, at(src, out), at(tgt, into));
+    if (out) pts = cutAtFrame(pts, out);
+    if (into) pts = cutAtFrame(pts.slice().reverse(), into, WIRE_GAP).reverse();
+    const geo = { key, d: out || into ? 'M ' + pts.map(p => `${p.x},${p.y}`).join(' L ') : connPathD(conn, src, tgt), pts, len: polyLength(pts) };
     if (el) el._geo = geo;
     return geo;
   }
@@ -1117,6 +1175,7 @@ class Renderer {
       if (!el || !src || !tgt) continue;
       // A selected connection re-emits its reshape handles; drop the old ones.
       if (this.selectedId === id) for (const h of this.handleLayer.querySelectorAll('.conn-handles')) h.remove();
+      if (this.isCut(conn)) { for (const t of this.handleLayer.querySelectorAll('.fold-end')) t.remove(); this._endNames = []; }
       this._updateConnEl(el, conn, src, tgt);
     }
     this._placeLabels(false);
@@ -1128,6 +1187,9 @@ class Renderer {
     if (this._raf) { cancelAnimationFrame(this._raf); this._raf = 0; }
     // Handles are re-emitted every frame by the item renderers below.
     while (this.handleLayer.firstChild) this.handleLayer.removeChild(this.handleLayer.firstChild);
+    this._foldBtns = [];
+    this._endNames = [];
+    this._readFolds();
     this._renderGroups();
     this._renderConns();
     this._renderNodes();
@@ -1157,8 +1219,9 @@ class Renderer {
       el._labelG?.setAttribute('opacity', o);
     }
     const dim = !em ? '1' : '0.15';
-    for (const layer of [this.groupLayer, this.noteLayer, this.chartLayer])
-      layer.setAttribute('opacity', dim);
+    for (const layer of [this.noteLayer, this.chartLayer]) layer.setAttribute('opacity', dim);
+    // A folded group stands for the nodes in it, so it lights up with them.
+    for (const [id, el] of this._groupEls) el.setAttribute('opacity', em && this._folds.get(id)?.some(n => em.nodes.has(n.id)) ? '1' : dim);
   }
 
   // World-coordinate rectangle currently visible in the viewport.
@@ -1189,8 +1252,75 @@ class Renderer {
     for (const group of d.groups.values()) {
       let el = this._groupEls.get(group.id);
       if (!el) { el = this._makeGroupEl(group); this.groupLayer.appendChild(el); this._groupEls.set(group.id, el); }
-      this._updateGroupEl(el, group);
+      // An open frame inside a folded one is put away with what it frames.
+      const under = !this.isFolded(group) && [...this._folds.keys()].some(id => {
+        const g = d.groups.get(id);
+        return group.x >= g.x && group.y >= g.y && group.x + group.w <= g.x + g.w && group.y + group.h <= g.y + g.h;
+      });
+      el.style.display = under ? 'none' : '';
+      if (!under) this._updateGroupEl(el, group);
     }
+  }
+
+  // What a folded group says: one node's value, how many nodes it holds, and how many of
+  // them are stuck, so a calm value never covers for trouble inside.
+  foldReadout(group, el = {}) {
+    const all = this._folds.get(group.id) || [], n = this.diagram.groupReading(group);
+    if (!n) return null;
+    const words = new Map();
+    for (const m of all) for (const w of this._holds(el, m.id, this._stopNote(m)).split(', ')) {
+      // Switched off is a setting at work, not trouble. A trader's note is a stock against a price.
+      const said = !w || w === 'off' ? '' : m.type === NodeType.TRADER ? 'no trade' : w;
+      if (said) words.set(said, (words.get(said) || 0) + 1);
+    }
+    return { value: this._valueText(n), name: n.label || n.type, count: `${all.length} node${all.length === 1 ? '' : 's'}`,
+      stuck: [...words].map(([w, k]) => `${k} ${w}`).join(', ') };
+  }
+
+  // The value a node shows: the live one, or the replayed step's.
+  _valueText(node) {
+    const snap = this._scrubSnap && node.id in this._scrubSnap ? this._scrubSnap[node.id] : null;
+    return String(snap === null ? node.displayCount : Number.isInteger(snap) ? snap : +Number(snap).toFixed(2));
+  }
+
+  // Where the readout goes: as large as the frame allows, clear of the notes and charts
+  // that stay on it, and as near the middle as that leaves.
+  _foldSpot(group, chars) {
+    const { x, y, w, h } = group, top = y + 34, over = [...this.diagram.notes.values(), ...this.diagram.charts.values()]
+      .filter(o => o.x < x + w && o.x + o.w > x && o.y < y + h && o.y + o.h > y);
+    let best = null;
+    for (let size = Math.min(64, (h - 40) / 2.4, (w - 24) / (chars * 0.62)); ; size *= 0.75) {
+      size = Math.max(11, size);
+      const bw = chars * 0.62 * size, bh = 2.2 * size, dx = Math.max(0, w - 24 - bw), dy = Math.max(0, y + h - 6 - top - bh);
+      for (let i = 0; i <= 4; i++) for (let k = 0; k <= 4; k++) {
+        const l = x + 12 + dx * i / 4, t = top + dy * k / 4;
+        const cover = over.reduce((s, o) => s + Math.max(0, Math.min(l + bw, o.x + o.w) - Math.max(l, o.x)) * Math.max(0, Math.min(t + bh, o.y + o.h) - Math.max(t, o.y)), 0) / (bw * bh);
+        const c = cover * 100 + Math.abs(i - 2) + Math.abs(k - 2);
+        if (!best || c < best.c) best = { c, cover, x: l + bw / 2, y: t, size, bw, bh };
+      }
+      if (best.cover < 0.02 || size === 11) return best;
+      if (size > 11) best = null;
+    }
+  }
+
+  // Fold and Open sit on the frame's corner at a fixed size on screen. Shown on a folded
+  // group, and on an open one only while it is selected.
+  _addFoldButton(group, on) {
+    const g = svgEl('g', { class: 'fold-btn', 'data-fold': group.id, cursor: 'pointer' }), t = svgEl('title');
+    t.textContent = on ? 'Open' : 'Fold';
+    g.append(t, svgEl('rect', { x: '-14', y: '-14', width: '28', height: '28', rx: '7', fill: INK.body, stroke: mixHex(group.color || '#4a9eff', INK.body, 0.2), 'stroke-width': '1.5' }),
+      svgEl('path', { d: on ? 'M-6,0 H6 M0,-6 V6' : 'M-6,0 H6', stroke: '#e8eaf0', 'stroke-width': '2', 'stroke-linecap': 'round', fill: 'none' }));
+    this.handleLayer.appendChild(g);
+    const b = { id: group.id, el: g, x: group.x + group.w, y: group.y };
+    this._foldBtns.push(b);
+    this._placeFoldButton(b);
+  }
+  _placeFoldButton(b) { b.el.setAttribute('transform', `translate(${b.x},${b.y}) scale(${1 / this._scale}) translate(-26,26)`); }
+
+  // The group whose Fold or Open button is at a point of the canvas, or null.
+  foldButtonAt(x, y) {
+    const k = 1 / this._scale;
+    return (this._foldBtns || []).find(b => Math.abs(x - (b.x - 26 * k)) <= 18 * k && Math.abs(y - (b.y + 26 * k)) <= 18 * k)?.id || null;
   }
 
   _makeGroupEl(group) {
@@ -1219,7 +1349,36 @@ class Renderer {
     lbl.setAttribute('y', String(group.y + 24));
     lbl.textContent = group.label || '';
     lbl.setAttribute('fill', mixHex(color, canvasIsLight ? '#14161b' : '#d5d8e0', 0.4));
-    this._updateResizeHandles(el, group, isSel);
+    const on = this.isFolded(group), said = on ? this.foldReadout(group, el) : null;
+    let card = el.querySelector('.grp-card');
+    if (!said) card?.remove();
+    else {
+      if (!card) {
+        card = svgEl('g', { class: 'grp-card', 'pointer-events': 'none', 'text-anchor': 'middle' });
+        for (const c of ['grp-value', 'grp-name', 'grp-count', 'grp-stuck']) card.appendChild(svgEl('text', { class: c, 'font-family': c === 'grp-name' ? 'var(--font)' : MONO }));
+        el.appendChild(card);
+      }
+      rect.setAttribute('fill', this._hexToRgba(color, canvasIsLight ? 0.16 : 0.1));
+      rect.setAttribute('stroke', this._hexToRgba(color, isSel ? 1 : 0.6));
+      // Sized for five digits, so a counting number does not make the text jump about.
+      const at = el._spot = this._foldSpot(group, Math.max(said.value.length, 5, shortName(said.name).length * 0.42, (said.count.length + said.stuck.length + 2) * 0.32));
+      const line = (q, text, dy, size, fill) => {
+        const t = card.querySelector(q);
+        setText(t, text); setAttr(t, 'x', at.x.toFixed(1)); setAttr(t, 'y', (at.y + at.size * dy).toFixed(1)); setAttr(t, 'font-size', (at.size * size).toFixed(1)); setAttr(t, 'fill', fill);
+      };
+      const strong = canvasIsLight ? '#14161b' : '#f2f4f8', soft = canvasIsLight ? '#4a5060' : '#a9afbd';
+      line('.grp-value', said.value, 0.85, 1, strong);
+      line('.grp-name', shortName(said.name), 1.4, 0.42, soft);
+      const both = at.size * 0.32 * 0.6, wide = (said.count.length + (said.stuck ? said.stuck.length + 2 : 0)) * both;
+      line('.grp-count', said.count, 1.95, 0.32, soft);
+      line('.grp-stuck', said.stuck, 1.95, 0.32, canvasIsLight ? '#a85b00' : '#ffb74d');
+      if (said.stuck) {
+        setAttr(card.querySelector('.grp-count'), 'x', (at.x - wide / 2 + said.count.length * both / 2).toFixed(1));
+        setAttr(card.querySelector('.grp-stuck'), 'x', (at.x + wide / 2 - said.stuck.length * both / 2).toFixed(1));
+      }
+    }
+    if (!on) this._updateResizeHandles(el, group, isSel);
+    if (!this.unfolded && (on || (isSel && this.diagram.groupMembers(group).length))) this._addFoldButton(group, on);
   }
 
   // ── Notes ─────────────────────────────────────────────────────────────────
@@ -1742,7 +1901,7 @@ class Renderer {
 
     for (const conn of d.connections.values()) {
       const src = d.nodes.get(conn.sourceId), tgt = d.nodes.get(conn.targetId);
-      if (!src || !tgt) continue;
+      if (!src || !tgt || this._putAway(conn)) continue;
       let el = this._connEls.get(conn.id);
       if (!el) { el = this._makeConnEl(conn); this.connLayer.appendChild(el); this._connEls.set(conn.id, el); }
       this._updateConnEl(el, conn, src, tgt);
@@ -2022,6 +2181,22 @@ class Renderer {
 
     setAttr(el, 'class', `conn${isSel ? ' selected' : ''}${flow ? ' flowing' : ''}`);
 
+    // Which hidden node a wire goes to, named at the edge while it or its group is selected.
+    for (const [node, p, q] of [[src, pts[0], pts[1]], [tgt, pts[pts.length - 1], pts[pts.length - 2]]]) {
+      const g = this._hid.get(node.id);
+      if (!g || !(isSel || this.selectedId === g.id)) continue;
+      const side = Math.abs(p.x - g.x) < 6 ? 'end' : Math.abs(p.x - g.x - g.w) < 6 ? 'start' : 'middle', below = p.y > g.y + g.h / 2;
+      const text = shortName(node.label || node.type), w = text.length * 6.2, x = p.x + (side === 'end' ? 8 : side === 'start' ? -8 : 0);
+      const box = { l: x - (side === 'end' ? 0 : side === 'start' ? w : w / 2), y: p.y + (side === 'middle' ? (below ? -8 : 16) : -6) };
+      // Wires can leave side by side: a name that would cover another goes a line further in.
+      while (this._endNames.some(o => Math.abs(o.y - box.y) < 12 && box.l < o.l + o.w && o.l < box.l + w)) box.y += below ? -13 : 13;
+      this._endNames.push({ ...box, w });
+      const t = svgEl('text', { class: 'fold-end', x, y: box.y,
+        'text-anchor': side === 'end' ? 'start' : side === 'start' ? 'end' : 'middle', 'font-size': '11', 'font-family': 'var(--font)', fill: isSel ? SEL : legible(NODE_STROKE[node.type]), 'pointer-events': 'none' });
+      t.textContent = text;
+      this.handleLayer.appendChild(t);
+    }
+
     // Reshape handles — shown only while selected (and never on a self-loop).
     // Drawn into handleLayer for the same reason as the resize handles above.
     if (isSel && src.id !== tgt.id) {
@@ -2078,7 +2253,13 @@ class Renderer {
       cells(b, k => { for (const e of grid.get(k) || []) if (!seen.has(e) && b.l < e[0].r && e[0].l < b.r && b.t < e[0].b && e[0].t < b.b) { seen.add(e); sum += e[1]; } });
       return sum;
     };
+    for (const id of this._folds.keys()) {
+      const g = this.diagram.groups.get(id), at = this._groupEls.get(id)?._spot;
+      put({ l: g.x, t: g.y, r: g.x + g.w, b: g.y + g.h }, 1);
+      if (at) put({ l: at.x - at.bw / 2, t: at.y, r: at.x + at.bw / 2, b: at.y + at.bh }, 3);
+    }
     for (const n of this.diagram.nodes.values()) {
+      if (this.isHidden(n.id)) continue;
       const [w, up, down] = NODE_BOX[n.type] || NODE_BOX.pool, ly = LABEL_Y[n.type] || 51, half = (n.label || '').length * 3.5;
       put({ l: n.x - w, t: n.y - up, r: n.x + w, b: n.y + down }, 4);
       put({ l: n.x - half, t: n.y + ly - 11, r: n.x + half, b: n.y + ly + 17 }, 3);
@@ -2121,7 +2302,7 @@ class Renderer {
     if (!conn) return [];
     const src = this.diagram.nodes.get(conn.sourceId);
     const tgt = this.diagram.nodes.get(conn.targetId);
-    if (!src || !tgt || src.id === tgt.id) return [];
+    if (!src || !tgt || src.id === tgt.id || this.isCut(conn)) return [];
     const style = conn.pathStyle || 'curve';
     if (style === 'straight') return [];
     if (style === 'curve') {
@@ -2146,7 +2327,7 @@ class Renderer {
   // knows which edges to move. Returns [] for unknown ids.
   getResizeHandles(id) {
     const item = this.diagram.groups.get(id) || this.diagram.charts.get(id) || this.diagram.notes.get(id);
-    if (!item) return [];
+    if (!item || this._folds?.has(id)) return [];
     const { x, y, w, h } = item;
     return [
       { x, y, corner: 'nw' },
@@ -2186,6 +2367,7 @@ class Renderer {
       if (!d.nodes.has(id)) { el.remove(); this._nodeEls.delete(id); }
 
     for (const node of d.nodes.values()) {
+      if (this.isHidden(node.id)) continue;
       let el = this._nodeEls.get(node.id);
       if (!el) { el = this._makeNodeEl(node); this.nodeLayer.appendChild(el); this._nodeEls.set(node.id, el); }
       this._updateNodeEl(el, node);
@@ -2612,7 +2794,7 @@ class Renderer {
     const ya = Math.min(y0, y1), yb = Math.max(y0, y1);
     const ids = [];
     for (const node of this.diagram.nodes.values())
-      if (node.x >= xa && node.x <= xb && node.y >= ya && node.y <= yb) ids.push(node.id);
+      if (!this.isHidden(node.id) && node.x >= xa && node.x <= xb && node.y >= ya && node.y <= yb) ids.push(node.id);
     return ids;
   }
 

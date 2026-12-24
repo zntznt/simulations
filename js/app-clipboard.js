@@ -51,8 +51,11 @@ class AppClipboard {
   _duplicate() { this._copy(); this._paste(); }
 
   _selectAll() {
-    const ids = [...this.diagram.nodes.keys()];
-    if (!ids.length) { this._toast('Nothing to select yet. Place a node first.'); return; }
+    // What is put away in a folded group stays out of it: an edit should not reach what cannot be seen.
+    const ids = [...this.diagram.nodes.keys()].filter(id => !this.renderer.isHidden(id)), shut = this.renderer._folds.size;
+    if (shut) this._toast(`${ids.length} node${ids.length === 1 ? '' : 's'} selected, ${shut} folded group${shut === 1 ? '' : 's'} left out.`);
+    else if (!ids.length) this._toast('Nothing to select yet. Place a node first.');
+    if (!ids.length) return;
     this.editor._setSelection(ids, ids.length === 1 ? ids[0] : null, 'node');
   }
 
@@ -152,6 +155,8 @@ class AppClipboard {
         add(`Delete ${noun}`, 'trash-can', () => this._contextDelete(ctx), { shortcut: 'Del', danger: true });
       } else if (ctx.kind === 'element') {
         if (ctx.type === 'conn' && knobsOf(this.diagram, ctx.id).length) add('Try a change', 'sliders', () => this._openKnob(ctx.id));
+        const group = ctx.type === 'group' && this.diagram.groups.get(ctx.id);
+        if (group && this.diagram.groupMembers(group).length) add(group.folded.length ? 'Open' : 'Fold', group.folded.length ? 'expand' : 'compress', () => this._toggleFold(ctx.id));
         const nouns = { conn: 'connection', group: 'group', note: 'note', chart: 'chart' };
         add(`Delete ${nouns[ctx.type] || 'item'}`, 'trash-can', () => this._contextDelete(ctx), { shortcut: 'Del', danger: true });
       } else {

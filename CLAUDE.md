@@ -178,6 +178,15 @@ Call sites guard on `SimEngine.plugins.length` so the hot path stays free when
 none are registered. Workers and the CLI do not load plugins, so
 `runMonteCarloAsync` keeps batches in-page while any are registered.
 
+### Folded groups are a view
+
+`MGroup.folded` (member ids, fixed when folded) and `reading` are read only by the renderer,
+editor and panel, never by the engine. Hidden nodes get no elements, so walk `renderer._nodeEls`
+or check `renderer.isHidden(id)` rather than `diagram.nodes` when you mean "on screen". Folding
+is not an undo step: `App._toggleFold` saves through `_keepFolds`, and undo, redo and checkpoints
+keep the current folds (`_withFolds`). Never reorder `diagram.nodes` to change paint order: runs
+depend on it.
+
 ### Undo/redo
 
 Every structural mutation funnels through `App._commit()`, which pushes a JSON

@@ -37,6 +37,7 @@ class App {
     // its own tool (e.g. auto-revert to Select after placing a node).
     this.editor.onToolChange = (tool) => this._syncToolButtons(tool);
     this.editor.onHint = (msg) => this._toast(msg);
+    this.editor.onFold = (id) => this._toggleFold(id);
     this.editor.onContextMenu = (ctx, x, y) => this._showContextMenu(ctx, x, y);
     // The editor's key handler is on window, so Delete would reach the canvas
     // behind an open dialog. App owns which overlays count as modal.
@@ -800,11 +801,56 @@ class App {
     results.prepend(badge);
   }
 
+  // Fold a group into its frame, or open it. This is a way of looking at the model, not an
+  // edit: it is saved with the diagram, but it is no undo step, clears no redo and leaves a
+  // run alone. What was selected inside is selected again on opening.
+  _toggleFold(id) {
+    const g = this.diagram.groups.get(id), kept = this._foldPicks || (this._foldPicks = new Map());
+    if (!g) return;
+    this.editor.flushPending();
+    const inside = new Set(this.diagram.groupMembers(g).map(n => n.id)), wire = this.diagram.connections.get(this._selectedId);
+    if (!inside.size) return;
+    if (this.renderer.isFolded(g)) {
+      g.folded = [];
+      this.renderer.render();
+      const was = kept.get(id), nodes = was?.nodes.filter(n => this.diagram.nodes.has(n)) || [];
+      kept.delete(id);
+      if (this._selectedId === id && nodes.length) this.editor._setSelection(nodes, nodes.length === 1 ? nodes[0] : null, 'node');
+      else if (this._selectedId === id && this.diagram.connections.has(was?.wire)) this.editor._select(was.wire, 'conn');
+      else if (this._selectedId === id) this.editor._select(id, 'group');
+    } else {
+      const nodes = [...this.editor.selection].filter(n => inside.has(n)), put = nodes.length || (wire && inside.has(wire.sourceId) && inside.has(wire.targetId));
+      g.folded = [...inside];
+      this.renderer.render();
+      if (put) { kept.set(id, { nodes, wire: wire?.id }); this.editor._select(id, 'group'); }
+      else if (this._selectedId === id) this.editor._select(id, 'group');
+    }
+    this._announce(this.editor._describeItem(g, 'group') + (g.folded.length ? '' : ', open'));
+    this._keepFolds();
+  }
+
+  // Save how groups are folded and what they show, without an undo step.
+  _keepFolds() {
+    if (this._lastState) this._lastState = JSON.stringify(this._withFolds(JSON.parse(this._lastState)));
+    this._persistAutosave();
+  }
+
+  // An earlier state of this diagram with the groups folded as they are now.
+  _withFolds(json) {
+    if (json.meta?.created !== this.diagram.meta.created) return json;   // another diagram altogether
+    return { ...json, groups: json.groups?.map(was => {
+      const now = this.diagram.groups.get(was.id);
+      if (!now) return was;
+      const { folded, reading, ...rest } = was;
+      return { ...rest, ...(now.folded.length ? { folded: [...now.folded] } : {}), ...(now.reading ? { reading: now.reading } : {}) };
+    }) };
+  }
+
   undo() {
     this.editor.flushPending();
     if (!this._undoStack.length) return;
     this._redoStack.push(this._lastState);
-    this._lastState = this._undoStack.pop();
+    this._lastState = JSON.stringify(this._withFolds(JSON.parse(this._undoStack.pop())));
     this._restoreState(this._lastState);
     this._persistAutosave();
     this._updateUndoButtons();
@@ -815,7 +861,7 @@ class App {
     this.editor.flushPending();
     if (!this._redoStack.length) return;
     this._pushUndo(this._lastState);
-    this._lastState = this._redoStack.pop();
+    this._lastState = JSON.stringify(this._withFolds(JSON.parse(this._redoStack.pop())));
     this._restoreState(this._lastState);
     this._persistAutosave();
     this._updateUndoButtons();

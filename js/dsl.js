@@ -38,6 +38,7 @@
 //
 //   group "Economy" @ 60,40 520x300 color=#4a9eff
 //   group "Mining" fit=Mine,Ore   // no @: laid out around its members
+//   group "Mining" @ 60,40 520x300 folded=Mine,Ore reading=Ore   // closed, showing Ore
 //   note @ 620,40 160x80 "Balance me"
 //   chart "Gold over time" @ 620,160 240x150 type=area tracks=Gold,Score
 //
@@ -329,6 +330,9 @@ function dslSerialize(json) {
   for (const g of json.groups || []) {
     const parts = ['group', _econQuote(g.label ?? ''), `@ ${_econNum(g.x)},${_econNum(g.y)}`, `${_econNum(g.w)}x${_econNum(g.h)}`];
     if (g.color && g.color !== '#4a9eff') parts.push(`color=${g.color}`);
+    const folded = (g.folded || []).map(id => refs.get(id)).filter(Boolean);
+    if (folded.length) parts.push(`folded=${folded.join(',')}`);
+    if (refs.get(g.reading)) parts.push(`reading=${refs.get(g.reading)}`);
     out.push(parts.join(' '));
   }
   for (const nt of json.notes || []) {
@@ -654,6 +658,8 @@ function dslParse(text) {
         if (!a) throw _econErr(`unexpected token ${t}`, lineNo);
         if (head === 'chart' && a.key === 'tracks') { el.tracks = _econSplitList(a.raw); continue; }
         if (head === 'group' && a.key === 'fit') { el.fit = { refs: _econSplitList(a.raw), lineNo }; continue; }
+        if (head === 'group' && a.key === 'folded') { el.folded = { refs: _econSplitList(a.raw), lineNo }; continue; }
+        if (head === 'group' && a.key === 'reading') { el.reading = { refs: [a.raw], lineNo }; continue; }
         if (head === 'chart' && a.key === 'type') { el.chartType = String(_econParseValue(a.raw, lineNo)); continue; }
         el[a.key] = _econParseValue(a.raw, lineNo);
       }
@@ -720,7 +726,13 @@ function dslParse(text) {
       d.nodeIds = (el.tracks || []).map(r => resolve(r, lineNo));
     }
   }
-  const fits = groups.map((g, i) => (g.fit ? { group: json.groups[i], ids: g.fit.refs.map(r => resolve(r, g.fit.lineNo)) } : null)).filter(Boolean);
+  const nodesOf = part => part.refs.map(r => resolve(r, part.lineNo));
+  groups.forEach((g, i) => {
+    if (g.folded) json.groups[i].folded = nodesOf(g.folded);
+    if (g.reading) json.groups[i].reading = nodesOf(g.reading)[0];
+  });
+  // A folded group with no place of its own is laid out around its nodes, as fit= is.
+  const fits = groups.map((g, i) => { const part = g.fit || (!g.placed && g.folded); return part ? { group: json.groups[i], ids: nodesOf(part) } : null; }).filter(Boolean);
   const loose = [...notes.map((n, i) => (n.placed ? null : json.notes[i])), ...charts.map((c, i) => (c.placed ? null : json.charts[i]))].filter(Boolean);
   _econAutoLayout(json, auto, fits, loose);
   if (types.length) json.resourceTypes = types;
@@ -1062,7 +1074,8 @@ function normalizeEconJSON(json) {
       return d;
     }),
   };
-  if ((src.groups || []).length) out.groups = src.groups.map(g => ({ ...g, id: mapId(g.id) }));
+  if ((src.groups || []).length) out.groups = src.groups.map(g => ({ ...g, id: mapId(g.id),
+    ...(g.folded ? { folded: g.folded.map(mapId) } : {}), ...(g.reading ? { reading: mapId(g.reading) } : {}) }));
   if ((src.notes || []).length) out.notes = src.notes.map(n => ({ ...n, id: mapId(n.id) }));
   if ((src.charts || []).length) out.charts = src.charts.map(c => ({ ...c, id: mapId(c.id), nodeIds: (c.nodeIds || []).map(mapId) }));
   if ((src.resourceTypes || []).length) out.resourceTypes = src.resourceTypes;
