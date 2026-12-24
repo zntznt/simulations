@@ -163,6 +163,8 @@ class AppKnob {
     const k = this._knob;
     this._exitScrub();
     const move = this.engine.move(k.id, k.key, k.value);
+    if (move) { this._runChanged = true; this._undoneRun = null; }
+    this._updateUndoButtons();
     this._showMoves();
     this._renderProps();
     if (move) this._toast(`${document.getElementById('knob-name').textContent}: ${document.getElementById('knob-key').selectedOptions[0].text} ${fmtStat(k.value)} from step ${move.step}`);

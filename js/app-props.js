@@ -813,7 +813,8 @@ class AppProps {
     this._clearSparklines();
     this.renderer.render();
     this._refreshScrubber();
-    this._commit();
+    // Another run of the same model is no step to undo: it would look like nothing happened.
+    if (!this._sameModel(this._snapshot(), this._lastState)) this._commit();
     // The timeline is where the comparison lives — make sure it's on screen.
     if (kept && !this._timelineVisible) document.getElementById('btn-timeline').click();
     if (this._timelineVisible) this.timeline.update();

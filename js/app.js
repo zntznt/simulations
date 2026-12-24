@@ -53,6 +53,8 @@ class App {
     this._undoStack = [];
     this._redoStack = [];
     this._lastState = null;
+    this._runChanged = false;    // the latest thing done was a change in the run (undo)
+    this._undoneRun = null;      // the run that undo took back, for redo
     this._doc = this._docs = 0;   // which diagram is open, and how many there have been
 
     this.timeline = new TimelineChart(document.getElementById('timeline-canvas'), document.getElementById('tl-legend'), this.diagram, this.engine);
@@ -667,6 +669,8 @@ class App {
   _resetHistory() {
     this._undoStack = [];
     this._redoStack = [];
+    this._runChanged = false;
+    this._undoneRun = null;
     this._lastState = this._snapshot();
     this._updateUndoButtons();
   }
@@ -683,6 +687,8 @@ class App {
       this._pushUndo(prevSnap);
     }
     this._redoStack = [];
+    this._runChanged = false;
+    this._undoneRun = null;
     this._doc = this._docs = this._docs + 1;
     this._lastState = this._snapshot();
     this._updateUndoButtons();
@@ -726,6 +732,15 @@ class App {
   // own text. Comparing the raw strings therefore reported a change after every
   // undo, and the next commit, even one that changed nothing at all, pushed an
   // undo entry and wiped the redo stack.
+  // The same diagram, whatever its run has reached: amounts are compared as they start.
+  _sameModel(a, b) {
+    const model = snap => {
+      const { _idSeq, meta: { modified, ...meta } = {}, nodes, customVars = [], ...rest } = JSON.parse(snap);
+      return JSON.stringify([rest, meta, customVars.map(({ value, ...v }) => v), nodes.map(({ resources, colorMap, initialResources, initialColorMap, value, ...n }) => [n, initialResources ?? resources, initialColorMap ?? colorMap ?? {}])]);
+    };
+    return a != null && b != null && model(a) === model(b);
+  }
+
   _sameSnapshot(a, b) {
     if (a === b) return true;
     if (a == null || b == null) return false;
@@ -772,6 +787,8 @@ class App {
       this._pushUndo(this._lastState);
     }
     this._redoStack = [];
+    this._runChanged = false;
+    this._undoneRun = null;
     this._lastState = snap;
     this._updateUndoButtons();
     this._persistAutosave();
@@ -850,24 +867,54 @@ class App {
 
   undo() {
     this.editor.flushPending();
+    if (this._runChanged && this.engine.moves.length) return this._undoRunChanges();
     if (!this._undoStack.length) return;
     this._redoStack.push(this._lastState);
-    this._lastState = this._recall(this._undoStack.pop());
+    this._travel(this._undoStack.pop(), 'Undone');
+  }
+
+  // Changes made in the run are the latest thing done, and in no snapshot. Take them back before
+  // any step of the model, and keep the run for Redo.
+  _undoRunChanges() {
+    const n = this.engine.moves.length, run = this.engine.captureState();
+    this._restoreState(this._lastState);
+    this._runChanged = false;
+    this._undoneRun = run;
+    this._updateUndoButtons();
+    this._toast(`${n === 1 ? 'Change' : `${n} changes`} in this run undone. Back to step 0`);
+  }
+
+  // Go to a snapshot. When that is another diagram, say which one it closed: on a small screen, or
+  // from an empty canvas, nothing else tells.
+  _travel(snap, said) {
+    const doc = this._doc, name = this.diagram.meta.name || 'Untitled', had = this.diagram.nodes.size;
+    this._runChanged = false;
+    this._undoneRun = null;
+    this._lastState = this._recall(snap);
     this._restoreState(this._lastState);
     this._persistAutosave();
     this._updateUndoButtons();
-    this._announce('Undone');
+    if (said === 'Undone' && had && doc !== this._doc) this._toast(`Closed "${name}". Redo opens it again`);
+    else this._announce(said);
   }
 
   redo() {
     this.editor.flushPending();
+    if (this._undoneRun) {
+      const run = this._undoneRun;
+      this._undoneRun = null;
+      this._exitScrub();
+      this.engine.restoreState({ ...run, json: this._withFolds(run.json, true) });
+      this._syncRunButton();
+      this._showRestored(null);
+      this._runChanged = true;
+      this._updateUndoButtons();
+      this._announce('Redone');
+      return;
+    }
     if (!this._redoStack.length) return;
     this._pushUndo(this._lastState);
-    this._lastState = this._recall(this._redoStack.pop());
-    this._restoreState(this._lastState);
-    this._persistAutosave();
-    this._updateUndoButtons();
-    this._announce('Redone');
+    this._travel(this._redoStack.pop(), 'Redone');
   }
 
   _restoreState(json) {
@@ -898,8 +945,8 @@ class App {
     const u = document.getElementById('btn-undo');
     const r = document.getElementById('btn-redo');
     const a = document.activeElement;
-    if (u) u.disabled = !this._undoStack.length;
-    if (r) r.disabled = !this._redoStack.length;
+    if (u) u.disabled = !this._undoStack.length && !(this._runChanged && this.engine.moves.length);
+    if (r) r.disabled = !this._redoStack.length && !this._undoneRun;
     // The last undo disables the Undo button under the keyboard, which leaves
     // focus nowhere. Its partner just became useful, so go there.
     if (a && a.disabled && (a === u || a === r)) {
