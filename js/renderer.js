@@ -1925,8 +1925,10 @@ class Renderer {
 
   _renderConns() {
     const d = this.diagram;
-    for (const [id, el] of this._connEls)
-      if (!d.connections.has(id)) { el.remove(); el._labelG?.remove(); this._connEls.delete(id); this.balls.reroute(id, null); }
+    for (const [id, el] of this._connEls) {
+      const c = d.connections.get(id);  // Two .econ files both have a c1: it can be put away in the second.
+      if (!c || this._putAway(c)) { el.remove(); el._labelG?.remove(); this._connEls.delete(id); this.balls.reroute(id, null); }
+    }
 
     for (const conn of d.connections.values()) {
       const src = d.nodes.get(conn.sourceId), tgt = d.nodes.get(conn.targetId);

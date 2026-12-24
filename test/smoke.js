@@ -5738,6 +5738,17 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   if (Object.values(fold).every(v => v === true) && Object.keys(fold).length === 28) ok('fold a group: numbers, luck and redo untouched, wires meet the edge, nodes travel along and come back');
   else fail('fold a group: ' + JSON.stringify(fold));
 
+  // Two .econ files fold the same ids, but c1 crosses the frame in one and is inside it in the other.
+  const loose = await page.evaluate(() => {
+    const app = window.app, d = app.diagram, R = app.renderer, open = src => { const prev = app._snapshot(); app._clearAll(); d.loadJSON(dslParse(src)); app.engine.reset(); R.render(); app._commitReplace(prev); };
+    const file = wires => `economy v1\npool A @ 100,100\npool B @ 200,100\npool C @ 600,100\n${wires}\ngroup "Shop" @ 20,20 330x180 folded=A,B`;
+    const right = due => R.connLayer.children.length === due && [...d.connections.values()].filter(c => !R._putAway(c)).length === due;
+    app._resetHistory(); open(file('A -> C : 1\nA -> B : 1\nB -> C : 1')); const out = [right(2)];
+    open(file('A -> B : 1\nB -> C : 1')); out.push(right(1)); app.undo(); out.push(right(2)); app.redo(); out.push(right(1));
+    app._clearAll(); app._resetHistory(); return out;
+  });
+  if (loose.join() === 'true,true,true,true') ok('fold a group: no wire of the last .econ file is left on the canvas'); else fail('fold, wires between .econ files: ' + JSON.stringify(loose));
+
   // Following a set: a range, an open end and a second mark, each count checked against
   // the batch itself, and a CSV of just those runs.
   const set2 = await page.evaluate(async () => {
