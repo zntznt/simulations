@@ -514,7 +514,32 @@ class SimEngine {
     // until reset() or restoreState() sets it: an engine that was never reset
     // draws straight from SimRandom, as callers who seed it by hand expect.
     this._rng = undefined;
+    // Changes made to this run while it plays (move), in order, the values they put in force,
+    // and the steps at which Run was pressed. They belong to the run: the diagram never has them.
+    this.moves = [];
+    this.held = new Map();    // 'wire id, key' -> value
+    this.plays = [];
   }
+
+  // Turn a wire's fixed rate, chance or gate weight from the next step on, in this run only.
+  // Returns the change, or null when there is nothing to change.
+  move(id, key, value) {
+    const c = this.diagram.connections.get(id), step = this.step + 1;
+    if (!c || !Number.isFinite(value) || !knobsOf(this.diagram, id).some(k => k.key === key)) return null;
+    this.moves = this.moves.filter(m => !(m.step === step && m.id === id && m.key === key));
+    const from = Number(this.valueOf(c, key)) || 0;
+    value = Math.max(0, key === 'chance' ? Math.min(100, value) : value);
+    if (value === from) return null;
+    const move = { step, id, key, from, value };
+    this.moves.push(move);
+    return move;
+  }
+
+  // A wire's rate, chance or weight as this run has it now.
+  valueOf(conn, key) { return (this.held.size ? this.held.get(`${conn.id} ${key}`) : undefined) ?? conn[key]; }
+
+  // What it takes to play this run again (playLog).
+  runLog() { return structuredClone({ seed: this.runSeed, step: this.step, moves: this.moves, plays: this.plays }); }
 
   // Run fn with SimRandom switched to this engine's stream, then put the
   // caller's stream back. Every model helper still draws from SimRandom, but
@@ -647,6 +672,9 @@ class SimEngine {
     this.step = 0;
     this._baselineSaved = false;
     this._clicked = false;
+    this.moves = [];
+    this.held.clear();
+    this.plays = [];
     this.history = [];
     this._histStride = 1;
     // Flow accumulator for spike attribution: resource amounts per connection
@@ -719,6 +747,9 @@ class SimEngine {
       step: this.step,
       runSeed: this.runSeed,
       clicked: this._clicked,
+      moves: this.moves,
+      held: [...this.held],
+      plays: this.plays,
       histStride: this._histStride,
       ended: this.ended,
       marks: [...this.marks],
@@ -756,6 +787,9 @@ class SimEngine {
     this.step = s.step;
     this.runSeed = s.runSeed;
     this._clicked = s.clicked;
+    this.moves = s.moves;
+    this.held = new Map(s.held);
+    this.plays = s.plays;
     this._histStride = s.histStride;
     this.history = s.history;
     this._spanFlows = s.spanFlows || { conns: {}, mods: {} };
@@ -790,6 +824,12 @@ class SimEngine {
     Object.defineProperty(this.diagram.variables, '__prev', { value: { ...this.diagram.variables, step: this.step }, writable: true, configurable: true, enumerable: false });
     // The step being run is published first, so per-step variables read it.
     this.step++;
+    for (const m of this.moves) {
+      const c = m.step === this.step && this.diagram.connections.get(m.id);
+      if (!c) continue;
+      m.from = Number(this.valueOf(c, m.key)) || 0;   // an earlier change may be gone in a rerun
+      this.held.set(`${m.id} ${m.key}`, m.value);
+    }
     if (this._stepBuiltin) this._setStepVar();
     this._sampleCustomVars('step');
     // Snapshot every node's state value before the fire phase. Activator and
@@ -822,6 +862,7 @@ class SimEngine {
     // condition still holds after the next step).
     this.ended = null;
     this.running = true;
+    this.plays.push(this.step);
     this._beginRun();
     this.retime();
   }
@@ -1938,7 +1979,7 @@ class SimEngine {
       const w = evalFormula(conn.weightFormula, this.diagram.variables);
       return isFinite(w) && w >= 0 ? Math.min(w, MAX_WEIGHT) : 0;
     }
-    const w = Number(conn.weight);
+    const w = Number(this.valueOf(conn, 'weight'));
     return isFinite(w) && w >= 0 ? Math.min(w, MAX_WEIGHT) : 1;
   }
 
@@ -2734,8 +2775,9 @@ class SimEngine {
       if (this.why) this._say(conn.id, 'due', { at: (this.step - 1) % interval + 1, every: interval });
       return false;
     }
-    if (conn.chance < 100 && SimRandom.random() * 100 >= conn.chance) {
-      if (this.why) this._say(conn.id, 'chance', { chance: conn.chance });
+    const chance = this.valueOf(conn, 'chance');
+    if (chance < 100 && SimRandom.random() * 100 >= chance) {
+      if (this.why) this._say(conn.id, 'chance', { chance });
       return false;
     }
     if (conn.condEnabled && conn.condRefMode === 'formula') {
@@ -2801,7 +2843,7 @@ class SimEngine {
       case RateMode.DICE:         r = rollDice(conn.dice); break;
       case RateMode.FORMULA:      r = evalFormula(conn.formula, this.diagram.variables); break;
       case RateMode.DISTRIBUTION: r = sampleDist(conn.distType, conn.distParam1, conn.distParam2); break;
-      default:                    r = typeof conn.rate === 'number' ? conn.rate : parseFloat(conn.rate); break;
+      default:                    r = this.valueOf(conn, 'rate'); r = typeof r === 'number' ? r : parseFloat(r); break;
     }
     // Never propagate a non-finite rate — it would corrupt downstream node state.
     return isFinite(r) ? r : 0;
@@ -3386,6 +3428,29 @@ function* traceRun(base, knob, value, steps) {
   note();
   while (eng.step < steps && !eng.ended) { eng.doStep(); note(); yield eng.step; }
   return { last: eng.step, values, dice, ended: eng.ended };
+}
+
+// Play a run again from its log (runLog): the same luck, the same Run presses and changes at the
+// same steps, up to the same step. Yields after each step and returns the engine.
+function* playLog(base, { seed, step, moves, plays }) {
+  const d = new Diagram(), seq = _idSeq;
+  try { d.loadJSON(structuredClone(base)); } finally { _idSeq = seq; }
+  const eng = new SimEngine(d), own = d.seed, press = () => { for (const at of plays) if (at === eng.step) { eng.plays.push(at); eng._beginRun(); } };
+  d.seed = seed;
+  eng.reset();
+  d.seed = own;
+  eng.moves = structuredClone(moves);
+  press();
+  while (eng.step < step) { eng.doStep(); press(); yield eng.step; }
+  return eng;
+}
+
+// The first recorded step at which two runs are not the same run, or null. Beyond the amounts it
+// checks what moved and, at the end, where the dice stand.
+function sameRun(a, b) {
+  const n = Math.max(a.history.length, b.history.length), say = h => JSON.stringify([h?.step, h?.snap, h?.flows]);
+  for (let i = 0; i < n; i++) if (say(a.history[i]) !== say(b.history[i])) return (a.history[i] || b.history[i]).step;
+  return a.step === b.step && a._rng === b._rng ? null : Math.min(a.step, b.step);
 }
 
 // Two traces, seen from one node. `split`: the first step they differ, or where one ended

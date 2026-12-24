@@ -34,7 +34,7 @@ function loadEngine() {
     'let demos; const App = { _mixin(c) { demos = c.prototype; } };\n' +
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
-    ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, knobsOf, knobValues, sameReading, settingsAt, turnKnob, traceRun, compareRuns, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,' +
+    ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, knobsOf, knobValues, sameReading, settingsAt, turnKnob, traceRun, compareRuns, playLog, sameRun, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,' +
     ' MARK_COLUMNS, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, runsWithin, meanInterval, tailRuns, meanReadout, sameSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
@@ -44,7 +44,7 @@ const API = loadEngine();
 const { goalSummary, runsWithin, meanInterval, tailRuns, meanReadout, sameSummary, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange } = API;
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
-  MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, knobsOf, knobValues, sameReading, settingsAt, turnKnob, traceRun, compareRuns, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,
+  MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, knobsOf, knobValues, sameReading, settingsAt, turnKnob, traceRun, compareRuns, playLog, sameRun, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,
   dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF,
 } = API;
 
@@ -7318,6 +7318,59 @@ test('cli --sweep --sinks adds net per step per value and its run-by-run differe
   test('a checkpoint knows the seed of its run', () => {
     const d = new Diagram(), e = new SimEngine(d); add(d, 'economy v1\nsource S\npool P\nS -> P : 1d6');
     d.seed = 'one'; e.reset(); e.doStep(); const at = e.captureState(); d.seed = 'two'; e.reset(); e.restoreState(at); eq(e.runSeed, 'one', 'runSeed');
+  });
+}
+
+// ── Changing a run while it plays ──────────────────────────────────────────
+{
+  const load = (text, seed = 'moves') => { const d = new Diagram(); d.loadJSON({ ...dslParse(text), seed }); const e = new SimEngine(d); e.reset(); return e; };
+  const named = (e, l) => [...e.diagram.nodes.values()].find(n => n.label === l), wire = (e, i = 0) => [...e.diagram.connections.values()][i], go = (e, n) => { for (let i = 0; i < n; i++) e.doStep(); };
+  const line = (e, l) => e.history.map(h => h.snap[named(e, l).id]).join();
+  const finish = run => { for (;;) { const r = run.next(); if (r.done) return r.value; } };
+  const FLAT = 'economy v1\nsource S\npool Gold\nS -> Gold : 3';
+  test('a change in a run lands at the next step and leaves the model alone', () => {
+    const e = load(FLAT), before = JSON.stringify(e.diagram.toJSON().connections); go(e, 4); const four = JSON.stringify(e.history[4]);
+    eq(JSON.stringify(e.move(wire(e).id, 'rate', 6)), JSON.stringify({ step: 5, id: wire(e).id, key: 'rate', from: 3, value: 6 }), 'logged');
+    eq(e.valueOf(wire(e), 'rate'), 3, 'not yet in force'); go(e, 4);
+    eq(line(e, 'Gold'), '0,3,6,9,12,18,24,30,36', 'from step 5'); eq(JSON.stringify(e.history[4]), four, 'the past stays');
+    eq(JSON.stringify(e.diagram.toJSON().connections), before, 'the model stays'); eq(e.valueOf(wire(e), 'rate'), 6, 'in force');
+    e.reset(); eq(e.moves.length, 0, 'Reset drops it'); go(e, 2); eq(line(e, 'Gold'), '0,3,6', 'and plays the model');
+  });
+  test('turning a value again before the step keeps one change, and turning it back keeps none', () => {
+    const e = load(FLAT), id = wire(e).id; go(e, 1);
+    e.move(id, 'rate', 6); e.move(id, 'rate', 9); eq(e.moves.map(m => `${m.from} ${m.value}`).join(), '3 9', 'one');
+    e.move(id, 'rate', 6); e.move(id, 'rate', 3); eq(e.moves.length, 0, 'none');
+    e.move(id, 'rate', 6); go(e, 1); e.move(id, 'rate', 3); go(e, 1); eq(e.moves.map(m => `${m.step} ${m.from} ${m.value}`).join(), '2 3 6,3 6 3', 'back to the model is a change too');
+    eq(line(e, 'Gold'), '0,3,9,12', 'both played');
+  });
+  test('only a number that is really in use can be changed in a run', () => {
+    const e = load('economy v1\nsource S\npool P\ngate G\npool A\npool B\nS -> P : 1d6\nS -> G : 10\nG -> A : 3\nG -> B : 1'), [dice, , a] = e.diagram.connections.values();
+    eq(e.move(dice.id, 'rate', 5), null, 'dice'); eq(e.move(named(e, 'P').id, 'start', 5), null, 'an amount'); eq(e.move('gone', 'rate', 5), null, 'nothing there'); eq(e.move(dice.id, 'chance', NaN), null, 'not a number');
+    eq(e.move(dice.id, 'chance', 250), null, 'over 100 is 100, as it was'); eq(e.move(dice.id, 'chance', -5).value, 0, 'under 0'); eq(e.moves.length, 1, 'one kept');
+    e.move(a.id, 'weight', 0); go(e, 3); eq([named(e, 'P').resources, named(e, 'A').resources, named(e, 'B').resources].join(), '0,0,20', 'chance and weight are used (the last 10 are still in the gate)');
+    const f = load(FLAT), w = wire(f); f.move(w.id, 'rate', 6); go(f, 1); w.rateMode = 'formula'; w.formula = '1'; go(f, 1); eq(line(f, 'Gold'), '0,6,7', 'a formula set later wins');
+  });
+  test('the same changes give the same run again, dice, pauses and thinned history included', () => {
+    const e = load('economy v1\nsource S\npool P goal >= 900\npool Q\nS -> P : 1d6\nS -> Q : 2 chance=50'), q = wire(e, 1);
+    e.diagram.customVars = [{ name: 'w', kind: 'random', min: 1, max: 6, update: 'play' }]; e.reset();
+    const press = () => { e.run(); e.stop(); };
+    press(); go(e, 5); e.move(q.id, 'rate', 7); go(e, 5); press(); go(e, 300); e.move(q.id, 'chance', 90); go(e, 400);
+    eq(e._histStride > 1 && !!e.ended, true, 'thinned, and past the goal');
+    const log = e.runLog(), again = finish(playLog(e.diagram.toJSON(), log)); eq(sameRun(e, again), null, 'same run'); eq(again.step, 710, 'as far'); eq(JSON.stringify(again.runLog()), JSON.stringify(log), 'and the same log');
+    const short = load('economy v1\nsource S\npool P\npool Q\nS -> P : 1d6\nS -> Q : 2 chance=50'), w = wire(short, 1); go(short, 5); short.move(w.id, 'rate', 7); go(short, 3); short.move(w.id, 'rate', 1); go(short, 12);
+    const all = short.runLog(), less = finish(playLog(short.diagram.toJSON(), { ...all, moves: all.moves.slice(1) }));
+    eq(sameRun(short, less), short.history.find(h => h.step >= 6 && h.flows.conns[w.id]).step, 'without the first it differs from the first time that wire moves again'); eq(less.moves.map(m => `${m.step} ${m.from} ${m.value}`).join(), '9 2 1', 'and the later one is still made');
+  });
+  test('what the log does not know shows as a difference, with its step', () => {
+    const e = load(FLAT); go(e, 3); named(e, 'Gold').addResources(5); go(e, 3); eq(sameRun(e, finish(playLog(e.diagram.toJSON(), e.runLog()))), 4, 'an amount changed by hand');
+  });
+  test('a checkpoint carries the changes, played and waiting', () => {
+    const e = load(FLAT), id = wire(e).id; go(e, 2); e.move(id, 'rate', 6); go(e, 2); e.move(id, 'rate', 1); const at = e.captureState(); go(e, 2); const first = line(e, 'Gold');
+    e.reset(); e.restoreState(at); eq(e.moves.length, 2, 'both'); go(e, 2); eq(line(e, 'Gold'), first, 'and goes on the same'); eq(first, '0,3,6,12,18,19,20', 'as told');
+  });
+  test('a batch plays the model, not the changes made in the run', () => {
+    const e = load('economy v1\nsource S\npool P\nS -> P : 3\nS -> P : 1d6'), batch = () => JSON.stringify(e.runMonteCarlo(20, 10, { seed: 'b' })), before = batch();
+    go(e, 2); e.move(wire(e).id, 'rate', 50); go(e, 2); eq(batch(), before, 'untouched'); eq(e.moves.length, 1, 'and the run keeps them');
   });
 }
 
