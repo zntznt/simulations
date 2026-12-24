@@ -5938,6 +5938,25 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   });
   if (Object.values(takenBack).every(v => v === true) && Object.keys(takenBack).length === 24) ok('undo after a change in the run keeps the model, and says when it closes one'); else fail('undo after a change in the run: ' + JSON.stringify(takenBack));
 
+  // A drag ends wherever it is let go, over a grayed out button too, and when the browser or a second
+  // finger takes it away. What it moved is saved as one step. A wire waiting for its end is no drag.
+  const ends = {}, still = () => page.evaluate(() => { const app = window.app, n = [...app.diagram.nodes.values()][0], c = [...app.diagram.connections.values()][0], was = JSON.parse(app._lastState); return { on: app.editor._gestureActive(), x: n.x, bend: c.cpDy || 0, saved: was.nodes[0].x === n.x && (was.connections[0].cpDy || 0) === (c.cpDy || 0), steps: app._undoStack.length }; });
+  const fresh = async () => { await openEcon('economy v1\npool A @ 200,200\npool B @ 420,200\nA -> B : 1'); await page.evaluate(() => { window.app._activateTool('select'); window.app._resetHistory(); }); return spot('A'); };
+  let held = await fresh(); const gray = await page.evaluate(() => { const b = document.getElementById('btn-redo'), r = b.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, off: b.disabled }; });
+  const tug = async (...to) => { await page.mouse.move(held.x, held.y); await page.mouse.down(); await page.mouse.move(held.x + 40, held.y + 20, { steps: 3 }); for (const q of to) await page.mouse.move(q.x, q.y, { steps: 3 }); };
+  await tug(gray); await page.mouse.up(); const dropped = await still(); await page.mouse.move(640, 260, { steps: 3 }); const later = await still(); ends.gray = gray.off && !dropped.on && dropped.saved && dropped.steps === 1 && later.x === dropped.x && later.x !== 200;
+  await page.evaluate(() => window.app.undo()); ends.back = (await still()).x === 200;
+  held = await fresh(); await tug(); await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true }))); const cut = await still(); await page.mouse.move(640, 260, { steps: 3 }); ends.cancel = !cut.on && cut.saved && cut.steps === 1 && (await still()).x === cut.x; await page.mouse.up(); ends.once = (await still()).steps === 1;
+  // Touch, through the handlers: not every browser here can make a touch.
+  const finger = (kind, ...pts) => page.evaluate(([kind, pts]) => { const touches = pts.map(([clientX, clientY]) => ({ clientX, clientY })), svg = document.getElementById('canvas'); window.app.editor[kind]({ touches, changedTouches: touches, target: document.elementFromPoint(pts[0][0], pts[0][1]) || svg, cancelable: false }); }, [kind, pts]);
+  held = await fresh(); await finger('_onTouchStart', [held.x, held.y]); await finger('_onTouchMove', [held.x + 40, held.y + 20]); await finger('_onTouchStart', [held.x + 40, held.y + 20], [held.x + 160, held.y + 90]); const two = await still(); ends.pinch = !two.on && two.saved && two.steps === 1 && two.x !== 200;
+  await fresh(); await page.evaluate(() => { const app = window.app; app.editor._select([...app.diagram.connections.values()][0].id, 'conn'); app.renderer.render(); }); const grip = await page.evaluate(() => { const r = document.querySelector('.conn-cp-handle').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
+  await page.mouse.move(...grip); await page.mouse.down(); await page.mouse.move(grip[0], grip[1] + 40, { steps: 3 }); await finger('_onTouchStart', grip, [grip[0] + 120, grip[1] + 90]); const bent = await still(); ends.grip = !bent.on && bent.saved && bent.bend !== 0; await page.mouse.up();
+  await fresh(); await pickUp('A'); await page.evaluate(() => window.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true }))); ends.wire = await wires() === '1 true true'; await page.keyboard.press('Escape');
+  await page.evaluate(() => { const app = window.app; app._activateTool('select'); app._resetHistory(); app.editor._select([...app.diagram.nodes.values()][0].id, 'node'); document.getElementById('canvas').focus(); }); await page.keyboard.press('ArrowRight'); await page.waitForFunction(() => window.app._undoStack.length === 1); ends.keys = (await still()).saved;
+  await page.evaluate(() => { window.app.editor.letGo(); window.app._clearAll(); window.app._resetHistory(); });
+  if (Object.values(ends).every(v => v === true) && Object.keys(ends).length === 8) ok('a drag ends wherever it is let go, and when it is taken away, and what it moved is saved'); else fail('how a drag ends: ' + JSON.stringify(ends));
+
   // The same run again: a model built part by part gives what Reset gives, however it is started,
   // and moving the speed slider does not change a seeded run.
   const repeat = await page.evaluate(async () => {

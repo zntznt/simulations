@@ -150,6 +150,18 @@ class Editor {
   get _connecting() { return this._from && this.diagram.nodes.has(this._from.sourceId) ? this._from : null; }
   set _connecting(from) { this._from = from; }
 
+  // End every gesture where it is, without a release: a drag, pan or resize left in flight stays
+  // glued to the cursor with no way out. Where it actually moved something, commit that, so undo
+  // and autosave match what is on screen.
+  endGesture() {
+    const moved = this._dragMoved
+      || !!(this._resizeDrag && this._resizeDrag.moved)
+      || !!(this._specialDrag && this._specialDrag.moved)
+      || !!this._labelDrag || !!this._connHandleDrag;
+    this.letGo();
+    if (moved) this._changed();
+  }
+
   // Release every gesture in progress, keeping nothing. What it held may be gone from the diagram.
   letGo() {
     const had = this._gestureActive();
@@ -202,8 +214,14 @@ class Editor {
     window.addEventListener('mousemove', e => {
       if (this._gestureActive() && !this.svg.contains(e.target)) this._onMove(e);
     });
-    window.addEventListener('mouseup', e => {
-      if (this._gestureActive() && !this.svg.contains(e.target)) this._onUp(e);
+    // pointerup as well: a grayed out button swallows the mouseup. Touch has its own end.
+    for (const type of ['pointerup', 'mouseup']) window.addEventListener(type, e => {
+      if (this._gestureActive() && e.pointerType !== 'touch' && !this.svg.contains(e.target)) this._onUp(e);
+    });
+    // The browser can take a drag away, and then sends no release. Scrolling a panel does this
+    // too, so a wire that waits for its second click stays.
+    for (const type of ['pointercancel', 'touchcancel']) window.addEventListener(type, () => {
+      if (this._gestureActive()) this.endGesture();
     });
 
     window.addEventListener('keydown', e => this._onKey(e));
@@ -854,14 +872,9 @@ class Editor {
       this._touchMode = 'single';
       this._onDown(this._touchShim(e.touches[0], e));
     } else if (e.touches.length === 2) {
-      // Two fingers: pinch-zoom / pan. Abort every pending single-touch gesture
-      // so nothing is left half-applied (node drag, marquee, connect, and the
-      // note/chart/group special-drag and group-placement gestures).
+      // Two fingers: pinch-zoom / pan. End what the first one was doing.
       this._touchMode = 'pinch';
-      this._drag = null; this._dragMoved = false;
-      this._marquee = null; this._connecting = null;
-      this._specialDrag = null; this._groupPlaceDrag = null; this._resizeDrag = null;
-      this.renderer.clearTemp(); this.renderer.clearMarquee();
+      this.endGesture();
       this._pinch = this._pinchState(e);
     }
     if (e.cancelable) e.preventDefault();
@@ -1106,16 +1119,7 @@ class Editor {
       }
     }
     if (e.key === 'Escape') {
-      // Escape releases every gesture, not just the three that used to be listed
-      // here. A drag, pan or resize left in flight otherwise stays glued to the
-      // cursor with no way out. Where the gesture actually moved something,
-      // commit it on the way out so undo and autosave match what is on screen.
-      const moved = this._dragMoved
-        || !!(this._resizeDrag && this._resizeDrag.moved)
-        || !!(this._specialDrag && this._specialDrag.moved)
-        || !!this._labelDrag || !!this._connHandleDrag;
-      this.letGo();
-      if (moved) this._changed();
+      this.endGesture();
       this._select(null, null);
     }
     // Arrow keys nudge the selection (grid step when snap is on, else 4px;
