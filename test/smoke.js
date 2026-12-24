@@ -5865,6 +5865,39 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   });
   { const { words, ...rest } = knob; if (Object.values(rest).every(v => v === true) && Object.keys(rest).length === 27) ok('try a change: turns one setting on a copy, keeps the watched node, and applies as one undo step'); else fail('try a change: ' + JSON.stringify(knob)); }
 
+  // Point at the chart: a spot gives the played values that lead there, leaving changes
+  // nothing, a click or Enter turns the knob to one.
+  await page.evaluate(() => {
+    const app = window.app; app._clearAll(); app.diagram.loadJSON(dslParse('economy v1\nsource Truck @ 100,100\npool Shop @ 300,100 = 12 cap=40\ndrain Sold @ 500,100\nTruck -> Shop : 3\nShop -> Sold : 5')); app._resetHistory(); app.engine.reset(); app.renderer.render();
+    app._knobWatch = null; document.getElementById('knob-steps').value = '50'; app._openKnob([...app.diagram.connections.keys()][0]);
+  });
+  const filled = () => page.waitForFunction(() => { const k = window.app._knob; return k.after && k.range.every(v => k.lines.has(v)); });
+  await filled();
+  {
+    const said = () => page.evaluate(() => [...document.querySelectorAll('#knob-said b, #knob-said span')].map(e => e.textContent).join('; ')), knobAt = () => page.inputValue('#knob-value');
+    const spot = async (step, value) => { const q = await page.evaluate(([s, v]) => { const w = window.app._knob.view, b = document.querySelector('#knob-chart svg').getBoundingClientRect(); return { x: b.left + w.px(s) / w.W * b.width, y: b.top + w.py(v) / w.H * b.height }; }, [step, value]); await page.mouse.move(q.x, q.y); return q; };
+    const got = {}, want = {}, check = async (name, text) => { got[name] = await said(); want[name] = text; }, model = () => page.evaluate(() => modelKey(window.app.diagram.toJSON()) + window.app._undoStack.length), before = await model();
+    const top = () => page.evaluate(() => document.getElementById('knob-chart').getBoundingClientRect().top), still = await top();
+    await spot(49, 35); await check('tie', 'Rate 6; Shop 35 at step 49; Also 7, 8, 9, 10'); got.lit = String(await page.locator('#knob-chart .knob-also').count()); want.lit = '4'; got.steady = String(await top()); want.steady = String(still);
+    await spot(10, 22); await check('line', 'Rate 6; Shop 22 at step 10');
+    await spot(40, 24); await check('gap', 'No line at 24; Nearest Rate 6; Shop 35 at step 40; Also 7, 8, 9, 10');
+    await page.keyboard.press('Escape'); await check('escape', 'Shop 3 at step 50'); got.open = String(await page.isVisible('#knob')); want.open = 'true';
+    await spot(10, 22); await page.mouse.move(5, 5); await check('leaves', 'Shop 3 at step 50'); got.kept = await knobAt(); want.kept = '3';
+    // A press that started elsewhere is not a pick.
+    const r = await page.locator('#knob-range').boundingBox(); await page.mouse.move(r.x + r.width * 0.3, r.y + r.height / 2); await page.mouse.down(); await spot(10, 22); await page.mouse.up(); await page.mouse.move(5, 5); await page.evaluate(() => document.getElementById('knob-start').click()); await check('drag', 'Shop 3 at step 50');
+    await spot(10, 22); await page.mouse.down(); await page.mouse.up(); got.click = await knobAt(); want.click = '6'; await page.mouse.move(5, 5); await check('clicked', 'Shop 3 → 35 at step 50; Splits at step 1');
+    // The same on the keyboard, starting from the end of the line that is shown.
+    await page.focus('#knob-chart'); await page.keyboard.press('ArrowLeft'); await check('left', 'Rate 6; Shop 35 at step 49; Also 7, 8, 9, 10'); await page.keyboard.press('ArrowDown'); await check('down', 'Rate 5; Shop 12 at step 49');
+    got.voice = await page.getAttribute('#knob-chart', 'aria-valuetext'); want.voice = 'Rate 5, Shop 12 at step 49'; await page.keyboard.press('Enter'); got.enter = await knobAt(); want.enter = '5';
+    got.untouched = String(await model() === before); want.untouched = 'true';
+    // Without the range only the two main lines are there. Another setting brings its own.
+    await page.click('#knob-all'); await page.waitForFunction(() => window.app._knob.after && window.app._knob.lines.size === 1); await page.mouse.move(5, 5); await check('two', 'Shop 3 → 12 at step 50; Splits at step 1'); await page.click('#knob-all'); await filled();
+    await page.selectOption('#knob-key', 'chance'); await filled(); await spot(0, 12); await check('chance', 'Chance 100%; Shop 12 at step 0; Also 95, 90, 85, 80, 75, 70, 65, 60 +12');
+    await page.mouse.move(5, 5); await page.evaluate(() => window.app._closeKnob());
+    const wrong = Object.keys(want).filter(k => got[k] !== want[k]);
+    if (!wrong.length) ok('try a change: pointing at the chart finds the values that lead there, by mouse and keyboard'); else fail('point at a line: ' + wrong.map(k => `${k}: "${got[k]}" not "${want[k]}"`).join(' | '));
+  }
+
   // Find a setting: searches, explains, applies one value as one undo step, and says
   // so when nothing works.
   const seek = await page.evaluate(async () => {

@@ -434,7 +434,7 @@ const KB_ARTICLES = [
   },
   {
     id: 'try-change', category: 'Running and analysis', title: 'Try a change',
-    keywords: 'try a change knob turn slider rate chance start starting amount weight watch what if compare before after preview split dice differ apply',
+    keywords: 'try a change knob turn range lines point target reach nearest slider rate chance start starting amount weight watch what if compare before after preview split dice differ apply',
     body: 'Turn one setting and see what it does before you keep it. Select a wire or a node and '
       + 'choose Try a change, in its settings or with a right click. A wire turns its rate or '
       + 'chance, a wire out of a gate its weight, and a node its starting amount. '
@@ -448,6 +448,13 @@ const KB_ARTICLES = [
       + 'Dice differ from step 4 means the change made the model roll more or fewer dice, so from '
       + 'there on some of the gap can be luck. This is one run. To know if a change really '
       + 'helps, apply it and run a batch. '
+      + 'The faint lines are the same run at other values across the range. Point at a spot '
+      + 'on the chart to see which value leads there: Rate 6, Shop 35 at step 49. Also 7, 8 lists '
+      + 'values that read the same at that step, and their lines show how they got there. No line at 15 means no '
+      + 'value played comes close, and Nearest is the closest one. A value between two lines was not '
+      + 'played. Click to turn the knob to the value, or move away to leave it. On the '
+      + 'keyboard, the arrow keys move along a line and between lines, and Enter picks. '
+      + 'Range turns the faint lines off, so the chart fits the two main ones. '
       + 'Your model does not change while you turn. Apply keeps the value as one undo step and '
       + 'takes the run back to step 0. Click the old value, or double-click the slider, to go back.',
   },
