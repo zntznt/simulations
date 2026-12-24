@@ -5691,6 +5691,36 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   });
   const [oldKinds, newKinds] = ['pool,queue,register', 'source,trader,pool'].map(k => k + '|' + k);
   if (opened.join() === [newKinds, oldKinds, newKinds].join()) ok('opening a second .econ file draws it whole and keeps the first for undo'); else fail('open two .econ files: ' + JSON.stringify(opened));
+  // Opening a file in the middle of a replay or a run leaves it: the canvas shows the new file's
+  // own amounts, not the old run's, and the run before is one undo away.
+  const midway = [];
+  for (const [file, amounts] of [['pool X = 99\ngate G\npool Y = 7\nX -> G : 1\nG -> Y : 1', '99,7'], ['pool X = 99\npool Z\npool Y = 7\nX -> Y : 1', '99,0,7']]) for (const how of ['replay', 'run']) {
+    await openEcon('economy v1\nsource S\npool P\npool Q\nS -> P : 2\nP -> Q : 1');
+    await page.evaluate(how => { const app = window.app; app._resetHistory(); for (let i = 0; i < 6; i++) app.engine.doStep(); if (how === 'replay') app._scrubTo(3); else document.getElementById('btn-run').click(); }, how);
+    await openEcon('economy v1\n' + file);
+    midway.push(await page.evaluate(amounts => {
+      const app = window.app, $ = id => document.getElementById(id), pools = () => [...app.diagram.nodes.values()].filter(n => n.type === 'pool').map(n => document.querySelector(`#canvas [data-id="${n.id}"] .n-count`).textContent).join(), out = [app._scrubIndex === null, !app.engine.running, $('btn-run').textContent.trim() === 'Run', $('sim-status').textContent === '', $('step-counter').textContent === 'Step 0', pools() === amounts, app._undoStack.length === 1];
+      app.undo(); out.push([...app.diagram.nodes.values()].map(n => n.label).join() === 'S,P,Q'); app.redo(); out.push(pools() === amounts); app._clearAll(); app._resetHistory(); return out.map(Number).join('');
+    }, amounts));
+  }
+  if (midway.join() === Array(4).fill('111111111').join()) ok('opening a file during a replay or a run leaves it and shows the new file'); else fail('open during a replay or run: ' + JSON.stringify(midway));
+  // A wire half drawn, a node half dragged or two steps being compared belong to the diagram that
+  // was there: opening a file or undoing lets go of them.
+  const letGo = [], spot = async label => { const b = await page.evaluate(l => { const n = [...window.app.diagram.nodes.values()].find(n => n.label === l), r = document.querySelector(`#canvas [data-id="${n.id}"]`).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 3 }; }, label); return b; };
+  const wires = () => page.evaluate(() => { const d = window.app.diagram, all = [...d.connections.values()]; return `${all.length} ${all.every(c => d.nodes.has(c.sourceId) && d.nodes.has(c.targetId))} ${!!window.app.editor._connecting}`; });
+  for (const how of ['open', 'undo']) {
+    await openEcon('economy v1\npool Old1 @ 200,200\npool Old2 @ 400,200\npool Old3 @ 300,350'); if (how === 'undo') { await openEcon('economy v1\npool Mid1 @ 200,200\npool Mid2 @ 400,200\npool Mid3 @ 300,350\npool Mid4 @ 450,350'); }
+    await page.evaluate(() => window.app._activateTool('connect-resource'));
+    let at = await spot(how === 'undo' ? 'Mid4' : 'Old3'); await page.mouse.click(at.x, at.y); letGo.push(await wires() === '0 true true');
+    if (how === 'undo') await page.evaluate(() => window.app.undo()); else await openEcon('economy v1\npool New1 @ 200,200\npool New2 @ 400,200');
+    letGo.push(await wires() === '0 true false'); at = await spot(how === 'undo' ? 'Old1' : 'New1'); await page.mouse.click(at.x, at.y); letGo.push(await wires() === '0 true true');
+    at = await spot(how === 'undo' ? 'Old2' : 'New2'); await page.mouse.click(at.x, at.y); letGo.push(await wires() === '1 true false');
+    await page.evaluate(() => { window.app._activateTool('select'); window.app._clearAll(); window.app._resetHistory(); });
+  }
+  await openEcon('economy v1\npool One @ 200,200'); await openEcon('economy v1\npool Two @ 400,200');
+  const grab = await spot('Two'); await page.mouse.move(grab.x, grab.y); await page.mouse.down(); await page.mouse.move(grab.x + 30, grab.y + 30, { steps: 3 }); await page.evaluate(() => window.app.undo()); await page.mouse.move(grab.x + 90, grab.y + 60, { steps: 3 }); await page.mouse.up();
+  letGo.push(await page.evaluate(() => { const app = window.app, n = [...app.diagram.nodes.values()][0], ok = n.label === 'One' && n.x === 200 && n.y === 200 && app._redoStack.length === 1; app._clearAll(); app._resetHistory(); return ok; }));
+  if (letGo.length === 9 && letGo.every(Boolean)) ok('an unfinished wire or drag is let go when another diagram takes its place'); else fail('unfinished wire or drag: ' + JSON.stringify(letGo));
   // Adding runs: the same result as one big batch, on the model as it was, with what was
   // being looked at still there, and an estimate that sets the number to add.
   const more = await page.evaluate(async () => {
