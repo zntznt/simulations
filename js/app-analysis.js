@@ -214,7 +214,11 @@ class AppAnalysis {
     if (this._mcBusy) return;
     this._mcBusy = true;
     this._mcBeginProgress(out, 'Running…', kept);
-    if (prior) document.getElementById('mc-cancel').focus();
+    if (prior) {
+      const cancel = document.getElementById('mc-cancel');
+      cancel.onkeydown = e => this._onePress(e);
+      cancel.focus();
+    }
 
     try {
       const t0 = performance.now();
@@ -328,6 +332,11 @@ class AppAnalysis {
     }
   }
 
+  // Focus goes from Add runs to Cancel and back: an Enter held down must not press either again.
+  _onePress(e) {
+    if (e.repeat && e.key === 'Enter') e.preventDefault();
+  }
+
   // How close to the true mean is close enough, and about how many more runs that takes.
   // It sets the number to add, and never adds or stops by itself: stopping the moment a
   // result looks good would favor lucky ones.
@@ -350,18 +359,17 @@ class AppAnalysis {
     const nameOf = i => `${metrics.slice(0, i).filter(m => m.label === metrics[i].label).length} ${metrics[i].label}`;
     const varied = metrics.findIndex((m, i) => values(i).some((v, _, all) => v !== all[0]));
     // One that was only the opening pick, with nothing to tell yet, is picked again.
-    const was = view?.aimed || view?.within ? metrics.findIndex((m, i) => nameOf(i) === view.what) : -1;
+    const was = view?.picked || view?.within ? metrics.findIndex((m, i) => nameOf(i) === view.what) : -1;
     what.value = was >= 0 ? was : metrics.findIndex(m => m.label === 'Goal reached (%)') >= 0 ? metrics.findIndex(m => m.label === 'Goal reached (%)') : Math.max(0, varied);
-    if (was >= 0 && view.within) within.value = view.within; else aim();
+    if (was >= 0 && (view.typed || view.within)) within.value = view.within; else aim();
     // The number to add follows the aim once one is set, until a number is typed.
-    let aimed = !!view?.aimed;
+    let { aimed, picked, typed } = view || {};   // picked: a measure was chosen; typed: a distance was, even an empty one
     if (view?.more && room) add.value = Math.min(view.more, room);
-    what.onchange = () => { aimed = true; aim(); show(); };
-    within.oninput = () => { aimed = true; show(); };
+    what.onchange = () => { aimed = picked = true; typed = false; aim(); show(); };
+    within.oninput = () => { aimed = picked = typed = true; show(); };
     add.oninput = () => { aimed = false; };
-    // Focus comes back here after each addition: a held Enter must not keep adding.
-    $('mc-add').onkeydown = e => { if (e.repeat && e.key === 'Enter') e.preventDefault(); };
-    $('mc-add').onclick = () => this._addRuns(() => ({ ...this._mcView(), aimed, what: nameOf(Number(what.value)), within: within.value, more: add.value }));
+    $('mc-add').onkeydown = e => this._onePress(e);
+    $('mc-add').onclick = () => this._addRuns(() => ({ ...this._mcView(), aimed, picked, typed, what: nameOf(Number(what.value)), within: within.value, more: add.value }));
     show();
   }
 

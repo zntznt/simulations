@@ -5696,9 +5696,13 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     // Aim met: the number goes back to the usual one. A held Enter adds once.
     set('mc-more-within', '50'); out.met = $('mc-more-need').textContent.endsWith('there already') && $('mc-more-runs').value === '100';
     out.held = !$('mc-add').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, cancelable: true })) && $('mc-add').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }));
+    set('mc-more-runs', '1000'); const going = app._addRuns(() => app._mcView()); out.heldOn = !$('mc-cancel').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, cancelable: true })); await going;
     // From one run there is nothing to aim at yet. With more there is.
     load('source A\npool K\npool X\nA -> K : 2\nA -> X : 1d6'); await batch(1, 20); await press();
     out.one = $('mc-more-what').selectedOptions[0].textContent === 'X' && /^now ±.*, about \d+ more$/.test($('mc-more-need').textContent);
+    // An emptied distance stays empty and queues nothing. A picked measure stays, estimate or not.
+    set('mc-more-within', ''); await press(); out.empty = $('mc-more-within').value === '' && $('mc-more-runs').value === '100' && /^now ±[\d.]+$/.test($('mc-more-need').textContent);
+    set('mc-more-what', '0'); set('mc-more-runs', '30'); await press(); out.mine = $('mc-more-what').value === '0' && $('mc-more-runs').value === '30' && /^same in/.test($('mc-more-need').textContent);
     // Two nodes of one name: still the one that was picked.
     load('source A\npool P\npool Q\nA -> P : 1d6\nA -> Q : 1d100'); for (const n of app.diagram.nodes.values()) if (n.label === 'Q') n.label = 'P';
     await batch(50, 10); set('mc-more-what', '1'); set('mc-more-within', '10'); await press(); const twin = app._mcLast.nodes[1]; out.twins = $('mc-more-what').value === '1' && $('mc-more-need').textContent === `now ±${fmtStat(twin.hi - twin.mean)}, there already`;
@@ -5712,7 +5716,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     app._hideModal('mc-overlay'); app._clearAll(); app._resetHistory();
     return out;
   });
-  if (Object.values(more).every(v => v === true) && Object.keys(more).length === 19) ok('batch: added runs match one big batch, keep the view, and follow the aim');
+  if (Object.values(more).every(v => v === true) && Object.keys(more).length === 22) ok('batch: added runs match one big batch, keep the view, and follow the aim');
   else fail('batch add runs: ' + JSON.stringify(more));
 
   // Following a set: a range, an open end and a second mark, each count checked against
