@@ -3243,14 +3243,17 @@ function knobValues({ key, value, max }) {
   return [...new Set([...values, value, max])].sort((a, b) => a - b);
 }
 
+// Two readings that are one but for float noise.
+function sameReading(a, b) { return Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b)); }
+
 // Which played settings read closest to `at`, seen from one node at one step. `lines` maps a
 // setting to its trace; a run that ended earlier reads nothing there. All that tie are given,
 // the one closest to `near` first.
 function settingsAt(lines, id, step, at, near) {
   const reads = [...lines].map(([v, t]) => [v, step <= t.last ? t.values.get(id)[step] : NaN]).filter(([, r]) => isFinite(r));
   if (!reads.length) return null;
-  const best = reads.reduce((a, b) => Math.abs(b[1] - at) < Math.abs(a[1] - at) ? b : a)[1], same = r => Math.abs(r - best) <= 1e-9 * Math.max(1, Math.abs(best));
-  return { reads: best, values: reads.filter(([, r]) => same(r)).map(([v]) => v).sort((a, b) => Math.abs(a - near) - Math.abs(b - near) || a - b) };
+  const best = reads.reduce((a, b) => Math.abs(b[1] - at) < Math.abs(a[1] - at) ? b : a)[1];
+  return { reads: best, values: reads.filter(([, r]) => sameReading(r, best)).map(([v]) => v).sort((a, b) => Math.abs(a - near) - Math.abs(b - near) || a - b) };
 }
 
 // Set it, on a copy to try or on the diagram to keep.

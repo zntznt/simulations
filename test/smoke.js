@@ -5892,7 +5892,17 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     got.untouched = String(await model() === before); want.untouched = 'true';
     // Without the range only the two main lines are there. Another setting brings its own.
     await page.click('#knob-all'); await page.waitForFunction(() => window.app._knob.after && window.app._knob.lines.size === 1); await page.mouse.move(5, 5); await check('two', 'Shop 3 → 12 at step 50; Splits at step 1'); await page.click('#knob-all'); await filled();
-    await page.selectOption('#knob-key', 'chance'); await filled(); await spot(0, 12); await check('chance', 'Chance 100%; Shop 12 at step 0; Also 95, 90, 85, 80, 75, 70, 65, 60 +12');
+    await page.selectOption('#knob-key', 'chance'); await filled(); await spot(0, 12); await check('chance', 'Chance 100%; Shop 12 at step 0; Also 95, 90, 85, 80, 75 +15');
+    // Keys pressed on the chart never reach the canvas, not even before the first line is there.
+    await page.mouse.move(5, 5); const wire = await page.evaluate(() => { const c = [...window.app.diagram.connections.keys()][0]; window.app.editor._select(c, 'conn'); return c; });
+    await page.focus('#knob-chart'); await page.keyboard.press('Backspace'); await page.keyboard.press('Delete'); got.wire = String(await page.evaluate(c => window.app.diagram.connections.has(c), wire)); want.wire = 'true';
+    await page.evaluate(() => { const [, shop] = [...window.app.diagram.nodes.values()]; window.app.editor._select(shop.id, 'node'); window.app._knob.after = null; const c = document.getElementById('knob-chart'); c.focus(); c.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true })); });
+    got.early = String(await model() === before && await page.evaluate(() => [...window.app.diagram.nodes.values()][1].x === 300)); want.early = 'true';
+    // Escape puts it back with the keyboard on the canvas too, and the tray stays open.
+    await page.evaluate(c => window.app.editor._select(c, 'conn'), wire); await page.selectOption('#knob-key', 'rate'); await filled(); await page.focus('#canvas'); await spot(10, 22); await check('hover', 'Rate 6; Shop 22 at step 10'); await page.keyboard.press('Escape'); await check('canvas', 'Shop 3 at step 50'); got.stays = String(await page.isVisible('#knob')); want.stays = 'true'; await page.mouse.move(5, 5);
+    // A big value with a small range is said as finely as it is pointed at. A flat chart has one value.
+    await page.evaluate(() => { const app = window.app; app._closeKnob(); app._clearAll(); app.diagram.loadJSON(dslParse('economy v1\nsource A @ 100,100\npool P @ 300,100 = 1000 cap=1030\npool Q @ 300,300 = 1000\nA -> P : 1')); app._resetHistory(); app.engine.reset(); app.renderer.render(); app._knobWatch = null; app._openKnob([...app.diagram.connections.keys()][0]); });
+    await filled(); await spot(50, 1010); await check('fine', 'No line at 1010; Nearest Rate 0; P 1000 at step 50'); await page.mouse.move(5, 5); await page.selectOption('#knob-watch', { label: 'Q' }); await spot(25, 1000.5); await check('flat', 'Rate 1; Q 1000 at step 25; Also 0, 2, 3, 4, 5 +5');
     await page.mouse.move(5, 5); await page.evaluate(() => window.app._closeKnob());
     const wrong = Object.keys(want).filter(k => got[k] !== want[k]);
     if (!wrong.length) ok('try a change: pointing at the chart finds the values that lead there, by mouse and keyboard'); else fail('point at a line: ' + wrong.map(k => `${k}: "${got[k]}" not "${want[k]}"`).join(' | '));

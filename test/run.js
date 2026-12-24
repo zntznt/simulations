@@ -34,7 +34,7 @@ function loadEngine() {
     'let demos; const App = { _mixin(c) { demos = c.prototype; } };\n' +
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
-    ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, knobsOf, knobValues, settingsAt, turnKnob, traceRun, compareRuns, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,' +
+    ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, knobsOf, knobValues, sameReading, settingsAt, turnKnob, traceRun, compareRuns, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,' +
     ' MARK_COLUMNS, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
@@ -44,7 +44,7 @@ const API = loadEngine();
 const { goalSummary, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange } = API;
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
-  MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, knobsOf, knobValues, settingsAt, turnKnob, traceRun, compareRuns, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,
+  MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, knobsOf, knobValues, sameReading, settingsAt, turnKnob, traceRun, compareRuns, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,
   dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF,
 } = API;
 
@@ -6938,6 +6938,7 @@ test('settingsAt: the played settings closest to a spot, ties included', () => {
   eq([say(2, 6), say(2, 7.2), say(2, 100)].join(' | '), '3 read 6 | 4 read 8 | 6 read 12', 'one step, one line each, and the nearest where none passes');
   eq([say(10, 12), say(10, 12, 6), say(0, 0, 0)].join(' | '), '3,2,4,6 read 12 | 6,4,3,2 read 12 | 0,1,2,3,4,6 read 0', 'all that tie, the closest to where it stands first');
   for (const v of settingsAt(lines, X, 10, 12, 3).values) eq(runOut(traceRun(base, { id: wire.id, key: 'rate' }, v, 10)).values.get(X)[10], 12, 'each one does lead there');
+  eq([sameReading(0.1 + 0.2, 0.3), sameReading(1e6, 1e6 + 1e-4), sameReading(2.4, 2.4001), sameReading(0, 0)].join(), 'true,true,false,true', 'float noise is a tie');
   // A run that ended has no reading later, and neither does a value that is not a number.
   const t = (...v) => ({ last: v.length - 1, values: new Map([['x', v]]) }), some = new Map([[1, t(0, 5)], [2, t(0, 1, 9)], [3, t(0, NaN, Infinity)]]);
   eq(JSON.stringify([settingsAt(some, 'x', 2, 5, 1), settingsAt(some, 'x', 1, 5, 1), settingsAt(some, 'x', 3, 5, 1)]), '[{"reads":9,"values":[2]},{"reads":5,"values":[1]},null]');

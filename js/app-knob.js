@@ -69,13 +69,17 @@ class AppKnob {
     chart.onpointerup = e => { if (down && e.button === 0) take(); down = false; };
     chart.onpointerleave = chart.onpointercancel = chart.onblur = () => { down = false; this._pointKnob(null); };
     chart.onkeydown = e => {
+      // A plain key stays here: the canvas would move or delete what is selected.
+      if (e.key === 'Escape' || e.key === 'Tab' || e.ctrlKey || e.metaKey || e.altKey) return;
+      e.stopPropagation();
       const k = this._knob, go = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowDown: [0, -1], ArrowUp: [0, 1] }[e.key];
-      if (!k?.after || !(go || ((e.key === 'Enter' || e.key === ' ') && k.point))) return;
-      e.preventDefault(); e.stopPropagation();
-      if (!go) { take(); return; }
-      this._pointKnob(this._knobStep(...go));
+      if (!go && e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      if (!go) take(); else if (k?.after) this._pointKnob(this._knobStep(...go));
     };
-    $('knob').addEventListener('keydown', e => { if (e.key !== 'Escape') return; e.stopPropagation(); if (this._knob?.point) this._pointKnob(null); else this._closeKnob(); });
+    $('knob').addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); this._closeKnob(); } });
+    // The mouse can point while the keyboard is on the canvas, so the first Escape is caught anywhere.
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && this._knob?.point) { e.stopPropagation(); this._pointKnob(null); } }, true);
   }
 
   // What to watch at first: what was watched last time, else where the change arrives.
@@ -182,7 +186,7 @@ class AppKnob {
     const line = v => v.map((q, s) => `${s ? 'L' : 'M'}${px(s)},${py(isFinite(q) ? q : hi)}`).join(' '), text = this._esc(said.join('. '));
     const fan = [watch, lo, hi, last, k.lines.size].join();
     if (k.fan?.key !== fan) k.fan = { key: fan, path: lines.map(line).join(' ') };
-    Object.assign(k, { said, view: { W, H, L, R, T, B, lo, span, last, px, py, line } });
+    Object.assign(k, { said, view: { W, H, L, R, T, B, lo, hi, last, px, py, line } });
     document.getElementById('knob-chart').innerHTML = `<svg class="mc-bands-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${text}">`
       + `<line class="mc-band-axis" x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}"/>`
       + (turned && r.split !== null ? `<line class="knob-split" x1="${px(r.split)}" y1="${T}" x2="${px(r.split)}" y2="${H - B}"/>` : '')
@@ -206,14 +210,14 @@ class AppKnob {
     const x = (e.clientX - box.left) / box.width * v.W, y = (e.clientY - box.top) / box.height * v.H;
     if (x < v.L - 6 || x > v.W || y < 0 || y > v.H - v.B + 6) return null;
     const part = (q, from, to) => Math.max(0, Math.min(1, (q - from) / (to - from)));
-    return { step: Math.round(part(x, v.L, v.W - v.R) * v.last), at: v.lo + (1 - part(y, v.T, v.H - v.B)) * v.span };
+    return { step: Math.round(part(x, v.L, v.W - v.R) * v.last), at: v.lo + (1 - part(y, v.T, v.H - v.B)) * (v.hi - v.lo) };
   }
 
   // The keyboard's way: along the line it is on, or to the next one up or down.
   _knobStep(along, up) {
     const k = this._knob, id = k.watch, v = k.point ? k.hit.values[0] : k.played, lines = this._knobLines(), run = lines.get(v), read = s => run.values.get(id)[s];
     const step = Math.max(0, Math.min(run.last, (k.point?.step ?? run.last) + along)), at = read(step);
-    const next = [...lines.values()].filter(t => t.last >= step).map(t => t.values.get(id)[step]).filter(r => (r - at) * up > 0).sort((a, b) => (a - b) * up)[0];
+    const next = [...lines.values()].filter(t => t.last >= step).map(t => t.values.get(id)[step]).filter(r => (r - at) * up > 0 && !sameReading(r, at)).sort((a, b) => (a - b) * up)[0];
     return { step, at: next ?? at, near: v };
   }
 
@@ -227,17 +231,18 @@ class AppKnob {
     const lines = p && k.after && this._knobLines(), hit = lines ? settingsAt(lines, k.watch, p.step, p.at, p.near ?? k.start) : null;
     k.point = hit && p; k.hit = hit;
     say.setAttribute('aria-live', hit ? 'off' : 'polite');   // the chart itself says it while pointing
-    let said = k.said;
+    let said = k.said, played = '';
     if (hit) {
-      const { px, py, line } = k.view, name = v => k.key === 'chance' ? `Chance ${fmtStat(v)}%` : `${document.getElementById('knob-key').selectedOptions[0].text} ${fmtStat(v)}`;
-      const node = this.diagram.nodes.get(k.watch), [v, ...also] = hit.values, played = k.range.filter(x => k.lines.has(x)).length, path = x => line(lines.get(x).values.get(k.watch));
+      const { px, py, line, lo, hi } = k.view, unit = 10 ** Math.ceil(Math.log10((hi - lo || 1) / 100));   // no finer than a pixel
+      const name = v => k.key === 'chance' ? `Chance ${fmtStat(v)}%` : `${document.getElementById('knob-key').selectedOptions[0].text} ${fmtStat(v)}`;
+      const node = this.diagram.nodes.get(k.watch), [v, ...also] = hit.values, count = k.range.filter(x => k.lines.has(x)).length, path = x => line(lines.get(x).values.get(k.watch));
       said = [name(v), `${node.label || node.type} ${fmtStat(hit.reads)} at step ${p.step}`];
-      if (Math.abs(py(hit.reads) - py(p.at)) > 8) said = [`No line at ${fmtStat(Number(p.at.toPrecision(2)))}`, `Nearest ${said[0]}`, said[1]];
-      if (also.length) said.push(`Also ${also.slice(0, 8).map(fmtStat).join(', ')}${also.length > 8 ? ` +${also.length - 8}` : ''}`);
-      if (played < k.range.length) said.push(`Lines ${played}/${k.range.length}`);
+      if (Math.abs(py(hit.reads) - py(p.at)) > 8) said = [`No line at ${Number((Math.round(p.at / unit) * unit).toPrecision(12))}`, `Nearest ${said[0]}`, said[1]];
+      if (also.length) said.push(`Also ${also.slice(0, 5).map(fmtStat).join(', ')}${also.length > 5 ? ` +${also.length - 5}` : ''}`);
+      if (count < k.range.length) played = `Lines ${count}/${k.range.length}`;
       g.innerHTML = also.map(x => `<path class="knob-also" d="${path(x)}"/>`).join('') + `<path class="knob-hit" d="${path(v)}"/><circle cx="${px(p.step)}" cy="${py(hit.reads)}" r="3.5"/>`;
     } else g?.replaceChildren();
-    if (said) this._sayKnob(said);
+    if (said) this._sayKnob(played ? [...said, played] : said);
     chart.setAttribute('aria-valuemax', String(k.view?.last ?? 0));
     chart.setAttribute('aria-valuenow', String(hit ? p.step : k.after?.last ?? 0));
     chart.setAttribute('aria-valuetext', (said || []).join(', '));
