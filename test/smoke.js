@@ -5953,7 +5953,17 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
       } finally { pool.minWork = min; window.Worker = RealWorker; app._clearAll(); app._resetHistory(); }
     });
     await page.context().unroute('**/js/engine.js*', updated); Object.assign(one, got, { quiet: asked === 0 });
-    if (Object.values(one).every(v => v === true) && Object.keys(one).length === 6) ok('batch: workers run the engine of this page, also after the site was updated'); else fail('one engine per page: ' + JSON.stringify(one) + ' asked ' + asked);
+    // Another visit: a font that never comes does not hold the workers up, and code that is not what
+    // the page runs, in a helper outside the classes, is not trusted.
+    const visit = async (what, how) => {
+      const p = await page.context().newPage(); await p.route(what, how); await p.goto(URL, { waitUntil: 'domcontentloaded' }); await p.waitForFunction(() => window.app);
+      const r = await p.evaluate(async () => { const e = window.app.engine; window.app.diagram.loadJSON(dslParse('economy v1\nsource S\npool P\nS -> P : 1d6')); e.reset(); SimEngine.mcPool.minWork = 0; let heard = 0; const W = window.Worker; window.Worker = class extends W { constructor(...a) { super(...a); this.addEventListener('message', m => { if (m.data.trials) heard++; }); } };
+        const o = { seed: 'one', keepSeries: true, baseJSON: window.app.diagram.toJSON() }, here = await e._mcAsyncLocal(40, 30, o), there = await Promise.race([e.runMonteCarloAsync(40, 30, o), new Promise(done => setTimeout(done, 8000, null))]); return { heard, same: !!there && JSON.stringify(there) === JSON.stringify(here) }; });
+      await p.close(); return r;
+    };
+    const slow = await visit('**/*.woff2', () => {}); one.stalled = slow.same && slow.heard > 0;
+    let loads = 0; const other = await visit('**/js/model.js*', async route => { const res = await route.fetch(), text = await res.text(); await route.fulfill({ response: res, body: ++loads > 1 ? text.replace('function rollDice(', 'function rollDice(...a) { return dice(...a) + 10; }\nfunction dice(') : text }); }); one.helper = loads > 1 && other.same && other.heard === 0;
+    if (Object.values(one).every(v => v === true) && Object.keys(one).length === 8) ok('batch: workers run the engine of this page, also after the site was updated'); else fail('one engine per page: ' + JSON.stringify(one) + ' asked ' + asked);
   }
 
   // The same run again: a model built part by part gives what Reset gives, however it is started,

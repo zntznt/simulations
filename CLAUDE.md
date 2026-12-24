@@ -163,13 +163,15 @@ and add a round-trip assertion in `test/run.js`.
 
 `js/mc-pool.js` (browser only, loaded after `engine.js`) sets `SimEngine.mcPool`;
 `runMonteCarloAsync` hands it plain batches and keeps batches with `perStep` /
-`onTrialEnd` callbacks in-page. Workers run the page's own code, taken once the page has loaded and
-checked against `String(SimEngine)`: a worker that fetched `engine.js` itself could get a newer one
-after the site was updated, and mix two engines in one batch. Each worker (`js/workers/mc-worker.js`,
-deliberately not a `<script>` tag) runs a slice of trial indices with the same
-`_mcTrial`, and the pool merges the slices with `_mcSummary`. That is only sound
+`onTrialEnd` callbacks in-page. Each worker runs a slice of trial indices with the
+same `_mcTrial`, and the pool merges the slices with `_mcSummary`. That is only sound
 because trials are independent: keep each trial's randomness on its own sub-seed
 and engine stream. Small batches (`minWork`) and worker failures run in-page.
+
+Workers run the page's own code: the text of math.js, model.js and engine.js, taken
+right after the page started and checked against what it runs (`mcOwnCode`), plus the
+function `mcWorker`. Do not let a worker load files itself: once the site was updated
+it would get another engine than the open page, and one batch would mix the two.
 
 ### Plugin hooks
 
