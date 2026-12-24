@@ -420,7 +420,7 @@ const KB_ARTICLES = [
   },
   {
     id: 'params', category: 'Values and formulas', title: 'Diagram parameters',
-    keywords: 'parameter constant global tune balance dial setting variable change during run this run only',
+    keywords: 'parameter constant global tune balance dial setting variable change during run this run only apply controls',
     body: 'Parameters are named constants that belong to the whole model, defined '
       + 'in the Parameters panel of the diagram settings rail. Any formula can read a parameter by '
       + 'name, which makes them ideal for the numbers you want to tune in one '

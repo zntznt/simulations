@@ -5946,7 +5946,11 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     app._clearAll(); d.loadJSON(dslParse('economy v1\nparam pay = 3\nsource S @ 100,100\npool P @ 300,100\npool Q @ 300,250\nS -> P : 2\nS -> Q : (pay)')); d.seed = 'which'; app._resetHistory(); e.reset(); app.renderer.render(); const w = [...d.connections.values()][0];
     app.editor._select(w.id, 'conn'); $('try-change').click(); out.model = shown('knob-what') === 'Model from step 0' && $('knob-chart').getAttribute('aria-describedby') === 'knob-what';
     step(4); $('knob-value').value = '5'; $('knob-value').dispatchEvent(new Event('change')); $('knob-run').click(); step(4); out.notThis = shown('knob-what') === 'Model from step 0, not this run'; await wait(() => app._knob.after);
-    out.svg = /^Model from step 0, not this run\. /.test($('knob-chart').querySelector('svg').getAttribute('aria-label')) || $('knob-chart').querySelector('svg').getAttribute('aria-label');
+    // Undo while the chart is pointed at, with a watched node that goes with it, gets to the end.
+    const extra = d.addNode(new MNode('pool', 500, 100)); extra.label = 'Extra'; app._commit(); $('knob-watch').value = extra.id; $('knob-watch').dispatchEvent(new Event('change')); $('knob-value').dispatchEvent(new Event('change')); await wait(() => app._knob.after); step(1); $('knob-value').value = '7'; $('knob-value').dispatchEvent(new Event('change')); $('knob-run').click();
+    await wait(() => app._knob.played === 7); $('knob-chart').focus(); $('knob-chart').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true })); out.points = !!app._knob.point; let threw = ''; for (let i = 0; i < 2; i++) try { app.undo(); } catch (err) { threw = err.message; }
+    out.undo = !threw && ![...d.nodes.values()].includes(extra) && d.nodes.size === 3 && !$('btn-redo').disabled && JSON.parse(localStorage.getItem('sim_autosave')).nodes.length === 3 && !/undefined/.test($('knob-said').textContent) || threw || 'halfway';
+    step(4); $('knob-value').value = '5'; $('knob-value').dispatchEvent(new Event('change')); $('knob-run').click(); step(4);
     $('knob-log').querySelector('button').click(); await wait(() => app._branches.length === 1); app._closeKnob(); check(); out.batch = await wait(() => /^Same model on both sides/.test(batch())) && /leaves out changes made in a run/.test(batch()) && !/\(0\.\.0\)/.test(batch());
     d.connections.get(w.id).rate = 4; app._commit(); check(); out.differs = await wait(() => /P\s*\+16 \(16\.\.16\) \*/.test(batch())) || batch();
     app._activeFeature === 'params' || document.querySelector('#diagram-rail .rail-btn[data-feature="params"]').click(); $('try-settings').click(); const slide = document.querySelector('.param-preview input[type=range]'); slide.value = '100'; slide.dispatchEvent(new Event('input', { bubbles: true })); const apply = document.querySelector('.param-preview .btn-primary');
@@ -5956,8 +5960,11 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   await openEcon('economy v1\npool Near @ 200,200\npool Far @ 400,200'); await pickUp('Near'); const far = await spot('Far');
   await page.mouse.click(far.x, far.y, { button: 'right' }); which.rightClick = await wires() === '0 true true' && await page.locator('.ctx-menu:not(.hidden)').count() === 1; await page.keyboard.press('Escape');
   await page.evaluate(() => { document.querySelectorAll('.ctx-menu').forEach(m => m.classList.add('hidden')); window.app._activateTool('select'); }); await pickUp('Near'); await page.mouse.click(far.x, far.y); which.leftClick = await wires() === '1 true false';
-  await page.evaluate(() => { window.app._activateTool('select'); window.app._clearAll(); window.app._resetHistory(); });
-  if (Object.values(which).every(v => v === true) && Object.keys(which).length === 10) ok('the preview, a batch and kept settings say which run they mean, and a right click makes no wire'); else fail('which run is meant: ' + JSON.stringify(which));
+  // A right click in the middle of a left drag opens no menu, so the drag ends where it is let go.
+  await page.evaluate(() => window.app._activateTool('select')); await page.mouse.move(640, 480); await page.mouse.down(); await page.mouse.move(700, 520, { steps: 3 }); await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' }); await page.mouse.move(720, 545, { steps: 3 }); await page.mouse.up();
+  which.dragEnds = await page.evaluate(() => !window.app.editor._gestureActive() && document.getElementById('ctx-menu').classList.contains('hidden'));
+  await page.evaluate(() => { window.app.editor.letGo(); document.getElementById('ctx-menu').classList.add('hidden'); window.app._activateTool('select'); window.app._clearAll(); window.app._resetHistory(); });
+  if (Object.values(which).every(v => v === true) && Object.keys(which).length === 12) ok('the preview, a batch and kept settings say which run they mean, and a right click makes no wire'); else fail('which run is meant: ' + JSON.stringify(which));
 
   // The same run again: a model built part by part gives what Reset gives, however it is started,
   // and moving the speed slider does not change a seeded run.

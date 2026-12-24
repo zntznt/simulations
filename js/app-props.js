@@ -665,8 +665,7 @@ class AppProps {
     // The same model twice can only give zeros, which would read as proof that a change made in
     // the run did nothing.
     if (modelKey(br.diagram) === modelKey(this.diagram.toJSON())) {
-      out.textContent = 'Same model on both sides, so there is nothing to compare.'
-        + (this.engine.moves.length || br.moves ? ' A batch leaves out changes made in a run.' : '');
+      out.textContent = 'Same model on both sides, so there is nothing to compare. A batch leaves out changes made in a run.';
       return;
     }
     const runs = 200, steps = br.history[br.history.length - 1].step;
