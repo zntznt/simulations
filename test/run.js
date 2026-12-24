@@ -2886,6 +2886,7 @@ test('no variation is not proof of no chance, and no draw is', () => {
     const d = new Diagram(); d.loadJSON(dslParse(`source A\npool Gold ${goal} >= 3\nA -> Gold : 1 chance=50`));
     eq(sameSummary(new SimEngine(d).runMonteCarlo(100, 1000, { seed: 's' })), 'No variation across runs at the recorded steps.', goal);
   }
+  assert(batch('source A\npool X\nA -> X : 1d1', 5).drew, 'a die with one side still draws');
   const off = SimEngine.use({ onStepEnd() {} });
   assert(batch('source A\npool X\nA -> X : 2', 5).drew, 'a plugin may bring its own chance'); off();
 });
@@ -2896,7 +2897,6 @@ test('runs that agree have no interval on the chart, and no rounding noise', () 
   assert(b.lo[2] < 0.5 && b.hi[2] > 0.5, 'a real spread keeps its interval');
   const { e } = setup(), s = e._stats(Array(100).fill(0.1));
   eq(`${s.mean} ${s.sd}`, '0.1 0', 'a constant');
-  assert(batch('source A\npool X\nA -> X : 1d1', 5).drew, 'a die with one side still draws');
 });
 
 test('a share interval is exactly 0 or 1 at the edges, not float noise', () => {

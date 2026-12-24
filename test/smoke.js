@@ -5657,9 +5657,9 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     out.picked = ci().textContent === 'n/a' && !document.querySelector('.mc-band-sure') && !/interval/.test(key()) && !!document.querySelector('.mc-band-inner');
     await batch(die, 12, 20); out.stays = $('mc-tails').getAttribute('aria-pressed') === 'true' && few().includes('p1012/36') && /12 runs, needs 36/.test(key());
     // Goals met between samples: the values agree, the runs do not.
-    await batch('source A\npool Gold goal >= 3\nA -> Gold : 1 chance=50'.replace(/\\n/g, '\n'), 100, 1000); out.apart = badge() === 'No variation across runs at the recorded steps.';
+    await batch('source A\npool Gold goal >= 3\nA -> Gold : 1 chance=50', 100, 1000); out.apart = badge() === 'No variation across runs at the recorded steps.';
     // Small values keep their axis: step 0 is certain.
-    await batch('source B\\npool Y\\nB -> Y : 1d6\\nregister Rate = "Y/10000"\\nY ~> Rate name=Y'.replace(/\\n/g, '\n'), 50, 20); $('mc-bands-node').value = app._mcLast.nodes.find(n => n.label === 'Rate').id; $('mc-bands-node').dispatchEvent(new Event('change'));
+    await batch('source B\npool Y\nB -> Y : 1d6\nregister Rate = "Y/10000"\nY ~> Rate name=Y', 50, 20); $('mc-bands-node').value = app._mcLast.nodes.find(n => n.label === 'Rate').id; $('mc-bands-node').dispatchEvent(new Event('change'));
     out.axis = Number(document.querySelector('#mc-bands-chart .mc-band-tick').textContent) < 0.02;
     $('mc-tails').click(); app._hideModal('mc-overlay'); app._clearAll(); app._resetHistory();
     return out;
