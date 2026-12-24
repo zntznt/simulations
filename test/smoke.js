@@ -5708,6 +5708,9 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     app._clearAll(); d.loadJSON(dslParse('economy v1\npool A @ 60,80\npool B @ 300,80\npool Far @ 900,80\nB -> Far : 1\ngroup "Outer" @ 0,0 700x450\ngroup "Inner" @ 220,40 420x140')); app.engine.reset(); R.fitView(); R.render();
     const [o, n] = [...d.groups.values()]; app._toggleFold(o.id); out.under = R.hitTest(400, 100).id === o.id && !app.editor._itemsInReadingOrder().some(i => i.item === n);
     app.editor._select(o.id, 'group'); press('mousedown', 30, 420); press('mousemove', 130, 460); press('mouseup', 130, 460); out.along = n.x - o.x === 220 && n.y - o.y === 40 && o.x > 0;
+    // Nodes right by the edge stick out past it: their wires still meet the frame.
+    app._clearAll(); d.loadJSON(dslParse('economy v1\npool A @ 380,100\npool B @ 385,250\npool X @ 800,100\npool Y @ 800,250\nA -> X : 1\nY -> B : 1\ngroup "Box" @ 0,0 400x330 folded=A,B')); app.engine.reset(); R.render();
+    const [ax, yb] = [...d.connections.keys()].map(id => R.connPolyline(id)); out.near = Math.abs(ax[0].x - 400) < 1 && ax.at(-1).x > 760 && Math.abs(yb.at(-1).x - 404) < 1 && yb[0].x > 760;
     // A trader short of a stock that changes every step is still said to be stuck on a fast run.
     app._clearAll(); d.loadJSON(dslParse('economy v1\nsource S @ 0,60\npool "Iron, raw" @ 120,60\npool Gold = 9 @ 120,200\ntrader Shop @ 300,120\npool Out1 @ 460,60\npool Out2 @ 460,200\nS -> "Iron, raw" : 1\n"Iron, raw" -> Shop : 4000\nGold -> Shop : 1\nShop -> Out1 : 4000\nShop -> Out2 : 1\ngroup "Market" @ -80,-20 640x320')); app.engine.reset(); R.render();
     const mk = [...d.groups.values()][0]; app._toggleFold(mk.id); R.strike(0, [], 20); const was2 = app.engine.onStep; app.engine.onStep = (s, f, t) => R.strike(s, t, 20); for (let i = 0; i < 12; i++) app.engine.doStep(); app.engine.onStep = was2;
@@ -5731,7 +5734,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     app.undo(); out.other3 = nodes() === 1;
     app._clearAll(); app._resetHistory(); app.editor._snapEnabled = false; return out;
   });
-  if (Object.values(fold).every(v => v === true) && Object.keys(fold).length === 26) ok('fold a group: numbers, luck and redo untouched, wires meet the edge, nodes travel along and come back');
+  if (Object.values(fold).every(v => v === true) && Object.keys(fold).length === 27) ok('fold a group: numbers, luck and redo untouched, wires meet the edge, nodes travel along and come back');
   else fail('fold a group: ' + JSON.stringify(fold));
 
   // Following a set: a range, an open end and a second mark, each count checked against

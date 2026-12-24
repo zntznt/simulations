@@ -778,7 +778,7 @@ const KB_ARTICLES = [
       + 'give a set of nodes a shared name and a visible border. Drag its corner '
       + 'handle to resize it; move it and the nodes inside travel with it. '
       + 'Fold puts the nodes inside out of sight and shows one value in their place. Press the minus button on '
-      + 'a selected group, or Fold in its settings. The plus button or a double-click opens it. Wires that go in or out stop at the edge. Select '
+      + 'a selected group, or Fold in its settings. The plus button or a double-click opens it. When the group is small on screen the buttons hide, and its settings still have both. Wires that go in or out stop at the edge. Select '
       + 'one, or the group, to see which node each goes to. Beside the number of nodes it says how many are blocked, empty, out of line room or unable to trade, '
       + 'even when the value looks fine. It does not while you replay a past step. Reading, in its settings, picks the value. Folding changes nothing in the model: '
       + 'a run goes on, and the results are the same. It is saved with the diagram, but it is not an undo step. '

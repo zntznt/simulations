@@ -385,6 +385,8 @@ function cutAtFrame(pts, { x, y, w, h }, gap = 0) {
   const l = x - gap, t = y - gap, r = x + w + gap, b = y + h + gap, inside = p => p.x >= l && p.x <= r && p.y >= t && p.y <= b;
   let i = pts.length - 2;
   while (i >= 0 && !(inside(pts[i]) && !inside(pts[i + 1]))) i--;
+  // A node by the edge sticks out past it, so its wire starts outside: join it to the frame.
+  if (i < 0 && !inside(pts[0])) return [{ x: Math.max(l, Math.min(r, pts[0].x)), y: Math.max(t, Math.min(b, pts[0].y)) }, ...pts];
   if (i < 0) {
     const len = polyLength(pts), from = Math.max(0, len - 44), at = polyPointAt(pts, from);
     let run = 0;
@@ -1328,14 +1330,14 @@ class Renderer {
     g.append(t, svgEl('rect', { x: '-14', y: '-14', width: '28', height: '28', rx: '7', fill: INK.body, stroke: mixHex(group.color || '#4a9eff', INK.body, 0.2), 'stroke-width': '1.5' }),
       svgEl('path', { d: on ? 'M-6,0 H6 M0,-6 V6' : 'M-6,0 H6', stroke: '#e8eaf0', 'stroke-width': '2', 'stroke-linecap': 'round', fill: 'none' }));
     this.handleLayer.appendChild(g);
-    const b = { id: group.id, el: g, x: group.x + group.w, y: group.y, w: group.w, h: group.h };
+    const b = { id: group.id, el: g, x: group.x + group.w, y: group.y, w: group.w, h: group.h, keep: on && document.body.classList.contains('embed') };
     this._foldBtns.push(b);
     this._placeFoldButton(b);
   }
   // On a frame that is small on screen it would cover what is there: the settings, the menu
-  // and a double-click still do it.
+  // and a double-click still do it. An embed has none of those on a phone, so it stays there.
   _placeFoldButton(b) {
-    b.off = Math.min(b.w, b.h) * this._scale < 80;
+    b.off = !b.keep && Math.min(b.w, b.h) * this._scale < 80;
     b.el.style.display = b.off ? 'none' : '';
     b.el.setAttribute('transform', `translate(${b.x},${b.y}) scale(${1 / this._scale}) translate(-26,26)`);
   }
