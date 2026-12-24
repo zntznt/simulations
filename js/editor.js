@@ -146,6 +146,25 @@ class Editor {
     }
   }
 
+  // Release every gesture in progress, keeping nothing. What it held may be gone from the diagram.
+  letGo() {
+    const had = this._gestureActive();
+    this._drag = null;
+    this._dragMoved = false;
+    this._dragSourceNodeId = null;
+    this._panDrag = null;
+    this._specialDrag = null;
+    this._resizeDrag = null;
+    this._labelDrag = null;
+    this._connHandleDrag = null;
+    this._connecting = null;
+    this._marquee = null;
+    this._groupPlaceDrag = null;
+    this.renderer.clearTemp();
+    this.renderer.clearMarquee();
+    if (had) this._restoreCursor();
+  }
+
   setTool(tool) {
     this.tool = tool;
     this._connecting = null;
@@ -1066,21 +1085,7 @@ class Editor {
         || !!(this._resizeDrag && this._resizeDrag.moved)
         || !!(this._specialDrag && this._specialDrag.moved)
         || !!this._labelDrag || !!this._connHandleDrag;
-      const hadGesture = this._gestureActive();
-      this._drag = null;
-      this._dragMoved = false;
-      this._dragSourceNodeId = null;
-      this._panDrag = null;
-      this._specialDrag = null;
-      this._resizeDrag = null;
-      this._labelDrag = null;
-      this._connHandleDrag = null;
-      this._connecting = null;
-      this._marquee = null;
-      this._groupPlaceDrag = null;
-      this.renderer.clearTemp();
-      this.renderer.clearMarquee();
-      if (hadGesture) this._restoreCursor();
+      this.letGo();
       if (moved) this._changed();
       this._select(null, null);
     }

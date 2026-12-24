@@ -828,6 +828,8 @@ class App {
   }
 
   _restoreStateNow(json) {
+    this.editor.letGo();
+    this.timeline.clearSelection();
     this.diagram.loadJSON(JSON.parse(json));
     this._applyMeta();
     this.engine.reset();
@@ -1037,6 +1039,7 @@ class App {
 
   _clearAll() {
     this._closeKnob();
+    this.editor.letGo();
     this.diagram.nodes.clear();
     this.diagram.connections.clear();
     this.diagram.groups.clear();
