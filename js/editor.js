@@ -10,7 +10,7 @@ class Editor {
     this.tool = 'select'; // current tool
     this._drag = null;    // { items:[{nodeId,origX,origY}], startX, startY }
     this._dragMoved = false;
-    this._connecting = null; // {sourceId, type}
+    this._from = null;    // {sourceId, type}, read as _connecting
     this._panDrag = null; // {startX, startY, panX, panY}
     this._marquee = null; // {x0, y0, cur, add, base}
     this.selection = new Set(); // multi-selected node ids
@@ -145,6 +145,10 @@ class Editor {
       this.onSelect(pId, pType, this.selection.size);
     }
   }
+
+  // The wire being drawn, or null: also once its source is gone (deleted, or a fork to before it).
+  get _connecting() { return this._from && this.diagram.nodes.has(this._from.sourceId) ? this._from : null; }
+  set _connecting(from) { this._from = from; }
 
   // Release every gesture in progress, keeping nothing. What it held may be gone from the diagram.
   letGo() {
@@ -586,8 +590,8 @@ class Editor {
       const hoverNodeId = hit?.type === 'node' ? hit.id : null;
       if (this._connecting) {
         const src = this.diagram.nodes.get(this._connecting.sourceId);
-        if (src) this.renderer.setTempConn(src.x, src.y, pt.x, pt.y, this._connecting.type);
-      }
+        this.renderer.setTempConn(src.x, src.y, pt.x, pt.y, this._connecting.type);
+      } else this.renderer.clearTemp();
       this.renderer.setConnectHover(hoverNodeId,
         this._connecting?.type ?? (this.tool === 'connect-state' ? ConnectionType.STATE : ConnectionType.RESOURCE));
     } else {
