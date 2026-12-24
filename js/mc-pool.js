@@ -11,11 +11,13 @@
 // runs came from another engine than the ones they joined, and a replay could not
 // match. So a result never needs a note of which engine made it: it is the page's.
 SimEngine.mcPool = {
-  // Resolves to the workers' script, or to null when there is none to trust.
+  // Resolves to the workers' script, or to null when there is none to trust. Read once
+  // the page has loaded, so it does not hold that up, from what was cached for it just
+  // then, also when that is stale by now.
   url: location.protocol === 'file:' ? null
-    : Promise.all(['vendor/math.min.js', 'js/model.js', 'js/engine.js', 'js/workers/mc-worker.js']
-      // As cached a moment ago for this page, also when that is stale by now.
-      .map(f => fetch(f, { cache: 'force-cache' }).then(r => (r.ok ? r.text() : Promise.reject(new Error(f))))))
+    : new Promise(loaded => addEventListener('load', loaded, { once: true }))
+      .then(() => Promise.all(['vendor/math.min.js', 'js/model.js', 'js/engine.js', 'js/workers/mc-worker.js']
+        .map(f => fetch(f, { cache: 'force-cache' }).then(r => (r.ok ? r.text() : Promise.reject(new Error(f)))))))
       .then(code => (code[1].includes(String(Diagram)) && code[2].includes(String(SimEngine))
         ? URL.createObjectURL(new Blob(code.map(c => c + '\n'), { type: 'text/javascript' })) : null))
       .catch(() => null),
