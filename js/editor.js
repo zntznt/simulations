@@ -602,7 +602,7 @@ class Editor {
       // drag-to-reposition does not fire a stray shot.
       if (this.engine.running && srcId && dist < 5) {
         const node = this.diagram.nodes.get(srcId);
-        if (node && node.activation === ActivationMode.INTERACTIVE) { this.renderer.tap(srcId); this.engine.fireInteractive(srcId); }
+        if (node && node.activation === ActivationMode.INTERACTIVE) { this.renderer.tap(srcId); this.engine.freshStart(); this.engine.fireInteractive(srcId); }
       }
       return;
     }
@@ -979,6 +979,7 @@ class Editor {
     // interactive node (see the click path in _onUp).
     if (selected && this.engine.running && selected.activation === ActivationMode.INTERACTIVE) {
       this.renderer.tap(selected.id);
+      this.engine.freshStart();
       this.engine.fireInteractive(selected.id);
       return true;
     }

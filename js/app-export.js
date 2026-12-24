@@ -214,6 +214,7 @@ class AppExport {
     const state = e.captureState();
     const hooks = [e.onStep, e.onEnd];
     e.onStep = e.onEnd = null;
+    e.freshStart();
     const frames = [];
     try {
       let built = first;

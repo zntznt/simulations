@@ -7288,6 +7288,39 @@ test('cli --sweep --sinks adds net per step per value and its run-by-run differe
 });
 
 // ── Results ─────────────────────────────────────────────────────────────────
+// ── The same run again ─────────────────────────────────────────────────────
+{
+  const add = (d, text) => d.loadJSON({ ...dslParse(text), seed: d.seed }), named = (d, l) => [...d.nodes.values()].find(n => n.label === l);
+  const steps = (e, l, n) => Array.from({ length: n }, () => { e.doStep(); return named(e.diagram, l).resources; }).join();
+  test('a model built after the reset runs as it does after another reset', () => {
+    const play = (how, of) => {
+      const d = new Diagram(), e = new SimEngine(d); d.seed = 'same'; e.reset();
+      add(d, 'economy v1\nsource S\npool Gold\npool Tax\npool Luck\nS -> Gold : 3\nS -> Luck : 1d6');
+      const c = new MConnection(named(d, 'Gold').id, named(d, 'Tax').id); c.type = ConnectionType.STATE; c.modifier = true; c.modMode = 'delta'; d.addConnection(c);
+      d.customVars = [{ name: 'v', kind: 'random', min: 1, max: 6, update: 'step' }];
+      if (how === 'reset') { e.saveInitial(); e.reset(); } else e.freshStart();
+      return steps(e, of, 8);
+    };
+    eq(play('fresh', 'Tax'), '3,6,9,12,15,18,21,24', 'the first change counts');
+    for (const l of ['Tax', 'Luck']) eq(play('fresh', l), play('reset', l), l);
+  });
+  test('a fresh start keeps the luck, the starting amounts and a click made before the first step', () => {
+    let picks = 0; const d = new Diagram(), e = new SimEngine(d); e.pickSeed = () => 'luck' + (++picks);
+    e.reset(); add(d, 'economy v1\nsource S\npool P = 5\nS -> P : 2'); named(d, 'S').activation = ActivationMode.INTERACTIVE;
+    const p = () => named(d, 'P').resources;
+    e.freshStart(); eq(e.runSeed, 'luck1', 'same luck'); eq(p(), 5, 'start kept');
+    e.fireInteractive(named(d, 'S').id); eq(p(), 7, 'clicked'); e.freshStart(); eq(p(), 7, 'the click stays');
+    const clicked = e.captureState(); e.reset(); eq(p(), 5, 'Reset still takes it back');
+    e.restoreState(clicked); e.freshStart(); eq(p(), 7, 'a checkpoint of it keeps it too');
+    e.doStep(); const at = p(); e.freshStart(); eq([e.step, p()].join(), [1, at].join(), 'nothing once it has started');
+    const never = new SimEngine(d); never.pickSeed = () => 'first'; never.freshStart(); eq(never.runSeed, 'first', 'never reset: it gets a seed to repeat it by');
+  });
+  test('a checkpoint knows the seed of its run', () => {
+    const d = new Diagram(), e = new SimEngine(d); add(d, 'economy v1\nsource S\npool P\nS -> P : 1d6');
+    d.seed = 'one'; e.reset(); e.doStep(); const at = e.captureState(); d.seed = 'two'; e.reset(); e.restoreState(at); eq(e.runSeed, 'one', 'runSeed');
+  });
+}
+
 (async () => {
   if (asyncTests.length) console.log('\nAsync engine API');
   for (const { name, fn } of asyncTests) {
