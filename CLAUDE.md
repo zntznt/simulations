@@ -194,7 +194,8 @@ on, in this run only. The engine holds it (`moves`, `held`) and the diagram neve
 undo and batches cannot pick it up. Read a wire's value through `engine.valueOf(conn, key)` wherever
 the app shows or uses what the run does; `conn[key]` is what the model says. `playLog` plays a run
 again from `runLog()` and `sameRun` checks it against the original: never claim a rerun is the same
-without that check, because hand edits and clicks are not in the log.
+without that check, because hand edits and clicks are not in the log. Changes in a run are in no undo
+snapshot, so `App.undo` takes them back first (`_undoRunChanges`) while they are the latest thing done.
 
 ### Undo/redo
 
