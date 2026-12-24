@@ -380,12 +380,16 @@ function connPolyline(conn, src, tgt) {
 }
 
 // The part of a route outside a frame at one of its ends, from where it last leaves the
-// frame. All of it when it never crosses the edge.
+// frame. One that never leaves it goes to something lying on the folded frame: only its last bit.
 function cutAtFrame(pts, { x, y, w, h }, gap = 0) {
   const l = x - gap, t = y - gap, r = x + w + gap, b = y + h + gap, inside = p => p.x >= l && p.x <= r && p.y >= t && p.y <= b;
   let i = pts.length - 2;
   while (i >= 0 && !(inside(pts[i]) && !inside(pts[i + 1]))) i--;
-  if (i < 0) return pts;
+  if (i < 0) {
+    const len = polyLength(pts), from = Math.max(0, len - 44), at = polyPointAt(pts, from);
+    let run = 0;
+    return [{ x: at.x, y: at.y }, ...pts.filter((p, k) => (run += k ? Math.hypot(p.x - pts[k - 1].x, p.y - pts[k - 1].y) : 0) > from + 0.01)];
+  }
   const p = pts[i], q = pts[i + 1], dx = q.x - p.x, dy = q.y - p.y;
   const k = Math.min(dx > 0 ? (r - p.x) / dx : dx < 0 ? (l - p.x) / dx : 1, dy > 0 ? (b - p.y) / dy : dy < 0 ? (t - p.y) / dy : 1);
   return [{ x: p.x + dx * k, y: p.y + dy * k }, ...pts.slice(i + 1)];
@@ -602,7 +606,8 @@ class Minimap {
     for (const c of this.diagram.connections.values()) {
       const s = this.diagram.nodes.get(c.sourceId), t = this.diagram.nodes.get(c.targetId);
       if (!s || !t) continue;
-      ctx.moveTo(wx(s.x), wy(s.y)); ctx.lineTo(wx(t.x), wy(t.y));
+      const way = this.renderer.isCut(c) ? this.renderer.connPolyline(c.id) : [s, t];
+      if (way) { ctx.moveTo(wx(way[0].x), wy(way[0].y)); ctx.lineTo(wx(way.at(-1).x), wy(way.at(-1).y)); }
     }
     ctx.stroke();
 
@@ -669,6 +674,7 @@ class Renderer {
     this.unfolded = false;    // draw every group open, whatever the diagram says (replay)
     this._hid = new Map();    // node id -> the folded group it is put away in
     this._folds = new Map();  // group id -> its hidden nodes, for folded groups
+    this._under = new Set();  // ids of open groups put away inside a folded one
     this._panX = 0;
     this._panY = 0;
     this._scale = 1;
@@ -919,7 +925,14 @@ class Renderer {
   // drawn, and a wire that comes out is drawn from where it crosses the edge.
 
   isHidden(nodeId) { return this._hid.has(nodeId); }
-  isFolded(group) { return !!this._folds?.has(group.id); }
+  isFolded(group) { return this._folds.has(group.id); }
+  isUnder(groupId) { return this._under.has(groupId); }
+
+  // What moves with a group: the nodes in it, and once folded the frames put away with them.
+  carriedBy(g) {
+    const inside = x => x !== g && this._under.has(x.id) && x.x >= g.x && x.y >= g.y && x.x + x.w <= g.x + g.w && x.y + x.h <= g.y + g.h;
+    return [...this.diagram.groupMembers(g), ...(this.isFolded(g) ? [...this.diagram.groups.values()].filter(inside) : [])];
+  }
 
   // Both ends in the same folded group.
   _putAway(conn) { const g = this._hid.get(conn.sourceId); return !!g && this._hid.get(conn.targetId) === g; }
@@ -934,6 +947,12 @@ class Renderer {
     this._hid = this.unfolded ? new Map() : d.foldedNodes();
     this._folds = new Map();   // group id -> its nodes
     for (const [id, g] of this._hid) (this._folds.get(g.id) || this._folds.set(g.id, []).get(g.id)).push(d.nodes.get(id));
+    // An open frame inside a folded one is put away with what it frames.
+    this._under = new Set();
+    for (const id of this._folds.keys()) for (const x of d.groups.values()) {
+      const g = d.groups.get(id);
+      if (!this._folds.has(x.id) && x.x >= g.x && x.y >= g.y && x.x + x.w <= g.x + g.w && x.y + x.h <= g.y + g.h) this._under.add(x.id);
+    }
     const key = [...this._hid].map(([id, g]) => `${id}:${g.id}`).join();
     if (key === (this._foldKey || '')) return;
     this._foldKey = key;
@@ -1252,11 +1271,7 @@ class Renderer {
     for (const group of d.groups.values()) {
       let el = this._groupEls.get(group.id);
       if (!el) { el = this._makeGroupEl(group); this.groupLayer.appendChild(el); this._groupEls.set(group.id, el); }
-      // An open frame inside a folded one is put away with what it frames.
-      const under = !this.isFolded(group) && [...this._folds.keys()].some(id => {
-        const g = d.groups.get(id);
-        return group.x >= g.x && group.y >= g.y && group.x + group.w <= g.x + g.w && group.y + group.h <= g.y + g.h;
-      });
+      const under = this._under.has(group.id);
       el.style.display = under ? 'none' : '';
       if (!under) this._updateGroupEl(el, group);
     }
@@ -1264,14 +1279,15 @@ class Renderer {
 
   // What a folded group says: one node's value, how many nodes it holds, and how many of
   // them are stuck, so a calm value never covers for trouble inside.
-  foldReadout(group, el = {}) {
+  foldReadout(group, el = this._groupEls.get(group.id) || {}) {
     const all = this._folds.get(group.id) || [], n = this.diagram.groupReading(group);
     if (!n) return null;
     const words = new Map();
-    for (const m of all) for (const w of this._holds(el, m.id, this._stopNote(m)).split(', ')) {
-      // Switched off is a setting at work, not trouble. A trader's note is a stock against a price.
-      const said = !w || w === 'off' ? '' : m.type === NodeType.TRADER ? 'no trade' : w;
-      if (said) words.set(said, (words.get(said) || 0) + 1);
+    for (const m of all) {
+      // Switched off is a setting at work, not trouble. A trader's note is a stock against a
+      // price, which changes every step, so it is put in words before asking whether it held.
+      const note = this._stopNote(m), said = note === 'off' ? '' : note && m.type === NodeType.TRADER ? 'no trade' : note;
+      for (const w of this._holds(el, m.id, said).split(', ')) if (w) words.set(w, (words.get(w) || 0) + 1);
     }
     return { value: this._valueText(n), name: n.label || n.type, count: `${all.length} node${all.length === 1 ? '' : 's'}`,
       stuck: [...words].map(([w, k]) => `${k} ${w}`).join(', ') };
@@ -1286,12 +1302,13 @@ class Renderer {
   // Where the readout goes: as large as the frame allows, clear of the notes and charts
   // that stay on it, and as near the middle as that leaves.
   _foldSpot(group, chars) {
-    const { x, y, w, h } = group, top = y + 34, over = [...this.diagram.notes.values(), ...this.diagram.charts.values()]
+    const { x, y, w, h } = group, top = y + 34, cards = [...this._folds.keys()].filter(id => id !== group.id).map(id => this.diagram.groups.get(id));
+    const over = [...this.diagram.notes.values(), ...this.diagram.charts.values(), ...cards]
       .filter(o => o.x < x + w && o.x + o.w > x && o.y < y + h && o.y + o.h > y);
     let best = null;
     for (let size = Math.min(64, (h - 40) / 2.4, (w - 24) / (chars * 0.62)); ; size *= 0.75) {
       size = Math.max(11, size);
-      const bw = chars * 0.62 * size, bh = 2.2 * size, dx = Math.max(0, w - 24 - bw), dy = Math.max(0, y + h - 6 - top - bh);
+      const bw = chars * 0.62 * size, bh = 1.5 * size + Math.max(10, size * 0.32) * 1.6, dx = Math.max(0, w - 24 - bw), dy = Math.max(0, y + h - 6 - top - bh);
       for (let i = 0; i <= 4; i++) for (let k = 0; k <= 4; k++) {
         const l = x + 12 + dx * i / 4, t = top + dy * k / 4;
         const cover = over.reduce((s, o) => s + Math.max(0, Math.min(l + bw, o.x + o.w) - Math.max(l, o.x)) * Math.max(0, Math.min(t + bh, o.y + o.h) - Math.max(t, o.y)), 0) / (bw * bh);
@@ -1311,16 +1328,22 @@ class Renderer {
     g.append(t, svgEl('rect', { x: '-14', y: '-14', width: '28', height: '28', rx: '7', fill: INK.body, stroke: mixHex(group.color || '#4a9eff', INK.body, 0.2), 'stroke-width': '1.5' }),
       svgEl('path', { d: on ? 'M-6,0 H6 M0,-6 V6' : 'M-6,0 H6', stroke: '#e8eaf0', 'stroke-width': '2', 'stroke-linecap': 'round', fill: 'none' }));
     this.handleLayer.appendChild(g);
-    const b = { id: group.id, el: g, x: group.x + group.w, y: group.y };
+    const b = { id: group.id, el: g, x: group.x + group.w, y: group.y, w: group.w, h: group.h };
     this._foldBtns.push(b);
     this._placeFoldButton(b);
   }
-  _placeFoldButton(b) { b.el.setAttribute('transform', `translate(${b.x},${b.y}) scale(${1 / this._scale}) translate(-26,26)`); }
+  // On a frame that is small on screen it would cover what is there: the settings, the menu
+  // and a double-click still do it.
+  _placeFoldButton(b) {
+    b.off = Math.min(b.w, b.h) * this._scale < 80;
+    b.el.style.display = b.off ? 'none' : '';
+    b.el.setAttribute('transform', `translate(${b.x},${b.y}) scale(${1 / this._scale}) translate(-26,26)`);
+  }
 
   // The group whose Fold or Open button is at a point of the canvas, or null.
   foldButtonAt(x, y) {
     const k = 1 / this._scale;
-    return (this._foldBtns || []).find(b => Math.abs(x - (b.x - 26 * k)) <= 18 * k && Math.abs(y - (b.y + 26 * k)) <= 18 * k)?.id || null;
+    return (this._foldBtns || []).find(b => !b.off && Math.abs(x - (b.x - 26 * k)) <= 18 * k && Math.abs(y - (b.y + 26 * k)) <= 18 * k)?.id || null;
   }
 
   _makeGroupEl(group) {
@@ -1349,7 +1372,7 @@ class Renderer {
     lbl.setAttribute('y', String(group.y + 24));
     lbl.textContent = group.label || '';
     lbl.setAttribute('fill', mixHex(color, canvasIsLight ? '#14161b' : '#d5d8e0', 0.4));
-    const on = this.isFolded(group), said = on ? this.foldReadout(group, el) : null;
+    const on = this.isFolded(group), said = on && group.w >= 60 && group.h >= 70 ? this.foldReadout(group, el) : null;
     let card = el.querySelector('.grp-card');
     if (!said) card?.remove();
     else {
@@ -1369,10 +1392,13 @@ class Renderer {
       const strong = canvasIsLight ? '#14161b' : '#f2f4f8', soft = canvasIsLight ? '#4a5060' : '#a9afbd';
       line('.grp-value', said.value, 0.85, 1, strong);
       line('.grp-name', shortName(said.name), 1.4, 0.42, soft);
-      const both = at.size * 0.32 * 0.6, wide = (said.count.length + (said.stuck ? said.stuck.length + 2 : 0)) * both;
-      line('.grp-count', said.count, 1.95, 0.32, soft);
-      line('.grp-stuck', said.stuck, 1.95, 0.32, canvasIsLight ? '#a85b00' : '#ffb74d');
-      if (said.stuck) {
+      // Small enough to be hard to read is no use for the one line that says something is wrong.
+      const small = Math.max(10, at.size * 0.32) / at.size, low = 1.5 + small * 1.3;
+      const fits = (said.count.length + said.stuck.length + 2) * at.size * small * 0.6 <= group.w - 16;
+      const both = at.size * small * 0.6, wide = (said.count.length + (said.stuck ? said.stuck.length + 2 : 0)) * both;
+      line('.grp-count', said.stuck && !fits ? '' : said.count, low, small, soft);
+      line('.grp-stuck', said.stuck, low, small, canvasIsLight ? '#a85b00' : '#ffb74d');
+      if (said.stuck && fits) {
         setAttr(card.querySelector('.grp-count'), 'x', (at.x - wide / 2 + said.count.length * both / 2).toFixed(1));
         setAttr(card.querySelector('.grp-stuck'), 'x', (at.x + wide / 2 - said.stuck.length * both / 2).toFixed(1));
       }
@@ -2861,7 +2887,7 @@ class Renderer {
     // Groups are lowest priority — match any click inside their rect.
     for (const id of [...this._groupEls.keys()].reverse()) {
       const grp = this.diagram.groups.get(id);
-      if (!grp) continue;
+      if (!grp || this._under.has(id)) continue;
       if (x >= grp.x && x <= grp.x + grp.w && y >= grp.y && y <= grp.y + grp.h)
         return { type: 'group', id };
     }

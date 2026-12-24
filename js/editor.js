@@ -344,7 +344,7 @@ class Editor {
         if (grp) {
           this._setSelection([], hit.id, 'group');
           // Collect nodes inside the group for co-movement.
-          const nodeItems = this.diagram.groupMembers(grp).map(n => ({ nodeId: n.id, origX: n.x, origY: n.y }));
+          const nodeItems = this.renderer.carriedBy(grp).map(n => ({ nodeId: n.id, origX: n.x, origY: n.y }));
           this._specialDrag = { type: 'group', id: hit.id, origX: grp.x, origY: grp.y, nodeItems, startX: e.clientX, startY: e.clientY, moved: false };
         }
       } else {
@@ -511,7 +511,7 @@ class Editor {
           grp.x = sn.x; grp.y = sn.y;
           const folded = this.renderer.isFolded(grp);
           for (const it of this._specialDrag.nodeItems) {
-            const n = this.diagram.nodes.get(it.nodeId);
+            const n = this.diagram.nodes.get(it.nodeId) || this.diagram.groups.get(it.nodeId);
             if (n) {
               // Out of sight, they move exactly as their frame does. Snapping each would shift them inside it.
               const nsn = folded ? { x: it.origX + sn.x - this._specialDrag.origX, y: it.origY + sn.y - this._specialDrag.origY } : this._snapPt(it.origX + dx, it.origY + dy);
@@ -677,6 +677,9 @@ class Editor {
         this.renderer.render();
         this._select(conn.id, 'conn');
         this._changed();
+      } else if (hit && this._hintFolded(hit.type === 'group' && hit.id)) {
+        this._connecting = null;
+        this.renderer.clearTemp();
       } else if (!hit) {
         // Drag released on empty canvas: cancel the pending connection so no
         // rubber-band line is left dangling. (Releasing on the source node
@@ -888,7 +891,7 @@ class Editor {
       else if (a && b) items.push({ item: c, kind: 'conn', x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
     }
     for (const [map, kind] of [[d.notes, 'note'], [d.groups, 'group'], [d.charts, 'chart']])
-      for (const it of map.values()) items.push({ item: it, kind, x: it.x + it.w / 2, y: it.y + it.h / 2 });
+      for (const it of map.values()) if (!r.isUnder(it.id)) items.push({ item: it, kind, x: it.x + it.w / 2, y: it.y + it.h / 2 });
     return items.sort((a, b) => (a.y - b.y) || (a.x - b.x));
   }
 
@@ -1068,7 +1071,8 @@ class Editor {
         const kind = d.connections.has(id) ? 'conn' : d.groups.has(id) ? 'group'
           : d.notes.has(id) ? 'note' : d.charts.has(id) ? 'chart' : null;
         if (kind) {
-          const said = `Deleted ${this._describeItem((kind === 'conn' ? d.connections : d[kind + 's']).get(id), kind)}`;
+          const kept = kind === 'group' && this.renderer.isFolded(d.groups.get(id)) ? d.groupMembers(d.groups.get(id)).length : 0;
+          const said = kept ? `Deleted group ${d.groups.get(id).label || ''}, ${kept} node${kept === 1 ? '' : 's'} kept` : `Deleted ${this._describeItem((kind === 'conn' ? d.connections : d[kind + 's']).get(id), kind)}`;
           if (kind === 'conn') d.removeConnection(id);
           else if (kind === 'group') d.removeGroup(id);
           else if (kind === 'note') d.removeNote(id);
@@ -1120,8 +1124,8 @@ class Editor {
         const item = this.diagram.nodes.get(id) || this.diagram.groups.get(id)
           || this.diagram.notes.get(id) || this.diagram.charts.get(id);
         if (item) targets.push(item);
-        // The nodes put away in a folded group go with it.
-        if (this.diagram.groups.has(id) && this.renderer.isFolded(item)) targets.push(...this.diagram.groupMembers(item));
+        // What is put away in a folded group goes with it.
+        if (this.diagram.groups.has(id) && this.renderer.isFolded(item)) targets.push(...this.renderer.carriedBy(item));
       }
       if (!targets.length) return;
       e.preventDefault();

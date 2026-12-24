@@ -803,28 +803,18 @@ class App {
 
   // Fold a group into its frame, or open it. This is a way of looking at the model, not an
   // edit: it is saved with the diagram, but it is no undo step, clears no redo and leaves a
-  // run alone. What was selected inside is selected again on opening.
+  // run alone.
   _toggleFold(id) {
-    const g = this.diagram.groups.get(id), kept = this._foldPicks || (this._foldPicks = new Map());
+    const g = this.diagram.groups.get(id);
     if (!g) return;
     this.editor.flushPending();
-    const inside = new Set(this.diagram.groupMembers(g).map(n => n.id)), wire = this.diagram.connections.get(this._selectedId);
-    if (!inside.size) return;
-    if (this.renderer.isFolded(g)) {
-      g.folded = [];
-      this.renderer.render();
-      const was = kept.get(id), nodes = was?.nodes.filter(n => this.diagram.nodes.has(n)) || [];
-      kept.delete(id);
-      if (this._selectedId === id && nodes.length) this.editor._setSelection(nodes, nodes.length === 1 ? nodes[0] : null, 'node');
-      else if (this._selectedId === id && this.diagram.connections.has(was?.wire)) this.editor._select(was.wire, 'conn');
-      else if (this._selectedId === id) this.editor._select(id, 'group');
-    } else {
-      const nodes = [...this.editor.selection].filter(n => inside.has(n)), put = nodes.length || (wire && inside.has(wire.sourceId) && inside.has(wire.targetId));
-      g.folded = [...inside];
-      this.renderer.render();
-      if (put) { kept.set(id, { nodes, wire: wire?.id }); this.editor._select(id, 'group'); }
-      else if (this._selectedId === id) this.editor._select(id, 'group');
-    }
+    const inside = this.diagram.groupMembers(g).map(n => n.id);
+    if (!inside.length) return;
+    g.folded = this.renderer.isFolded(g) ? [] : inside;
+    this.renderer.render();
+    // Its settings change with it, and nothing out of sight stays selected.
+    const R = this.renderer, wire = this.diagram.connections.get(this._selectedId);
+    if (this._selectedId === id || [...this.editor.selection].some(n => R.isHidden(n)) || (wire && R._putAway(wire)) || R.isUnder(this._selectedId)) this.editor._select(id, 'group');
     this._announce(this.editor._describeItem(g, 'group') + (g.folded.length ? '' : ', open'));
     this._keepFolds();
   }
