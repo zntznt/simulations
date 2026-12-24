@@ -577,8 +577,8 @@ class SimEngine {
   // with no pipeline behind it never releases, and a pipeline with no count
   // behind it releases resources the node does not have. Both reset() and the
   // step-0 bootstrap seed them from colorMap, so a freshly authored delay
-  // releases its starting stock on Run instead of stranding it forever (the app
-  // does not reset() before Run). At step 0 the count is the baseline, so
+  // releases its starting stock on Run instead of stranding it forever (a caller
+  // may not reset() before it runs). At step 0 the count is the baseline, so
   // rebuilding from it is always correct and safe to repeat.
   _seedPipelines() {
     for (const n of this.diagram.nodes.values()) {
@@ -750,6 +750,7 @@ class SimEngine {
       moves: this.moves,
       held: [...this.held],
       plays: this.plays,
+      baselineSaved: this._baselineSaved,
       histStride: this._histStride,
       ended: this.ended,
       marks: [...this.marks],
@@ -790,6 +791,7 @@ class SimEngine {
     this.moves = s.moves;
     this.held = new Map(s.held);
     this.plays = s.plays;
+    this._baselineSaved = s.baselineSaved;
     this._histStride = s.histStride;
     this.history = s.history;
     this._spanFlows = s.spanFlows || { conns: {}, mods: {} };

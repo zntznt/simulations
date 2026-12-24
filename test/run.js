@@ -7312,8 +7312,17 @@ test('cli --sweep --sinks adds net per step per value and its run-by-run differe
     e.fireInteractive(named(d, 'S').id); eq(p(), 7, 'clicked'); e.freshStart(); eq(p(), 7, 'the click stays');
     const clicked = e.captureState(); e.reset(); eq(p(), 5, 'Reset still takes it back');
     e.restoreState(clicked); e.freshStart(); eq(p(), 7, 'a checkpoint of it keeps it too');
+    e.doStep(); e.reset(); eq(p(), 5, 'and Reset after it is the authored amount');
     e.doStep(); const at = p(); e.freshStart(); eq([e.step, p()].join(), [1, at].join(), 'nothing once it has started');
+    const typed = new SimEngine(d); let said = 0; typed.pickSeed = () => 'luck'; typed.reset(); d.seed = 'typed'; named(d, 'P').resources = 9; typed.onStep = () => said++;
+    typed.freshStart(); eq(typed.runSeed, 'typed', 'a seed typed since the reset wins'); eq(p(), 9, 'what stands there now is the start'); eq(said, 0, 'and it is not a step'); typed.reset(); eq(p(), 9, 'also for Reset'); d.seed = '';
     const never = new SimEngine(d); never.pickSeed = () => 'first'; never.freshStart(); eq(never.runSeed, 'first', 'never reset: it gets a seed to repeat it by');
+  });
+  test('changing speed keeps one timer', () => {
+    const set = globalThis.setInterval, clear = globalThis.clearInterval, on = new Set(); let id = 0;
+    globalThis.setInterval = (f, ms) => { on.add(++id); timers[id] = ms; return id; }; globalThis.clearInterval = i => { on.delete(i); }; const timers = {};
+    try { const e = new SimEngine(new Diagram()); e.reset(); e.speed = 2; e.run(); for (const v of [4, 5, 10]) { e.speed = v; e.retime(); } eq([...on].map(i => timers[i]).join(), '100', 'one, at the last speed'); e.stop(); eq(on.size, 0, 'none after stop'); }
+    finally { globalThis.setInterval = set; globalThis.clearInterval = clear; }
   });
   test('a checkpoint knows the seed of its run', () => {
     const d = new Diagram(), e = new SimEngine(d); add(d, 'economy v1\nsource S\npool P\nS -> P : 1d6');

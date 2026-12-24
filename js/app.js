@@ -1746,7 +1746,7 @@ _scrollRails() {
     });
 
     // Run N steps, from the step counter. The target is a step number rather
-    // than a countdown in the engine, so a speed change (stop + run) keeps it.
+    // than a countdown in the engine, so a speed change keeps it.
     const runSteps = document.getElementById('run-steps');
     const speedEl = document.getElementById('sim-speed');
     runSteps.addEventListener('beforetoggle', () => {
