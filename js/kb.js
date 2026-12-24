@@ -1026,13 +1026,13 @@ const KB_ARTICLES = [
       + 'entry is stored independently in the browser and can be loaded, renamed '
       + 'or deleted at any time. Use File → Save as JSON to download the current '
       + 'diagram as a portable file, and File → Open file to bring a saved file '
-      + 'back onto the canvas. On a phone or in a narrow window there is no File menu: New diagram, Open file, '
-      + 'Save as JSON and Copy share link are in the ☰ menu, and the other exports need a wider window.',
+      + 'back onto the canvas. In a narrow window, such as a phone held upright, there is no File menu. New diagram, Open file, '
+      + 'Save as JSON and Copy share link are in the ☰ menu at the top right. The other exports and the embed code need a wider window.',
   },
   {
     id: 'sharing', category: 'Saving and sharing', title: 'Sharing and embedding',
     keywords: 'share URL link embed iframe widget autoplay export SVG PNG GIF publish present encode hash clipboard',
-    body: 'Click Copy share link in the File menu (the ☰ menu on a phone) to encode the current diagram into '
+    body: 'Click Copy share link in the File menu (the ☰ menu in a narrow window) to encode the current diagram into '
       + 'a URL and copy it to your clipboard. The link contains the whole diagram, so anyone you send it to opens '
       + 'the same model in their browser, with no sign-in or file transfer required. '
       + 'For a clean view without the editing chrome, add ?embed to the URL or '
