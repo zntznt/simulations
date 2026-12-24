@@ -303,9 +303,13 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     const step = t._tourSteps()[t._tour.idx];
     const target = document.querySelector(step.target);
     const spot = document.getElementById('tour-spotlight');
-    // #tour-spotlight transitions top/left over .2s, so measuring a frame after
-    // a move reads a mid-flight position. Wait the transition out before reading.
-    const settle = () => new Promise(r => setTimeout(r, 320));
+    const drift = () => {
+      const tr = target.getBoundingClientRect(), sr = spot.getBoundingClientRect();
+      return Math.round(Math.abs((sr.top + 6) - tr.top));   // spotlight pads by 6
+    };
+    // #tour-spotlight transitions top/left over .2s, longer on a busy machine: wait until it
+    // is on the target, or give up after 5 s and report how far off it is.
+    const settle = async () => { const t0 = performance.now(); do await new Promise(r => setTimeout(r, 40)); while (drift() > 1 && performance.now() - t0 < 5000); };
 
     // Find the scrollable ancestor actually holding the target.
     let box = target.parentElement;
@@ -322,10 +326,6 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     // The step scrolled it into view, so it sits inside its container.
     const inView = startRect.bottom > boxRect.top && startRect.top < boxRect.bottom;
 
-    const drift = () => {
-      const tr = target.getBoundingClientRect(), sr = spot.getBoundingClientRect();
-      return Math.round(Math.abs((sr.top + 6) - tr.top));   // spotlight pads by 6
-    };
     const before = drift();
     const from = box.scrollTop;
     box.scrollTop = from + 90;
@@ -5927,7 +5927,9 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   // Try a change: turning never touches the model, the watched node stays while another
   // wire is turned, and Apply is one undo step that gives what the preview showed.
   const knob = await page.evaluate(async () => {
-    const app = window.app, out = {}, $ = id => document.getElementById(id), rest = () => new Promise(r => setTimeout(r, 60));
+    const app = window.app, out = {}, $ = id => document.getElementById(id),
+      // Until the preview has played what the knob is set to, however busy the machine is (5 s at most).
+      rest = async () => { const t0 = performance.now(), busy = () => app._knob && !(app._knob.after && app._knob.played === app._knob.value); do await new Promise(r => setTimeout(r, 60)); while (busy() && performance.now() - t0 < 5000); };
     const turn = (id, v) => { $(id).value = String(v); $(id).dispatchEvent(new Event(id === 'knob-range' ? 'input' : 'change', { bubbles: true })); }, said = () => [...$('knob-said').querySelectorAll('b, span')].map(e => e.textContent).join('; ');
     app._clearAll(); app.diagram.loadJSON(dslParse('economy v1\nsource Truck @ 100,100\npool Shop @ 300,100 = 12 cap=40\ndrain Sold @ 500,100\npool Bin @ 300,300\nTruck -> Shop : 3\nShop -> Sold : 5\nTruck -> Bin : 1')); app._resetHistory(); app.engine.reset(); app.renderer.render();
     const [w1, w2, w3] = [...app.diagram.connections.values()], [, shop, sold, bin] = [...app.diagram.nodes.values()], model = () => modelKey(app.diagram.toJSON()), before = model(), seq = app.diagram.toJSON()._idSeq;
@@ -5952,7 +5954,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     // Dice: a chance adds rolls.
     app.diagram.connections.get(w2.id).rateMode = 'dice'; app._commit(); app.editor._select(w1.id, 'conn'); turn('knob-key', 'chance'); turn('knob-value', 250); const capped = $('knob-value').value; turn('knob-value', 40); await rest(); out.dice = capped === '100' && /Dice differ from step 1$/.test(said());
     // Only the last of many turns is shown, and Escape or deleting what is turned closes it.
-    turn('knob-steps', 1000); for (let v = 1; v <= 90; v++) turn('knob-range', v); await rest(); await rest(); await rest(); out.last = $('knob-value').value === '90' && app._knob.after !== app._knob.before && $('knob-value').value === String(app._knob.value); turn('knob-steps', 50);
+    turn('knob-steps', 1000); for (let v = 1; v <= 90; v++) turn('knob-range', v); await rest(); out.last = app._knob.played === 90 && $('knob-value').value === '90' && app._knob.after !== app._knob.before && $('knob-value').value === String(app._knob.value); turn('knob-steps', 50);
     $('knob-range').focus(); $('knob-range').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); out.escape = $('knob').classList.contains('hidden') && app._knob === null && document.activeElement === $('canvas');
     app._openKnob(w3.id); await rest(); out.remembers = $('knob-watch').value === shop.id; app.diagram.removeConnection(w3.id); app.editor._select(null, null); app._commit(); out.gone = $('knob').classList.contains('hidden');
     // The rate mode changes under a turned rate: the chance that is left starts from its own value.
