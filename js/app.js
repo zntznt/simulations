@@ -53,6 +53,7 @@ class App {
     this._undoStack = [];
     this._redoStack = [];
     this._lastState = null;
+    this._doc = this._docs = 0;   // which diagram is open, and how many there have been
 
     this.timeline = new TimelineChart(document.getElementById('timeline-canvas'), document.getElementById('tl-legend'), this.diagram, this.engine);
     this._timelineVisible = false;
@@ -608,7 +609,8 @@ class App {
 
   // ── Undo / redo ─────────────────────────────────────────────────────────────
 
-  _snapshot() { return JSON.stringify(this.diagram.toJSON()); }
+  // _doc says which diagram it is of: opening another one is an undo step too.
+  _snapshot() { return JSON.stringify({ ...this.diagram.toJSON(), _doc: this._doc }); }
 
   // Undo keeps at most UNDO_MAX snapshots and about UNDO_BUDGET characters of
   // them, dropping the oldest first. A 1000-node snapshot is about 0.8 MB, so
@@ -680,7 +682,8 @@ class App {
       this._pushUndo(prevSnap);
     }
     this._redoStack = [];
-    this._lastState = snap;
+    this._doc = this._docs = this._docs + 1;
+    this._lastState = this._snapshot();
     this._updateUndoButtons();
     this._persistAutosave();
     this._refreshKnob();
@@ -825,9 +828,10 @@ class App {
     this._persistAutosave();
   }
 
-  // An earlier state of this diagram with the groups folded as they are now.
-  _withFolds(json) {
-    if (json.meta?.created !== this.diagram.meta.created) return json;   // another diagram altogether
+  // An earlier state of this diagram with the groups folded as they are now. One of another
+  // diagram keeps its own.
+  _withFolds(json, same = json._doc === this._doc) {
+    if (!same) return json;
     return { ...json, groups: json.groups?.map(was => {
       const now = this.diagram.groups.get(was.id);
       if (!now) return was;
@@ -836,11 +840,17 @@ class App {
     }) };
   }
 
+  _recall(snap) {
+    const json = this._withFolds(JSON.parse(snap));
+    this._doc = json._doc;
+    return JSON.stringify(json);
+  }
+
   undo() {
     this.editor.flushPending();
     if (!this._undoStack.length) return;
     this._redoStack.push(this._lastState);
-    this._lastState = JSON.stringify(this._withFolds(JSON.parse(this._undoStack.pop())));
+    this._lastState = this._recall(this._undoStack.pop());
     this._restoreState(this._lastState);
     this._persistAutosave();
     this._updateUndoButtons();
@@ -851,7 +861,7 @@ class App {
     this.editor.flushPending();
     if (!this._redoStack.length) return;
     this._pushUndo(this._lastState);
-    this._lastState = JSON.stringify(this._withFolds(JSON.parse(this._redoStack.pop())));
+    this._lastState = this._recall(this._redoStack.pop());
     this._restoreState(this._lastState);
     this._persistAutosave();
     this._updateUndoButtons();

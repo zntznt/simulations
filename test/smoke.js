@@ -5712,9 +5712,26 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     app._clearAll(); d.loadJSON(dslParse('economy v1\nsource S @ 0,60\npool "Iron, raw" @ 120,60\npool Gold = 9 @ 120,200\ntrader Shop @ 300,120\npool Out1 @ 460,60\npool Out2 @ 460,200\nS -> "Iron, raw" : 1\n"Iron, raw" -> Shop : 4000\nGold -> Shop : 1\nShop -> Out1 : 4000\nShop -> Out2 : 1\ngroup "Market" @ -80,-20 640x320')); app.engine.reset(); R.render();
     const mk = [...d.groups.values()][0]; app._toggleFold(mk.id); R.strike(0, [], 20); const was2 = app.engine.onStep; app.engine.onStep = (s, f, t) => R.strike(s, t, 20); for (let i = 0; i < 12; i++) app.engine.doStep(); app.engine.onStep = was2;
     out.trade = R._steady && R.foldReadout(mk).stuck === '1 no trade' && app.editor._describeItem(mk, 'group').endsWith(', 1 no trade');
-    clearTimeout(R._steadyTimer); R._steady = false; app._clearAll(); app._resetHistory(); app.editor._snapEnabled = false; return out;
+    // A node placed, then folded away: undo and redo take it out and put it back in the fold,
+    // and saving when nothing changed in between adds no step and costs no redo.
+    clearTimeout(R._steadyTimer); R._steady = false;
+    const fresh = src => { app._clearAll(); d.loadJSON(dslParse(src)); app.engine.reset(); app._resetHistory(); R.render(); return [...d.groups.values()][0]; };
+    const p1 = fresh('economy v1\npool A @ 100,100\npool Out @ 700,100\ngroup "G" @ 0,0 400x300'), B = d.addNode(new MNode(NodeType.POOL, 200, 200)); app._commit(); app._toggleFold(p1.id);
+    const saved = () => JSON.parse(localStorage.getItem('sim_autosave')).groups?.[0].folded?.length; out.saved = saved() === 2 && app._undoStack.length === 1;
+    app.undo(); app._commit(); out.quiet = app._redoStack.length === 1 && app._undoStack.length === 0 && nodes() === 1; app.redo(); app._commit();
+    out.back = R.isHidden(B.id) && nodes() === 1 && app._undoStack.length === 1 && d.nodes.size === 3;
+    // The other order: an edit, then open, then undo the edit. It stays open.
+    app._toggleFold(p1.id); app.undo(); out.stays = nodes() === 2 && saved() === undefined; app.redo();
+    // A fork back to a checkpoint keeps the view as well.
+    const cp = { name: 'c', step: app.engine.step, state: app.engine.captureState() }; app._toggleFold(p1.id); app._forkFrom(cp); out.fork = nodes() === 1;
+    // Opening another diagram is undoable. Each keeps its own folds, though both files use the same ids.
+    fresh('economy v1\npool Gold @ 700,100\npool Ore @ 200,150\ngroup "Mining" @ 100,60 300x220'); const before = app._snapshot(); app._clearAll();
+    d.loadJSON(dslParse('economy v1\npool X @ 200,150\npool Y @ 300,150\ngroup "Shop" @ 100,60 300x220 folded=X,Y')); app.engine.reset(); R.render(); app._commitReplace(before);
+    app.undo(); const one = [...d.groups.values()][0]; out.other = one.label === 'Mining' && !R.isFolded(one) && nodes() === 2; app._toggleFold(one.id); app.redo(); out.other2 = nodes() === 0 && [...d.groups.values()][0].label === 'Shop';
+    app.undo(); out.other3 = nodes() === 1;
+    app._clearAll(); app._resetHistory(); app.editor._snapEnabled = false; return out;
   });
-  if (Object.values(fold).every(v => v === true) && Object.keys(fold).length === 18) ok('fold a group: numbers, luck and redo untouched, wires meet the edge, nodes travel along and come back');
+  if (Object.values(fold).every(v => v === true) && Object.keys(fold).length === 26) ok('fold a group: numbers, luck and redo untouched, wires meet the edge, nodes travel along and come back');
   else fail('fold a group: ' + JSON.stringify(fold));
 
   // Following a set: a range, an open end and a second mark, each count checked against

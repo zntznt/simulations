@@ -1706,10 +1706,13 @@ test('a folded group: fixed members, a reading, and files that make no sense', (
   d.removeNode(a.id); eq(names(g) + d.groupReading(g).label, 'BB', 'a deleted node is gone, and so is its reading');
   d.removeNode(b.id); eq(names(g), 'Out', 'with none left it is open');
   const base = { version: 1, nodes: ['x', 'y'].map(id => ({ id, type: 'pool', x: 10, y: 10, label: id })), connections: [] };
-  const load = groups => { const t = new Diagram(); t.loadJSON({ ...structuredClone(base), groups }); return JSON.stringify(t.toJSON().groups.map(g => [g.folded, g.reading])); };
+  const load = groups => { const t = new Diagram(); t.loadJSON({ ...structuredClone(base), groups }); JSON.stringify(t.toJSON()); return [...t.groups.values()].map(g => `${[...t.foldedNodes()].filter(([, x]) => x === g).map(([id]) => id)}/${t.groupReading(g)?.id}`).join(' '); };
   const frame = (id, more) => ({ id, x: 0, y: 0, w: 100, h: 100, label: id, color: '#fff', ...more });
-  eq(load([frame('g', { folded: 5 }), frame('h', { folded: 'x' }), frame('i', { folded: [null, 'nope', {}, '__proto__'] })]), '[[null,null],[null,null],[null,null]]', 'nonsense is open');
-  eq(load([frame('g', { folded: ['x', 'x'], reading: 'nope' }), frame('h', { folded: ['x', 'y'], reading: 'y' })]), '[[["x"],null],[["y"],"y"]]', 'one place per node');
+  eq(load([frame('g', { folded: 5 }), frame('h', { folded: 'x' }), frame('i', { folded: [null, 'nope', {}, '__proto__'], reading: {} })]), '/x /x /x', 'nonsense is open');
+  eq(load([frame('g', { folded: ['x', 'x'], reading: 'nope' }), frame('h', { folded: ['x', 'y'], reading: 'y' })]), 'x/x y/y', 'one place per node');
+  // Text with no place for the group: laid out around its nodes.
+  const laid = dslParse('economy v1\npool P\npool Q\nP -> Q : 1\ngroup "Mine" folded=P,Q'), f = laid.groups[0];
+  assert(laid.nodes.every(n => n.x > f.x && n.x < f.x + f.w && n.y > f.y && n.y < f.y + f.h) && f.folded.length === 2, JSON.stringify(f));
 });
 
 test('Monte Carlo trials run in any order merge to the same batch', () => {

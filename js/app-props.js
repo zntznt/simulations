@@ -796,7 +796,7 @@ class AppProps {
         && this.engine.history[this.engine.history.length - 1].step > cp.step) {
       kept = this._saveBranch();
     }
-    this.engine.restoreState({ ...cp.state, json: this._withFolds(cp.state.json) });
+    this.engine.restoreState({ ...cp.state, json: this._withFolds(cp.state.json, true) });
     this.renderer.clearStep();
     document.getElementById('step-counter').textContent = `Step ${this.engine.step}`;
     document.getElementById('sim-status').textContent = '';

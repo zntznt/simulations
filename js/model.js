@@ -1419,13 +1419,11 @@ class Diagram {
       || pools.find(n => this.outgoing(n.id).some(c => c.type === ConnectionType.RESOURCE && !ids.has(c.targetId))) || pools[0] || all[0] || null;
   }
 
-  // Take the fold state of a file as far as it makes sense: real nodes, each in one group.
+  // Each node is folded away in one group at most. An id with no node stays listed: undo can
+  // take a node away and redo bring it back, into the group it was folded in.
   _checkFolds() {
     const taken = new Set();
-    for (const g of this.groups.values()) {
-      g.folded = g.folded.filter(id => this.nodes.has(id) && !taken.has(id) && taken.add(id));
-      if (!this.nodes.has(g.reading)) g.reading = '';
-    }
+    for (const g of this.groups.values()) g.folded = g.folded.filter(id => !taken.has(id) && taken.add(id));
   }
 
   addNote(n) { this.notes.set(n.id, n); return n; }

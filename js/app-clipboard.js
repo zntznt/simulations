@@ -156,7 +156,7 @@ class AppClipboard {
       } else if (ctx.kind === 'element') {
         if (ctx.type === 'conn' && knobsOf(this.diagram, ctx.id).length) add('Try a change', 'sliders', () => this._openKnob(ctx.id));
         const group = ctx.type === 'group' && this.diagram.groups.get(ctx.id);
-        if (group && this.diagram.groupMembers(group).length) add(group.folded.length ? 'Open' : 'Fold', group.folded.length ? 'expand' : 'compress', () => this._toggleFold(ctx.id));
+        if (group && this.diagram.groupMembers(group).length) add(this.renderer.isFolded(group) ? 'Open' : 'Fold', this.renderer.isFolded(group) ? 'expand' : 'compress', () => this._toggleFold(ctx.id));
         const nouns = { conn: 'connection', group: 'group', note: 'note', chart: 'chart' };
         add(`Delete ${nouns[ctx.type] || 'item'}`, 'trash-can', () => this._contextDelete(ctx), { shortcut: 'Del', danger: true });
       } else {
