@@ -5691,6 +5691,19 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   });
   const [oldKinds, newKinds] = ['pool,queue,register', 'source,trader,pool'].map(k => k + '|' + k);
   if (opened.join() === [newKinds, oldKinds, newKinds].join()) ok('opening a second .econ file draws it whole and keeps the first for undo'); else fail('open two .econ files: ' + JSON.stringify(opened));
+  // Opening a file in the middle of a replay or a run leaves it: the canvas shows the new file's
+  // own amounts, not the old run's, and the run before is one undo away.
+  const midway = [];
+  for (const [file, amounts] of [['pool X = 99\ngate G\npool Y = 7\nX -> G : 1\nG -> Y : 1', '99,7'], ['pool X = 99\npool Z\npool Y = 7\nX -> Y : 1', '99,0,7']]) for (const how of ['replay', 'run']) {
+    await openEcon('economy v1\nsource S\npool P\npool Q\nS -> P : 2\nP -> Q : 1');
+    await page.evaluate(how => { const app = window.app; app._resetHistory(); for (let i = 0; i < 6; i++) app.engine.doStep(); if (how === 'replay') app._scrubTo(3); else document.getElementById('btn-run').click(); }, how);
+    await openEcon('economy v1\n' + file);
+    midway.push(await page.evaluate(amounts => {
+      const app = window.app, $ = id => document.getElementById(id), pools = () => [...app.diagram.nodes.values()].filter(n => n.type === 'pool').map(n => document.querySelector(`#canvas [data-id="${n.id}"] .n-count`).textContent).join(), out = [app._scrubIndex === null, !app.engine.running, $('btn-run').textContent.trim() === 'Run', $('sim-status').textContent === '', $('step-counter').textContent === 'Step 0', pools() === amounts, app._undoStack.length === 1];
+      app.undo(); out.push([...app.diagram.nodes.values()].map(n => n.label).join() === 'S,P,Q'); app.redo(); out.push(pools() === amounts); app._clearAll(); app._resetHistory(); return out.map(Number).join('');
+    }, amounts));
+  }
+  if (midway.join() === Array(4).fill('111111111').join()) ok('opening a file during a replay or a run leaves it and shows the new file'); else fail('open during a replay or run: ' + JSON.stringify(midway));
   // Adding runs: the same result as one big batch, on the model as it was, with what was
   // being looked at still there, and an estimate that sets the number to add.
   const more = await page.evaluate(async () => {

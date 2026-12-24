@@ -1957,6 +1957,7 @@ _scrollRails() {
           }
           const prev = this._snapshot();
           this.renderer.batch(() => {
+            this._clearAll();  // also ends a replay or a run of the diagram being replaced
             this.diagram.loadJSON(data);
             this._applyMeta();
             this.engine.reset();
