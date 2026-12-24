@@ -148,8 +148,15 @@ function markMetrics(res) {
 
 // One thing measured of a batch: of(res) its value in every run, stat(res) the mean
 // and 95% interval. A share of runs is measured in units of x = 100 percent.
+// needs(res, want) is how many runs in all it takes to know the mean within ±want.
 function metric(label, of, x = 1, share = true) {
-  return { label, of, stat: r => { const s = meanInterval(of(r).map(v => v / x), 1.959964, share); return { mean: s.mean * x, lo: s.lo * x, hi: s.hi * x }; } };
+  const values = r => of(r).map(v => v / x);
+  return { label, of, stat: r => { const s = meanInterval(values(r), 1.959964, share); return { mean: s.mean * x, lo: s.lo * x, hi: s.hi * x }; },
+    needs: (r, want) => {
+      const xs = values(r);
+      // A share of runs is 0 or 1 by nature. Anything else that never varied says nothing yet.
+      return x === 1 && xs.every(v => v === xs[0]) ? null : runsWithin(xs, want / x, share);
+    } };
 }
 
 // The rows a sensitivity analysis measures for a batch result: each tracked
@@ -391,6 +398,30 @@ function zConfidence(z) {
   return 1 - erfc;
 }
 
+// The Wilson interval of a share of n runs, z standard errors wide.
+function wilsonBounds(mean, n, z) {
+  const z2 = z * z, mid = (mean + z2 / (2 * n)) / (1 + z2 / n);
+  const half = (z / (1 + z2 / n)) * Math.sqrt(mean * (1 - mean) / n + z2 / (4 * n * n));
+  // At 0 or all hits the bound is exactly the edge; the formula leaves float noise there.
+  return { lo: mean === 0 ? 0 : Math.max(0, mid - half), hi: mean === 1 ? 1 : Math.min(1, mid + half) };
+}
+
+// About how many runs in all put the 95% interval of a mean within ±want, if more runs
+// spread as xs do. null when that cannot be told: no spread yet, or no such distance.
+function runsWithin(xs, want, share = true) {
+  const z = 1.959964, { mean, sd, wilson } = meanInterval(xs, z, share);
+  if (!(want > 0) || !(wilson || sd > 0)) return null;
+  const far = n => {
+    if (!wilson) return tCrit(zConfidence(z), n - 1) * sd / Math.sqrt(n);
+    const { lo, hi } = wilsonBounds(mean, n, z);
+    return Math.max(mean - lo, hi - mean);
+  };
+  let lo = 1, hi = 2;
+  while (far(hi) > want) { if (hi > 1e12) return hi; lo = hi; hi *= 2; }
+  while (hi - lo > 1) { const n = Math.floor((lo + hi) / 2); if (far(n) > want) lo = n; else hi = n; }
+  return hi;
+}
+
 // The interval of a batch mean at the confidence of z standard errors: Wilson
 // when every value is 0 or 1 (a share of runs; mean ± z·sd collapses to nothing
 // at 0 hits), else mean ± t·sd/√n with Student t for n - 1 degrees of freedom
@@ -408,10 +439,7 @@ function meanInterval(xs, z, share = true) {
     const half = n > 1 ? tCrit(zConfidence(z), n - 1) * sd / Math.sqrt(n) : 0;
     return { mean, sd, lo: mean - half, hi: mean + half, wilson };
   }
-  const z2 = z * z, mid = (mean + z2 / (2 * n)) / (1 + z2 / n);
-  const half = (z / (1 + z2 / n)) * Math.sqrt(mean * (1 - mean) / n + z2 / (4 * n * n));
-  // At 0 or all hits the bound is exactly the edge; the formula leaves float noise there.
-  return { mean, sd, lo: mean === 0 ? 0 : Math.max(0, mid - half), hi: mean === 1 ? 1 : Math.min(1, mid + half), wilson };
+  return { mean, sd, ...wilsonBounds(mean, n, z), wilson };
 }
 
 const _poolFormulaNames = new Map();
@@ -2822,7 +2850,10 @@ class SimEngine {
   //         by parameter sweeps to vary params without touching the diagram),
   //         perStep(engine, run) (called on each trial's engine right after
   //         reset and again after every step — assertion checking hook),
-  //         onTrialEnd(engine, run) (called when a trial finishes) }
+  //         onTrialEnd(engine, run) (called when a trial finishes),
+  //         keepSeries (keep every run's samples, and the runs themselves),
+  //         prior (a keepSeries result of the same baseJSON: its runs are kept and only
+  //         the rest are played, up to `runs` in all) }
   runMonteCarlo(runs = 100, maxSteps = 200, opts = {}) {
     const job = this._mcTrials(runs, maxSteps, opts);
     let r = job.next();
@@ -2879,12 +2910,20 @@ class SimEngine {
   // paths; the worker pool runs the same _mcTrial over slices of trials.
   *_mcTrials(runs, maxSteps, opts = {}) {
     const job = this._mcSetup(runs, maxSteps, opts);
-    const trials = [];
-    for (let r = 0; r < job.runs; r++) {
+    const trials = this._mcPrior(job, opts);
+    for (let r = trials.length; r < job.runs; r++) {
       trials.push(yield* this._mcTrial(job, r, opts));
       yield { done: r + 1, total: job.runs };
     }
     return this._mcSummary(job, trials);
+  }
+
+  // The runs a batch can take over from opts.prior. Run r is the same whichever batch plays
+  // it, so 100 and then 100 more are the 200. None when the larger batch records other
+  // steps (the budget in _mcSetup): those runs have to be played again.
+  _mcPrior(job, { prior }) {
+    return prior && prior.trials && prior.runs <= job.runs && prior.seed === job.seed && prior.maxSteps === job.maxSteps
+      && String((prior.nodes[0] && prior.nodes[0].bands || { steps: [] }).steps) === String(job.bandSteps) ? prior.trials.slice() : [];
   }
 
   // Everything a trial needs, as plain data so it can be posted to a worker.
@@ -2986,6 +3025,7 @@ class SimEngine {
     const atRank = k => (k < 1 ? 0 : k <= ends.length ? ends[k - 1] : null);
     const ci = p => { const r = quantileRanks(job.runs, p); return [atRank(r.lo), atRank(r.hi)]; };
     return {
+      ...(job.keepSeries ? { trials } : {}),
       runs: job.runs, maxSteps: job.maxSteps, seed: job.seed, drew: trials.some(t => t.drew),
       nodes: job.tracked.map((t, i) => {
         const samples = trials.map(x => x.vals[i]);

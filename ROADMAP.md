@@ -506,6 +506,10 @@ problems across the 11 templates, and the smallest fit zoom was 0.34.
       second one on another node or step, shown against the rest and exported run by run.
 - [x] **Spread apart from estimate**: a 50% band inside the 80% one, the mean's own 95%
       interval, tail percentiles, and a count when a tail or a rare outcome has few runs.
+- [x] **Add runs** to a result on the same frozen setup, with an estimate of how many it
+      takes to know a mean or a share within a chosen distance.
+- [ ] Stop on its own once a result is close enough, with a hard limit and a method that
+      stays honest when it looks along the way.
 
 ## ✅ Keep a result
 

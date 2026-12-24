@@ -5667,6 +5667,40 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   if (Object.values(sure).every(v => v === true) && Object.keys(sure).length === 11) ok('batch: spread apart from estimate, rare and unseen outcomes counted, tails flagged');
   else fail('batch spread and estimate: ' + JSON.stringify(sure));
 
+  // Adding runs: the same result as one big batch, on the model as it was, with what was
+  // being looked at still there, and an estimate that sets the number to add.
+  const more = await page.evaluate(async () => {
+    const app = window.app, out = {}, $ = id => document.getElementById(id), set = (id, v) => { $(id).value = v; for (const t of ['input', 'change']) $(id).dispatchEvent(new Event(t, { bubbles: true })); };
+    const load = src => { app._clearAll(); app.diagram.loadJSON(dslParse(src)); app.engine.reset(); app._openMonteCarlo(); $('mc-seed').value = 's'; };
+    const batch = async (runs, steps) => { $('mc-runs').value = String(runs); $('mc-steps').value = String(steps); await app._runMonteCarlo(); };
+    const idle = async () => { while (app._mcBusy) await new Promise(r => setTimeout(r, 10)); await new Promise(r => setTimeout(r, 20)); }, press = async () => { $('mc-add').focus(); $('mc-add').click(); await idle(); };
+    const die = 'economy v1\nsource Roll\npool Score goal >= 40\nRoll -> Score : 1d6', J = JSON.stringify;
+    load(die); await batch(200, 30); const whole = J(app._mcLast), rows = $('mc-outcomes').tBodies[0].innerText;
+    await batch(100, 30); set('mc-at', '8'); set('mc-who', 'here'); document.querySelector('#mc-outcomes button.mc-bar:enabled').click();
+    const box = document.querySelector('.mc-pick [data-end=hi]'); box.value = '30'; box.dispatchEvent(new Event('change', { bubbles: true }));
+    // A change to the model since: the added runs are still of the old one.
+    const wire = [...app.diagram.connections.values()][0]; wire.dice = '2d6'; app._markMCStale(); const old = !!$('mc-outdated');
+    const min = SimEngine.mcPool.minWork; SimEngine.mcPool.minWork = 0; await press(); SimEngine.mcPool.minWork = min;
+    out.same = J(app._mcLast) === whole; out.frozen = old && !!$('mc-outdated'); out.focus = document.activeElement.id === 'mc-add';
+    const at8 = i => SimEngine.seriesColumn(app._mcLast.nodes[0].series, 8)[i], here = SimEngine.runsAt(app._mcLast.endAt, 8).here;
+    const inside = here.filter(i => at8(i) <= 30 && at8(i) >= Number(document.querySelector('.mc-pick [data-end=lo]').value)).length;
+    out.view = $('mc-at').value === '8' && $('mc-who').value === 'here' && $('mc-selection').textContent.startsWith(`Selected ${inside}/200 `) && document.querySelector('.mc-pick output').textContent.startsWith(`${inside}/${here.length} `);
+    $('mc-reset').click(); set('mc-at', ''); out.table = $('mc-outcomes').tBodies[0].innerText === rows; out.said = /^200 runs × 30 steps/.test(document.querySelector('#mc-results .mc-summary').textContent) && /100 added/.test(document.querySelector('#mc-results .mc-summary').textContent);
+    // Cancelled part way: the result from before, still able to grow.
+    set('mc-more-runs', '4800'); const add = app._addRuns(() => app._mcView()); $('mc-cancel').click(); await add; out.cancel = J(app._mcLast) === whole && /from before/.test($('mc-say').textContent) && !$('mc-add').disabled;
+    // The aim sets the number, a typed number stands.
+    load('source A\npool X\nA -> X : 1d6'); await batch(100, 20); const first = $('mc-more-runs').value;
+    set('mc-more-within', '1'); const n = Number($('mc-more-runs').value); out.aim = first === '100' && n > 100 && $('mc-more-need').textContent.endsWith(`about ${n} more`);
+    await press(); const now = Number(/^now ±([\d.]+)/.exec($('mc-more-need').textContent)[1]); out.near = app._mcLast.runs === 100 + n && now > 0.8 && now < 1.2 && $('mc-more-within').value === '1';
+    set('mc-more-runs', '7'); await press(); await press(); out.typed = app._mcLast.runs === 114 + n && $('mc-more-runs').value === '7';
+    await batch(5000, 1); out.full = $('mc-add').disabled && $('mc-more-runs').disabled && $('mc-more-need').textContent.endsWith('5000 is the most');
+    load('source A\npool X\nA -> X : 2'); await batch(20, 5); out.fixed = !$('mc-add');
+    app._hideModal('mc-overlay'); app._clearAll(); app._resetHistory();
+    return out;
+  });
+  if (Object.values(more).every(v => v === true) && Object.keys(more).length === 12) ok('batch: added runs match one big batch, keep the view, and follow the aim');
+  else fail('batch add runs: ' + JSON.stringify(more));
+
   // Following a set: a range, an open end and a second mark, each count checked against
   // the batch itself, and a CSV of just those runs.
   const set2 = await page.evaluate(async () => {

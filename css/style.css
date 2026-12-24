@@ -1057,6 +1057,10 @@ input[type="range"] {
   color: var(--text-bright); padding: 4px 6px; max-width: 150px; font-family: var(--font);
 }
 .mc-actions { margin: 12px 0 4px; }
+.mc-more { margin: 0 0 14px; font-size: 12px; }
+.mc-table-wrap + .mc-bands-head { margin-top: 14px; }
+.mc-more output { flex: 1 1 150px; font-family: var(--mono); color: var(--text-bright); }
+.mc-more-add { display: flex; gap: 6px; margin-left: auto; }
 
 /* Cancel button shown alongside batch progress. */
 .mc-cancel-btn { padding: 2px 10px; margin-left: 8px; font-size: 11px; border-color: var(--red); color: var(--red); }

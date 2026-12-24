@@ -7,6 +7,8 @@
 // only after every sync <script> has executed, so the prototype is complete
 // by construction time.
 
+const MC_MOST_RUNS = 5000;
+
 class AppAnalysis {
   // ── Monte Carlo ─────────────────────────────────────────────────────────────
 
@@ -105,11 +107,12 @@ class AppAnalysis {
   // progress updates only rewrite the text span, so the click handler survives.
   // Sets this._mcCancel, which every runner passes to the engine as shouldCancel.
   // Also freezes the model being run, which the result is kept with, and sets the
-  // result on screen aside in case this run is cancelled.
-  _mcBeginProgress(out, label) {
+  // result on screen aside in case this run is cancelled. Adding runs to a result keeps
+  // the model it was made from (`kept`).
+  _mcBeginProgress(out, label, kept = null) {
     this._mcBefore = this._mcKept && { kept: this._mcKept, last: this._mcLast, shown: [...out.childNodes] };
-    const base = structuredClone(this.diagram.toJSON());
-    this._mcKept = { base, key: modelKey(base) };
+    const base = kept ? null : structuredClone(this.diagram.toJSON());
+    this._mcKept = kept || { base, key: modelKey(base) };
     this._mcLast = null;
     this._mcCancel = false;
     // Mono status line + slim lime progress bar + a red-outline Cancel. The
@@ -183,7 +186,7 @@ class AppAnalysis {
       // Finished: say so, and hand focus to the results if it was on the run
       // controls (now gone or re-enabled) rather than somewhere the user chose.
       if (document.getElementById('mc-overlay').classList.contains('hidden')) return;
-      const first = out.querySelector('p');
+      const first = out.querySelector('p:not(#mc-outdated)');
       if (status) status.textContent = `Results ready. ${first ? first.textContent.trim() : ''}`.trim();
       const a = document.activeElement;
       if (!a || a === document.body || !a.isConnected || ids.includes(a.id) || out.contains(a)) out.focus();
@@ -191,12 +194,26 @@ class AppAnalysis {
   }
 
   async _runMonteCarlo() {
-    const runs = this._mcNum('mc-runs', 1, 5000, 100);
+    const runs = this._mcNum('mc-runs', 1, MC_MOST_RUNS, 100);
     const steps = this._mcNum('mc-steps', 1, 5000, 200);
+    await this._playBatch(runs, steps);
+  }
+
+  // More runs of the batch on screen: the same frozen model, seed and steps, new run
+  // numbers. What was being looked at stays.
+  async _addRuns(view) {
+    const res = this._mcLast, more = this._mcNum('mc-more-runs', 1, MC_MOST_RUNS - res.runs, Math.min(100, MC_MOST_RUNS - res.runs));
+    await this._playBatch(res.runs + more, res.maxSteps, { prior: res, kept: this._mcKept, view: view() });
+    const add = document.getElementById('mc-add');
+    if (add && !add.disabled && document.activeElement === document.getElementById('mc-results')) add.focus();
+  }
+
+  async _playBatch(runs, steps, { prior = null, kept = null, view = null } = {}) {
     const out = document.getElementById('mc-results');
     if (this._mcBusy) return;
     this._mcBusy = true;
-    this._mcBeginProgress(out, 'Running…');
+    this._mcBeginProgress(out, 'Running…', kept);
+    if (prior) document.getElementById('mc-cancel').focus();
 
     try {
       const t0 = performance.now();
@@ -204,7 +221,7 @@ class AppAnalysis {
       // had again. The next batch still picks its own.
       const { base } = this._mcKept;
       const res = await this.engine.runMonteCarloAsync(runs, steps, {
-        baseJSON: base, seed: this._mcSeed() || base.seed || Math.random().toString(36).slice(2, 10), keepSeries: true,
+        baseJSON: base, seed: prior ? prior.seed : this._mcSeed() || base.seed || Math.random().toString(36).slice(2, 10), keepSeries: true, prior,
         shouldCancel: () => this._mcCancel,
         onProgress: (done, total) => this._mcSetProgress(out, `Running… ${done} / ${total}`, done, total),
       });
@@ -217,11 +234,11 @@ class AppAnalysis {
       const ms = Math.round(performance.now() - t0);
       this._mcLast = res;
 
-      const mcName = this.diagram.meta.name || 'Untitled';
+      const mcName = base.meta.name || 'Untitled';
       let html = `<p class="mc-summary">${res.runs} runs × ${res.maxSteps} steps`
         + ` for <b>${this._esc(mcName)}</b>`
         + (res.seed ? `, seed <b>${this._esc(res.seed)}</b>` : '')
-        + ` <span style="color:var(--text-dim)">(${ms} ms)</span>`;
+        + ` <span style="color:var(--text-dim)">(${prior ? `${res.runs - prior.runs} added, ` : ''}${ms} ms)</span>`;
       if (res.endStep) html += '<br>' + this._esc(goalSummary(res));
       html += '</p>';
       if (res.endSteps && res.endSteps.length) {
@@ -261,6 +278,15 @@ class AppAnalysis {
         + [1, 5, 10, 50, 90, 95, 99].map(p => `<th data-p="${p}"${[10, 50, 90].includes(p) ? '' : ' class="mc-tail"'}>p${p}</th>`).join('')
         + '<th>max</th></tr></thead><tbody>';
       html += '</tbody></table></div>';
+      // More runs, and about how many it takes. Pointless when chance plays no part.
+      if (res.drew) {
+        const full = res.runs >= MC_MOST_RUNS;
+        html += '<div class="mc-bands-head"><b>More runs</b></div><div class="mc-section-row mc-more">'
+          + '<label>Know <select id="mc-more-what"></select></label><label>within ± <input type="number" id="mc-more-within" min="0" step="any"></label>'
+          + '<output id="mc-more-need"></output>'
+          + `<span class="mc-more-add"><input type="number" id="mc-more-runs" value="${Math.min(100, MC_MOST_RUNS - res.runs)}" min="1" max="${MC_MOST_RUNS - res.runs}" aria-label="Runs to add"${full ? ' disabled' : ''}>`
+          + `<button class="btn" id="mc-add" title="${full ? `${MC_MOST_RUNS} runs is the most a batch holds` : 'Keep these runs and play new ones on the same setup'}"${full ? ' disabled' : ''}>Add runs</button></span></div>`;
+      }
       // Faucets minus sinks per resource, run by run: is it piling up?
       if (res.flows && res.flows.length) {
         html += '<div id="mc-net"><p class="mc-summary"><b>Net per step</b> (faucets minus sinks, see the Flows panel)'
@@ -292,11 +318,44 @@ class AppAnalysis {
       out.innerHTML = html;
       document.getElementById('mc-export-raw')
         .addEventListener('click', () => this._exportMCRaw());
-      this._bindCohorts(out, res, base);
+      this._bindCohorts(out, res, base, view);
+      if (res.drew) this._bindMore(res, view);
+      this._markMCStale();
     } finally {
       this._mcBusy = false;
       this._mcSetRunning(false);
     }
+  }
+
+  // How close to the true mean is close enough, and about how many more runs that takes.
+  // It sets the number to add, and never adds or stops by itself: stopping the moment a
+  // result looks good would favor lucky ones.
+  _bindMore(res, view) {
+    const $ = id => document.getElementById(id), what = $('mc-more-what'), within = $('mc-more-within'), add = $('mc-more-runs'), room = MC_MOST_RUNS - res.runs;
+    const metrics = sensitivityRows(res, res.maxSteps), values = i => metrics[i].of(res);
+    what.replaceChildren(...metrics.map((m, i) => new Option(m.label, i)));
+    const now = () => { const s = metrics[what.value].stat(res); return Math.max(s.mean - s.lo, s.hi - s.mean); };
+    // Start from a round number about half as far as now.
+    const aim = () => { within.value = (metrics[what.value].needs(res, 1) !== null && runsFor(now(), res.runs)?.target) || ''; };
+    const show = () => {
+      const m = metrics[what.value], total = m.needs(res, Number(within.value)), s = this.engine._stats(values(what.value));
+      const step = v => 10 ** Math.max(0, Math.floor(Math.log10(v)) - 1), more = total === null ? null : total - res.runs, about = more > 0 ? Math.ceil(more / step(more)) * step(more) : 0;
+      const note = meanReadout(s).note;
+      $('mc-more-need').textContent = s.n < 2 ? '1 run, no estimate yet' : total === null && !s.apart ? `same in ${s.n}/${s.n}, no estimate yet` : `now ±${fmtStat(now())}`
+        + (total === null ? '' : !about ? ', there already' : `, about ${fmtStat(about)} more${note ? ` (a guess, ${note})` : ''}${about <= room ? '' : room ? `, room for ${room}` : `, ${MC_MOST_RUNS} is the most`}`);
+      if (aimed && about && room) add.value = Math.min(about, room);
+    };
+    const varied = metrics.findIndex((m, i) => values(i).some((v, _, all) => v !== all[0])), was = metrics.findIndex(m => m.label === view?.what);
+    what.value = was >= 0 ? was : metrics.findIndex(m => m.label === 'Goal reached (%)') >= 0 ? metrics.findIndex(m => m.label === 'Goal reached (%)') : Math.max(0, varied);
+    if (was >= 0) within.value = view.within; else aim();
+    // The number to add follows the aim once one is set, until a number is typed.
+    let aimed = !!view?.aimed;
+    if (view?.more && room) add.value = Math.min(view.more, room);
+    what.onchange = () => { aimed = true; aim(); show(); };
+    within.oninput = () => { aimed = true; show(); };
+    add.oninput = () => { aimed = false; };
+    $('mc-add').onclick = () => this._addRuns(() => ({ ...this._mcView(), aimed, what: what.selectedOptions[0].textContent, within: within.value, more: add.value }));
+    show();
   }
 
   // The outcomes table at one moment: each run's ending, or a sampled step. After a
@@ -306,7 +365,9 @@ class AppAnalysis {
   // runs inside every mark are the selection. A mark keeps the moment it was made at,
   // so the same runs stay selected at another step or in the other count, even where
   // none of them show, and removing one mark leaves the others as they were.
-  _bindCohorts(out, res, base) {
+  // `view` is what was on screen before runs were added (_mcView): the same ranges are
+  // read again over all the runs, wherever the step is still recorded.
+  _bindCohorts(out, res, base, view) {
     const table = out.querySelector('#mc-outcomes');
     const step = out.querySelector('#mc-at');
     const who = out.querySelector('#mc-who');
@@ -486,6 +547,15 @@ class AppAnalysis {
     if (step) step.onchange = render;
     if (who) who.onchange = render;
     if (node) node.onchange = draw;
+    const steps = res.nodes[0].bands?.steps || [];
+    this._mcView = () => ({ at: step?.value, who: who?.value, node: node?.value, marks: marks.map(m => ({ ...m, at: steps[m.k] })) });
+    if (view) {
+      for (const [el, v] of [[step, view.at], [who, view.who], [node, view.node]]) if (el && [...el.options].some(o => o.value === v)) el.value = v;
+      marks = view.marks.map(m => ({ ...m, k: m.k < 0 ? m.k : steps.indexOf(m.at) })).filter(m => m.k >= 0 || m.at === undefined).map(m => ({ ...m,
+        values: m.k < 0 ? res.nodes[m.row].samples : SimEngine.seriesColumn(res.nodes[m.row].series, m.k),
+        ids: m.live ? SimEngine.runsAt(res.endAt, m.at).here : res.endAt.map((_, i) => i) }));
+      listMarks();
+    }
     render();
   }
 

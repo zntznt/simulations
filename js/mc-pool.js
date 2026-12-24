@@ -19,8 +19,9 @@ SimEngine.mcPool = {
   run(engine, runs, maxSteps, opts = {}) {
     const job = engine._mcSetup(runs, maxSteps, opts);
     const size = (job.base.nodes || []).length + (job.base.connections || []).length;
-    if (job.runs * job.maxSteps * size < this.minWork) return engine._mcAsyncLocal(runs, maxSteps, opts);
-    const n = Math.min(this.size, job.runs);
+    const prior = engine._mcPrior(job, opts), left = job.runs - prior.length;
+    if (!left || left * job.maxSteps * size < this.minWork) return engine._mcAsyncLocal(runs, maxSteps, opts);
+    const n = Math.min(this.size, left);
     const workers = [];
     const slices = new Array(n).fill(null);
     const done = new Array(n).fill(0);
@@ -44,13 +45,13 @@ SimEngine.mcPool = {
             if (data.error) { fallback(); return; }
             if (data.trials) {
               slices[i] = data.trials;
-              if (slices.every(Boolean)) settle(engine._mcSummary(job, slices.flat()));
+              if (slices.every(Boolean)) settle(engine._mcSummary(job, prior.concat(slices.flat())));
               return;
             }
             done[i] = data.done;
-            if (opts.onProgress) opts.onProgress(done.reduce((a, b) => a + b, 0), job.runs);
+            if (opts.onProgress) opts.onProgress(done.reduce((a, b) => a + b, prior.length), job.runs);
           };
-          w.postMessage({ job, from: Math.floor(i * job.runs / n), to: Math.floor((i + 1) * job.runs / n) });
+          w.postMessage({ job, from: prior.length + Math.floor(i * left / n), to: prior.length + Math.floor((i + 1) * left / n) });
         }
       } catch { fallback(); }
     });
