@@ -7378,6 +7378,8 @@ test('cli --sweep --sinks adds net per step per value and its run-by-run differe
     const e = load(FLAT); go(e, 4); e.move(wire(e).id, 'rate', 6); go(e, 4); eq(again(e), null, 'untouched'); named(e, 'Gold').addResources(64); eq(again(e), 8, 'an amount');
     const f = load(FLAT); go(f, 3); const g = named(f, 'Gold'); g.colorMap = { '#ff0000': g.resources }; eq(again(f), 3, 'only its color');
     const long = load(FLAT); go(long, 1202); named(long, 'Gold').addResources(5); go(long, 1); eq(long._histStride > 1, true, 'thinned'); eq(again(long), 1203, 'between two recorded steps');
+    const newer = new Diagram(), file = load(FLAT).diagram.toJSON(); Object.assign(file.nodes[1], { note: 'from a newer build', delay: 7 }); newer.loadJSON(file); const n = new SimEngine(newer); n.reset(); go(n, 3); n.move(wire(n).id, 'rate', 6); go(n, 3); eq(again(n), null, 'a field this build does not use is no difference');
+    eq([1, 4, 5, 6].map(s => e.valueAt(wire(e), 'rate', s)).join(), '3,3,6,6', 'the value as it was at a step');
     const dice = load('economy v1\nsource S\npool P\nS -> P : 1d1'); go(dice, 3); dice._rng = 1; eq(again(dice), 3, 'only the dice');
     const paid = load(FLAT); go(paid, 3); paid.history[2].flows.conns[wire(paid).id] = 1; eq(again(paid), 2, 'only what moved');
   });

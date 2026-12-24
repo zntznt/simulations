@@ -3450,6 +3450,10 @@ function* playLog(base, { seed, step, moves, plays }) {
   return eng;
 }
 
+// What a run changes on a node. The rest is the model, or something a newer build wrote in the file.
+const RUN_FIELDS = ['resources', 'colorMap', '_queue', '_fifo', '_procs', 'value', 'trades', 'produced', 'drained',
+  'processed', 'totalWait', 'maxWait', 'maxLen', 'balked', 'reneged'];
+
 // The first recorded step at which two runs are not the same run, or null. Beyond the amounts it
 // checks what moved and, at the end, where the dice stand and everything the nodes hold: a hand
 // edit after the last recorded step is in no history.
@@ -3457,7 +3461,7 @@ function sameRun(a, b) {
   const n = Math.max(a.history.length, b.history.length), say = h => JSON.stringify([h?.step, h?.snap, h?.flows]);
   for (let i = 0; i < n; i++) if (say(a.history[i]) !== say(b.history[i])) return (a.history[i] || b.history[i]).step;
   const sorted = (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([x], [y]) => (x < y ? -1 : 1))) : v;
-  const holds = e => JSON.stringify([...e.diagram.nodes.values()].map(node => ({ ...node })), sorted);
+  const holds = e => JSON.stringify([...e.diagram.nodes.values()].map(n => [n.id, ...RUN_FIELDS.map(f => n[f])]), sorted);
   return a.step === b.step && a._rng === b._rng && holds(a) === holds(b) ? null : Math.min(a.step, b.step);
 }
 

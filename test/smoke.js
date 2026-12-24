@@ -5764,7 +5764,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     by('Gold').addResources(5); step(1); const now = line('Gold'); $('knob-log').querySelector('button').click(); out.differs = await until(() => same() === 'Not removed. The rerun differs from step 11') && line('Gold') === now && rows().length === 1;
     $('btn-reset').click(); step(4); turn(6); $('knob-run').click(); $('knob-log').querySelector('button').click(); out.waiting = !e.moves.length && document.activeElement === $('knob-range') && !seen('knob-rerun');
     turn(5); turn(6); $('knob-run').click(); step(4); by('Gold').addResources(64); $('knob-rerun').click(); out.late = await until(() => same() === 'Differs from step 8');
-    app.editor._select(null, null); app._scrubTo(2); out.past = !pill(w.id).includes('→'); app._scrubTo(6); out.then = pill(w.id).includes('3→6'); app._exitScrub();
+    app.editor._select(null, null); app._scrubTo(4); out.past = !pill(w.id).includes('→'); app._scrubTo(5); out.then = pill(w.id).includes('3→6'); app._exitScrub();
     const live = d.connections.get(w.id); app.editor._select(w.id, 'conn'); const told = () => /This run/.test($('props-panel').textContent), had = told(); app.editor._select(null, null); live.rateMode = 'formula'; live.formula = '1'; app.editor._select(w.id, 'conn'); out.mode = had && !told(); live.rateMode = 'fixed'; app.editor._select(w.id, 'conn');
     $('btn-reset').click(); step(1); turn(6); $('knob-run').click(); step(1); $('knob-log').querySelector('button').click(); out.told = await until(() => same().startsWith('Kept the other run as')) && !seen('knob-rerun');
     $('btn-reset').click(); out.reset = !seen('knob-rerun') && $('knob-run').disabled; step(2); out.fresh = line('Gold') === '0,3,6';
