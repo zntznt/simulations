@@ -35,13 +35,13 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
     ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, knobsOf, knobValues, sameReading, settingsAt, turnKnob, traceRun, compareRuns, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,' +
-    ' MARK_COLUMNS, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, tailRuns, meanReadout, sameSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
+    ' MARK_COLUMNS, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, runsWithin, meanInterval, tailRuns, meanReadout, sameSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
 
 const API = loadEngine();
-const { goalSummary, tailRuns, meanReadout, sameSummary, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange } = API;
+const { goalSummary, runsWithin, meanInterval, tailRuns, meanReadout, sameSummary, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange } = API;
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
   MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, knobsOf, knobValues, sameReading, settingsAt, turnKnob, traceRun, compareRuns, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,
@@ -1676,6 +1676,50 @@ test('Monte Carlo trials run in any order merge to the same batch', () => {
   for (const r of [13, 19, 0, 7, 3, 18, 1, 2, 4, 5, 6, 8, 9, 10, 11, 12, 14, 15, 16, 17])
     trials[r] = drain(e._mcTrial(job, r));
   eq(JSON.stringify(e._mcSummary(job, trials)), JSON.stringify(full), 'merged slices equal the whole batch');
+});
+
+test('100 runs and 100 more are the 200', () => {
+  const d = new Diagram(); d.loadJSON(dslParse('economy v1\nsource Roll\npool Score goal >= 40\npool Luck milestone >= 2\nRoll -> Score : 1d6\nRoll -> Luck : 1 chance=5'));
+  const e = new SimEngine(d), o = { seed: 's', keepSeries: true, baseJSON: d.toJSON() }, whole = JSON.stringify(e.runMonteCarlo(200, 30, o));
+  const first = e.runMonteCarlo(100, 30, o), before = JSON.stringify(first);
+  let played = 0;
+  const more = e.runMonteCarlo(200, 30, { ...o, prior: first, onTrialEnd() { played++; } });
+  eq(JSON.stringify(more), whole, 'the same result, goals, milestones, flows and all');
+  eq(played, 100, 'only the new runs are played');
+  eq(JSON.stringify(first), before, 'the first result is left as it was');
+  eq(JSON.stringify(e.runMonteCarlo(200, 30, { ...o, prior: e.runMonteCarlo(130, 30, { ...o, prior: first }) })), whole, 'in three parts');
+  // Another seed, other steps or fewer runs are not more of the same: all of it is played.
+  for (const [runs, steps, seed] of [[150, 30, 't'], [150, 20, 's'], [50, 30, 's']]) {
+    played = 0;
+    const own = e.runMonteCarlo(runs, steps, { ...o, seed, prior: first, onTrialEnd() { played++; } });
+    eq(played, runs, `${runs} ${steps} ${seed}`);
+    eq(JSON.stringify(own), JSON.stringify(e.runMonteCarlo(runs, steps, { ...o, seed })), 'and right');
+  }
+  // Enough runs to record fewer steps: the first ones lack them.
+  const tight = { ...o, bandBudget: 100 * 2 * 31 }; played = 0;
+  const big = e.runMonteCarlo(200, 30, { ...tight, prior: e.runMonteCarlo(100, 30, tight), onTrialEnd() { played++; } });
+  eq(big.nodes[0].bands.steps.length, 15, 'fewer steps'); eq(played, 200, 'played again');
+  eq(JSON.stringify(big), JSON.stringify(e.runMonteCarlo(200, 30, tight)), 'and right');
+  assert(!e.runMonteCarlo(5, 5, { seed: 's' }).trials, 'other batches do not hold on to their runs');
+});
+
+test('runs needed for a chosen distance: the first count that gets there', () => {
+  const Z = 1.959964, reach = xs => { const s = meanInterval(xs, Z); return Math.max(s.hi - s.mean, s.mean - s.lo); };
+  // A share: exactly what a batch of that size with the same share would give.
+  const half = Array.from({ length: 100 }, (_, i) => i % 2), n = runsWithin(half, 0.05);
+  const share = k => reach(Array.from({ length: k }, (_, i) => (i < k / 2 ? 1 : 0)));
+  assert(Math.abs(n - 381) <= 1 && share(n + n % 2) <= 0.05 && share(n - 2 - n % 2) > 0.05, `a coin within 5 points: ${n}`);
+  eq(runsWithin(Array(50).fill(0), 0.05), 73, 'no hits: the open side counts');
+  // A mean: t(n - 1) * sd / sqrt(n).
+  const xs = Array.from({ length: 100 }, (_, i) => (i % 2 ? 10 : 12)), m = runsWithin(xs, 0.1);
+  assert(m > 384 && m < 392, `sd about 1 within 0.1: ${m}`);
+  eq(runsWithin(xs, 5), 3, 'a wide aim still needs a few');
+  eq([runsWithin([5, 5, 5], 1), runsWithin(xs, 0), runsWithin(xs, NaN), runsWithin([5], 1)].join(), ',,,', 'nothing to go by');
+  assert(Number.isFinite(runsWithin(xs, 1e-12)), 'an absurd aim ends');
+  // Per measure: a node that never varied has no estimate, a share of runs has.
+  const d = new Diagram(); d.loadJSON(dslParse('source A\npool X\npool Y goal >= 99\nA -> X : 1d6\nA -> Y : 50 chance=0.01'));
+  const res = new SimEngine(d).runMonteCarlo(60, 10, { seed: 's' }), by = Object.fromEntries(sensitivityRows(res, 10).map(r => [r.label, r.needs(res, 2)]));
+  assert(by.X > 1 && by.Y === null && by['Goal reached (%)'] === 189, JSON.stringify(by));
 });
 
 test('runMonteCarloAsync uses an installed pool unless the batch has callbacks', () => {
@@ -6534,6 +6578,16 @@ test("cli --bands prints each node's spread across runs at every step", () => {
   const row = k => lines[k + 1].split(',').map(Number);
   eq(row(0)[2], 0, 'no spread at step 0');
   assert(row(5)[4] - row(5)[2] >= 4, `spread grows (${lines[6]})`);
+});
+
+test('cli --bands ranks runs as the app does', () => {
+  const { spawnSync } = require('child_process');
+  const f = path.join(fs.mkdtempSync(path.join(require('os').tmpdir(), 'bands-')), 'm.econ');
+  fs.writeFileSync(f, 'source A\npool X\nA -> X : 1d100\n');
+  const run = x => spawnSync(process.execPath, [path.join(__dirname, '..', 'cli.js'), f, '--runs', '4', '--steps', '3', '--seed', 'b', x], { encoding: 'utf8' }).stdout.trim().split('\n');
+  const vals = run('--csv').slice(1).map(l => Number(l.split(',')[1])).sort((a, b) => a - b);
+  eq(new Set(vals).size, 4, 'four different runs');
+  eq(run('--bands').at(-1).split(',').slice(2).join(), [vals[0], vals[1], vals[3]].join(), 'p10, p50 and p90 by nearest rank');
 });
 
 test("a math variable can read step at reset", () => {

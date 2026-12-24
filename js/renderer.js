@@ -2187,7 +2187,7 @@ class Renderer {
 
     for (const node of d.nodes.values()) {
       let el = this._nodeEls.get(node.id);
-      // Two .econ files both call their first node n1: undo can put another kind of node behind an id.
+      // Two .econ files both call their first node n1: opening or undoing can put another kind of node behind an id.
       if (!el || el._type !== node.type) {
         const old = el;
         el = this._makeNodeEl(node); el._type = node.type;

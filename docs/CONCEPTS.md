@@ -369,6 +369,13 @@ that never drew a random number (`res.drew` false: `exact`). A percentile needs
 `tailRuns(p)` runs before it has a 95% bound on both sides: 36 for p10 and p90, 72 for p5
 and p95, 368 for p1 and p99.
 
+**Adding runs.** Run `r` depends only on the frozen model, the steps and `seed#r`, so a
+batch can take over the runs of a smaller one (`opts.prior`) and play the rest: 100 and
+then 100 more is the same result as 200, on workers or not. When the larger batch
+records fewer steps over time (the value budget in `_mcSetup`), all of it is played
+again. `runsWithin` estimates how many runs in all bring the 95% interval within a chosen
+distance. Nothing stops on its own: stopping when a result looks good favors lucky ones.
+
 **Seeding & reproducibility.** Every stochastic decision draws from `SimRandom`, a
 small seedable PRNG (mulberry32). Unseeded it delegates to `Math.random`. There are
 three ways to pin it: the diagram's **run seed** (`Diagram.seed`, edited in the

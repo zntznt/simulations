@@ -105,7 +105,7 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'attribution.js'), 'utf8') + '\n' +
     'return { NodeType, Diagram, SimEngine, SimRandom, dslSerialize, dslParse,' +
     ' parseAssertion, AssertionChecker, summarizeAverages, buildEconomyModule, detectLoops, attributeChange,' +
-    ' diagramFormulaProblems, formulaRuntimeErrors, fmtStat, goalSummary, meanReadout, MARK_COLUMNS, markRows, markMetrics, seekTarget, resourceLabel, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
+    ' diagramFormulaProblems, formulaRuntimeErrors, fmtStat, goalSummary, meanReadout, quantile, MARK_COLUMNS, markRows, markMetrics, seekTarget, resourceLabel, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
@@ -222,7 +222,7 @@ function csvCell(s) {
 const opts = parseArgs(process.argv.slice(2));
 const {
   NodeType, Diagram, SimEngine, SimRandom,
-  dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, fmtStat, goalSummary, meanReadout, MARK_COLUMNS, markRows, markMetrics, seekTarget, resourceLabel, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange, buildEconomyModule, detectLoops, attributeChange,
+  dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, fmtStat, goalSummary, meanReadout, quantile, MARK_COLUMNS, markRows, markMetrics, seekTarget, resourceLabel, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange, buildEconomyModule, detectLoops, attributeChange,
   diagramFormulaProblems, formulaRuntimeErrors,
 } = loadEngine();
 
@@ -662,8 +662,7 @@ if (opts.runs === 1) {
       const cells = at.map((vals, i) => {
         for (let r = 0; r < res.runs; r++) if (vals[r] === undefined) vals[r] = last[i][r]; else last[i][r] = vals[r];
         const s = vals.filter(v => v !== undefined).sort((a, b) => a - b);
-        const pct = p => s[Math.min(s.length - 1, Math.round(p * (s.length - 1)))];
-        return [s.reduce((t, v) => t + v, 0) / s.length, pct(0.1), pct(0.5), pct(0.9)];
+        return [s.reduce((t, v) => t + v, 0) / s.length, ...[0.1, 0.5, 0.9].map(p => quantile(s, p))];
       });
       process.stdout.write([step, ...cells.flat()].join(',') + '\n');
     });
