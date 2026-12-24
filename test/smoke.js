@@ -5678,11 +5678,13 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   if (swapIds.join() === 'true,true,true') ok('undo between two .econ files draws every node as its own kind'); else fail('undo between .econ files: ' + JSON.stringify(swapIds));
   // The same through the Open button, where the second file used to stop halfway and lose the first.
   const openEcon = async text => {
+    await page.evaluate(() => { window._before = [...window.app.diagram.nodes.values()][0]; });   // the same file again has the same names
     const [pick] = await Promise.all([page.waitForEvent('filechooser'), page.evaluate(() => document.getElementById('btn-load').click())]);
     const first = text.split('\n')[1].split(' ')[1]; await pick.setFiles({ name: 'one.econ', mimeType: 'text/plain', buffer: Buffer.from(text) });
-    await page.waitForFunction(l => !document.getElementById('guard-overlay').classList.contains('hidden') || [...window.app.diagram.nodes.values()][0]?.label === l, first);
+    const there = () => page.waitForFunction(([l, asks]) => { const n = [...window.app.diagram.nodes.values()][0]; return (asks && !document.getElementById('guard-overlay').classList.contains('hidden')) || (n !== window._before && n?.label === l); }, [first, asks]);
+    let asks = true; await there();
     if (await page.locator('#guard-confirm').isVisible()) await page.click('#guard-confirm');
-    await page.waitForFunction(l => [...window.app.diagram.nodes.values()][0]?.label === l, first);
+    asks = false; await there();
   };
   await openEcon('economy v1\npool A\nqueue Q\nregister R = "1"\nA -> Q : 1'); await openEcon('economy v1\nsource S\ntrader T\npool P\nS -> T : 1');
   const opened = await page.evaluate(() => {
