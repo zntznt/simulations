@@ -262,6 +262,12 @@ class Editor {
       }
     }
 
+    // Fold and Open are drawn over everything, so they are tested first.
+    if (this.tool === 'select') {
+      const id = this.renderer.foldButtonAt(pt.x, pt.y);
+      if (id && this.onFold) { this.onFold(id); e.preventDefault(); return; }
+    }
+
     // Check for a connection reshape-handle drag before the normal hit test.
     if (this.tool === 'select') {
       const selId = this.renderer.selectedId;
@@ -357,11 +363,7 @@ class Editor {
         if (grp) {
           this._setSelection([], hit.id, 'group');
           // Collect nodes inside the group for co-movement.
-          const nodeItems = [];
-          for (const n of this.diagram.nodes.values()) {
-            if (n.x >= grp.x && n.x <= grp.x + grp.w && n.y >= grp.y && n.y <= grp.y + grp.h)
-              nodeItems.push({ nodeId: n.id, origX: n.x, origY: n.y });
-          }
+          const nodeItems = this.renderer.carriedBy(grp).map(n => ({ nodeId: n.id, origX: n.x, origY: n.y }));
           this._specialDrag = { type: 'group', id: hit.id, origX: grp.x, origY: grp.y, nodeItems, startX: e.clientX, startY: e.clientY, moved: false };
         }
       } else {
@@ -400,6 +402,7 @@ class Editor {
       }
     } else if (this.tool === 'connect-resource' || this.tool === 'connect-state') {
       const connType = this.tool === 'connect-state' ? ConnectionType.STATE : ConnectionType.RESOURCE;
+      if (this._hintFolded(hit && hit.type === 'group' && hit.id)) return;
       if (!this._connecting) {
         if (hit && hit.type === 'node') {
           this._connecting = { sourceId: hit.id, type: connType };
@@ -434,6 +437,14 @@ class Editor {
         this._changed();
       }
     }
+  }
+
+  // A wire needs a node, and a folded group has put its nodes away. Says so.
+  _hintFolded(id) {
+    const g = id && this.diagram.groups.get(id);
+    if (!g || !this.renderer.isFolded(g)) return false;
+    if (this.onHint) this.onHint(`Open ${g.label || 'the group'} first to connect a node in it.`);
+    return true;
   }
 
   // Begin dragging every currently-selected node as a group.
@@ -517,10 +528,12 @@ class Editor {
         if (grp) {
           const sn = this._snapPt(this._specialDrag.origX + dx, this._specialDrag.origY + dy);
           grp.x = sn.x; grp.y = sn.y;
+          const folded = this.renderer.isFolded(grp);
           for (const it of this._specialDrag.nodeItems) {
-            const n = this.diagram.nodes.get(it.nodeId);
+            const n = this.diagram.nodes.get(it.nodeId) || this.diagram.groups.get(it.nodeId);
             if (n) {
-              const nsn = this._snapPt(it.origX + dx, it.origY + dy);
+              // Out of sight, they move exactly as their frame does. Snapping each would shift them inside it.
+              const nsn = folded ? { x: it.origX + sn.x - this._specialDrag.origX, y: it.origY + sn.y - this._specialDrag.origY } : this._snapPt(it.origX + dx, it.origY + dy);
               n.x = nsn.x; n.y = nsn.y;
             }
           }
@@ -683,6 +696,9 @@ class Editor {
         this.renderer.render();
         this._select(conn.id, 'conn');
         this._changed();
+      } else if (hit && this._hintFolded(hit.type === 'group' && hit.id)) {
+        this._connecting = null;
+        this.renderer.clearTemp();
       } else if (!hit) {
         // Drag released on empty canvas: cancel the pending connection so no
         // rubber-band line is left dangling. (Releasing on the source node
@@ -705,12 +721,14 @@ class Editor {
       if (this.engine.running && node.activation === ActivationMode.INTERACTIVE) return;
       this._editNodeLabel(node);
     } else if (hit && hit.type === 'conn') {
-      // Double-click a connection to reset its shape to default.
+      // Double-click a connection to reset its shape to default, if all of it is in sight.
       const conn = this.diagram.connections.get(hit.id);
-      if (conn) {
+      if (conn && !this.renderer.isCut(conn)) {
         conn.cpDx = 0; conn.cpDy = 0; conn.bendPct = 0.5; conn.waypoints = [];
         this.renderer.render(); this._changed();
       }
+    } else if (hit && hit.type === 'group' && this.onFold && this.renderer.isFolded(this.diagram.groups.get(hit.id))) {
+      this.onFold(hit.id);
     }
   }
 
@@ -884,14 +902,15 @@ class Editor {
   // Each entry carries the point it sorts by and recentres on: a node's own
   // centre, a connection's midpoint, a box's centre.
   _itemsInReadingOrder() {
-    const d = this.diagram, items = [];
-    for (const n of d.nodes.values()) items.push({ item: n, kind: 'node', x: n.x, y: n.y });
+    const d = this.diagram, items = [], r = this.renderer;
+    for (const n of d.nodes.values()) if (!r.isHidden(n.id)) items.push({ item: n, kind: 'node', x: n.x, y: n.y });
     for (const c of d.connections.values()) {
       const a = d.nodes.get(c.sourceId), b = d.nodes.get(c.targetId);
-      if (a && b) items.push({ item: c, kind: 'conn', x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+      if (r.isCut(c)) { const pts = r.connPolyline(c.id); if (pts) items.push({ item: c, kind: 'conn', ...pts[pts.length >> 1] }); }
+      else if (a && b) items.push({ item: c, kind: 'conn', x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
     }
     for (const [map, kind] of [[d.notes, 'note'], [d.groups, 'group'], [d.charts, 'chart']])
-      for (const it of map.values()) items.push({ item: it, kind, x: it.x + it.w / 2, y: it.y + it.h / 2 });
+      for (const it of map.values()) if (!r.isUnder(it.id)) items.push({ item: it, kind, x: it.x + it.w / 2, y: it.y + it.h / 2 });
     return items.sort((a, b) => (a.y - b.y) || (a.x - b.x));
   }
 
@@ -902,6 +921,10 @@ class Editor {
     if (kind === 'conn') {
       const name = id => { const n = this.diagram.nodes.get(id); return n ? (n.label || n.type) : 'unknown'; };
       return `${item.type} connection${item.label ? ' ' + item.label : ''}, ${name(item.sourceId)} to ${name(item.targetId)}`;
+    }
+    if (kind === 'group' && this.renderer.isFolded(item)) {
+      const s = this.renderer.foldReadout(item);
+      return `group ${item.label || 'group'}, folded, ${s.count}, ${s.name} ${s.value}${s.stuck ? ', ' + s.stuck : ''}`;
     }
     if (kind === 'note') return `note ${String(item.text || '').trim().slice(0, 60) || '(empty)'}`;
     return `${kind} ${item.label || kind}`;
@@ -969,6 +992,7 @@ class Editor {
     }
 
     if (tool === 'connect-resource' || tool === 'connect-state') {
+      if (this._hintFolded(this.renderer.selectedId)) return true;
       if (!selected) { if (this.onHint) this.onHint('Tab to a node first, then press Enter to start the connection.'); return true; }
       const connType = tool === 'connect-state' ? ConnectionType.STATE : ConnectionType.RESOURCE;
       if (!this._connecting) {
@@ -1066,7 +1090,8 @@ class Editor {
         const kind = d.connections.has(id) ? 'conn' : d.groups.has(id) ? 'group'
           : d.notes.has(id) ? 'note' : d.charts.has(id) ? 'chart' : null;
         if (kind) {
-          const said = `Deleted ${this._describeItem((kind === 'conn' ? d.connections : d[kind + 's']).get(id), kind)}`;
+          const kept = kind === 'group' && this.renderer.isFolded(d.groups.get(id)) ? d.groupMembers(d.groups.get(id)).length : 0;
+          const said = kept ? `Deleted group ${d.groups.get(id).label || ''}, ${kept} node${kept === 1 ? '' : 's'} kept` : `Deleted ${this._describeItem((kind === 'conn' ? d.connections : d[kind + 's']).get(id), kind)}`;
           if (kind === 'conn') d.removeConnection(id);
           else if (kind === 'group') d.removeGroup(id);
           else if (kind === 'note') d.removeNote(id);
@@ -1104,6 +1129,8 @@ class Editor {
         const item = this.diagram.nodes.get(id) || this.diagram.groups.get(id)
           || this.diagram.notes.get(id) || this.diagram.charts.get(id);
         if (item) targets.push(item);
+        // What is put away in a folded group goes with it.
+        if (this.diagram.groups.has(id) && this.renderer.isFolded(item)) targets.push(...this.renderer.carriedBy(item));
       }
       if (!targets.length) return;
       e.preventDefault();

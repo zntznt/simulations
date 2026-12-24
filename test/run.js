@@ -1667,6 +1667,54 @@ test('a Monte Carlo batch yields inside a trial, not only between trials', () =>
 
 // The worker pool (js/mc-pool.js) runs slices of trials apart and merges them;
 // that is only sound if trials are independent and merge by index.
+// Folding is a way of looking. The model it hides must play as if nothing had happened.
+test('folding changes no number, in a run, a batch, a replay or the CLI', () => {
+  const shut = dslParse('economy v1\nseed: f\nsource Mine\npool One\npool Two\ngate Split gateMode=probabilistic\npool A\npool B cap=20\nregister R = "random() * 10"\n'
+    + 'Mine -> One : 2d6\nOne -> Split : 3\nSplit -> A : 1 chance=60\nSplit -> B : 1\nMine -> Two : 1d4\ngroup "In" @ -500,-500 9000x9000 folded=One,Split,A reading=Split');
+  for (const n of shut.nodes) if (/One|Two/.test(n.label)) n.label = '';   // told apart by order alone
+  const open = structuredClone(shut);
+  assert(shut.groups[0].folded.length === 3, 'folded in the file');
+  delete open.groups[0].folded; delete open.groups[0].reading;
+  eq(modelKey(shut), modelKey(open), 'not a rule change, so a batch is not outdated');
+  const engine = json => { const d = new Diagram(); d.loadJSON(structuredClone(json)); const e = new SimEngine(d); e.reset(); return e; };
+  const state = e => { const { json, ...rest } = e.captureState(); return JSON.stringify([rest, json.nodes, json.connections, [...e.diagram.nodes.keys()]]); };
+  const a = engine(shut), b = engine(open), g = [...b.diagram.groups.values()][0];
+  for (let i = 0; i < 60; i++) {
+    a.doStep(); b.doStep();
+    if (i % 7 === 0) g.folded = g.folded.length ? [] : b.diagram.groupMembers(g).map(n => n.id);   // mid-run, over and over
+    if (state(a) !== state(b)) throw new Error(`differs after step ${i + 1}`);
+  }
+  const batch = json => { const res = new SimEngine(new Diagram()).runMonteCarlo(40, 30, { baseJSON: json, seed: 's', keepSeries: true }); return res; };
+  const res = batch(shut); eq(JSON.stringify(res), JSON.stringify(batch(open)), 'the same batch');
+  const play = new TrialReplay(shut, res, 7).play(); let x = play.next(); while (!x.done) x = play.next();
+  eq(x.value ?? null, null, 'and its runs replay, matching what the batch kept');
+  const { spawnSync } = require('child_process'), dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'fold-'));
+  const cli = (json, name) => { const f = path.join(dir, name); fs.writeFileSync(f, JSON.stringify(json)); return ['--steps 40', '--runs 20 --steps 20 --seed s'].map(o => spawnSync(process.execPath, [path.join(__dirname, '..', 'cli.js'), f, ...o.split(' ')], { encoding: 'utf8' }).stdout).join('---'); };
+  const out = cli(shut, 'a.json'); assert(out.length > 200, 'the CLI ran'); eq(out, cli(open, 'b.json'), 'the same CLI output');
+});
+
+test('a folded group: fixed members, a reading, and files that make no sense', () => {
+  const d = new Diagram(), at = (t, x, y, label) => { const n = new MNode(t, x, y); n.label = label; return d.addNode(n); };
+  const a = at(NodeType.POOL, 50, 50, 'A'), b = at(NodeType.POOL, 100, 50, 'B'), out = at(NodeType.POOL, 500, 50, 'Out');
+  const g = d.addGroup(new MGroup(0, 0, 200, 200)), names = x => d.groupMembers(x).map(n => n.label).join();
+  d.addConnection(new MConnection(b.id, out.id));
+  eq(names(g), 'A,B', 'open: by position'); eq(d.groupReading(g).label, 'B', 'the pool that supplies the rest');
+  g.folded = [a.id, b.id]; out.x = 60;
+  eq(names(g), 'A,B', 'folded: a node moved over it is not taken in');
+  const over = d.addGroup(new MGroup(0, 0, 300, 300)); eq(names(over), 'Out', 'nor are its nodes taken by another frame');
+  g.reading = a.id; eq(d.groupReading(g).label, 'A', 'the chosen one');
+  d.removeNode(a.id); eq(names(g) + d.groupReading(g).label, 'BB', 'a deleted node is gone, and so is its reading');
+  d.removeNode(b.id); eq(names(g), 'Out', 'with none left it is open');
+  const base = { version: 1, nodes: ['x', 'y'].map(id => ({ id, type: 'pool', x: 10, y: 10, label: id })), connections: [] };
+  const load = groups => { const t = new Diagram(); t.loadJSON({ ...structuredClone(base), groups }); JSON.stringify(t.toJSON()); return [...t.groups.values()].map(g => `${[...t.foldedNodes()].filter(([, x]) => x === g).map(([id]) => id)}/${t.groupReading(g)?.id}`).join(' '); };
+  const frame = (id, more) => ({ id, x: 0, y: 0, w: 100, h: 100, label: id, color: '#fff', ...more });
+  eq(load([frame('g', { folded: 5 }), frame('h', { folded: 'x' }), frame('i', { folded: [null, 'nope', {}, '__proto__'], reading: {} })]), '/x /x /x', 'nonsense is open');
+  eq(load([frame('g', { folded: ['x', 'x'], reading: 'nope' }), frame('h', { folded: ['x', 'y'], reading: 'y' })]), 'x/x y/y', 'one place per node');
+  // Text with no place for the group: laid out around its nodes.
+  const laid = dslParse('economy v1\npool P\npool Q\nP -> Q : 1\ngroup "Mine" folded=P,Q'), f = laid.groups[0];
+  assert(laid.nodes.every(n => n.x > f.x && n.x < f.x + f.w && n.y > f.y && n.y < f.y + f.h) && f.folded.length === 2, JSON.stringify(f));
+});
+
 test('Monte Carlo trials run in any order merge to the same batch', () => {
   const { e } = diceEngine('x');
   const full = e.runMonteCarlo(20, 30, { seed: 's' });
@@ -5020,7 +5068,7 @@ function kitchenSink() {
   const c12 = c(pool2, drain); c12.condEnabled = true; c12.condRefMode = 'variable'; c12.condVariable = 'gold';
   c12.condOperator = '>'; c12.condValue = 5; c12.cpDx = 10; c12.cpDy = -20;
 
-  d.addGroup(Object.assign(new MGroup(50, 50, 400, 300), { label: 'Economy Core', color: '#7cb342' }));
+  d.addGroup(Object.assign(new MGroup(50, 50, 400, 300), { label: 'Economy Core', color: '#7cb342', folded: [pool2.id, reg.id], reading: reg.id }));
   d.addNote(Object.assign(new MNote(600, 50), { text: 'Note with "quotes" and\nnewline' }));
   const ch = new MChart(700, 300); ch.label = 'Gold over time'; ch.nodeIds = [pool.id, pool2.id]; ch.chartType = 'area';
   d.addChart(ch);

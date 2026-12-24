@@ -164,6 +164,10 @@ A file can leave out coordinates, which suits a model written by a script.
 - A node without `@ x,y` is placed for you. Each node sits to the right of
   what feeds it (connections and the names its formula reads), in columns
   200 apart, right of any node that does have a position.
+- `group "Mining" @ 60,40 520x300 folded=Mine,Ore reading=Ore` is a folded group: those
+  nodes are out of sight and `Ore` stands for them. Without `@` it is laid out around them.
+  It changes no result. A version of the app from before folding opens JSON files
+  that have it with the group open, and may refuse the text form.
 - `group "Mining" fit=Mine,Ore` lays out its unplaced members together as one
   block and wraps itself around them, with room for its title. Each block
   sits to the right of the previous one; unplaced nodes outside any `fit=`
