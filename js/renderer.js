@@ -1302,13 +1302,13 @@ class Renderer {
   // Where the readout goes: as large as the frame allows, clear of the notes and charts
   // that stay on it, and as near the middle as that leaves.
   _foldSpot(group, chars) {
-    const { x, y, w, h } = group, top = y + 34, cards = [...this._folds.keys()].filter(id => id !== group.id).map(id => this.diagram.groups.get(id));
+    const { x, y, w, h } = group, top = y + 34, cards = [...this._folds.keys()].map(id => this.diagram.groups.get(id)).filter(g => g.w * g.h < w * h);
     const over = [...this.diagram.notes.values(), ...this.diagram.charts.values(), ...cards]
       .filter(o => o.x < x + w && o.x + o.w > x && o.y < y + h && o.y + o.h > y);
     let best = null;
     for (let size = Math.min(64, (h - 40) / 2.4, (w - 24) / (chars * 0.62)); ; size *= 0.75) {
       size = Math.max(11, size);
-      const bw = chars * 0.62 * size, bh = 1.5 * size + Math.max(10, size * 0.32) * 1.6, dx = Math.max(0, w - 24 - bw), dy = Math.max(0, y + h - 6 - top - bh);
+      const bw = chars * 0.62 * size, bh = 1.1 * size + Math.max(9, size * 0.42) * 1.25 + Math.max(10, size * 0.32) * 1.35, dx = Math.max(0, w - 24 - bw), dy = Math.max(0, y + h - 6 - top - bh);
       for (let i = 0; i <= 4; i++) for (let k = 0; k <= 4; k++) {
         const l = x + 12 + dx * i / 4, t = top + dy * k / 4;
         const cover = over.reduce((s, o) => s + Math.max(0, Math.min(l + bw, o.x + o.w) - Math.max(l, o.x)) * Math.max(0, Math.min(t + bh, o.y + o.h) - Math.max(t, o.y)), 0) / (bw * bh);
@@ -1372,7 +1372,7 @@ class Renderer {
     lbl.setAttribute('y', String(group.y + 24));
     lbl.textContent = group.label || '';
     lbl.setAttribute('fill', mixHex(color, canvasIsLight ? '#14161b' : '#d5d8e0', 0.4));
-    const on = this.isFolded(group), said = on && group.w >= 60 && group.h >= 70 ? this.foldReadout(group, el) : null;
+    const on = this.isFolded(group), said = on && group.w >= 60 && group.h >= 78 ? this.foldReadout(group, el) : null;
     let card = el.querySelector('.grp-card');
     if (!said) card?.remove();
     else {
@@ -1391,9 +1391,10 @@ class Renderer {
       };
       const strong = canvasIsLight ? '#14161b' : '#f2f4f8', soft = canvasIsLight ? '#4a5060' : '#a9afbd';
       line('.grp-value', said.value, 0.85, 1, strong);
-      line('.grp-name', shortName(said.name), 1.4, 0.42, soft);
+      const mid = Math.max(9, at.size * 0.42) / at.size;
+      line('.grp-name', shortName(said.name), 0.85 + mid * 1.25, mid, soft);
       // Small enough to be hard to read is no use for the one line that says something is wrong.
-      const small = Math.max(10, at.size * 0.32) / at.size, low = 1.5 + small * 1.3;
+      const small = Math.max(10, at.size * 0.32) / at.size, low = 0.85 + mid * 1.25 + small * 1.35;
       const fits = (said.count.length + said.stuck.length + 2) * at.size * small * 0.6 <= group.w - 16;
       const both = at.size * small * 0.6, wide = (said.count.length + (said.stuck ? said.stuck.length + 2 : 0)) * both;
       line('.grp-count', said.stuck && !fits ? '' : said.count, low, small, soft);
