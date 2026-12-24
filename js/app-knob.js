@@ -1,6 +1,7 @@
 // Turn one knob: try another rate, chance or starting amount on the canvas and see what
 // it does to a node you keep an eye on. Everything runs on copies (traceRun in engine.js),
-// so the model only changes on Apply, as one undo step.
+// so the model only changes on Apply, as one undo step. The other way around: the whole range
+// is played too, and pointing at a spot on the chart finds the values that lead there.
 
 class AppKnob {
   // Open on a wire or node, or move the open knob to it. The watched node stays put.
@@ -57,9 +58,30 @@ class AppKnob {
     });
     $('knob-watch').onchange = () => { this._knob.watch = $('knob-watch').value; this._drawKnob(); };
     $('knob-steps').onchange = open(() => { this._mcNum('knob-steps', 1, 1000, 50); this._knob.before = null; this._playKnob(); });
+    $('knob-all').onclick = () => { $('knob-all').setAttribute('aria-pressed', String($('knob-all').getAttribute('aria-pressed') !== 'true')); this._playKnob(); };
     $('knob-apply').onclick = () => this._applyKnob();
     $('knob-close').onclick = () => this._closeKnob();
+    // Pointing shows, letting go inside the chart (or Enter) turns the knob to it. Leaving puts it back.
+    const chart = $('knob-chart'), take = () => { const v = this._knob?.hit?.values[0]; this._pointKnob(null); if (v !== undefined) turn(v); };
+    let down = false;
+    chart.onpointermove = e => this._pointKnob(this._knobSpot(e));
+    chart.onpointerdown = e => { down = e.button === 0; this._pointKnob(this._knobSpot(e)); };
+    chart.onpointerup = e => { if (down && e.button === 0) take(); down = false; };
+    chart.onpointerleave = chart.onpointercancel = chart.onblur = () => { down = false; this._pointKnob(null); };
+    chart.onkeydown = e => {
+      // Keys stay here: the canvas would move or delete what is selected, with Ctrl or Alt held
+      // too. Undo and the other shortcuts go through.
+      const k = this._knob, go = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowDown: [0, -1], ArrowUp: [0, 1] }[e.key], held = e.ctrlKey || e.metaKey || e.altKey;
+      if (e.key === 'Escape' || e.key === 'Tab' || (held && !go && e.key !== 'Delete' && e.key !== 'Backspace')) return;
+      e.stopPropagation();
+      if (held) return;
+      if (!go && e.key !== 'Enter' && e.key !== ' ') return;
+      e.preventDefault();
+      if (!go) take(); else if (k?.after) this._pointKnob(this._knobStep(...go));
+    };
     $('knob').addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); this._closeKnob(); } });
+    // The mouse can point while the keyboard is on the canvas, so the first Escape is caught anywhere.
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && this._knob?.point) { e.stopPropagation(); this._pointKnob(null); } }, true);
   }
 
   // What to watch at first: what was watched last time, else where the change arrives.
@@ -106,34 +128,53 @@ class AppKnob {
     $('knob-apply').disabled = k.value === k.start;
   }
 
-  // Before and after, a slice at a time. A newer turn drops the one still playing, and the
-  // chart keeps the last finished pair until then.
+  // Before and after, then the rest of the range, a slice at a time. A newer turn drops the one
+  // still playing and keeps the lines already there. The chart keeps the last finished pair until then.
   async _playKnob() {
-    const k = this._knob, job = ++k.job, { base, value, start } = k, steps = this._mcNum('knob-steps', 1, 1000, 50);
-    const play = async (knob, v) => {
-      const run = traceRun(base, knob, v, steps);
+    const k = this._knob, job = ++k.job, { base, value, start } = k, knob = { id: k.id, key: k.key }, steps = this._mcNum('knob-steps', 1, 1000, 50);
+    const all = document.getElementById('knob-all').getAttribute('aria-pressed') === 'true', set = [k.modelKey, k.id, k.key, steps, all].join();
+    if (set !== k.set) {
+      Object.assign(k, { set, lines: new Map(), range: all ? knobValues({ key: k.key, value: start, max: k.max }) : [start], after: null, fan: null });
+      this._pointKnob(null);
+    }
+    // Asked again after every wait: closing or another turn can come between.
+    const over = () => this._knob !== k || k.job !== job;
+    let t0 = performance.now();
+    const play = async v => {
+      const run = traceRun(base, v === null ? null : knob, v, steps);
       for (;;) {
-        const t0 = performance.now();
-        let r;
-        do r = run.next(); while (!r.done && performance.now() - t0 < 10);
+        const r = run.next();
         if (r.done) return r.value;
+        if (performance.now() - t0 < 10) continue;
         await new Promise(done => setTimeout(done, 0));
-        if (this._knob !== k || k.job !== job) return null;
+        if (over()) return null;
+        t0 = performance.now();
       }
     };
     const before = k.before || await play(null);
-    if (!before) return;
+    if (!before || over()) return;
     k.before = before;
-    const after = value === start ? before : await play({ id: k.id, key: k.key }, value);
-    if (!after || this._knob !== k || k.job !== job) return;
-    k.after = after;
+    k.lines.set(start, before);
+    const after = k.lines.get(value) || await play(value);
+    if (!after || over()) return;
+    if (k.range.includes(value)) k.lines.set(value, after);
+    k.after = after; k.played = value;
     this._drawKnob();
+    // The ends first: they set the scale.
+    for (const v of [k.range.at(-1), ...k.range]) {
+      if (k.lines.has(v)) continue;
+      const line = await play(v);
+      if (!line || over()) return;
+      k.lines.set(v, line);
+      this._drawKnob();
+    }
   }
 
   _drawKnob() {
-    const { before: a, after: b, watch } = this._knob, x = a?.values.get(watch), y = b?.values.get(watch);
+    const k = this._knob, { before: a, after: b, watch } = k, x = a?.values.get(watch), y = b?.values.get(watch);
     if (!x || !y) return;
-    const r = compareRuns(a, b, watch), last = Math.max(a.last, b.last), all = [...x, ...y].filter(isFinite);
+    const r = compareRuns(a, b, watch), lines = [...k.lines.values()].map(t => t.values.get(watch)), all = [y, ...lines].flat().filter(isFinite);
+    const last = Math.max(b.last, ...[...k.lines.values()].map(t => t.last));
     const label = this.diagram.nodes.get(watch)?.label || this.diagram.nodes.get(watch)?.type, turned = a !== b;
     const said = [`${label} ${fmtStat(r.from)}${turned ? ` → ${fmtStat(r.to)}` : ''} at step ${turned && a.last !== b.last ? `${a.last} → ${b.last}` : a.last}`];
     if (turned) {
@@ -142,18 +183,71 @@ class AppKnob {
       if (r.same !== null) said.push(`Same from step ${r.same}`);
       if (r.dice !== null) said.push(`Dice differ from step ${r.dice}`);
     }
-    const W = 320, H = 110, L = 40, R = 8, T = 8, B = 18, lo = Math.min(...all), hi = Math.max(...all), span = hi - lo || 1;
+    const W = 320, H = 110, L = 40, R = 8, T = 8, B = 18, lo = all.reduce((m, v) => Math.min(m, v), Infinity), hi = all.reduce((m, v) => Math.max(m, v), -Infinity), span = hi - lo || 1;
     const px = s => (L + s / (last || 1) * (W - L - R)).toFixed(1), py = v => (T + (1 - (v - lo) / span) * (H - T - B)).toFixed(1);
     const line = v => v.map((q, s) => `${s ? 'L' : 'M'}${px(s)},${py(isFinite(q) ? q : hi)}`).join(' '), text = this._esc(said.join('. '));
+    const fan = [watch, lo, hi, last, k.lines.size].join();
+    if (k.fan?.key !== fan) k.fan = { key: fan, path: lines.map(line).join(' ') };
+    Object.assign(k, { said, view: { W, H, L, R, T, B, lo, hi, last, px, py, line } });
     document.getElementById('knob-chart').innerHTML = `<svg class="mc-bands-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${text}">`
       + `<line class="mc-band-axis" x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}"/>`
       + (turned && r.split !== null ? `<line class="knob-split" x1="${px(r.split)}" y1="${T}" x2="${px(r.split)}" y2="${H - B}"/>` : '')
-      + `<path class="knob-before" d="${line(x)}"/><path class="mc-band-median" d="${line(y)}"/>`
+      + `<path class="knob-fan" d="${k.fan.path}"/><path class="knob-before" d="${line(x)}"/><path class="mc-band-median" d="${line(y)}"/>`
       + `<circle cx="${px(a.last)}" cy="${py(r.from)}" r="2.5" fill="var(--text-dim)"/><circle cx="${px(b.last)}" cy="${py(r.to)}" r="3" fill="var(--accent)"/>`
       + `<text class="mc-band-tick" x="${L - 5}" y="${T + 7}" text-anchor="end">${fmtStat(hi)}</text><text class="mc-band-tick" x="${L - 5}" y="${H - B}" text-anchor="end">${fmtStat(lo)}</text>`
-      + `<text class="mc-band-tick" x="${L}" y="${H - 4}">step 0</text><text class="mc-band-tick" x="${W - R}" y="${H - 4}" text-anchor="end">${last}</text></svg>`;
-    const [head, ...rest] = said, el = (tag, t, c = '') => Object.assign(document.createElement(tag), { textContent: t, className: c });
-    document.getElementById('knob-said').replaceChildren(el('b', head), ...rest.flatMap(t => [el('i', ', ', 'sr-only'), el('span', t)]));
+      + `<text class="mc-band-tick" x="${L}" y="${H - 4}">step 0</text><text class="mc-band-tick" x="${W - R}" y="${H - 4}" text-anchor="end">${last}</text><g class="knob-point"></g></svg>`;
+    this._pointKnob(k.point);
+  }
+
+  _sayKnob([head, ...rest]) {
+    const box = document.getElementById('knob-said'), el = (tag, t, c = '') => Object.assign(document.createElement(tag), { textContent: t, className: c });
+    const parts = [el('b', head), ...rest.flatMap(t => [el('i', ', ', 'sr-only'), el('span', t)])];
+    if (box.textContent !== parts.map(p => p.textContent).join('')) box.replaceChildren(...parts);
+  }
+
+  // The step and value under the pointer, or null outside the plot.
+  _knobSpot(e) {
+    const v = this._knob?.view, box = document.querySelector('#knob-chart svg')?.getBoundingClientRect();
+    if (!v || !box) return null;
+    const x = (e.clientX - box.left) / box.width * v.W, y = (e.clientY - box.top) / box.height * v.H;
+    if (x < v.L - 6 || x > v.W || y < 0 || y > v.H - v.B + 6) return null;
+    const part = (q, from, to) => Math.max(0, Math.min(1, (q - from) / (to - from)));
+    return { step: Math.round(part(x, v.L, v.W - v.R) * v.last), at: v.lo + (1 - part(y, v.T, v.H - v.B)) * (v.hi - v.lo) };
+  }
+
+  // The keyboard's way: along the line it is on, or to the next one up or down.
+  _knobStep(along, up) {
+    const k = this._knob, id = k.watch, v = k.point ? k.hit.values[0] : k.played, lines = this._knobLines(), run = lines.get(v), read = s => run.values.get(id)[s];
+    const step = Math.max(0, Math.min(run.last, (k.point?.step ?? run.last) + along)), at = read(step);
+    const next = [...lines.values()].filter(t => t.last >= step).map(t => t.values.get(id)[step]).filter(r => (r - at) * up > 0 && !sameReading(r, at)).sort((a, b) => (a - b) * up)[0];
+    return { step, at: next ?? at, near: v };
+  }
+
+  _knobLines() { const k = this._knob; return new Map(k.lines).set(k.played, k.after); }
+
+  // Light the lines that pass a spot and say which settings they are. Null: back to the change.
+  _pointKnob(p) {
+    const k = this._knob;
+    if (!k) return;
+    const chart = document.getElementById('knob-chart'), g = chart.querySelector('.knob-point'), say = document.getElementById('knob-said');
+    const lines = p && k.after && this._knobLines(), hit = lines ? settingsAt(lines, k.watch, p.step, p.at, p.near ?? k.start) : null;
+    k.point = hit && p; k.hit = hit;
+    say.setAttribute('aria-live', hit ? 'off' : 'polite');   // the chart itself says it while pointing
+    let said = k.said, played = '';
+    if (hit) {
+      const { px, py, line, lo, hi } = k.view, unit = 10 ** Math.ceil(Math.log10((hi - lo || 1) / 100));   // no finer than a pixel
+      const name = v => k.key === 'chance' ? `Chance ${fmtStat(v)}%` : `${document.getElementById('knob-key').selectedOptions[0].text} ${fmtStat(v)}`;
+      const node = this.diagram.nodes.get(k.watch), [v, ...also] = hit.values, count = k.range.filter(x => k.lines.has(x)).length, path = x => line(lines.get(x).values.get(k.watch));
+      said = [name(v), `${node.label || node.type} ${fmtStat(hit.reads)} at step ${p.step}`];
+      if (Math.abs(py(hit.reads) - py(p.at)) > 8) said = [`No line at ${Number((Math.round(p.at / unit) * unit).toPrecision(12))}`, `Nearest ${said[0]}`, said[1]];
+      if (also.length) said.push(`Also ${also.slice(0, 5).map(fmtStat).join(', ')}${also.length > 5 ? ` +${also.length - 5}` : ''}`);
+      if (count < k.range.length) played = `Lines ${count}/${k.range.length}`;
+      g.innerHTML = also.map(x => `<path class="knob-also" d="${path(x)}"/>`).join('') + `<path class="knob-hit" d="${path(v)}"/><circle cx="${px(p.step)}" cy="${py(hit.reads)}" r="3.5"/>`;
+    } else g?.replaceChildren();
+    if (said) this._sayKnob(played ? [...said, played] : said);
+    chart.setAttribute('aria-valuemax', String(k.view?.last ?? 0));
+    chart.setAttribute('aria-valuenow', String(hit ? p.step : k.after?.last ?? 0));
+    chart.setAttribute('aria-valuetext', (said || []).join(', '));
   }
 
   // Keep it: the preview ran from a reset, so the canvas goes back to one too.

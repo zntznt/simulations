@@ -299,10 +299,11 @@
             </div>
             <div class="knob-row">
               <button class="btn btn-primary" id="knob-apply" title="Keep this value. The run goes back to step 0." disabled>Apply</button>
+              <button class="btn" id="knob-all" title="Lines for the whole range" aria-pressed="true">Range</button>
             </div>
           </div>
           <div class="knob-hear">
-            <div id="knob-chart"></div>
+            <div id="knob-chart" tabindex="0" role="slider" aria-label="Point at a line" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"></div>
             <p id="knob-said" role="status"></p>
           </div>
           <div class="knob-corner">

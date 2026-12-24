@@ -333,17 +333,23 @@ body.embed #sim-status { left: 12px; }
 #knob-apply { min-width: 96px; }
 .knob-hear { min-width: 0; }
 .knob-before { fill: none; stroke: var(--text-dim); stroke-width: 1.5; }
+.knob-fan { fill: none; stroke: var(--text-faint); stroke-width: 1; stroke-opacity: 0.45; }
+.knob-also { fill: none; stroke: var(--text-bright); stroke-width: 1; stroke-opacity: 0.6; }
+.knob-hit { fill: none; stroke: var(--text-bright); stroke-width: 2; }
+.knob-point circle { fill: var(--text-bright); }
+#knob-chart { cursor: crosshair; touch-action: none; border-radius: 6px; }
 .knob-split { stroke: var(--text-faint); stroke-dasharray: 2 3; }
-#knob-said { margin: 4px 0 0; font-family: var(--mono); font-size: 11px; line-height: 1.5; }
+#knob-said { height: 4.5em; overflow: auto; margin: 4px 0 0; font-family: var(--mono); font-size: 11px; line-height: 1.5; }
+#knob-said b, #knob-said span { display: inline-block; margin-right: 12px; }   /* fixed height: pointing must not move the chart */
 #knob-said b { color: var(--text-bright); }
-#knob-said span { margin-left: 12px; white-space: nowrap; }
 .knob-corner { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column; gap: 4px; }
 .knob-corner .btn { width: 30px; height: 30px; min-height: 30px; padding: 0; background: transparent; }
-@media (max-width: 768px) { #knob { bottom: 8px; } }
+@media (max-width: 768px) { #knob { bottom: 8px; } #knob-said { height: 6em; } }
+@media (max-height: 480px) { #knob-chart { touch-action: pan-y; } }   /* the tray scrolls there */
 #minimap-canvas { width: 100%; height: 100%; display: block; cursor: pointer; }
 
 /* Keyboard-focus visibility (accessibility) */
-.btn:focus-visible, [data-tool]:focus-visible,
+.btn:focus-visible, [data-tool]:focus-visible, #knob-chart:focus-visible,
 .prop-row input:focus-visible, .prop-row select:focus-visible,
 .rail-btn:focus-visible, .menu-item:focus-visible, .palette-header:focus-visible,
 .var-chip:focus-visible, .var-kind-tab:focus-visible, .conn-style-btn:focus-visible,
@@ -661,7 +667,7 @@ select.wide-input option { background: var(--panel2); }
   background: color-mix(in srgb, var(--accent) 86%, #fff); border-color: #c4f266;
   color: var(--accent-ink);
 }
-.btn.active { border-color: transparent; color: var(--accent); background: var(--accent-tint); }
+.btn.active, #knob-all[aria-pressed=true] { border-color: transparent; color: var(--accent); background: var(--accent-tint); }
 .btn:disabled { opacity: 0.35; cursor: default; }
 .btn:disabled:hover { border-color: transparent; color: var(--text); background: transparent; }
 .btn.btn-danger { border-color: var(--red); color: var(--red); }

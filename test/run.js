@@ -34,7 +34,7 @@ function loadEngine() {
     'let demos; const App = { _mixin(c) { demos = c.prototype; } };\n' +
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
-    ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, knobsOf, turnKnob, traceRun, compareRuns, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,' +
+    ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, knobsOf, knobValues, sameReading, settingsAt, turnKnob, traceRun, compareRuns, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,' +
     ' MARK_COLUMNS, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
@@ -44,7 +44,7 @@ const API = loadEngine();
 const { goalSummary, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange } = API;
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
-  MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, knobsOf, turnKnob, traceRun, compareRuns, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,
+  MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, knobsOf, knobValues, sameReading, settingsAt, turnKnob, traceRun, compareRuns, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,
   dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF,
 } = API;
 
@@ -6920,6 +6920,28 @@ test('knobsOf offers what a wire or node can be turned to, within a range', () =
   w4.weightFormula = 'step'; eq(say(w4.id), '', 'a formula is not a knob');
   // Mid-run it is the starting amount that turns, not the count on the canvas.
   const e = new SimEngine(d); e.reset(); e.doStep(); d.nodes.get(id('A')).resources = 17; eq(say(id('A')), 'Start 4 of 20');
+});
+
+test('knobValues spans the range in about twenty values, its own among them', () => {
+  const say = (key, value, max) => knobValues({ key, value, max }).join();
+  eq(say('rate', 3, 10), '0,1,2,3,4,5,6,7,8,9,10');
+  eq(say('start', 33, 66), '0,4,8,12,16,20,24,28,32,33,36,40,44,48,52,56,60,64,66', 'whole units, the ends and its own value');
+  eq(say('rate', 0.25, 10).slice(0, 20), '0,0.25,0.5,1,1.5,2,2', 'fractions where the rate has one');
+  eq(say('start', 0, 0), '0');
+  for (const max of [1, 19, 20, 21, 100, 399, 12345, 0.7]) { const v = knobValues({ key: 'rate', value: max / 2, max }); assert(v.length <= 22 && v[0] === 0 && v.at(-1) === max && v.includes(max / 2) && v.every((x, i) => !i || x > v[i - 1]), `${max}: ${v}`); }
+});
+
+test('settingsAt: the played settings closest to a spot, ties included', () => {
+  const d = new Diagram(); d.loadJSON(dslParse('source A\npool X cap=12\nA -> X : 3')); const base = { ...d.toJSON(), seed: 's' }, wire = [...d.connections.values()][0], X = [...d.nodes.keys()][1];
+  const lines = new Map([0, 1, 2, 3, 4, 6].map(v => [v, runOut(traceRun(base, { id: wire.id, key: 'rate' }, v, 10))]));
+  const say = (step, at, near = 3) => { const r = settingsAt(lines, X, step, at, near); return `${r.values} read ${r.reads}`; };
+  eq([say(2, 6), say(2, 7.2), say(2, 100)].join(' | '), '3 read 6 | 4 read 8 | 6 read 12', 'one step, one line each, and the nearest where none passes');
+  eq([say(10, 12), say(10, 12, 6), say(0, 0, 0)].join(' | '), '3,2,4,6 read 12 | 6,4,3,2 read 12 | 0,1,2,3,4,6 read 0', 'all that tie, the closest to where it stands first');
+  for (const v of settingsAt(lines, X, 10, 12, 3).values) eq(runOut(traceRun(base, { id: wire.id, key: 'rate' }, v, 10)).values.get(X)[10], 12, 'each one does lead there');
+  eq([sameReading(0.1 + 0.2, 0.3), sameReading(1e6, 1e6 + 1e-4), sameReading(2.4, 2.4001), sameReading(0, 0)].join(), 'true,true,false,true', 'float noise is a tie');
+  // A run that ended has no reading later, and neither does a value that is not a number.
+  const t = (...v) => ({ last: v.length - 1, values: new Map([['x', v]]) }), some = new Map([[1, t(0, 5)], [2, t(0, 1, 9)], [3, t(0, NaN, Infinity)]]);
+  eq(JSON.stringify([settingsAt(some, 'x', 2, 5, 1), settingsAt(some, 'x', 1, 5, 1), settingsAt(some, 'x', 3, 5, 1)]), '[{"reads":9,"values":[2]},{"reads":5,"values":[1]},null]');
 });
 
 test('turnKnob sets one value, and a mixed start keeps its colors', () => {

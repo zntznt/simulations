@@ -522,7 +522,9 @@ problems across the 11 templates, and the smallest fit zoom was 0.34.
 - [x] **Try a change** on any wire or node (rate, chance, weight, starting amount) while
       watching another node: before and after from the same seed, where they split, where
       they agree again and where the dice part. Nothing changes until it is applied.
-- [ ] Point at a moment on the line to find the settings that lead there.
+- [x] **Point at a spot on the chart** to find the values that lead there, out of about
+      twenty played across the range: every value that ties, and the nearest when none
+      comes close.
 
 ## ✅ Find a setting
 
