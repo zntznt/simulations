@@ -254,7 +254,7 @@ class AppAnalysis {
         + `<div class="mc-follow"><p class="mc-summary" id="mc-selection" role="status"${noSpread ? ' hidden' : ''}></p>`
         + '<button class="btn" id="mc-open-run" title="Watch a run step by step">Open a run</button></div>'
         + '<div class="mc-table-wrap"><table id="mc-outcomes"><thead>'
-        + '<tr class="mc-groups"><td colspan="2"></td><th colspan="2" scope="colgroup">Estimate</th><th colspan="6" scope="colgroup" id="mc-spread">Spread</th></tr>'
+        + '<tr class="mc-groups"><td colspan="2"></td><th colspan="2">Estimate</th><th colspan="6" id="mc-spread">Spread</th></tr>'
         + '<tr><th>Node</th><th id="mc-count">All runs</th><th>mean</th>'
         + '<th title="Where the true mean lies, 95% of the time. More runs narrow it.">95% interval</th>'
         + '<th title="Standard deviation: the typical distance of one run from the mean">sd</th><th>min</th>'
@@ -325,11 +325,12 @@ class AppAnalysis {
       const chart = out.querySelector('#mc-bands-chart'), n = res.nodes.find(n => n.id === node.value);
       const of = xs => (picked ? picked.map(i => xs[i]) : xs);
       const bands = picked || onlyHere() ? SimEngine.seriesBands(n.bands.steps, of(n.series), onlyHere() ? of(res.endAt) : null) : n.bands;
+      let cut = false;
       if (picked && !picked.length) chart.innerHTML = '<p class="mc-empty">No runs selected.</p>';
-      else this._drawBands(chart, { ...n, bands }, onlyHere(), !!picked);
+      else cut = this._drawBands(chart, { ...n, bands }, onlyHere(), !!picked);
       // The 80% band needs tailRuns(0.9) runs: say from where on it has fewer.
       const need = tailRuns(0.9), few = bands.n.findIndex(c => c && c < need);
-      const notes = [!res.drew || few < 0 ? '' : few ? `under ${need} runs from step ${bands.steps[few]}` : `${bands.n[0]}/${need} runs`,
+      const notes = [!res.drew || few < 0 ? '' : few ? `under ${need} runs from step ${bands.steps[few]}` : `${bands.n[0]} run${bands.n[0] === 1 ? '' : 's'}, needs ${need}`, cut ? 'interval cut at the edge' : '',
         !who ? '' : onlyHere() ? 'only runs that got to each step' : 'finished runs hold their last value'].filter(Boolean);
       out.querySelector('.mc-bands-key').innerHTML = [['inner', 'middle 50%'], ['band', 'middle 80% of runs'], ['median', 'median'], ['mean', 'mean'],
         ...(picked || !res.drew ? [] : [['sure', 'its 95% interval']])].map(([k, text]) => `<span class="mc-key-${k}"></span>${text}`).join('')
@@ -441,6 +442,7 @@ class AppAnalysis {
           ci.className = 'mc-ci';
           const { text, note } = !stats ? { text: '' } : picked ? { text: 'n/a' } : meanReadout(stats, res.drew);
           ci.textContent = text;
+          ci.title = /^same/.test(text) ? `No run differed. Up to ${unseenRate(stats.n)}% of runs still could (95% sure).` : '';
           if (note) {
             const few = document.createElement('small');
             few.className = 'mc-few';
@@ -524,6 +526,7 @@ class AppAnalysis {
   // A fan chart of one node's batch bands: where the middle 50% and 80% of runs are,
   // the median, and a dashed mean inside its own 95% interval, against the sampled
   // steps. Hand-picked runs have no such interval: they are not a random sample.
+  // Returns whether the interval ran off the chart.
   _drawBands(el, n, onlyHere = false, picked = false) {
     if (!el || !n || !n.bands) return;
     // Runs only ever leave, so steps nobody got to are all at the far end: the lines
@@ -544,7 +547,7 @@ class AppAnalysis {
     const k = b.steps.length - 1;
     const label = `${n.label || n.type}: at step ${b.steps[k]} the middle 80% of ${onlyHere ? `the ${b.n[k]} ${runs} that got there` : runs} lie between `
       + `${fmtStat(b.p10[k])} and ${fmtStat(b.p90[k])}, the middle 50% between ${fmtStat(b.p25[k])} and ${fmtStat(b.p75[k])}, `
-      + `median ${fmtStat(b.p50[k])}, mean ${fmtStat(b.mean[k])}${picked || b.n[k] < 2 ? '' : ` (95% interval ${fmtStat(b.lo[k])} to ${fmtStat(b.hi[k])})`}.`;
+      + `median ${fmtStat(b.p50[k])}, mean ${fmtStat(b.mean[k])}${picked || b.n[k] < 2 || b.lo[k] === b.hi[k] ? '' : ` (95% interval ${fmtStat(b.lo[k])} to ${fmtStat(b.hi[k])})`}.`;
     el.innerHTML = `<svg class="mc-bands-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${this._esc(label)}">`
       + `<title>${this._esc(label)}</title>`
       + `<line class="mc-band-axis" x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}"/>`
@@ -560,6 +563,7 @@ class AppAnalysis {
       + `<text class="mc-band-tick" x="${L}" y="${H - 5}">step 0</text>`
       + `<text class="mc-band-tick" x="${W - R}" y="${H - 5}" text-anchor="end">${last}</text>`
       + '</svg>';
+    return !picked && b.lo.some((v, k) => v < lo || b.hi[k] > hi);
   }
 
   // One row per run, one column per tracked node's final value — ready for

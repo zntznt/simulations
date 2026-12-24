@@ -2874,13 +2874,28 @@ test('no variation is not proof of no chance, and no draw is', () => {
   const lost = res => meanReadout(res.nodes[0], res.drew).text;
   const unseen = batch('source Storm\npool Lost\nStorm -> Lost : 50 chance=0.05', 60);
   assert(unseen.drew && lost(unseen) === 'same in 60/60', lost(unseen));
-  assert(/^Same in all 60 runs\. .* up to 4\.87% of runs/.test(sameSummary(unseen)), sameSummary(unseen));
+  assert(/^Same in all 60 runs at the recorded steps\. .* up to 4\.87% of runs/.test(sameSummary(unseen)), sameSummary(unseen));
   // The same setup with more runs: the loss was there all along.
   assert(batch('source Storm\npool Lost\nStorm -> Lost : 50 chance=0.05', 1000).nodes[0].apart > 0, 'it shows up');
   const fixed = batch('source A\npool X\nA -> X : 2', 60);
   assert(!fixed.drew && lost(fixed) === 'exact' && /Nothing in it was left to chance/.test(sameSummary(fixed)), lost(fixed));
   assert(batch('source A\npool X\nA -> X : 2', 5, '').drew, 'without a seed there is no telling');
   eq(lost(batch('source A\npool X\nA -> X : 1d6', 1)), 'n/a', 'one run has no interval');
+  // Alike at every sampled step, yet the runs got there at different times.
+  for (const goal of ['goal', 'cap=3 milestone']) {
+    const d = new Diagram(); d.loadJSON(dslParse(`source A\npool Gold ${goal} >= 3\nA -> Gold : 1 chance=50`));
+    eq(sameSummary(new SimEngine(d).runMonteCarlo(100, 1000, { seed: 's' })), 'No variation across runs at the recorded steps.', goal);
+  }
+  const off = SimEngine.use({ onStepEnd() {} });
+  assert(batch('source A\npool X\nA -> X : 2', 5).drew, 'a plugin may bring its own chance'); off();
+});
+
+test('runs that agree have no interval on the chart, and no rounding noise', () => {
+  const b = SimEngine.seriesBands([0, 1, 2], Array.from({ length: 50 }, (_, i) => [0, 0.1, i % 2]));
+  eq([b.lo, b.hi, b.mean].map(q => q.slice(0, 2).join()).join('|'), '0,0.1|0,0.1|0,0.1', 'step 0 is known, not doubted');
+  assert(b.lo[2] < 0.5 && b.hi[2] > 0.5, 'a real spread keeps its interval');
+  const { e } = setup(), s = e._stats(Array(100).fill(0.1));
+  eq(`${s.mean} ${s.sd}`, '0.1 0', 'a constant');
   assert(batch('source A\npool X\nA -> X : 1d1', 5).drew, 'a die with one side still draws');
 });
 

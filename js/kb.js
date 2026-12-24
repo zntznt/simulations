@@ -576,7 +576,7 @@ const KB_ARTICLES = [
       + 'Spread over time charts one node across the run: the wide band holds the middle '
       + '80% of runs (p10 to p90) at each step and the bright one inside it the middle 50%, with the median and '
       + 'the mean drawn through them. The gray strip along the mean is its 95% interval. Run more and '
-      + 'the strip gets thinner while the bands stay. So you can see when outcomes split apart, not only where they end. '
+      + 'the strip gets thinner while the bands stay. The chart shows when outcomes split apart, not only where they end. '
       + 'When a node has an end condition, Time to goal reports the step by which half '
       + 'and 90% of all runs reached it (runs that never did count against it), and from '
       + '100 runs the 99% step, the unlucky one player in a hundred. Each step comes with '

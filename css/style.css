@@ -1355,7 +1355,7 @@ input[type="range"] {
 .mc-key-median { height: 0; border-top: 2px solid var(--accent); }
 .mc-key-mean { height: 0; border-top: 1.2px dashed var(--text-bright); }
 #mc-results .mc-groups td { border: 0; }
-#mc-results .mc-groups th { text-align: center; color: var(--text-bright); border: solid transparent; border-width: 0 6px; padding: 4px 0; background: linear-gradient(var(--border), var(--border)) bottom / 100% 1px no-repeat padding-box; }
+#mc-results .mc-groups th { text-align: left; color: var(--text-bright); border: solid transparent; border-width: 0 6px; padding: 4px 0; background: linear-gradient(var(--border), var(--border)) bottom / 100% 1px no-repeat padding-box; }
 #mc-outcomes th { vertical-align: top; }
 #mc-outcomes small { display: block; font-family: var(--mono); font-weight: 400; white-space: nowrap; }
 #mc-outcomes .mc-few { color: var(--accent2); }

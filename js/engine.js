@@ -310,11 +310,17 @@ function meanReadout(s, drew = true) {
     note: s.apart < 10 && s.apart < s.n / 2 ? `${s.apart}/${s.n} not ${fmtStat(s.p50)}` : '' };
 }
 
-// One line for a batch whose runs all came out alike.
+// The most runs in 100 that could still differ, 95% sure, when none of n did.
+const unseenRate = n => fmtStat((1 - 0.05 ** (1 / n)) * 100);
+
+// One line for a batch whose values agree at every recorded step. Runs can still differ
+// between those steps, which shows in when they ended, their milestones or their flows.
 function sameSummary(res) {
   if (!res.drew) return 'Every run is the same. Nothing in it was left to chance.';
   if (res.runs < 2) return 'One run shows no spread.';
-  return `Same in all ${res.runs} runs. Chance was in play, so up to ${fmtStat((1 - 0.05 ** (1 / res.runs)) * 100)}% of runs could still differ (95% sure).`;
+  const alike = xs => xs.every(x => String(x) === String(xs[0]));
+  if (![res.endAt, res.endNodes, ...res.marks.map(m => m.runs), ...res.flows.map(f => f.samples)].every(alike)) return 'No variation across runs at the recorded steps.';
+  return `Same in all ${res.runs} runs at the recorded steps. Chance was in play, so up to ${unseenRate(res.runs)}% of runs could still differ (95% sure).`;
 }
 
 // One line on a batch's goal: how often runs reached it, the steps by which
@@ -392,7 +398,8 @@ function zConfidence(z) {
 // 1000). Used by the batch table (95%) and 'on average' (99.9%).
 function meanInterval(xs, z, share = true) {
   const n = xs.length;
-  const mean = xs.reduce((t, v) => t + v, 0) / n;
+  // Values that all agree are their own mean: summing 0.1 a hundred times is not quite 10.
+  const mean = xs.every(v => v === xs[0]) ? xs[0] : xs.reduce((t, v) => t + v, 0) / n;
   const sd = n > 1 ? Math.sqrt(xs.reduce((t, v) => t + (v - mean) ** 2, 0) / (n - 1)) : 0;
   // share false: values that only look like hits (paired differences of 0 and
   // 1, which could as well be -1) take the t interval.
@@ -2954,8 +2961,8 @@ class SimEngine {
     if (opts.onTrialEnd) opts.onTrialEnd(eng, r);
     return {
       vals: job.tracked.map(t => { const n = dg.nodes.get(t.id); return n ? n.chartValue : 0; }),
-      // Whether the run drew anything random. Unseeded, there is no telling.
-      drew: job.seed == null || eng._rng !== eng._rngStart,
+      // Whether the run drew anything random. Unseeded, or with a plugin, there is no telling.
+      drew: job.seed == null || SimEngine.plugins.length > 0 || eng._rng !== eng._rngStart,
       end: eng.ended ? eng.ended.step : null,
       endNode: eng.ended ? (eng.ended.tied ? 'tie' : eng.ended.nodeId) : null,
       // Per milestone: first step (null: never), share of the run's steps, longest stretch.
@@ -3093,7 +3100,9 @@ class SimEngine {
       b.n.push(v.length);
       if (!v.length) { for (const q in b) if (q !== 'steps' && q !== 'n') b[q].push(null); return; }
       const { mean, lo, hi } = meanInterval(v, 1.959964);
-      b.mean.push(mean); b.lo.push(lo); b.hi.push(hi);
+      // Runs that all agree leave no interval to draw (meanReadout), least of all at step 0.
+      const agree = v[0] === v[v.length - 1];
+      b.mean.push(mean); b.lo.push(agree ? mean : lo); b.hi.push(agree ? mean : hi);
       for (const p of [10, 25, 50, 75, 90]) b['p' + p].push(quantile(v, p / 100));
     });
     return b;
