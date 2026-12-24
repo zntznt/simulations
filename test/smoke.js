@@ -5693,12 +5693,26 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     set('mc-more-within', '1'); const n = Number($('mc-more-runs').value); out.aim = first === '100' && n > 100 && $('mc-more-need').textContent.endsWith(`about ${n} more`);
     await press(); const now = Number(/^now ±([\d.]+)/.exec($('mc-more-need').textContent)[1]); out.near = app._mcLast.runs === 100 + n && now > 0.8 && now < 1.2 && $('mc-more-within').value === '1';
     set('mc-more-runs', '7'); await press(); await press(); out.typed = app._mcLast.runs === 114 + n && $('mc-more-runs').value === '7';
-    await batch(5000, 1); out.full = $('mc-add').disabled && $('mc-more-runs').disabled && $('mc-more-need').textContent.endsWith('5000 is the most');
+    // Aim met: the number goes back to the usual one. A held Enter adds once.
+    set('mc-more-within', '50'); out.met = $('mc-more-need').textContent.endsWith('there already') && $('mc-more-runs').value === '100';
+    out.held = !$('mc-add').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', repeat: true, cancelable: true })) && $('mc-add').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }));
+    // From one run there is nothing to aim at yet. With more there is.
+    load('source A\npool K\npool X\nA -> K : 2\nA -> X : 1d6'); await batch(1, 20); await press();
+    out.one = $('mc-more-what').selectedOptions[0].textContent === 'X' && /^now ±.*, about \d+ more$/.test($('mc-more-need').textContent);
+    // Two nodes of one name: still the one that was picked.
+    load('source A\npool P\npool Q\nA -> P : 1d6\nA -> Q : 1d100'); for (const n of app.diagram.nodes.values()) if (n.label === 'Q') n.label = 'P';
+    await batch(50, 10); set('mc-more-what', '1'); set('mc-more-within', '10'); await press(); const twin = app._mcLast.nodes[1]; out.twins = $('mc-more-what').value === '1' && $('mc-more-need').textContent === `now ±${fmtStat(twin.hi - twin.mean)}, there already`;
+    // A step the larger batch does not record: the selection goes, and it says so.
+    load('source A\n' + Array.from({ length: 60 }, (_, i) => `pool P${i}\nA -> P${i} : 1d6`).join('\n')); await batch(800, 60);
+    const bar = row => $('mc-outcomes').tBodies[0].rows[row].querySelector('button.mc-bar:enabled').click();
+    bar(1); set('mc-at', '5'); bar(0); await press(); out.gone = $('mc-lost').textContent === 'With 900 runs, step 5 is no longer recorded. The selection was cleared.' && !document.querySelector('.mc-pick') && $('mc-status').textContent.endsWith('cleared.') && $('mc-reset').hidden;
+    bar(1); out.again = !$('mc-lost'); await press(); out.stays = !$('mc-lost') && document.querySelectorAll('.mc-pick').length === 1;
+    load('source A\npool X\nA -> X : 1d6'); await batch(5000, 1); out.full = $('mc-add').disabled && $('mc-more-runs').disabled && $('mc-more-need').textContent.endsWith('5000 is the most');
     load('source A\npool X\nA -> X : 2'); await batch(20, 5); out.fixed = !$('mc-add');
     app._hideModal('mc-overlay'); app._clearAll(); app._resetHistory();
     return out;
   });
-  if (Object.values(more).every(v => v === true) && Object.keys(more).length === 12) ok('batch: added runs match one big batch, keep the view, and follow the aim');
+  if (Object.values(more).every(v => v === true) && Object.keys(more).length === 19) ok('batch: added runs match one big batch, keep the view, and follow the aim');
   else fail('batch add runs: ' + JSON.stringify(more));
 
   // Following a set: a range, an open end and a second mark, each count checked against

@@ -200,11 +200,12 @@ class AppAnalysis {
   }
 
   // More runs of the batch on screen: the same frozen model, seed and steps, new run
-  // numbers. What was being looked at stays.
+  // numbers. What was being looked at stays, or says why it cannot.
   async _addRuns(view) {
     const res = this._mcLast, more = this._mcNum('mc-more-runs', 1, MC_MOST_RUNS - res.runs, Math.min(100, MC_MOST_RUNS - res.runs));
     await this._playBatch(res.runs + more, res.maxSteps, { prior: res, kept: this._mcKept, view: view() });
-    const add = document.getElementById('mc-add');
+    const add = document.getElementById('mc-add'), lost = document.getElementById('mc-lost');
+    if (lost) document.getElementById('mc-status').textContent += ' ' + lost.textContent;
     if (add && !add.disabled && document.activeElement === document.getElementById('mc-results')) add.focus();
   }
 
@@ -339,22 +340,28 @@ class AppAnalysis {
     const aim = () => { within.value = (metrics[what.value].needs(res, 1) !== null && runsFor(now(), res.runs)?.target) || ''; };
     const show = () => {
       const m = metrics[what.value], total = m.needs(res, Number(within.value)), s = this.engine._stats(values(what.value));
-      const step = v => 10 ** Math.max(0, Math.floor(Math.log10(v)) - 1), more = total === null ? null : total - res.runs, about = more > 0 ? Math.ceil(more / step(more)) * step(more) : 0;
+      const left = total === null ? 0 : total - res.runs, step = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(1, left))) - 1), about = left > 0 ? Math.ceil(left / step) * step : 0;
       const note = meanReadout(s).note;
-      $('mc-more-need').textContent = s.n < 2 ? '1 run, no estimate yet' : total === null && !s.apart ? `same in ${s.n}/${s.n}, no estimate yet` : `now ±${fmtStat(now())}`
-        + (total === null ? '' : !about ? ', there already' : `, about ${fmtStat(about)} more${note ? ` (a guess, ${note})` : ''}${about <= room ? '' : room ? `, room for ${room}` : `, ${MC_MOST_RUNS} is the most`}`);
-      if (aimed && about && room) add.value = Math.min(about, room);
+      $('mc-more-need').textContent = s.n < 2 ? '1 run, no estimate yet' : m.needs(res, 1) === null ? `same in ${s.n}/${s.n}, no estimate yet` : `now ±${fmtStat(now())}`
+        + (total === null ? '' : !about ? ', there already' : `, ${about > 1e9 ? 'over a billion' : `about ${fmtStat(about)}`} more${note ? ` (a guess, ${note})` : ''}${about <= room ? '' : room ? `, room for ${room}` : `, ${MC_MOST_RUNS} is the most`}`);
+      if (aimed && room) add.value = Math.min(about || 100, room);
     };
-    const varied = metrics.findIndex((m, i) => values(i).some((v, _, all) => v !== all[0])), was = metrics.findIndex(m => m.label === view?.what);
+    // Names can repeat, so a measure is known by its name and which one of that name it is.
+    const nameOf = i => `${metrics.slice(0, i).filter(m => m.label === metrics[i].label).length} ${metrics[i].label}`;
+    const varied = metrics.findIndex((m, i) => values(i).some((v, _, all) => v !== all[0]));
+    // One that was only the opening pick, with nothing to tell yet, is picked again.
+    const was = view?.aimed || view?.within ? metrics.findIndex((m, i) => nameOf(i) === view.what) : -1;
     what.value = was >= 0 ? was : metrics.findIndex(m => m.label === 'Goal reached (%)') >= 0 ? metrics.findIndex(m => m.label === 'Goal reached (%)') : Math.max(0, varied);
-    if (was >= 0) within.value = view.within; else aim();
+    if (was >= 0 && view.within) within.value = view.within; else aim();
     // The number to add follows the aim once one is set, until a number is typed.
     let aimed = !!view?.aimed;
     if (view?.more && room) add.value = Math.min(view.more, room);
     what.onchange = () => { aimed = true; aim(); show(); };
     within.oninput = () => { aimed = true; show(); };
     add.oninput = () => { aimed = false; };
-    $('mc-add').onclick = () => this._addRuns(() => ({ ...this._mcView(), aimed, what: what.selectedOptions[0].textContent, within: within.value, more: add.value }));
+    // Focus comes back here after each addition: a held Enter must not keep adding.
+    $('mc-add').onkeydown = e => { if (e.repeat && e.key === 'Enter') e.preventDefault(); };
+    $('mc-add').onclick = () => this._addRuns(() => ({ ...this._mcView(), aimed, what: nameOf(Number(what.value)), within: within.value, more: add.value }));
     show();
   }
 
@@ -526,6 +533,7 @@ class AppAnalysis {
       table.onclick = event => {
         const bar = event.target.closest('button[data-bin]');
         if (!bar || bar.disabled) return;
+        out.querySelector('#mc-lost')?.remove();
         const row = bar.closest('tr').sectionRowIndex, { groups, values } = columns[row], old = markHere(row);
         const [lo, hi] = this._mcRange(groups[bar.dataset.bin], values);
         const same = old && old.live === live && old.lo === lo && old.hi === hi;
@@ -551,7 +559,12 @@ class AppAnalysis {
     this._mcView = () => ({ at: step?.value, who: who?.value, node: node?.value, marks: marks.map(m => ({ ...m, at: steps[m.k] })) });
     if (view) {
       for (const [el, v] of [[step, view.at], [who, view.who], [node, view.node]]) if (el && [...el.options].some(o => o.value === v)) el.value = v;
-      marks = view.marks.map(m => ({ ...m, k: m.k < 0 ? m.k : steps.indexOf(m.at) })).filter(m => m.k >= 0 || m.at === undefined).map(m => ({ ...m,
+      // A larger batch can record fewer steps. A range made at one that is gone cannot be
+      // read again, and the others alone would be a different set of runs.
+      const gone = [...new Set([...view.marks.map(m => m.at), view.at ? Number(view.at) : undefined])].filter(t => t !== undefined && !steps.includes(t)).sort((a, b) => a - b);
+      const cleared = view.marks.some(m => gone.includes(m.at));
+      if (gone.length) picks.insertAdjacentHTML('beforebegin', `<p class="mc-stale-badge" id="mc-lost">With ${res.runs} runs, ${gone.length > 1 ? `steps ${gone.slice(0, -1).join(', ')} and ${gone.at(-1)} are` : `step ${gone[0]} is`} no longer recorded.${cleared ? ' The selection was cleared.' : ''}</p>`);
+      marks = cleared ? [] : view.marks.map(m => ({ ...m, k: m.k < 0 ? m.k : steps.indexOf(m.at) })).map(m => ({ ...m,
         values: m.k < 0 ? res.nodes[m.row].samples : SimEngine.seriesColumn(res.nodes[m.row].series, m.k),
         ids: m.live ? SimEngine.runsAt(res.endAt, m.at).here : res.endAt.map((_, i) => i) }));
       listMarks();
