@@ -240,22 +240,26 @@ class AppAnalysis {
           return v.every(x => x === v[0]);
         })));
       const recorded = res.nodes[0].bands?.steps;
-      if (noSpread) html += '<p class="mc-stale-badge">No variation across runs at the recorded steps.</p>';
+      if (noSpread) html += `<p class="mc-stale-badge">${sameSummary(res)}</p>`;
       html += '<div class="mc-bands-head"><b>Outcomes</b>'
         + (recorded ? '<label>At <select id="mc-at"><option value="">the end of each run</option>' + recorded.map(t => `<option value="${t}">step ${t}</option>`).join('')
           + '</select></label>' : 'Final values only (batch too large for time samples)')
         // Only a goal ends runs early, and only then do the two readings differ.
         + (recorded && res.endAt.some(e => e != null) ? '<label>Count <select id="mc-who"><option value="held">all runs, finished or not</option>'
           + '<option value="here">only runs that got there</option></select></label>' : '')
+        + '<button class="btn" id="mc-tails" title="Show p1, p5, p95 and p99" aria-pressed="false">Tails</button>'
         + '<button class="btn" id="mc-reset" hidden>Show all runs</button></div>'
         + '<p class="mc-summary" id="mc-population" role="status" hidden></p>'
         + '<div id="mc-picks"></div>'
         + `<div class="mc-follow"><p class="mc-summary" id="mc-selection" role="status"${noSpread ? ' hidden' : ''}></p>`
         + '<button class="btn" id="mc-open-run" title="Watch a run step by step">Open a run</button></div>'
-        + '<div class="mc-table-wrap"><table id="mc-outcomes"><thead><tr><th>Node</th><th id="mc-count">All runs</th><th>mean</th>'
+        + '<div class="mc-table-wrap"><table id="mc-outcomes"><thead>'
+        + '<tr class="mc-groups"><td colspan="2"></td><th colspan="2" scope="colgroup">Estimate</th><th colspan="6" scope="colgroup" id="mc-spread">Spread</th></tr>'
+        + '<tr><th>Node</th><th id="mc-count">All runs</th><th>mean</th>'
         + '<th title="Where the true mean lies, 95% of the time. More runs narrow it.">95% interval</th>'
         + '<th title="Standard deviation: the typical distance of one run from the mean">sd</th><th>min</th>'
-        + '<th>p10</th><th>p50</th><th>p90</th><th>max</th></tr></thead><tbody>';
+        + [1, 5, 10, 50, 90, 95, 99].map(p => `<th data-p="${p}"${[10, 50, 90].includes(p) ? '' : ' class="mc-tail"'}>p${p}</th>`).join('')
+        + '<th>max</th></tr></thead><tbody>';
       html += '</tbody></table></div>';
       // Faucets minus sinks per resource, run by run: is it piling up?
       if (res.flows && res.flows.length) {
@@ -270,18 +274,17 @@ class AppAnalysis {
         }
         html += '</tbody></table></div></div>';
       }
-      // Spread over time: one node's p10 to p90 band, median and mean at each
+      // Spread over time: one node's 50% and 80% bands, median and mean at each
       // sampled step. Left out when every run is identical (nothing spreads)
       // or the batch was too big to record bands.
       const banded = noSpread ? [] : res.nodes.filter(n => n.bands);
       if (banded.length) {
-        const first = banded.find(n => n.p90 > n.p10) || banded[0];
+        const first = banded.find(n => n.p90 > n.p10) || banded.find(n => n.apart) || banded[0];
         html += '<div class="mc-bands"><div class="mc-bands-head"><b>Spread over time</b>'
           + '<label>Node <select id="mc-bands-node">'
           + banded.map(n => `<option value="${this._esc(n.id)}"${n === first ? ' selected' : ''}>${this._esc(n.label || n.type)}</option>`).join('')
           + '</select></label></div><div id="mc-bands-chart"></div>'
-          + '<p class="mc-bands-key"><span class="mc-key-band"></span>middle 80% of runs (p10 to p90)'
-          + '<span class="mc-key-median"></span>median<span class="mc-key-mean"></span>mean<span id="mc-bands-who"></span></p></div>';
+          + '<p class="mc-bands-key"></p></div>';
       }
       html += '<p class="mc-actions"><button class="btn" id="mc-export-raw">'
         + '<i class="fa-solid fa-download" aria-hidden="true"></i> Export all runs (CSV)</button> '
@@ -323,8 +326,14 @@ class AppAnalysis {
       const of = xs => (picked ? picked.map(i => xs[i]) : xs);
       const bands = picked || onlyHere() ? SimEngine.seriesBands(n.bands.steps, of(n.series), onlyHere() ? of(res.endAt) : null) : n.bands;
       if (picked && !picked.length) chart.innerHTML = '<p class="mc-empty">No runs selected.</p>';
-      else this._drawBands(chart, { ...n, bands }, onlyHere(), picked ? 'selected runs' : 'runs');
-      out.querySelector('#mc-bands-who').textContent = !who ? '' : onlyHere() ? 'only runs that got to each step' : 'finished runs hold their last value';
+      else this._drawBands(chart, { ...n, bands }, onlyHere(), !!picked);
+      // The 80% band needs tailRuns(0.9) runs: say from where on it has fewer.
+      const need = tailRuns(0.9), few = bands.n.findIndex(c => c && c < need);
+      const notes = [!res.drew || few < 0 ? '' : few ? `under ${need} runs from step ${bands.steps[few]}` : `${bands.n[0]}/${need} runs`,
+        !who ? '' : onlyHere() ? 'only runs that got to each step' : 'finished runs hold their last value'].filter(Boolean);
+      out.querySelector('.mc-bands-key').innerHTML = [['inner', 'middle 50%'], ['band', 'middle 80% of runs'], ['median', 'median'], ['mean', 'mean'],
+        ...(picked || !res.drew ? [] : [['sure', 'its 95% interval']])].map(([k, text]) => `<span class="mc-key-${k}"></span>${text}`).join('')
+        + `<span id="mc-bands-who">${notes.join(', ')}</span>`;
     };
     const listMarks = () => {
       picks.innerHTML = marks.map((m, i) => {
@@ -372,6 +381,14 @@ class AppAnalysis {
           : `<button class="mc-bar" data-bin="${bin}" aria-pressed="false" ${peak === counted.length ? 'disabled' : ''}></button>`)).join('');
         return `<tr><td>${this._esc(nameOf(n))}</td><td class="mc-hist-cell"><div class="mc-hist">${bars}</div></td></tr>`;
       }).join('');
+      const tails = out.querySelector('#mc-tails');
+      const showTails = () => {
+        tails.setAttribute('aria-pressed', String(!!this._mcTails));
+        table.classList.toggle('mc-with-tails', !!this._mcTails);
+        out.querySelector('#mc-spread').colSpan = this._mcTails ? 10 : 6;
+      };
+      tails.onclick = () => { this._mcTails = !this._mcTails; showTails(); };
+      showTails();
       const markHere = row => marks.find(m => m.row === row && m.k === k);
 
       update = () => {
@@ -400,6 +417,13 @@ class AppAnalysis {
           bar.setAttribute('aria-label', bar.title);
           bar.setAttribute('aria-pressed', String(!!m && m.live === live && lo >= m.lo && hi <= m.hi));
         });
+        // A percentile with too few runs past it to be bounded says how many it has.
+        table.querySelectorAll('th[data-p]').forEach(th => {
+          const need = tailRuns(th.dataset.p / 100), few = res.drew && there.length > 0 && there.length < need;
+          th.classList.toggle('mc-few', few);
+          th.title = few ? `${there.length} runs are too few to be sure of p${th.dataset.p}. It takes at least ${need}.` : '';
+          th.innerHTML = `p${th.dataset.p}` + (few ? `<small>${there.length}/${need}</small>` : '');
+        });
         columns.forEach(({ values }, row) => {
           const tr = table.tBodies[0].rows[row];
           while (tr.cells.length > 2) tr.deleteCell(2);
@@ -415,8 +439,20 @@ class AppAnalysis {
           }
           const ci = tr.insertCell();
           ci.className = 'mc-ci';
-          ci.textContent = !stats ? '' : picked ? 'n/a' : fmtStat(stats.lo) + ' to ' + fmtStat(stats.hi);
-          for (const key of ['sd', 'min', 'p10', 'p50', 'p90', 'max']) tr.insertCell().textContent = stats ? fmtStat(stats[key]) : '';
+          const { text, note } = !stats ? { text: '' } : picked ? { text: 'n/a' } : meanReadout(stats, res.drew);
+          ci.textContent = text;
+          if (note) {
+            const few = document.createElement('small');
+            few.className = 'mc-few';
+            few.textContent = note;
+            few.title = 'Few runs decide this mean and its interval. More runs will move both.';
+            ci.appendChild(few);
+          }
+          for (const key of ['sd', 'min', 'p1', 'p5', 'p10', 'p50', 'p90', 'p95', 'p99', 'max']) {
+            const cell = tr.insertCell();
+            cell.textContent = stats ? fmtStat(stats[key]) : '';
+            if (/^p(1|5|95|99)$/.test(key)) cell.className = 'mc-tail';
+          }
         });
         draw();
       };
@@ -485,35 +521,42 @@ class AppAnalysis {
       + '</svg>';
   }
 
-  // A fan chart of one node's batch bands: the p10 to p90 band, the median
-  // and a dashed mean, against the sampled steps.
-  _drawBands(el, n, onlyHere = false, runs = 'runs') {
+  // A fan chart of one node's batch bands: where the middle 50% and 80% of runs are,
+  // the median, and a dashed mean inside its own 95% interval, against the sampled
+  // steps. Hand-picked runs have no such interval: they are not a random sample.
+  _drawBands(el, n, onlyHere = false, picked = false) {
     if (!el || !n || !n.bands) return;
     // Runs only ever leave, so steps nobody got to are all at the far end: the lines
     // stop where the last run does, and the axis still spans the batch.
     const until = n.bands.mean.findIndex(v => v == null), cut = xs => (until < 0 ? xs : xs.slice(0, until));
     const b = Object.fromEntries(Object.entries(n.bands).map(([q, xs]) => [q, cut(xs)])), W = 520, H = 160, L = 44, R = 8, T = 8, B = 20;
-    const lo = Math.min(...b.p10, ...b.mean), hi = Math.max(...b.p90, ...b.mean);
+    // The interval of a few runs can be far wider than they are, so it is cut at the edge there.
+    const wide = xs => (picked ? [] : xs.filter((_, k) => b.n[k] >= tailRuns(0.9))), runs = picked ? 'selected runs' : 'runs';
+    const lo = Math.min(...b.p10, ...b.mean, ...wide(b.lo)), hi = Math.max(...b.p90, ...b.mean, ...wide(b.hi));
     const span = hi - lo || 1, last = n.bands.steps[n.bands.steps.length - 1] || 1;
     const x = st => L + (st / last) * (W - L - R);
     const y = v => T + (1 - (v - lo) / span) * (H - T - B);
     const line = arr => arr.map((v, k) => `${k ? 'L' : 'M'}${x(b.steps[k]).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
-    const area = line(b.p90) + ' ' + b.p10.map((v, k) => [k, v]).reverse()
+    const area = (from, to) => line(to) + ' ' + from.map((v, k) => [k, v]).reverse()
       .map(([k, v]) => `L${x(b.steps[k]).toFixed(1)},${y(v).toFixed(1)}`).join(' ') + ' Z';
+    const inside = v => Math.max(lo, Math.min(hi, v));
+    const tick = v => fmtStat(Math.abs(v) < 1 ? Number(v.toPrecision(2)) : v);   // the margin fits six characters
     const k = b.steps.length - 1;
     const label = `${n.label || n.type}: at step ${b.steps[k]} the middle 80% of ${onlyHere ? `the ${b.n[k]} ${runs} that got there` : runs} lie between `
-      + `${fmtStat(b.p10[k])} and ${fmtStat(b.p90[k])}, median ${fmtStat(b.p50[k])}.`;
+      + `${fmtStat(b.p10[k])} and ${fmtStat(b.p90[k])}, the middle 50% between ${fmtStat(b.p25[k])} and ${fmtStat(b.p75[k])}, `
+      + `median ${fmtStat(b.p50[k])}, mean ${fmtStat(b.mean[k])}${picked || b.n[k] < 2 ? '' : ` (95% interval ${fmtStat(b.lo[k])} to ${fmtStat(b.hi[k])})`}.`;
     el.innerHTML = `<svg class="mc-bands-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${this._esc(label)}">`
       + `<title>${this._esc(label)}</title>`
       + `<line class="mc-band-axis" x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}"/>`
-      + (k ? `<path class="mc-band-area" d="${area}"/>`
+      + (k ? `<path class="mc-band-area" d="${area(b.p10, b.p90)}"/><path class="mc-band-inner" d="${area(b.p25, b.p75)}"/>`
+        + (picked ? '' : `<path class="mc-band-sure" d="${area(b.lo.map(inside), b.hi.map(inside))}"/>`)
         + `<path class="mc-band-mean" d="${line(b.mean)}"/>`
         + `<path class="mc-band-median" d="${line(b.p50)}"/>`
         // Every run was over by the second sample: one moment, so a bar and a dot.
         : `<line class="mc-band-median" x1="${x(b.steps[0])}" y1="${y(b.p10[0]).toFixed(1)}" x2="${x(b.steps[0])}" y2="${y(b.p90[0]).toFixed(1)}"/>`
           + `<circle cx="${x(b.steps[0])}" cy="${y(b.p50[0]).toFixed(1)}" r="4" fill="var(--accent)"/>`)
-      + `<text class="mc-band-tick" x="${L - 6}" y="${T + 8}" text-anchor="end">${fmtStat(hi)}</text>`
-      + `<text class="mc-band-tick" x="${L - 6}" y="${H - B}" text-anchor="end">${fmtStat(lo)}</text>`
+      + `<text class="mc-band-tick" x="${L - 6}" y="${T + 8}" text-anchor="end">${tick(hi)}</text>`
+      + `<text class="mc-band-tick" x="${L - 6}" y="${H - B}" text-anchor="end">${tick(lo)}</text>`
       + `<text class="mc-band-tick" x="${L}" y="${H - 5}">step 0</text>`
       + `<text class="mc-band-tick" x="${W - R}" y="${H - 5}" text-anchor="end">${last}</text>`
       + '</svg>';

@@ -35,13 +35,13 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
     ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, knobsOf, knobValues, sameReading, settingsAt, turnKnob, traceRun, compareRuns, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,' +
-    ' MARK_COLUMNS, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
+    ' MARK_COLUMNS, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, tailRuns, meanReadout, sameSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
 }
 
 const API = loadEngine();
-const { goalSummary, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange } = API;
+const { goalSummary, tailRuns, meanReadout, sameSummary, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange } = API;
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
   MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, knobsOf, knobValues, sameReading, settingsAt, turnKnob, traceRun, compareRuns, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,
@@ -2609,6 +2609,9 @@ test('a batch reports each node\'s spread over time (mean, p10, p50, p90 per sam
   const c3 = conn(d3, s3, p3); c3.rate = 1; c3.chance = 50;
   const b3 = e3.runMonteCarlo(200, 50, { seed: 'b' }).nodes.find(x => x.id === p3.id).bands;
   assert(b3.p10.every((v, i) => v <= b3.p50[i] && b3.p50[i] <= b3.p90[i]), 'ordered');
+  assert(b3.p25.every((v, i) => b3.p10[i] <= v && v <= b3.p50[i] && b3.p50[i] <= b3.p75[i] && b3.p75[i] <= b3.p90[i]), 'the 50% band is inside the 80% one');
+  const end = e3.runMonteCarlo(200, 50, { seed: 'b' }).nodes.find(x => x.id === p3.id);
+  eq([b3.lo.at(-1), b3.hi.at(-1)].map(v => v.toFixed(9)).join(), [end.lo, end.hi].map(v => v.toFixed(9)).join(), 'the strip ends on the table\'s interval');
   assert(b3.p90[b3.p90.length - 1] > b3.p10[b3.p10.length - 1], 'spread at the end');
 });
 
@@ -2845,6 +2848,40 @@ test('a batch mean interval uses the t distribution, so small batches are not ov
   // Every run the same: the check fails but says why it may be a rare outcome.
   const [same] = summarizeAverages([parseAssertion('on average: x = 0.5')], Array.from({ length: 100 }, () => [{ value: 0 }]));
   assert(!same.pass && /every run gave 0/.test(same.detail), same.detail);
+});
+
+test('a percentile needs enough runs to be bounded on both sides', () => {
+  eq([0.01, 0.05, 0.1, 0.5, 0.9, 0.95, 0.99].map(tailRuns).join(), '368,72,36,6,36,72,368', 'runs needed');
+  // The same line quantileRanks draws: one run fewer leaves a side open.
+  for (const p of [0.01, 0.05, 0.1, 0.5, 0.9, 0.95, 0.99]) {
+    const open = n => { const r = quantileRanks(n, p); return r.lo < 1 || r.hi > n; };
+    assert(!open(tailRuns(p)) && open(tailRuns(p) - 1), `p${p * 100}`);
+  }
+});
+
+test('a rare loss with a median of zero says how few runs its mean rests on', () => {
+  const { e } = setup(), of = (n, k, v = 50) => e._stats([...Array(n - k).fill(0), ...Array(k).fill(v)]);
+  const rare = of(1000, 6);
+  eq([rare.p50, rare.p90, rare.p99, rare.max, rare.mean].join(), '0,0,0,50,0.3', 'only the max and the mean show it');
+  eq(JSON.stringify(meanReadout(rare)), '{"text":"0.06027 to 0.5397","note":"6/1000 not 0"}', 'six runs decide it');
+  eq(meanReadout(of(1000, 10)).note, '', 'ten is enough');
+  eq(meanReadout(of(8, 3)).note, '3/8 not 0', 'few of a small batch');
+  eq(meanReadout(e._stats([1, 2, 3, 4, 5])).note, '', 'values that all differ have no rare one');
+});
+
+test('no variation is not proof of no chance, and no draw is', () => {
+  const batch = (src, runs, seed = 's') => { const d = new Diagram(); d.loadJSON(dslParse(src)); return new SimEngine(d).runMonteCarlo(runs, 10, { seed }); };
+  const lost = res => meanReadout(res.nodes[0], res.drew).text;
+  const unseen = batch('source Storm\npool Lost\nStorm -> Lost : 50 chance=0.05', 60);
+  assert(unseen.drew && lost(unseen) === 'same in 60/60', lost(unseen));
+  assert(/^Same in all 60 runs\. .* up to 4\.87% of runs/.test(sameSummary(unseen)), sameSummary(unseen));
+  // The same setup with more runs: the loss was there all along.
+  assert(batch('source Storm\npool Lost\nStorm -> Lost : 50 chance=0.05', 1000).nodes[0].apart > 0, 'it shows up');
+  const fixed = batch('source A\npool X\nA -> X : 2', 60);
+  assert(!fixed.drew && lost(fixed) === 'exact' && /Nothing in it was left to chance/.test(sameSummary(fixed)), lost(fixed));
+  assert(batch('source A\npool X\nA -> X : 2', 5, '').drew, 'without a seed there is no telling');
+  eq(lost(batch('source A\npool X\nA -> X : 1d6', 1)), 'n/a', 'one run has no interval');
+  assert(batch('source A\npool X\nA -> X : 1d1', 5).drew, 'a die with one side still draws');
 });
 
 test('a share interval is exactly 0 or 1 at the edges, not float noise', () => {

@@ -542,13 +542,20 @@ const KB_ARTICLES = [
   },
   {
     id: 'monte-carlo', category: 'Running and analysis', title: 'Monte Carlo batch',
-    keywords: 'monte carlo batch random runs mean min max histogram select range tail at least at most follow export selected seed sweep sensitivity statistics cancel spread over time fan chart bands percentile time to goal median steps until win rate win loss drop pity tries pulls unlucky 99th percentile quantile interval',
+    keywords: 'monte carlo batch random runs mean min max histogram select range tail at least at most follow export selected seed sweep sensitivity statistics cancel spread over time fan chart bands percentile tails p1 p5 p95 p99 rare few runs exact same in all uncertainty estimate confidence time to goal median steps until win rate win loss drop pity tries pulls unlucky 99th percentile quantile interval',
     body: 'The Monte Carlo modal offers three analyses, all sharing the Runs, Steps '
       + 'and Seed settings at the top (an empty Seed uses the diagram\'s saved seed, '
       + 'if it has one, so a saved seed repeats batches as it does single runs). '
       + 'Batch run executes every trial and '
-      + 'summarizes where each tracked node lands: mean, the 95% interval of the mean '
-      + '(more runs narrow it), sd, min, max and a histogram. Select a bar to follow '
+      + 'summarizes where each tracked node lands, in two halves. Spread is how much runs '
+      + 'differ from each other (sd, min, max, percentiles). It belongs to the model, so more runs '
+      + 'draw it more sharply but do not shrink it. Estimate is the mean and how sure this batch is of it: '
+      + 'the 95% interval, which more runs do narrow. Under it, a count such as 6/1000 not 0 means '
+      + 'almost every run landed on 0 and six did not. Those six decide the mean, so treat the '
+      + 'interval as rough. "Same in 60/60" means no run differed, which is not a promise that none '
+      + 'will. "Exact" is that promise: nothing random was drawn, so every run is the same. '
+      + 'Tails adds p1, p5, p95 and p99, the unlucky and lucky ends. A count under a percentile, such as 100/368, '
+      + 'is the runs you have over the fewest it takes to be sure of it. Select a bar to follow '
       + 'the same runs across nodes and steps. The lime part of every bar is those runs, '
       + 'the gray part is the rest. Hold Shift and select another bar for a range, or '
       + 'type From and To. Both ends count, and an empty one means no limit, so an empty To '
@@ -566,9 +573,10 @@ const KB_ARTICLES = [
       + 'Export selected writes one row per run and recorded step: when the run stopped, what '
       + 'ended it, and whether each value was observed then or is a finished run holding its '
       + 'last one. Open a run plays one of them step by step on a canvas of its own. Choose Show all runs to clear the selection. Below the table, '
-      + 'Spread over time charts one node across the run: the band holds the middle '
-      + '80% of runs (p10 to p90) at each step, with the median and the mean drawn '
-      + 'through it, so you can see when outcomes split apart, not only where they end. '
+      + 'Spread over time charts one node across the run: the wide band holds the middle '
+      + '80% of runs (p10 to p90) at each step and the bright one inside it the middle 50%, with the median and '
+      + 'the mean drawn through them. The gray strip along the mean is its 95% interval. Run more and '
+      + 'the strip gets thinner while the bands stay. So you can see when outcomes split apart, not only where they end. '
       + 'When a node has an end condition, Time to goal reports the step by which half '
       + 'and 90% of all runs reached it (runs that never did count against it), and from '
       + '100 runs the 99% step, the unlucky one player in a hundred. Each step comes with '

@@ -29,7 +29,8 @@ meta) also ship as ready-to-load templates in the app's Library.
   whatever `--steps` is, as long as more than half of the runs reach the goal.
 - **Rare events need many runs.** A check that passes with too few runs to
   tell says so and suggests a run count. The batch table's "95% interval"
-  column shows how sure each mean is.
+  column shows how sure each mean is: `(6/1000 not 0)` means six runs decide it,
+  `same in 100/100` that nothing else has come up yet, `exact` that nothing can.
 - **Compare and watch over time.** `--sweep p=a:b:n` runs a batch at each of n
   values of a param on one seed and prints every mean with its interval,
   then each value's difference from the first, run by run (runs with the same

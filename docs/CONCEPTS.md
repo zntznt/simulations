@@ -358,8 +358,16 @@ without it.
 `SimEngine` per trial (fresh RNG), runs each up to `maxSteps` (or until its goal),
 and summarises every tracked node's final value as **mean, 95% interval of the mean,
 sd, min, p10, p50, p90 and max** (the interval is Wilson when every run ends at
-0 or 1, so a rare event with few hits still gets an honest range), plus the **goal reach‑rate** and **end‑step** statistics. It never touches the
+0 or 1, so a rare event with few hits still gets an honest range), p1, p5, p95 and p99, plus the **goal reach‑rate** and **end‑step** statistics. It never touches the
 live diagram.
+
+**Spread and estimate.** The sd and percentiles describe how runs differ; the interval
+describes how well the batch knows the mean. Three cases need more than an interval
+(`meanReadout`): fewer than ten runs apart from a value most share (`6/1000 not 0`), no
+run apart at all (`same in 60/60`, which does not rule out a rare one), and a batch
+that never drew a random number (`res.drew` false: `exact`). A percentile needs
+`tailRuns(p)` runs before it has a 95% bound on both sides: 36 for p10 and p90, 72 for p5
+and p95, 368 for p1 and p99.
 
 **Seeding & reproducibility.** Every stochastic decision draws from `SimRandom`, a
 small seedable PRNG (mulberry32). Unseeded it delegates to `Math.random`. There are
