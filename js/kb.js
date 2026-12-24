@@ -542,7 +542,7 @@ const KB_ARTICLES = [
   },
   {
     id: 'monte-carlo', category: 'Running and analysis', title: 'Monte Carlo batch',
-    keywords: 'monte carlo batch random runs mean min max histogram select range tail at least at most follow export selected seed sweep sensitivity statistics cancel spread over time fan chart bands percentile tails p1 p5 p95 p99 rare few runs exact same in all uncertainty estimate confidence time to goal median steps until win rate win loss drop pity tries pulls unlucky 99th percentile quantile interval',
+    keywords: 'monte carlo batch random runs mean min max histogram select range tail at least at most follow export selected seed sweep sensitivity statistics cancel spread over time fan chart bands percentile tails p1 p5 p95 p99 add more runs how many enough precision margin rare few runs exact same in all uncertainty estimate confidence time to goal median steps until win rate win loss drop pity tries pulls unlucky 99th percentile quantile interval',
     body: 'The Monte Carlo modal offers three analyses, all sharing the Runs, Steps '
       + 'and Seed settings at the top (an empty Seed uses the diagram\'s saved seed, '
       + 'if it has one, so a saved seed repeats batches as it does single runs). '
@@ -555,7 +555,12 @@ const KB_ARTICLES = [
       + 'interval as rough. "Same in 60/60" means no run differed, which is not a promise that none '
       + 'will. "Exact" is that promise: nothing random was drawn, so every run is the same. '
       + 'Tails adds p1, p5, p95 and p99, the unlucky and lucky ends. A count under a percentile, such as 100/368, '
-      + 'is the runs you have over the fewest it takes to be sure of it. Select a bar to follow '
+      + 'is the runs you have over the fewest it takes to be sure of it. '
+      + 'More runs, under the table, keeps the runs you have and plays new ones on the same frozen setup, even if you '
+      + 'have changed the model since. 100 runs and then 100 more give exactly what 200 would. '
+      + 'Say what you want to know and how closely, and it says about how many more that takes. '
+      + 'It is an estimate from the spread so far, and a rough one when only a few runs differ. Pick the distance before you '
+      + 'look, and add that many. Adding runs until the result looks good favors a lucky one. Select a bar to follow '
       + 'the same runs across nodes and steps. The lime part of every bar is those runs, '
       + 'the gray part is the rest. Hold Shift and select another bar for a range, or '
       + 'type From and To. Both ends count, and an empty one means no limit, so an empty To '
