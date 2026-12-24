@@ -2187,7 +2187,13 @@ class Renderer {
 
     for (const node of d.nodes.values()) {
       let el = this._nodeEls.get(node.id);
-      if (!el) { el = this._makeNodeEl(node); this.nodeLayer.appendChild(el); this._nodeEls.set(node.id, el); }
+      // Two .econ files both call their first node n1: opening or undoing can put another kind of node behind an id.
+      if (!el || el._type !== node.type) {
+        const old = el;
+        el = this._makeNodeEl(node); el._type = node.type;
+        if (old) old.replaceWith(el); else this.nodeLayer.appendChild(el);
+        this._nodeEls.set(node.id, el);
+      }
       this._updateNodeEl(el, node);
     }
   }

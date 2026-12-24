@@ -5667,6 +5667,30 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   if (Object.values(sure).every(v => v === true) && Object.keys(sure).length === 11) ok('batch: spread apart from estimate, rare and unseen outcomes counted, tails flagged');
   else fail('batch spread and estimate: ' + JSON.stringify(sure));
 
+  // Two .econ files reuse the ids n1, n2...: undo between them draws each node as its own kind.
+  const swapIds = await page.evaluate(() => {
+    const app = window.app, d = app.diagram, open = src => { const prev = app._snapshot(); app._clearAll(); d.loadJSON(dslParse(src)); app.engine.reset(); app.renderer.render(); app._commitReplace(prev); };
+    const right = kinds => { const els = [...document.querySelectorAll('#canvas .node')]; return els.length === d.nodes.size && [...d.nodes.values()].map(n => n.type).join() === kinds && els.every(e => e.querySelector('.ns').getAttribute('d') === NODE_D[d.nodes.get(e.dataset.id).type] && e.classList.contains('n-' + d.nodes.get(e.dataset.id).type)); };
+    app._resetHistory(); open('economy v1\npool A\nqueue Q\nregister R = "1"\nA -> Q : 1'); open('economy v1\nsource S\ntrader T\npool P\nS -> T : 1'); const out = [right('source,trader,pool')];
+    try { app.undo(); out.push(right('pool,queue,register')); app.engine.doStep(); app.redo(); out.push(right('source,trader,pool')); } catch (e) { out.push(e.message); }
+    app._clearAll(); app._resetHistory(); return out;
+  });
+  if (swapIds.join() === 'true,true,true') ok('undo between two .econ files draws every node as its own kind'); else fail('undo between .econ files: ' + JSON.stringify(swapIds));
+  // The same through the Open button, where the second file used to stop halfway and lose the first.
+  const openEcon = async text => {
+    const [pick] = await Promise.all([page.waitForEvent('filechooser'), page.evaluate(() => document.getElementById('btn-load').click())]);
+    const first = text.split('\n')[1].split(' ')[1]; await pick.setFiles({ name: 'one.econ', mimeType: 'text/plain', buffer: Buffer.from(text) });
+    await page.waitForFunction(l => !document.getElementById('guard-overlay').classList.contains('hidden') || [...window.app.diagram.nodes.values()][0]?.label === l, first);
+    if (await page.locator('#guard-confirm').isVisible()) await page.click('#guard-confirm');
+    await page.waitForFunction(l => [...window.app.diagram.nodes.values()][0]?.label === l, first);
+  };
+  await openEcon('economy v1\npool A\nqueue Q\nregister R = "1"\nA -> Q : 1'); await openEcon('economy v1\nsource S\ntrader T\npool P\nS -> T : 1');
+  const opened = await page.evaluate(() => {
+    const app = window.app, kinds = () => [...app.diagram.nodes.values()].map(n => n.type).join() + '|' + [...document.querySelectorAll('#canvas .node')].map(e => Object.keys(NODE_D).find(k => NODE_D[k] === e.querySelector('.ns').getAttribute('d'))).join();
+    const out = [kinds()]; app.undo(); out.push(kinds()); app.redo(); out.push(kinds()); app._clearAll(); app._resetHistory(); return out;
+  });
+  const [oldKinds, newKinds] = ['pool,queue,register', 'source,trader,pool'].map(k => k + '|' + k);
+  if (opened.join() === [newKinds, oldKinds, newKinds].join()) ok('opening a second .econ file draws it whole and keeps the first for undo'); else fail('open two .econ files: ' + JSON.stringify(opened));
   // Adding runs: the same result as one big batch, on the model as it was, with what was
   // being looked at still there, and an estimate that sets the number to add.
   const more = await page.evaluate(async () => {
