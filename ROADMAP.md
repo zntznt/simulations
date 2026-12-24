@@ -533,6 +533,12 @@ problems across the 11 templates, and the smallest fit zoom was 0.34.
   Rerun plays the run again and says whether it is the same; a change can be left out
 - [ ] Amounts and node clicks in that list
 
+## ✅ Move between scales
+
+- [x] **Fold a group** into its own frame: one chosen value, how many nodes and how many of
+      them are blocked. Wires stop at the edge, and no run, seed or result changes.
+- [ ] Groups inside groups, and folding that gives the space back.
+
 ## ✅ Find a setting
 
 - [x] **Search one parameter for a target** (batch window, `cli.js --find --target`):

@@ -797,7 +797,7 @@ class AppProps {
         && this.engine.history[this.engine.history.length - 1].step > cp.step) {
       kept = this._saveBranch();
     }
-    this.engine.restoreState(cp.state);
+    this.engine.restoreState({ ...cp.state, json: this._withFolds(cp.state.json, true) });
     this._showRestored(kept);
     this._toast(kept
       ? `Forked from "${cp.name}". Previous run kept as "${kept.name}".`
@@ -1836,10 +1836,29 @@ class AppProps {
 
   _groupProps(panel, group) {
     this._titleTyped(panel, 'Container group', group.label || '(unnamed)', group.color || '#4a9eff', 'groups-notes');
+    const inside = this.diagram.groupMembers(group), folded = this.renderer.isFolded(group), row = document.createElement('div');
+    row.className = 'prop-row';
+    const fold = Object.assign(document.createElement('button'), { id: 'group-fold', className: 'btn', textContent: folded ? 'Open' : 'Fold', disabled: !inside.length });
+    fold.style.flex = '1';
+    fold.title = !inside.length ? 'Nothing inside to fold' : folded ? 'Show the nodes inside' : 'Show one value in place of the nodes inside';
+    fold.onclick = () => { this._toggleFold(group.id); document.getElementById('group-fold')?.focus(); };
+    row.appendChild(fold);
+    panel.appendChild(row);
+    if (inside.length) {
+      const line = document.createElement('div'), name = document.createElement('label'), pick = document.createElement('select');
+      line.className = 'prop-row'; name.textContent = 'Reading'; name.htmlFor = pick.id = 'group-reading';
+      pick.title = 'The value shown while folded';
+      pick.append(...inside.map(n => new Option(n.label || n.type, n.id)));
+      pick.value = this.diagram.groupReading(group).id;
+      pick.onchange = () => { group.reading = pick.value; this.renderer.render(); this._keepFolds(); };
+      line.append(name, pick);
+      panel.appendChild(line);
+    }
     this._field(panel, 'Label', 'text', group.label, v => { group.label = v; this.renderer.render(); });
     this._colorField(panel, 'Color', group.color || '#4a9eff', v => { group.color = v; this.renderer.render(); });
-    this._field(panel, 'Width', 'number', group.w, v => { group.w = Math.max(40, parseInt(v) || 100); this.renderer.render(); });
-    this._field(panel, 'Height', 'number', group.h, v => { group.h = Math.max(30, parseInt(v) || 80); this.renderer.render(); });
+    // Folded, the frame keeps its size: a smaller one would leave nodes outside when it opens.
+    if (!folded) this._field(panel, 'Width', 'number', group.w, v => { group.w = Math.max(40, parseInt(v) || 100); this.renderer.render(); });
+    if (!folded) this._field(panel, 'Height', 'number', group.h, v => { group.h = Math.max(30, parseInt(v) || 80); this.renderer.render(); });
     this._sep(panel);
     const delRow = document.createElement('div');
     delRow.className = 'prop-row';

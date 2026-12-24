@@ -1183,11 +1183,20 @@ class MGroup {
     this.w = Math.max(40, w); this.h = Math.max(30, h);
     this.label = 'Group';
     this.color = '#4a9eff';
+    this.folded = [];     // ids of the nodes put away, fixed when it was folded; empty while open
+    this.reading = '';    // the node inside whose value it shows when folded, if one was chosen
   }
   toJSON() {
-    return { id: this.id, x: this.x, y: this.y, w: this.w, h: this.h, label: this.label, color: this.color };
+    const d = { id: this.id, x: this.x, y: this.y, w: this.w, h: this.h, label: this.label, color: this.color };
+    if (this.folded.length) d.folded = [...this.folded];
+    if (this.reading) d.reading = this.reading;
+    return d;
   }
-  loadJSON(d) { return _assignFields(this, d); }
+  loadJSON(d) {
+    const { folded, ...rest } = d;
+    this.folded = Array.isArray(folded) ? folded.filter(id => typeof id === 'string') : [];
+    return _assignFields(this, rest);
+  }
 }
 
 class MNote {
@@ -1385,6 +1394,38 @@ class Diagram {
   addGroup(g) { this.groups.set(g.id, g); return g; }
   removeGroup(id) { this.groups.delete(id); }
 
+  // Folding a group only puts its nodes out of sight. Nothing that plays a model reads it.
+  // Which folded group each hidden node is in.
+  foldedNodes() {
+    const at = new Map();
+    for (const g of this.groups.values()) for (const id of g.folded) if (this.nodes.has(id)) at.set(id, g);
+    return at;
+  }
+
+  // The nodes a group holds: those it was folded with, or while it is open those whose
+  // center is inside its frame and in no folded group.
+  groupMembers(g) {
+    const at = this.foldedNodes(), on = g.folded.some(id => this.nodes.has(id));
+    return [...this.nodes.values()].filter(n => (on ? at.get(n.id) === g
+      : !at.has(n.id) && n.x >= g.x && n.x <= g.x + g.w && n.y >= g.y && n.y <= g.y + g.h));
+  }
+
+  // The node whose value stands for a folded group: the chosen one, or else one that a
+  // chart follows, a pool that supplies the rest of the model, a pool, or the first.
+  groupReading(g) {
+    const all = this.groupMembers(g), ids = new Set(all.map(n => n.id)), pools = all.filter(n => n.type === NodeType.POOL);
+    const charted = new Set([...this.charts.values()].flatMap(c => c.nodeIds));
+    return all.find(n => n.id === g.reading) || all.find(n => charted.has(n.id))
+      || pools.find(n => this.outgoing(n.id).some(c => c.type === ConnectionType.RESOURCE && !ids.has(c.targetId))) || pools[0] || all[0] || null;
+  }
+
+  // Each node is folded away in one group at most. An id with no node stays listed: undo can
+  // take a node away and redo bring it back, into the group it was folded in.
+  _checkFolds() {
+    const taken = new Set();
+    for (const g of this.groups.values()) g.folded = g.folded.filter(id => !taken.has(id) && taken.add(id));
+  }
+
   addNote(n) { this.notes.set(n.id, n); return n; }
   removeNote(id) { this.notes.delete(id); }
 
@@ -1547,6 +1588,7 @@ class Diagram {
       g.loadJSON(gd);
       this.groups.set(g.id, g);
     }
+    this._checkFolds();
     for (const nd of (data.notes || [])) {
       const note = new MNote(0, 0);
       note.loadJSON(nd);

@@ -37,6 +37,7 @@ class App {
     // its own tool (e.g. auto-revert to Select after placing a node).
     this.editor.onToolChange = (tool) => this._syncToolButtons(tool);
     this.editor.onHint = (msg) => this._toast(msg);
+    this.editor.onFold = (id) => this._toggleFold(id);
     this.editor.onContextMenu = (ctx, x, y) => this._showContextMenu(ctx, x, y);
     // The editor's key handler is on window, so Delete would reach the canvas
     // behind an open dialog. App owns which overlays count as modal.
@@ -52,6 +53,7 @@ class App {
     this._undoStack = [];
     this._redoStack = [];
     this._lastState = null;
+    this._doc = this._docs = 0;   // which diagram is open, and how many there have been
 
     this.timeline = new TimelineChart(document.getElementById('timeline-canvas'), document.getElementById('tl-legend'), this.diagram, this.engine);
     this._timelineVisible = false;
@@ -608,7 +610,8 @@ class App {
 
   // ── Undo / redo ─────────────────────────────────────────────────────────────
 
-  _snapshot() { return JSON.stringify(this.diagram.toJSON()); }
+  // _doc says which diagram it is of: opening another one is an undo step too.
+  _snapshot() { return JSON.stringify({ ...this.diagram.toJSON(), _doc: this._doc }); }
 
   // Undo keeps at most UNDO_MAX snapshots and about UNDO_BUDGET characters of
   // them, dropping the oldest first. A 1000-node snapshot is about 0.8 MB, so
@@ -680,7 +683,8 @@ class App {
       this._pushUndo(prevSnap);
     }
     this._redoStack = [];
-    this._lastState = snap;
+    this._doc = this._docs = this._docs + 1;
+    this._lastState = this._snapshot();
     this._updateUndoButtons();
     this._persistAutosave();
     this._refreshKnob();
@@ -801,11 +805,54 @@ class App {
     results.prepend(badge);
   }
 
+  // Fold a group into its frame, or open it. This is a way of looking at the model, not an
+  // edit: it is saved with the diagram, but it is no undo step, clears no redo and leaves a
+  // run alone.
+  _toggleFold(id) {
+    const g = this.diagram.groups.get(id);
+    if (!g) return;
+    this.editor.flushPending();
+    const inside = this.diagram.groupMembers(g).map(n => n.id);
+    if (!inside.length) return;
+    g.folded = this.renderer.isFolded(g) ? [] : inside;
+    this.renderer.render();
+    // Its settings change with it, and nothing out of sight stays selected.
+    const R = this.renderer, wire = this.diagram.connections.get(this._selectedId);
+    if (this._selectedId === id || [...this.editor.selection].some(n => R.isHidden(n)) || (wire && R._putAway(wire)) || R.isUnder(this._selectedId)) this.editor._select(id, 'group');
+    this._announce(this.editor._describeItem(g, 'group') + (g.folded.length ? '' : ', open'));
+    this._keepFolds();
+  }
+
+  // Save how groups are folded and what they show, without an undo step.
+  _keepFolds() {
+    if (this._lastState) this._lastState = JSON.stringify(this._withFolds(JSON.parse(this._lastState)));
+    this._persistAutosave();
+  }
+
+  // An earlier state of this diagram with the groups folded as they are now. One of another
+  // diagram keeps its own.
+  _withFolds(json, same = json._doc === this._doc) {
+    if (!same) return json;
+    return { ...json, groups: json.groups?.map(was => {
+      const now = this.diagram.groups.get(was.id);
+      if (!now) return was;
+      const { folded, reading, ...rest } = was;
+      return { ...rest, ...(now.folded.length ? { folded: [...now.folded] } : {}), ...(now.reading ? { reading: now.reading } : {}) };
+    }) };
+  }
+
+  _recall(snap) {
+    const json = this._withFolds(JSON.parse(snap));
+    if (json._doc !== this._doc) this._dropScenarioState();   // its checkpoints are of the diagram being left
+    this._doc = json._doc;
+    return JSON.stringify(json);
+  }
+
   undo() {
     this.editor.flushPending();
     if (!this._undoStack.length) return;
     this._redoStack.push(this._lastState);
-    this._lastState = this._undoStack.pop();
+    this._lastState = this._recall(this._undoStack.pop());
     this._restoreState(this._lastState);
     this._persistAutosave();
     this._updateUndoButtons();
@@ -816,7 +863,7 @@ class App {
     this.editor.flushPending();
     if (!this._redoStack.length) return;
     this._pushUndo(this._lastState);
-    this._lastState = this._redoStack.pop();
+    this._lastState = this._recall(this._redoStack.pop());
     this._restoreState(this._lastState);
     this._persistAutosave();
     this._updateUndoButtons();
@@ -829,6 +876,8 @@ class App {
   }
 
   _restoreStateNow(json) {
+    this.editor.letGo();
+    this.timeline.clearSelection();
     this.diagram.loadJSON(JSON.parse(json));
     this._applyMeta();
     this.engine.reset();
@@ -1040,6 +1089,7 @@ class App {
 
   _clearAll() {
     this._closeKnob();
+    this.editor.letGo();
     this.diagram.nodes.clear();
     this.diagram.connections.clear();
     this.diagram.groups.clear();
@@ -1946,6 +1996,7 @@ _scrollRails() {
           }
           const prev = this._snapshot();
           this.renderer.batch(() => {
+            this._clearAll();  // also ends a replay or a run of the diagram being replaced
             this.diagram.loadJSON(data);
             this._applyMeta();
             this.engine.reset();

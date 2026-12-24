@@ -22,6 +22,7 @@ class AppReplay {
     // Its own grid, or it would follow the main canvas's.
     renderer._gridPat.id = 'run-grid';
     svg.querySelector('[fill="url(#grid)"]').setAttribute('fill', 'url(#run-grid)');
+    renderer.unfolded = true;       // a blocked wire may be inside a folded group
     renderer._emptyHint.remove();   // empty here means closed or checking, not a new diagram
     const v = { renderer, no: $('run-no'), range: $('run-range'), step: $('run-step'), timer: null, run: null };
     const go = by => {
