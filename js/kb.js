@@ -434,7 +434,7 @@ const KB_ARTICLES = [
   },
   {
     id: 'try-change', category: 'Running and analysis', title: 'Try a change',
-    keywords: 'try a change knob turn range lines point target reach nearest slider rate chance start starting amount weight watch what if compare before after preview split dice differ apply',
+    keywords: 'try a change knob turn range lines point target reach nearest slider rate chance start starting amount weight watch what if compare before after preview split dice differ apply run live now while running rerun replay again intervene',
     body: 'Turn one setting and see what it does before you keep it. Select a wire or a node and '
       + 'choose Try a change, in its settings or with a right click. A wire turns its rate or '
       + 'chance, a wire out of a gate its weight, and a node its starting amount. '
@@ -455,8 +455,17 @@ const KB_ARTICLES = [
       + 'played. Click to turn the knob to the value, or move away to leave it. On the '
       + 'keyboard, the arrow keys move along a line and between lines, and Enter picks. '
       + 'Range turns the faint lines off, so the chart fits the two main ones. '
-      + 'Your model does not change while you turn. Apply keeps the value as one undo step and '
-      + 'takes the run back to step 0. Click the old value, or double-click the slider, to go back.',
+      + 'Your model does not change while you turn. Apply to model keeps the value as one undo step and '
+      + 'takes the run back to step 0. Click the old value, or double-click the slider, to go back. '
+      + 'Apply to run uses the value in the run on screen instead, from the next step on. It works for a '
+      + 'wire: its fixed rate, its chance, or its weight out of a gate. The chart still shows the model '
+      + 'from step 0. The wire reads 3→6: 3 in the model, 6 in this run. Each change is listed '
+      + 'with its step. Reset or undo drops them all and plays the model. They are not saved, and a batch leaves them out. '
+      + 'Rerun plays the run again with the same seed and the same changes, and compares. Differs from step 12 '
+      + 'means something that is not in the list changed the run by then: an amount changed by hand or a clicked node. '
+      + 'An edit to the model counts from step 0 in the rerun, so it can show much earlier than you made it. The cross plays the run again without that change and keeps the other run as a branch. If the rerun differs, nothing is removed. '
+      + 'While a change is on, editing the same setting changes the model and not this run. '
+      + 'Later changes stay, and the dice can fall differently, so the gap between two single runs is not all due to the change.',
   },
   {
     id: 'custom-vars', category: 'Values and formulas', title: 'Custom variables',

@@ -187,6 +187,15 @@ is not an undo step: `App._toggleFold` saves through `_keepFolds`, and undo, red
 keep the current folds (`_withFolds`). Never reorder `diagram.nodes` to change paint order: runs
 depend on it.
 
+### Changes in a run
+
+`SimEngine.move(id, key, value)` turns a wire's fixed rate, chance or gate weight from the next step
+on, in this run only. The engine holds it (`moves`, `held`) and the diagram never has it, so files,
+undo and batches cannot pick it up. Read a wire's value through `engine.valueOf(conn, key)` wherever
+the app shows or uses what the run does; `conn[key]` is what the model says. `playLog` plays a run
+again from `runLog()` and `sameRun` checks it against the original: never claim a rerun is the same
+without that check, because hand edits and clicks are not in the log.
+
 ### Undo/redo
 
 Every structural mutation funnels through `App._commit()`, which pushes a JSON

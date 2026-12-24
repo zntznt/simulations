@@ -110,6 +110,7 @@ class App {
       if (this._timelineVisible) this.timeline.update();
       this._refreshResourceCount();
       this._refreshTypeReadouts();
+      this._showMoves();
       // Keep the live "Watch" panel ticking with the run.
       if (this._activeFeature === 'monitor' || this._activeFeature === 'sinks') this._renderProps();
       else if (this._activeFeature === 'branches') this._renderBranchDiff();
@@ -925,6 +926,7 @@ class App {
 
   // Sync the scrubber's range/labels/enabled-state to the current history.
   _refreshScrubber() {
+    this._showMoves();
     const range = document.getElementById('tl-range');
     const play = document.getElementById('tl-play');
     const live = document.getElementById('tl-live');
