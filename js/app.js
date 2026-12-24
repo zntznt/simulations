@@ -931,6 +931,7 @@ class App {
     if (this._scrubIndex != null)
       this._toast(`Back to the live run at step ${this.engine.step}. To change the past, fork from a checkpoint.`);
     this._exitScrub();
+    this.engine.freshStart();
   }
 
   // Run N steps with no animation, then repaint once. Run N steps animates at
@@ -1746,7 +1747,7 @@ _scrollRails() {
     });
 
     // Run N steps, from the step counter. The target is a step number rather
-    // than a countdown in the engine, so a speed change (stop + run) keeps it.
+    // than a countdown in the engine, so a speed change keeps it.
     const runSteps = document.getElementById('run-steps');
     const speedEl = document.getElementById('sim-speed');
     runSteps.addEventListener('beforetoggle', () => {
@@ -1823,21 +1824,7 @@ _scrollRails() {
     speedEl.addEventListener('input', () => {
       this.engine.speed = parseFloat(speedEl.value);
       document.getElementById('speed-label').textContent = `${speedEl.value}×`;
-      if (this.engine.running) {
-        // Restart the tick interval at the new speed. run() resamples 'on
-        // play' custom variables (a fresh Run press should), but a speed
-        // change mid-run is not a new run: preserve their sampled values.
-        const keep = (this.diagram.customVars || [])
-          .filter(rv => (rv.update || 'step') === 'play')
-          .map(rv => [rv, rv.value]);
-        this.engine.stop();
-        this.engine.run();
-        for (const [rv, val] of keep) {
-          rv.value = val;
-          if (rv.name && VALID_IDENT.test(rv.name) && isFinite(val)) this.diagram.variables[rv.name] = val;
-        }
-        this._syncRunButton();
-      }
+      if (this.engine.running) this.engine.retime();
     });
 
     document.querySelectorAll('[data-tool]').forEach(btn => {

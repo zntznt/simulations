@@ -552,8 +552,8 @@ class SimEngine {
   // with no pipeline behind it never releases, and a pipeline with no count
   // behind it releases resources the node does not have. Both reset() and the
   // step-0 bootstrap seed them from colorMap, so a freshly authored delay
-  // releases its starting stock on Run instead of stranding it forever (the app
-  // does not reset() before Run). At step 0 the count is the baseline, so
+  // releases its starting stock on Run instead of stranding it forever (a caller
+  // may not reset() before it runs). At step 0 the count is the baseline, so
   // rebuilding from it is always correct and safe to repeat.
   _seedPipelines() {
     for (const n of this.diagram.nodes.values()) {
@@ -613,7 +613,18 @@ class SimEngine {
     return delta + rem; // negative: what was actually removed
   }
 
-  reset() {
+  // Edits at step 0 come after the reset that set the run up: the first rolls, and what a
+  // delta modifier compares with. Set it up again with the same luck, so that building a model
+  // and running it gives what Reset and Run give. A click on a node has already begun the run.
+  freshStart() {
+    if (this.step !== 0 || this.running || this._clicked) return;
+    const onStep = this.onStep;
+    this.saveInitial();
+    this.onStep = null;
+    try { this.reset(this.runSeed); } finally { this.onStep = onStep; }
+  }
+
+  reset(luck = null) {
     this.stepStart = null;
     this.playerDecisions.clear();
     this.why?.clear();
@@ -623,7 +634,7 @@ class SimEngine {
     // pickSeed (optional, set by the app) supplies a seed for unseeded runs:
     // the app uses it to replay a saved branch's luck. runSeed records what
     // this run used (null = Math.random).
-    this.runSeed = this.diagram.seed || (this.pickSeed ? this.pickSeed() : null) || null;
+    this.runSeed = this.diagram.seed || luck || (this.pickSeed ? this.pickSeed() : null) || null;
     const outer = SimRandom.getState();
     SimRandom.seed(this.runSeed);
     this._rng = this._rngStart = SimRandom.getState();
@@ -635,6 +646,7 @@ class SimEngine {
     this.diagram.invalidateAdjacency();
     this.step = 0;
     this._baselineSaved = false;
+    this._clicked = false;
     this.history = [];
     this._histStride = 1;
     // Flow accumulator for spike attribution: resource amounts per connection
@@ -705,6 +717,9 @@ class SimEngine {
     for (const [id, n] of this.diagram.nodes) nodes[id] = { ...n };
     return structuredClone({
       step: this.step,
+      runSeed: this.runSeed,
+      clicked: this._clicked,
+      baselineSaved: this._baselineSaved,
       histStride: this._histStride,
       ended: this.ended,
       marks: [...this.marks],
@@ -740,6 +755,9 @@ class SimEngine {
     }
     this.diagram.variables = s.vars;
     this.step = s.step;
+    this.runSeed = s.runSeed;
+    this._clicked = s.clicked;
+    this._baselineSaved = s.baselineSaved;
     this._histStride = s.histStride;
     this.history = s.history;
     this._spanFlows = s.spanFlows || { conns: {}, mods: {} };
@@ -807,8 +825,13 @@ class SimEngine {
     this.ended = null;
     this.running = true;
     this._beginRun();
-    const ms = Math.round(1000 / Math.max(0.1, this.speed));
-    this._tid = setInterval(() => this.doStep(), ms);
+    this.retime();
+  }
+
+  // Tick at the speed set now. A run in progress goes on as it was: nothing is drawn again.
+  retime() {
+    clearInterval(this._tid);
+    this._tid = setInterval(() => this.doStep(), Math.round(1000 / Math.max(0.1, this.speed)));
   }
 
   // What Run does before its first step. It can roll dice (variables drawn on play, a
@@ -841,6 +864,7 @@ class SimEngine {
     // 0 it may not have been captured yet (Run takes it, but the click can land
     // in the gap before the first tick, and Step has not run at all).
     if (this.step === 0 && !this._baselineSaved) this.saveInitial();
+    this._clicked = true;
     // A click is a small step of its own: what it changed is measured from here.
     this.stepStart = new Map([...this.diagram.nodes.values()].map(n => [n.id, this._stateValueOf(n)]));
     this.shutWires.clear();

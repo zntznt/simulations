@@ -5773,6 +5773,25 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   if (Object.values(more).every(v => v === true) && Object.keys(more).length === 22) ok('batch: added runs match one big batch, keep the view, and follow the aim');
   else fail('batch add runs: ' + JSON.stringify(more));
 
+  // The same run again: a model built part by part gives what Reset gives, however it is started,
+  // and moving the speed slider does not change a seeded run.
+  const repeat = await page.evaluate(async () => {
+    const app = window.app, d = app.diagram, $ = id => document.getElementById(id), out = {}, by = l => [...d.nodes.values()].find(n => n.label === l), run = l => app.engine.history.slice(0, 9).map(h => h.snap[by(l).id]).join();
+    const build = () => {
+      app._clearAll(); app._resetHistory(); d.seed = 'same'; const add = (T, l, x) => { const n = new MNode(T, x, 100); n.label = l; d.addNode(n); app._commit(); return n; }, tie = (a, b, o) => { d.addConnection(Object.assign(new MConnection(a.id, b.id), o)); app._commit(); };
+      const s = add(NodeType.SOURCE, 'S', 100), gold = add(NodeType.POOL, 'Gold', 250), tax = add(NodeType.POOL, 'Tax', 400), luck = add(NodeType.POOL, 'Luck', 250);
+      tie(s, gold, { rate: 3 }); tie(gold, tax, { type: ConnectionType.STATE, modifier: true, modMode: 'delta' }); tie(s, luck, { rateMode: 'dice', dice: '1d6' });
+      d.customVars = [{ name: 'v', kind: 'random', min: 1, max: 6, update: 'step' }, { name: 'w', kind: 'random', min: 1, max: 6, update: 'play' }]; app._commit();
+    };
+    const step = () => { for (let i = 0; i < 8; i++) $('btn-step').click(); return run('Tax') + ' ' + run('Luck'); };
+    build(); const built = step(); $('btn-reset').click(); const again = step(); out.step = built === again && built.startsWith('0,3,6,9,12,');
+    build(); app._jumpSteps(8); out.jump = run('Tax') + ' ' + run('Luck') === again;
+    const speed = $('sim-speed'), was = speed.value, live = async turns => { build(); speed.value = speed.max; speed.dispatchEvent(new Event('input')); $('btn-run').click(); const play = d.customVars[1].value; let left = turns; while (app.engine.step < 8) { await new Promise(r => setTimeout(r, 5)); if (left && app.engine.step >= 2) { left--; speed.dispatchEvent(new Event('input')); } } const on = app.engine.running && $('btn-run').textContent.trim() === 'Pause'; $('btn-run').click(); return [run('Tax'), run('Luck'), d.customVars[1].value === play, on].join(' '); };
+    const steady = await live(0); out.speed = steady === await live(3) && steady.endsWith('true true');
+    speed.value = was; speed.dispatchEvent(new Event('input')); app._clearAll(); app._resetHistory(); return out;
+  });
+  if (Object.values(repeat).join() === 'true,true,true') ok('the same run again: built or reset, stepped or jumped, and at any speed'); else fail('the same run again: ' + JSON.stringify(repeat));
+
   // Following a set: a range, an open end and a second mark, each count checked against
   // the batch itself, and a CSV of just those runs.
   const set2 = await page.evaluate(async () => {
