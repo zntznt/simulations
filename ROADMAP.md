@@ -29,6 +29,7 @@ What a working plan of 22 December proposed, against what is merged. The numbers
 | 2D | Add runs to a batch | #187 |
 | 3A | Keep the last result with its setup. It needs no engine version: a batch runs on the engine of its page | #181, #196 |
 | 3B | Open one run of a batch and step through it | #182 |
+| 3C | Why a wire moved nothing, or less, for every kind of node and for the player | #183, #200, #202, #203 |
 | 4A | Try a change on a wire or node before keeping it | #184 |
 | 4B | Point at the chart to find the values that lead there | #185 |
 | 5A | Fold a group | #191 |
@@ -37,7 +38,6 @@ What a working plan of 22 December proposed, against what is merged. The numbers
 
 | Plan | Merged | Still open |
 |---|---|---|
-| 3C | Why a wire moved nothing (#183), also out of gates and converters (#200), delays and queues | Traders, what the player decided |
 | 4C | Change a wire in the run on screen and rerun it (#192) | Amounts and node clicks |
 
 **Proposed, not started:** 3D (a notebook of pinned results), 4D (traits and weighted goals for the player), 5B (search,
@@ -548,8 +548,7 @@ problems across the 11 templates, and the smallest fit zoom was 0.34.
       the values the batch kept.
 - [x] **Why a wire moved nothing**, or less than it asked for, recorded as the step is played:
       not due, a missed chance, a condition, stock, room or a share taken by others.
-- [x] The same for wires out of gates, converters, delays and queues.
-- [ ] The same for traders and what the player decided.
+- [x] The same for gates, converters, delays, queues, traders and what the player decided.
 
 ## ✅ Turn a knob
 

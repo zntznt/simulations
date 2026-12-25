@@ -616,7 +616,7 @@ const KB_ARTICLES = [
   },
   {
     id: 'run-replay', category: 'Running and analysis', title: 'Run replay',
-    keywords: 'why nothing moved wire blocked not due chance missed condition off stock room shared converter gate input short ingredient recipe weight drawn share tickets others first delay queue next turn open a run replay one trial watch step by step surprising outlier batch selected check matches differs',
+    keywords: 'why nothing moved wire blocked not due chance missed condition off stock room shared converter gate input short ingredient recipe weight drawn share tickets others first delay queue next turn trader deal player open a run replay one trial watch step by step surprising outlier batch selected check matches differs',
     body: 'A batch says how often something happens. Run replay shows it happening. '
       + 'In a batch result, select the runs you wonder about and choose Open a run. The '
       + 'arrows go through the selected runs, and you can type any run number of the batch. '
@@ -646,9 +646,12 @@ const KB_ARTICLES = [
       + 'Full now: the target has no room left after this. '
       + 'Out of a delay or a queue, Not due says in how many steps the next units are ready. The outputs '
       + 'of a delay divide what is due by their rates, and those of a queue take turns. Not its turn: '
-      + 'what was ready went to another output. The reason is written '
-      + 'down while the step is played, never worked out afterward. The wires of traders '
-      + 'are not traced yet and say so. '
+      + 'what was ready went to another output. '
+      + 'A trader makes the whole deal or none, so both its wires say No deal and which side fell short, by '
+      + 'what it had or by room. Other side: this wire was ready, and the one it is paired with was not. '
+      + 'Player waits: the artificial player could have clicked this node, and each of its rules says why it did not. '
+      + 'The reason is written '
+      + 'down while the step is played, never worked out afterward. '
       + 'The replay has its own copy of the model, as it was when the batch ran. Your '
       + 'diagram stays as it is, and closing the replay takes you back to the batch.',
   },
