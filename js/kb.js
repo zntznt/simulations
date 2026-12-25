@@ -820,13 +820,17 @@ const KB_ARTICLES = [
   },
   {
     id: 'navigation', category: 'Building diagrams', title: 'Navigation and zoom',
-    keywords: 'pan zoom scroll wheel fit minimap overview touch pinch drag middle button alt space navigate view',
+    keywords: 'find search name node lost ctrl f pan zoom scroll wheel fit minimap overview touch pinch drag middle button alt space navigate view',
     body: 'Scroll the mouse wheel to zoom in and out, or use the plus and minus '
       + 'buttons at the bottom left of the canvas. Click the zoom level readout to reset to 100%, or '
       + 'press Ctrl+0 to fit the whole diagram in view. Pan by dragging with the '
       + 'middle mouse button, or hold Alt or Space and drag with the left button. '
       + 'The minimap button beside them toggles a scaled-down overview of the whole '
-      + 'canvas; click or drag inside it to jump to any area. On a touchscreen, pinch '
+      + 'canvas; click or drag inside it to jump to any area. '
+      + 'Press Ctrl+F, or use the magnifying glass, to find something by name: type part of it, and the nodes, '
+      + 'groups and notes that have it stay lit while the rest dims. Enter selects the next one and Shift+Enter '
+      + 'the one before. One inside a folded group lights up the group, and Enter opens it. Escape closes the '
+      + 'search and leaves you there. On a phone it is in the ☰ menu. On a touchscreen, pinch '
       + 'with two fingers to zoom and drag with two fingers to pan; a single finger '
       + 'selects and moves elements.',
   },

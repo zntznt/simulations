@@ -280,6 +280,14 @@
           <button class="btn zoom-btn" id="btn-zoom-in" title="Zoom in" aria-label="Zoom in"><i class="fa-solid fa-plus" aria-hidden="true"></i></button>
           <button class="btn" id="btn-fit" title="Fit diagram to view (Ctrl+0)" aria-label="Fit diagram to view"><i class="fa-solid fa-expand" aria-hidden="true"></i></button>
           <button class="btn" id="btn-minimap" title="Toggle minimap overview" aria-label="Toggle minimap overview" aria-pressed="false"><i class="fa-solid fa-map" aria-hidden="true"></i></button>
+          <button class="btn" id="btn-find" title="Find on canvas (Ctrl+F)" aria-label="Find on canvas"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i></button>
+        </div>
+        <div id="find" class="hidden" role="search" aria-label="Find on canvas">
+          <input type="text" id="find-text" placeholder="Find on canvas" aria-label="Name to find" autocomplete="off" spellcheck="false" enterkeyhint="search">
+          <span id="find-count" role="status"></span>
+          <button class="btn" id="find-prev" title="Previous (Shift+Enter)" aria-label="Previous match"><i class="fa-solid fa-chevron-up" aria-hidden="true"></i></button>
+          <button class="btn" id="find-next" title="Next (Enter)" aria-label="Next match"><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button>
+          <button class="btn" id="find-close" title="Close (Esc)" aria-label="Close search"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
         <!-- Turn one knob: a wire or node setting, and the node that is watched -->
         <div id="knob" class="hidden" role="group" aria-label="Try a change">
@@ -617,6 +625,7 @@
           <dt><kbd>Shift</kbd>+wheel</dt><dd>Pan horizontally</dd>
           <dt><kbd>Space</kbd> / <kbd>Alt</kbd> / middle-drag</dt><dd>Pan the canvas</dd>
           <dt><kbd>Ctrl</kbd>+<kbd>0</kbd></dt><dd>Fit view to content</dd>
+          <dt><kbd>Ctrl</kbd>+<kbd>F</kbd></dt><dd>Find a node, group or note by name</dd>
           <dt>Right-click</dt><dd>Context menu (copy, save component, delete…)</dd>
         </dl>
         <h3>Keyboard only</h3>
@@ -776,6 +785,7 @@
 <script src="js/app-export.js"></script>
 <script src="js/app-replay.js"></script>
 <script src="js/app-knob.js"></script>
+<script src="js/app-find.js"></script>
 <script src="js/app-demos.js"></script>
 <script src="js/app-analysis.js"></script>
 <script src="js/app-clipboard.js"></script>

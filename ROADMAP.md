@@ -35,8 +35,8 @@ What a working plan of 22 December proposed, against what is merged. The numbers
 | 4C | Change the run on screen, and play it again with or without each change: wires, clicks and amounts | #192, #204, #205 |
 | 5A | Fold a group | #191 |
 
-**Proposed, not started:** 3D (a notebook of pinned results), 4D (traits and weighted goals for the player), 5B (search,
-hide and lock on a large canvas), and waves 6 (events and flow policies), 7 (computed starts, signed and
+**Proposed, not started:** 3D (a notebook of pinned results), 4D (traits and weighted goals for the player), the rest of 5B
+(hide and lock on a large canvas), and waves 6 (events and flow policies), 7 (computed starts, signed and
 fractional amounts, tables of inputs to look values up in) and 8 (importing observations). None is promised.
 
 The new-user sprint (items 1–3), plugin hooks (item 4), the Monte Carlo worker pool (item 5), parameterized components (item 6), GIF export (item 7) and easier connection picking (item 8) have shipped. Everything else is in the [reviewed backlog](#-backlog--reviewed-for-usefulness).
@@ -562,6 +562,7 @@ problems across the 11 templates, and the smallest fit zoom was 0.34.
 
 - [x] **Fold a group** into its own frame: one chosen value, how many nodes and how many of
       them are blocked. Wires stop at the edge, and no run, seed or result changes.
+- [x] **Find on the canvas** by name (Ctrl+F): nodes, groups and notes, also inside a folded group.
 - [ ] Groups inside groups, and folding that gives the space back.
 
 ## ✅ Find a setting

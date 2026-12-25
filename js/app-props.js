@@ -73,7 +73,7 @@ class AppProps {
     // Touch layout: the props panel is a bottom sheet that only slides up when
     // there is something to show (a selection or an active rail feature).
     document.body.classList.toggle('props-open',
-      !!(this._activeFeature || (!this._knob && (this._selectedId || this._selCount > 1))));
+      !!(this._activeFeature || (!this._knob && !this.renderer.finding && (this._selectedId || this._selCount > 1))));
     this._syncPropsInert();
 
     // A diagram-rail feature takes over the panel when active, replacing the
