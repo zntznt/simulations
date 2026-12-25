@@ -6054,6 +6054,36 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     if (Object.values(wideTable).every(v => v === true) && Object.keys(wideTable).length === 13) ok('batch table on a phone: the arrow keys reach the interval and the tails, and nothing is trapped'); else fail('batch table by keyboard: ' + JSON.stringify(wideTable));
   }
 
+  // One engine per page: a site that is updated while the page is open does not reach its batches.
+  // Workers used to load the engine when they started, so added runs could come from another one.
+  {
+    const one = {}; let asked = 0; const updated = async route => { asked++; const r = await route.fetch(), body = (await r.text()).replace('r = rollDice(conn.dice); break;', 'r = rollDice(conn.dice) + 10; break;'); await route.fulfill({ response: r, body, headers: { ...r.headers(), 'cache-control': 'no-store' } }); };
+    await page.evaluate(() => SimEngine.mcPool.url); await page.context().route('**/js/engine.js*', updated);
+    const got = await page.evaluate(async () => {
+      const app = window.app, e = app.engine, pool = SimEngine.mcPool, min = pool.minWork, RealWorker = window.Worker; let started = 0, heard = 0; window.Worker = class extends RealWorker { constructor(...a) { super(...a); started++; this.addEventListener('message', m => { if (m.data.trials) heard++; }); } };
+      app._clearAll(); app.diagram.loadJSON(dslParse('economy v1\nsource S\npool P\nS -> P : 1d6')); app._resetHistory(); e.reset(); const base = app.diagram.toJSON(), o = { baseJSON: base, seed: 'one', keepSeries: true }, vals = r => r.nodes[0].samples.join();
+      try {
+        pool.minWork = Infinity; const inPage = await e.runMonteCarloAsync(60, 30, o), half = await e.runMonteCarloAsync(30, 30, o); pool.minWork = 0; const workers = await e.runMonteCarloAsync(60, 30, o), used = [started, heard], more = await e.runMonteCarloAsync(60, 30, { ...o, prior: half });
+        const url = pool.url; let without; try { pool.url = null; const n = started; without = vals(await e.runMonteCarloAsync(60, 30, o)) === vals(inPage) && started === n; } finally { pool.url = url; }
+        return { used: used[0] > 0 && used[0] === used[1], same: vals(workers) === vals(inPage), added: vals(more) === vals(inPage), whole: JSON.stringify(workers) === JSON.stringify(inPage), without };
+      } finally { pool.minWork = min; window.Worker = RealWorker; app._clearAll(); app._resetHistory(); }
+    });
+    await page.context().unroute('**/js/engine.js*', updated); Object.assign(one, got, { quiet: asked === 0 });
+    // Another visit: a font that never comes does not hold the workers up, and code that is not what
+    // the page runs, in a helper outside the classes or in the engine, is not trusted.
+    const visit = async (what, how) => {
+      const ctx = await browser.newContext(), p = await ctx.newPage(); await p.route(what, how); await p.goto(URL, { waitUntil: 'domcontentloaded' }); await p.waitForFunction(() => window.app);
+      const r = await p.evaluate(async () => { const e = window.app.engine; window.app.diagram.loadJSON(dslParse('economy v1\nsource S\npool P\nS -> P : 1d6')); e.reset(); SimEngine.mcPool.minWork = 0; let heard = 0; const W = window.Worker; window.Worker = class extends W { constructor(...a) { super(...a); this.addEventListener('message', m => { if (m.data.trials) heard++; }); } };
+        const o = { seed: 'one', keepSeries: true, baseJSON: window.app.diagram.toJSON() }, here = await e._mcAsyncLocal(40, 30, o), there = await Promise.race([e.runMonteCarloAsync(40, 30, o), new Promise(done => setTimeout(done, 8000, null))]); return { heard, same: !!there && JSON.stringify(there) === JSON.stringify(here) }; });
+      await ctx.close(); return r;
+    };
+    const slow = await visit('**/*.woff2', () => {}); one.stalled = slow.same && slow.heard > 0;
+    const changed = async (file, from, to) => { let loads = 0; const r = await visit(file, async route => { const res = await route.fetch(), text = await res.text(); await route.fulfill({ response: res, body: ++loads > 1 ? text.replace(from, to) : text }); }); return loads > 1 && r.same && r.heard === 0; };
+    one.helper = await changed('**/js/model.js*', 'function rollDice(', 'function rollDice(...a) { return dice(...a) + 10; }\nfunction dice(');
+    one.engine = await changed('**/js/engine.js*', 'r = rollDice(conn.dice); break;', 'r = rollDice(conn.dice) + 10; break;');
+    if (Object.values(one).every(v => v === true) && Object.keys(one).length === 9) ok('batch: workers run the engine of this page, also after the site was updated'); else fail('one engine per page: ' + JSON.stringify(one) + ' asked ' + asked);
+  }
+
   // The same run again: a model built part by part gives what Reset gives, however it is started,
   // and moving the speed slider does not change a seeded run.
   const repeat = await page.evaluate(async () => {

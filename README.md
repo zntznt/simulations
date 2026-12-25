@@ -352,7 +352,7 @@ no bundler.
 | `js/charts.js` | `Sparkline` and `TimelineChart` (canvas 2D). |
 | `js/kb.js` | Concept‑guide / knowledge‑base article content shown in the in‑app help. |
 | `js/app.js` (+ `js/app-props.js`, `-demos`, `-analysis`, `-fields`, `-library`, `-clipboard`, `-export`) | `App` — one logical class split across prototype‑mixin files: toolbar, properties panel, persistence, examples, import/export, Monte Carlo / sweeps / sensitivity, and clipboard. |
-| `js/mc-pool.js` (+ `js/workers/mc-worker.js`) | Browser‑only Web Worker pool that runs Monte Carlo batches off the main thread. |
+| `js/mc-pool.js` | Browser‑only Web Worker pool that runs Monte Carlo batches off the main thread. |
 | `js/dsl.js`, `js/assertions.js`, `js/codegen.js`, `js/loops.js`, `js/attribution.js` | Economy‑as‑code and analysis layer: `.econ` text format, design tests, JS module export, feedback‑loop detection, spike attribution. No DOM. |
 | `js/gif.js` | Animated GIF encoder for the GIF export. No DOM. |
 | `cli.js` | Headless Node runner: simulate a diagram (JSON or `.econ`) from the terminal (traces, Monte Carlo, seeds, param overrides, assertions, loops, attribution, format conversion, module export). |
