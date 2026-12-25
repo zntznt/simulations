@@ -7094,6 +7094,13 @@ test('why a delay or a queue sent nothing, or less: on the way, no room, or the 
   eq(steps('source S\ndelay W\npool B cap=2\nS -> W : 5\nW -> B : 1', 3, D({ delay: 1 })).slice(1).join(' / '), 'Sent 2/5; Room 2/5 / Room 0/3');
   // The rates of a delay divide what is due.
   eq(steps('source S\ndelay W\npool A\npool B\npool C\nS -> W : 1\nW -> A : 3\nW -> B : 1\nW -> C : 0', 2, D({ delay: 1 }))[1], 'Sent 1/1 | Share 0/1; Rate 1/4 | Rate 0');
+  // Two batches due at once are asked for together, and the rates stay those of the model.
+  const both = (t, delay = 1) => steps(`source S\nsource Z\ndelay W\npool A${t}\npool B\nS -> W : 1\nZ -> W : 1\nW -> A : 1\nW -> B : 3`, 6, of(NodeType.DELAY, { delay }));
+  eq(both('')[2], 'Share 0/2; Rate 1/4 | Sent 2/2');
+  eq(both('').filter(t => /Rate/.test(t) && !/Rate 1\/4/.test(t)).join(), '', 'no other rate, ever');
+  eq(steps('source S\nsource Z\ndelay W\npool A cap=3\nS -> W : 2\nZ -> W : 3\nW -> A : 1', 3, of(NodeType.DELAY, { delay: 1 })).join(' / '), 'Stock 0 / Sent 3/5; Room 3/5 / Room 0/7', 'what was held is asked for again');
+  eq(steps('source S\ndelay W\npool B\nS -> W : 1\nW -> B : 1', 4, of(NodeType.DELAY, { delay: 3 }))[2], 'Not due; next in 1 step', 'the oldest of two on the way');
+  eq(steps('source S\ndelay W\npool A\npool B\nS -> W : 1\nW -> A : 0\nW -> B : 0', 2, D({ delay: 1 }))[1], 'Sent 1/1 | Share 0/1', 'no rate at all: evenly, in turn');
   // Two delays, or two wires, and one store.
   eq(whyAfter('source S\ndelay V\ndelay W\npool B cap=4\nS -> V : 4\nS -> W : 4\nV -> B : 1\nW -> B : 1', 2, D({ delay: 1 })).slice(2).join(' | '), 'Sent 2/4; Shared room 2/4 | Sent 2/4; Shared room 2/4');
   eq(whyAfter('source S\ndelay V\ndelay W\npool B = 4 cap=4\nS -> V : 4\nS -> W : 4\nV -> B : 1\nW -> B : 1', 2, D({ delay: 1 })).slice(2).join(' | '), 'Room 0/4 | Room 0/4', 'nobody got any');
@@ -7102,6 +7109,8 @@ test('why a delay or a queue sent nothing, or less: on the way, no room, or the 
   eq(steps('source S\nqueue Q\npool B = 3 cap=3\nS -> Q : 3\nQ -> B : 1', 3, Q({ processTime: 1, servers: 2 })).at(-1), 'Room 0/2');
   eq(steps('source S\nqueue Q\npool B cap=1\nS -> Q : 3\nQ -> B : 1', 3, Q({ processTime: 1, servers: 3 })).at(-1), 'Sent 1/3; Room 1/3');
   eq(steps('source S\nqueue Q\npool A\npool B\nS -> Q : 2\nQ -> A : 1\nQ -> B : 1', 4, Q({ processTime: 1 })).slice(2).join(' / '), 'Sent 1 | Not its turn / Not its turn | Sent 1');
+  eq(steps('source S\nqueue Q\npool A cap=1\nS -> Q : 2\nQ -> A : 1\nQ -> A : 1', 3, Q({ processTime: 1, servers: 2 })).at(-1), 'Sent 1/2; Room 1/2 | Shared room 0/1');
+  eq(steps('source S\nqueue Q\npool A = 1 cap=1.5\nS -> Q : 2\nQ -> A : 1', 3, Q({ processTime: 1 })).at(-1), 'Room 0.5/1');
   eq(steps('source S\nqueue Q\npool A = 1 cap=1\npool B\nS -> Q : 2\nQ -> A : 1\nQ -> B : 1', 3, Q({ processTime: 1 })).at(-1), 'Room 0 | Sent 1');
 });
 

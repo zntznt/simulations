@@ -2459,7 +2459,7 @@ class SimEngine {
           }
           taken[i] = Math.max(0, accept);
           leftover += shares[i] - taken[i];
-          if (asked) { const a = asked[i]; a.need += shares[i]; a.got += taken[i]; a.rate += weights[i]; a.of += weights.reduce((x, y) => x + y, 0); a.crowd ||= shared.has(bk); }
+          if (asked) { const a = asked[i]; a.need += shares[i]; a.got += taken[i]; a.of = rates.reduce((x, y) => x + y, 0) || a.of; a.rate = rates[i] || a.rate; a.crowd ||= shared.has(bk); }
         });
         split.settle(taken);
         if (leftover > 0) still.push({ amount: leftover, color: item.color, stepsLeft: 1, held: true });
@@ -2471,15 +2471,15 @@ class SimEngine {
   }
 
   // What came out of a delay on each wire. Its rates only divide what is due, so an output asks
-  // for its share. `still`: what is left inside.
+  // for its share, and without any rate it is an even one. `still`: what is left inside.
   _sayDelay(outs, asked, still) {
     const units = asked.reduce((t, a) => t + a.need, 0);
     outs.forEach((c, i) => {
       const { need, got, rate, of } = asked[i];
       if (!units) this._sayNext(c.id, still.map(it => it.stepsLeft));
       else if (need > 0) this._say(c.id, got >= need ? 'sent' : this._crowded(outs, asked, i) ? 'crowd' : 'room', { need, has: got });
-      else if (rate > 0) this._say(c.id, 'share', { units, weight: rate, of, by: 'Rate' });
-      else this._say(c.id, 'rate', { need: 0, rate: 0 });
+      else if (of && !rate) this._say(c.id, 'rate', { need: 0, rate: 0 });
+      else this._say(c.id, 'share', { units, weight: rate, of, by: 'Rate' });
     });
   }
 
@@ -2634,7 +2634,7 @@ class SimEngine {
     outs.forEach((c, i) => {
       const { got, room } = asked[i], why = this._crowded(outs, asked, i) ? 'crowd' : 'room';
       if (!done) this._sayNext(c.id, procs.map(p => p.stepsLeft));
-      else if (held) this._say(c.id, why, { need: got + held, has: got });
+      else if (held) this._say(c.id, why, { need: got + held, has: got || room });
       else if (got) this._say(c.id, 'sent');
       else if (room !== undefined) this._say(c.id, why, { has: room });
       else this._say(c.id, 'turn');
@@ -3367,7 +3367,7 @@ function flowReadout(w, diagram) {
     input: () => (w.recipe ? ['Input short', ...w.parts.map(p => `${diagram.resourceTypeName(p.color) || diagram.resourceOrigin(p.color)} ${part(p.has, p.need)}`)] : [`Input ${part(w.parts[0].has, w.parts[0].need)}`]),
     weight: () => [`Weight ${fmtStat(w.weight)}${w.weight > 0 ? ', rounded to 0' : ''}`],
     drawn: () => [`Drawn 0/${fmtStat(w.units)}`, `Weight ${part(w.weight, w.of)}`],
-    share: () => [`Share 0/${fmtStat(w.units)}`, `${w.by || 'Weight'} ${part(w.weight, w.of)}`],
+    share: () => [`Share 0/${fmtStat(w.units)}`, ...(w.of ? [`${w.by || 'Weight'} ${part(w.weight, w.of)}`] : [])],
     next: () => ['Not due', `next in ${w.in} step${w.in === 1 ? '' : 's'}`],
     turn: () => ['Not its turn'],
     first: () => ['Others first'],
