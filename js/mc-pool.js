@@ -1,6 +1,7 @@
 // Runs Monte Carlo batches on Web Workers, one slice of trial indices per worker,
-// so a batch uses every core and never blocks the page. Trials are independent (each has its own sub-seed and random stream),
-// so merging the slices in trial order gives exactly the in-page result.
+// so a batch uses every core and never blocks the page. Trials are independent
+// (each has its own sub-seed and random stream), so merging the slices in trial
+// order gives exactly the in-page result.
 // Browser only, and optional: SimEngine.runMonteCarloAsync uses it when it is
 // installed, and anything that stops a worker (file://, a load error) falls
 // back to the in-page path for that batch.
@@ -30,7 +31,8 @@ function mcWorker({ data: { job, from, to } }) {
   }
 }
 
-// Is this text what the page runs? Every class and function in it is, word for word.
+// Is this text what the page runs? Compares every class and function, word for word.
+// shortcut: top level constants and math.js are not compared, add them if one ever slips by.
 function mcOwnCode(text) {
   return [...text.matchAll(/^(?:class|function\*?) (\w+)/gm)].every(([, name]) => text.includes(String((0, eval)(name))));
 }

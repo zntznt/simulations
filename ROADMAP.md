@@ -184,7 +184,7 @@ The new-user sprint (items 1–3), plugin hooks (item 4), the Monte Carlo worker
       JSON round-trip per run.
 - [x] **Monte Carlo on Web Workers.** Batches large enough to outweigh worker
       start-up (~300 ms) split their trials across one worker per core
-      (`js/mc-pool.js`, `js/workers/mc-worker.js`) and merge in trial order, so
+      (`js/mc-pool.js`) and merge in trial order, so
       a seeded batch gives exactly the in-page result. ~1.8× faster on 4 cores
       for the F2P template. Batches with per-step callbacks (design checks), or
       a page where workers cannot start (`file://`), stay in-page. The live
