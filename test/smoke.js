@@ -5970,6 +5970,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   });
   await page.evaluate(() => { window.app.editor.letGo(); document.getElementById('ctx-menu').classList.add('hidden'); window.app._activateTool('select'); window.app._clearAll(); window.app._resetHistory(); });
   if (Object.values(which).every(v => v === true) && Object.keys(which).length === 13) ok('the preview, a batch and kept settings say which run they mean, and a right click makes no wire'); else fail('which run is meant: ' + JSON.stringify(which));
+
   // A drag ends wherever it is let go, over a grayed out button too, and when the browser or a second
   // finger takes it away. What it moved is saved as one step. A wire waiting for its end is no drag.
   const ends = {}, still = () => page.evaluate(() => { const app = window.app, n = [...app.diagram.nodes.values()][0], c = [...app.diagram.connections.values()][0], was = JSON.parse(app._lastState); return { on: app.editor._gestureActive(), x: n.x, bend: c.cpDy || 0, saved: was.nodes[0].x === n.x && (was.connections[0].cpDy || 0) === (c.cpDy || 0), steps: app._undoStack.length }; });
@@ -6006,6 +6007,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   }
   await page.evaluate(() => { const app = window.app; document.getElementById('timeline').style.height = ''; document.getElementById('btn-timeline').click(); document.getElementById('btn-minimap').click(); app.editor.letGo(); app._clearAll(); app._resetHistory(); });
   if (Object.values(ends).every(v => v === true) && Object.keys(ends).length === 12) ok('a drag ends wherever it is let go, and when it is taken away, and what it moved is saved'); else fail('how a drag ends: ' + JSON.stringify(ends));
+
   // Phone layout, keyboard only: a panel picked in the menu gets the focus, on its Close button, so
   // the next Tab is in it.
   // It used to stay on the menu button, and Tab then went through what the sheet covers and the
@@ -6029,6 +6031,27 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   await page.locator('#props-content .props-title').click(); await page.keyboard.press('Escape'); panelKeys.escape = await page.evaluate(() => window.app.editor.tool === 'select');
   await page.evaluate(() => { window.app._activeFeature = null; window.app._clearAll(); window.app._resetHistory(); window.app._renderProps(); });
   if (Object.values(panelKeys).every(v => v === true) && Object.keys(panelKeys).length === 10) ok('phone menu: every panel takes the focus, and its fields are the next stops'); else fail('phone menu panels: ' + JSON.stringify(panelKeys));
+  }
+
+  // A results table wider than its box can be read with the keyboard: with the focus in it, on a bar in
+  // Chromium and on the box itself in Firefox, the arrow keys bring the interval and the tails into view.
+  {
+    const wideTable = {}, size = page.viewportSize(), sees = p => page.evaluate(p => { const box = document.querySelector('#mc-outcomes').parentElement, b = box.getBoundingClientRect(), th = [...document.querySelectorAll('#mc-outcomes thead tr:last-child th')].find(t => (t.dataset.p ? 'p' + t.dataset.p : t.textContent) === p), r = th?.getBoundingClientRect(); return !!r && r.width > 0 && r.left >= b.left - 1 && r.right <= b.right + 1; }, p);
+    const on = () => page.evaluate(() => { const e = document.activeElement, st = getComputedStyle(e); return { box: e === document.querySelector('#mc-outcomes')?.parentElement, bar: !!e.closest('#mc-outcomes') && e.matches('.mc-bar'), name: e.getAttribute('aria-label'), role: e.getAttribute('role'), ring: st.outlineStyle !== 'none' && parseFloat(st.outlineWidth) >= 2, id: e.id, left: e.scrollLeft }; });
+    const text = () => page.evaluate(() => document.getElementById('mc-results').textContent), stops = () => page.evaluate(() => [...document.querySelectorAll('.mc-table-wrap')].map(b => b.getAttribute('tabindex')).join());
+    const press = async (key, n = 1) => { for (let i = 0; i < n; i++) await page.keyboard.press(key); };
+    await page.evaluate(async () => { const app = window.app, $ = id => document.getElementById(id); app._clearAll(); app.diagram.loadJSON(dslParse('economy v1\nsource S @ 100,100\npool Shelf @ 300,100\npool Till @ 300,250\nS -> Shelf : 1d6\nS -> Till : 2d6')); app._resetHistory(); app.engine.reset(); app._openMonteCarlo(); $('mc-runs').value = '60'; $('mc-steps').value = '20'; $('mc-seed').value = 'wide'; if (app._mcTails) app._mcTails = false; await app._runMonteCarlo(); });
+    wideTable.desktop = !/0/.test(await stops()) && await sees('max'); const before = await text();
+    await page.setViewportSize({ width: 390, height: 844 }); await page.waitForFunction(() => { const b = document.querySelector('#mc-outcomes').parentElement; return b.scrollWidth > b.clientWidth + 1; });
+    await page.evaluate(() => document.getElementById('mc-open-run').focus()); await press('Tab'); const box = await on(); wideTable.stop = (box.box || box.bar) && box.ring || JSON.stringify(box);
+    wideTable.hidden = !await sees('95% interval'); await press('ArrowRight', 4); await page.waitForTimeout(400); wideTable.interval = await sees('95% interval');
+    await page.evaluate(() => document.getElementById('mc-tails').focus()); await press('Enter'); await press('Tab', 2); const first = await on(); wideTable.tails = first.box || first.bar; await press('ArrowRight', 30); await page.waitForTimeout(400); wideTable.p99 = await sees('p99') && await sees('max'); await press('ArrowLeft', 30); await page.waitForTimeout(400); const left = () => page.evaluate(() => document.querySelector('#mc-outcomes').parentElement.scrollLeft); wideTable.back = await left() === 0;
+    // No trap: out on both sides.
+    await press('Tab'); wideTable.bars = (await on()).bar; await press('ArrowRight', 30); await page.waitForTimeout(400); wideTable.fromBar = await sees('max'); await press('Shift+Tab', 2); wideTable.out = (await on()).id === 'mc-open-run'; await press('Tab'); let steps = 0; while (steps < 60 && (steps === 0 || (await on()).bar || (await on()).box)) { await press('Tab'); steps++; } wideTable.through = steps < 60 && await page.evaluate(() => document.getElementById('mc-results').contains(document.activeElement) && document.activeElement.id !== 'mc-results' && document.activeElement !== document.body);
+    const at = await page.locator('#mc-outcomes').boundingBox(); await page.mouse.move(200, at.y + 40); await page.mouse.wheel(200, 0); await page.waitForTimeout(300); wideTable.drag = await page.evaluate(() => { const b = document.querySelector('#mc-outcomes').parentElement; return b.scrollLeft > 0 && getComputedStyle(b).touchAction === 'auto'; });
+    await page.evaluate(() => document.getElementById('mc-tails').click()); wideTable.same = await text() === before; await page.setViewportSize(size);
+    await page.evaluate(() => { const app = window.app; app._hideModal('mc-overlay'); app._clearAll(); app._resetHistory(); });
+    if (Object.values(wideTable).every(v => v === true) && Object.keys(wideTable).length === 13) ok('batch table on a phone: the arrow keys reach the interval and the tails, and nothing is trapped'); else fail('batch table by keyboard: ' + JSON.stringify(wideTable));
   }
 
   // The same run again: a model built part by part gives what Reset gives, however it is started,
