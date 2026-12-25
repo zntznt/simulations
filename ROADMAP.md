@@ -27,6 +27,7 @@ What a working plan of 22 December proposed, against what is merged. The numbers
 | 2B | Follow a range, a tail or two marks, and export those runs | #180 |
 | 2C | Spread of runs told apart from how sure the mean is | #186 |
 | 2D | Add runs to a batch | #187 |
+| 3A | Keep the last result with its setup. It needs no engine version: a batch runs on the engine of its page | #181, #196 |
 | 3B | Open one run of a batch and step through it | #182 |
 | 4A | Try a change on a wire or node before keeping it | #184 |
 | 4B | Point at the chart to find the values that lead there | #185 |
@@ -36,7 +37,6 @@ What a working plan of 22 December proposed, against what is merged. The numbers
 
 | Plan | Merged | Still open |
 |---|---|---|
-| 3A | Keep the last result with its setup (#181) | The engine version it was made with |
 | 3C | Why a wire moved nothing (#183) | Gates, converters, delays, queues, traders, what the player decided |
 | 4C | Change a wire in the run on screen and rerun it (#192) | Amounts and node clicks |
 
