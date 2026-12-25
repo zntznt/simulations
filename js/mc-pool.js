@@ -32,7 +32,8 @@ function mcWorker({ data: { job, from, to } }) {
 }
 
 // Is this text what the page runs? Compares every class and function, word for word.
-// shortcut: top level constants and math.js are not compared, add them if one ever slips by.
+// shortcut: top level constants are not compared, add them if one ever slips by. Of math.js only
+// the version is, so a copy changed by hand needs a version of its own.
 function mcOwnCode(text) {
   return [...text.matchAll(/^(?:class|function\*?) (\w+)/gm)].every(([, name]) => text.includes(String((0, eval)(name))));
 }
@@ -45,7 +46,7 @@ SimEngine.mcPool = {
     : new Promise(ready => addEventListener('DOMContentLoaded', () => setTimeout(ready), { once: true }))
       .then(() => Promise.all(['vendor/math.min.js', 'js/model.js', 'js/engine.js']
         .map(f => fetch(f, { cache: 'force-cache' }).then(r => (r.ok ? r.text() : Promise.reject(new Error(f)))))))
-      .then(([math, model, engine]) => (mcOwnCode(model) && mcOwnCode(engine)
+      .then(([math, model, engine]) => (math.includes(`"${globalThis.math.version}"`) && mcOwnCode(model) && mcOwnCode(engine)
         ? URL.createObjectURL(new Blob([[math, model, engine, `onmessage = ${mcWorker};`].join('\n')], { type: 'text/javascript' })) : null))
       .catch(() => null),
   // ponytail: a fresh set of workers per batch; keep them alive between
