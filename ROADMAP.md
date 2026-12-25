@@ -27,6 +27,7 @@ What a working plan of 22 December proposed, against what is merged. The numbers
 | 2B | Follow a range, a tail or two marks, and export those runs | #180 |
 | 2C | Spread of runs told apart from how sure the mean is | #186 |
 | 2D | Add runs to a batch | #187 |
+| 3A | Keep the last result with its setup. It needs no engine version: a batch runs on the engine of its page | #181, #196 |
 | 3B | Open one run of a batch and step through it | #182 |
 | 4A | Try a change on a wire or node before keeping it | #184 |
 | 4B | Point at the chart to find the values that lead there | #185 |
@@ -36,7 +37,6 @@ What a working plan of 22 December proposed, against what is merged. The numbers
 
 | Plan | Merged | Still open |
 |---|---|---|
-| 3A | Keep the last result with its setup (#181) | The engine version it was made with |
 | 3C | Why a wire moved nothing (#183) | Gates, converters, delays, queues, traders, what the player decided |
 | 4C | Change a wire in the run on screen and rerun it (#192) | Amounts and node clicks |
 
@@ -213,7 +213,7 @@ The new-user sprint (items 1–3), plugin hooks (item 4), the Monte Carlo worker
       JSON round-trip per run.
 - [x] **Monte Carlo on Web Workers.** Batches large enough to outweigh worker
       start-up (~300 ms) split their trials across one worker per core
-      (`js/mc-pool.js`, `js/workers/mc-worker.js`) and merge in trial order, so
+      (`js/mc-pool.js`) and merge in trial order, so
       a seeded batch gives exactly the in-page result. ~1.8× faster on 4 cores
       for the F2P template. Batches with per-step callbacks (design checks), or
       a page where workers cannot start (`file://`), stay in-page. The live
