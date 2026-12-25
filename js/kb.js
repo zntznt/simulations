@@ -435,7 +435,7 @@ const KB_ARTICLES = [
   },
   {
     id: 'try-change', category: 'Running and analysis', title: 'Try a change',
-    keywords: 'try a change knob turn range lines point target reach nearest slider rate chance start starting amount weight watch what if compare before after preview split dice differ apply run live now while running change during run this run only rerun replay again intervene',
+    keywords: 'try a change click knob turn range lines point target reach nearest slider rate chance start starting amount weight watch what if compare before after preview split dice differ apply run live now while running change during run this run only rerun replay again intervene',
     body: 'Turn one setting and see what it does before you keep it. Select a wire or a node and '
       + 'choose Try a change, in its settings or with a right click. A wire turns its rate or '
       + 'chance, a wire out of a gate its weight, and a node its starting amount. '

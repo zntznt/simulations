@@ -859,11 +859,14 @@ class App {
 
   undo() {
     this.editor.flushPending();
-    if (this._runChanged && this.engine.moves.length) return this._undoRunChanges();
+    if (this._runChanges()) return this._undoRunChanges();
     if (!this._undoStack.length) return;
     this._redoStack.push(this._lastState);
     this._travel(this._undoStack.pop(), 'Undone');
   }
+
+  // Is a change in the run the latest thing done? Clicks do not count: undoing would take back all of them.
+  _runChanges() { return this._runChanged && this.engine.moves.some(m => m.key); }
 
   // Changes made in the run are the latest thing done, and in no snapshot. Take them back before
   // any step of the model, and keep the run for Redo.
@@ -946,7 +949,7 @@ class App {
     const u = document.getElementById('btn-undo');
     const r = document.getElementById('btn-redo');
     const a = document.activeElement;
-    if (u) u.disabled = !this._undoStack.length && !(this._runChanged && this.engine.moves.length);
+    if (u) u.disabled = !this._undoStack.length && !this._runChanges();
     if (r) r.disabled = !this._redoStack.length && !this._undoneRun;
     // The last undo disables the Undo button under the keyboard, which leaves
     // focus nowhere. Its partner just became useful, so go there.

@@ -833,8 +833,9 @@ class SimEngine {
     Object.defineProperty(this.diagram.variables, '__prev', { value: { ...this.diagram.variables, step: this.step }, writable: true, configurable: true, enumerable: false });
     // The step being run is published first, so per-step variables read it.
     this.step++;
-    for (const m of this.moves) {
-      const c = m.key && m.step === this.step && this.diagram.connections.get(m.id);
+    // From the end: a run can hold thousands of clicks, and what is due was added last.
+    for (let i = this.moves.length - 1; i >= 0 && this.moves[i].step >= this.step - 1; i--) {
+      const m = this.moves[i], c = m.key && m.step === this.step && this.diagram.connections.get(m.id);
       if (!c) continue;
       m.from = Number(this.valueOf(c, m.key)) || 0;   // an earlier change may be gone in a rerun
       this.held.set(`${m.id} ${m.key}`, m.value);

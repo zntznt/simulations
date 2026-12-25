@@ -671,7 +671,7 @@ class AppProps {
     // the run did nothing.
     const now = this.diagram.toJSON();
     if (modelKey(br.diagram) === modelKey(now)) {
-      out.textContent = 'Same model on both sides, so there is nothing to compare. A batch leaves out changes made in a run.';
+      out.textContent = 'Same model on both sides, so there is nothing to compare. A batch leaves out what was done in a run.';
       return;
     }
     const runs = 200, steps = br.history[br.history.length - 1].step;
@@ -701,7 +701,7 @@ class AppProps {
         if (pd) rows.unshift([row.label, pd]);
       }
       out.replaceChildren(`Current vs "${br.name}", ${runs} runs × ${steps} steps, seed ${seed}. `
-        + (this.engine.moves.length || br.moves ? 'Leaves out changes made in a run. ' : '') + 'Mean difference, 95% interval, * = clear:');
+        + (this.engine.moves.length || br.moves ? 'Leaves out what was done in a run. ' : '') + 'Mean difference, 95% interval, * = clear:');
       for (const [label, pd] of rows.slice(0, 10)) {
         const line = document.createElement('div');
         const val = document.createElement('span');

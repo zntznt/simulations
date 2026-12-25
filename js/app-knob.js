@@ -142,7 +142,7 @@ class AppKnob {
     // panel would cover the node under the pointer.
     const live = [...d.nodes.values()].some(n => n.activation === ActivationMode.INTERACTIVE);
     $('knob-moves').classList.toggle('hidden', !moves.length && !live);
-    $('knob-log').classList.toggle('steady', live);
+    $('knob-moves').classList.toggle('can-click', live);
     $('knob-rerun').disabled = !moves.length;
     if (k.moves === moves && k.moved === moves.length && k.clicks === this.engine.clicks) return;
     if (k.moves) k.same = '';
@@ -150,9 +150,11 @@ class AppKnob {
     // The chart is easily taken for the run on screen once that run was changed.
     $('knob-what').textContent = `Model from step 0${moves.length ? ', not this run' : ''}`;
     $('knob-same').textContent = k.same || '';
-    $('knob-log').replaceChildren(...moves.map(m => {
+    // The newest hundred: every click draws the list again.
+    const shown = moves.slice(-100), more = moves.length - shown.length;
+    $('knob-log').replaceChildren(...(more ? [Object.assign(document.createElement('li'), { textContent: `${more} earlier` })] : []), ...shown.map(m => {
       const c = d.connections.get(m.id), li = document.createElement('li'), text = document.createElement('span'), at = document.createElement('b'), b = document.createElement('button');
-      const wire = m.clicks ? name(m.id) : c ? `${name(c.sourceId)} → ${name(c.targetId)}` : 'Deleted wire', turned = m.clicks ? `Clicked${m.clicks > 1 ? ` ${m.clicks}×` : ''}` : `${{ rate: 'Rate', chance: 'Chance', weight: 'Weight' }[m.key]} ${fmtStat(m.from)} → ${fmtStat(m.value)}`;
+      const wire = m.clicks ? (d.nodes.has(m.id) ? name(m.id) : 'Deleted node') : c ? `${name(c.sourceId)} → ${name(c.targetId)}` : 'Deleted wire', turned = m.clicks ? `Clicked${m.clicks > 1 ? ` ${m.clicks}×` : ''}` : `${{ rate: 'Rate', chance: 'Chance', weight: 'Weight' }[m.key]} ${fmtStat(m.from)} → ${fmtStat(m.value)}`;
       at.textContent = `Step ${m.step}`;
       text.textContent = text.title = wire;
       b.className = 'btn'; b.title = 'Rerun without this';

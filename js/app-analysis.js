@@ -20,7 +20,8 @@ class AppAnalysis {
     this._markMCStale();
     const n = this.engine.moves.length, left = document.getElementById('mc-moves');
     left.classList.toggle('hidden', !n);
-    left.textContent = `Leaves out ${n} change${n === 1 ? '' : 's'} made in this run`;
+    const count = (n, what) => (n ? [`${n} ${what}${n === 1 ? '' : 's'}`] : []), { moves } = this.engine;
+    left.textContent = `Leaves out ${[...count(moves.filter(m => m.key).length, 'change'), ...count(moves.reduce((t, m) => t + (m.clicks || 0), 0), 'click')].join(' and ')} made in this run`;
     // Sweep needs a named parameter to vary — offer whatever the diagram defines.
     const sel = document.getElementById('mc-sweep-param');
     sel.innerHTML = '';

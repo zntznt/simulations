@@ -7590,6 +7590,9 @@ test('cli --sweep --sinks adds net per step per value and its run-by-run differe
     const e = make(); click(e, 'Box'); press(e); click(e, 'Box'); click(e, 'Box'); press(e); click(e, 'Bag'); go(e, 4); click(e, 'Bag'); e.move(wire(e).id, 'chance', 60); click(e, 'Bag'); press(e); go(e, 3); click(e, 'Box');
     eq(e.moves.map(m => m.clicks ? `${m.step} ${e.diagram.nodes.get(m.id).label} ${m.clicks}x${m.plays}` : `${m.step} ${m.key}`).join(', '), '0 Box 1x0, 0 Box 2x1, 0 Bag 1x2, 4 Bag 1x2, 5 chance, 4 Bag 1x2, 7 Box 1x3');
     eq(sameRun(e, again(e)), null, 'same run'); eq(JSON.stringify(again(e).runLog()), JSON.stringify(e.runLog()), 'same log');
+    const two = make(); go(two, 1); for (const l of ['Box', 'Bag', 'Box', 'Box']) click(two, l); eq(two.moves.map(m => m.clicks).join(), '1,1,2', 'another node is another line'); eq(two.clicks, 4, 'all counted'); go(two, 2); eq(sameRun(two, again(two)), null, 'in that order');
+    // Wire changes come into force however many clicks are around them.
+    two.move(wire(two).id, 'chance', 0); for (let i = 0; i < 50; i++) click(two, i % 2 ? 'Box' : 'Bag'); const outBefore = named(two, 'S').produced; go(two, 3); eq(named(two, 'S').produced, outBefore, 'chance 0 from the next step'); eq(sameRun(two, again(two)), null, 'and in the rerun');
     // Each click left out gives the run that never had it.
     const f = make(); press(f); go(f, 4); const plain = f.captureState(); click(f, 'Box'); click(f, 'Box'); go(f, 5); const log = f.runLog(), g = make(); g.restoreState(plain); go(g, 5);
     eq(sameRun(g, again(f, { ...log, moves: [] })), null, 'as if never clicked'); eq(sameRun(f, g) !== null, true, 'and it did matter');
