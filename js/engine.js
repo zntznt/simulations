@@ -510,6 +510,8 @@ class SimEngine {
     // Set to a Map to have each step say what every resource wire asked for, what moved
     // and what held the rest back (_say, flowReadout). Null costs nothing, as in batches.
     this.why = null;
+    this._deals = new Map();   // what traders say about their wires until the step is closed
+    this._passes = new Map();  // node id -> why each rule of the player left it alone
     // This engine's own position in the random stream (see _withRng). Undefined
     // until reset() or restoreState() sets it: an engine that was never reset
     // draws straight from SimRandom, as callers who seed it by hand expect.
@@ -848,6 +850,7 @@ class SimEngine {
     this.shutWires.clear();
     this.tradeSnags.clear();
     this.why?.clear();
+    this._deals.clear();   // a click between two steps may have left some
     const { fired, transfers } = this._tick();
     this.stepStart = this._tickSnap; // where everything stood, for showing what this step changed
     this._tickSnap = null; // fireInteractive between steps reads live state
@@ -1008,12 +1011,14 @@ class SimEngine {
     // user clicked them, within this same tick (flows still commit atomically).
     const ai = d.aiPlayer;
     if (this.playerDecisions.size) this.playerDecisions.clear();
+    this._passes.clear();
     if (ai && ai.enabled) {
       const aiQueue = [];
       for (const rule of d.playerRules) {
         const node = d.nodes.get(rule.nodeId);
         if (!node || node.activation !== ActivationMode.INTERACTIVE) continue;
         if (this._aiRuleFires(rule)) aiQueue.push({ node, forced: true });
+        else if (this.why) this._passes.set(node.id, [...(this._passes.get(node.id) || []), this._passedOn(rule)]);
       }
       if (aiQueue.length) this._runFireQueue(aiQueue, ctx, fired, activated);
     }
@@ -1157,21 +1162,21 @@ class SimEngine {
   // The same for every wire this node drives: the ones it pushes and the ones it pulls.
   _sayAll(node, why, more) {
     const d = this.diagram;
+    if (node.type === NodeType.TRADER) { for (const c of [...d.incoming(node.id), ...d.outgoing(node.id)]) this._deals.set(c.id, { why, ...more }); return; }
     for (const c of d.outgoing(node.id)) if (c.type === ConnectionType.RESOURCE && !this._targetDriven(c)) this._say(c.id, why, more);
     for (const c of d.incoming(node.id)) if (c.type === ConnectionType.RESOURCE && this._targetDriven(c)) this._say(c.id, why, more);
   }
 
   // Close the step: what each wire moved, and why the node behind an untried one did
-  // not act. The wires of a trader are not followed.
+  // not act.
   _settleWhy(ctx) {
     const d = this.diagram, sent = new Map();
     for (const t of ctx.transfers) sent.set(t.connId, (sent.get(t.connId) || 0) + t.amount);
     for (const c of d.connections.values()) {
       const src = d.nodes.get(c.sourceId), tgt = d.nodes.get(c.targetId);
       if (c.type !== ConnectionType.RESOURCE || !src || !tgt) continue;
-      const moved = sent.get(c.id) || 0, kind = tgt.type === NodeType.TRADER ? tgt.type : src.type;
-      const acts = [NodeType.POOL, NodeType.SOURCE, NodeType.GATE, NodeType.CONVERTER, NodeType.DELAY, NodeType.QUEUE].includes(kind);
-      const w = (acts && (this.why.get(c.id) || this._idleWhy(this._targetDriven(c) ? tgt : src))) || { why: 'untraced', kind };
+      const moved = sent.get(c.id) || 0, trader = [tgt, src].find(n => n.type === NodeType.TRADER);
+      const w = (!trader && (src.type === NodeType.DRAIN || src.type === NodeType.REGISTER)) ? { why: 'never' } : (trader ? this._deals.get(c.id) || this._idleWhy(trader) : this.why.get(c.id) || this._idleWhy(this._targetDriven(c) ? tgt : src)) || { why: 'untraced', kind: (trader || src).type };
       if (moved && !(moved < w.need)) w.why = 'sent';
       this.why.set(c.id, { ...w, sent: moved });
     }
@@ -1180,7 +1185,7 @@ class SimEngine {
   // Why a node was not even tried this step.
   _idleWhy(node) {
     if (node.activation === ActivationMode.STARTING) return { why: 'starting' };
-    if (node.activation === ActivationMode.INTERACTIVE) return { why: 'click' };
+    if (node.activation === ActivationMode.INTERACTIVE) return this._passes.has(node.id) ? { why: 'player', rules: this._passes.get(node.id) } : { why: 'click' };
     if (node.activation === ActivationMode.PASSIVE) return { why: 'trigger' };
     if (this.diagram.timeMode !== 'async') return null;
     const every = Math.max(1, Math.round(node.fireEvery || 1)), phase = Math.max(0, Math.round(node.firePhase || 0)), t = this.step - 1 - phase;
@@ -2285,16 +2290,28 @@ class SimEngine {
     const outs = d.outgoing(node.id).filter(c => c.type === ConnectionType.RESOURCE);
     const pairs = Math.min(ins.length, outs.length);
     let traded = false;
+    if (this.why) this._sayAll(node, 'unpaired');   // until its deal is looked at
 
     for (let i = 0; i < pairs; i++) {
       const cin = ins[i], cout = outs[i];
       const A = d.nodes.get(cin.sourceId);
       const B = d.nodes.get(cout.targetId);
-      if (!A || !B || A.id === B.id) continue;
-      if (!interactive && (!this._connFires(cin, A) || !this._connFires(cout, B))) continue;
+      if (!A || !B || A.id === B.id) {
+        if (this.why) this._sayDeal(cin, cout, { why: 'self' });
+        continue;
+      }
+      const shut = interactive ? null : !this._connFires(cin, A) ? cin : !this._connFires(cout, B) ? cout : null;
+      if (shut) {
+        if (this.why) this._sayDeal(cin, cout, { why: 'other', of: this.why.get(shut.id) }, shut);
+        continue;
+      }
 
-      const x = Math.max(0, roundUnits(this._connRate(cin)));   // A pays x
-      const y = Math.max(0, roundUnits(this._connRate(cout)));  // B pays y
+      const rateA = this._connRate(cin), x = Math.max(0, roundUnits(rateA));   // A pays x
+      const rateB = this._connRate(cout), y = Math.max(0, roundUnits(rateB));  // B pays y
+      if (this.why) {
+        this._deals.set(cin.id, { why: x > 0 ? 'sent' : 'rate', need: x, rate: rateA });
+        this._deals.set(cout.id, { why: y > 0 ? 'sent' : 'rate', need: y, rate: rateB });
+      }
       if (x <= 0 && y <= 0) continue;
       const trade = { node, cin, cout, A, B, x, y };
       if (!this._tradeFits(trade, ctx)) continue;
@@ -2302,6 +2319,7 @@ class SimEngine {
       // in turns by _applyTradeClaims once every node has fired. Paying here let
       // the first trader stored trade every step and starve the rest.
       if ((x > 0 && this._tradePaySides(A) > 1) || (y > 0 && this._tradePaySides(B) > 1)) {
+        trade.claimed = true;
         ctx.tradeClaims.push(trade);
       } else {
         this._doTrade(trade, ctx);
@@ -2349,7 +2367,15 @@ class SimEngine {
   _tradeFits(trade, ctx) {
     const snag = this._tradeSnag(trade, ctx);
     if (snag && !this.tradeSnags.has(trade.node.id)) this.tradeSnags.set(trade.node.id, snag);
+    if (snag && this.why) this._sayDeal(trade.cin, trade.cout, { ...snag, why: 'deal', short: snag.why, taken: trade.claimed });
     return !snag;
+  }
+
+  // Both wires of a deal say the same: it is made whole or not at all. When one of them is not
+  // open (`shut`), that one gives its own reason and the other points to it. Kept apart from
+  // `why`, since a pool also tries to push along the wire to a trader, and in vain.
+  _sayDeal(cin, cout, said, shut = null) {
+    for (const c of [cin, cout]) this._deals.set(c.id, c === shut ? said.of : said);
   }
 
   _tradeSnag({ cin, cout, A, B, x, y }, ctx) {
@@ -2837,6 +2863,18 @@ class SimEngine {
   }
 
   // ── Connection helpers ────────────────────────────────────────────────────
+
+  // Why a rule of the player just did not act, from what it read. A roll is not made again.
+  _passedOn(rule) {
+    if (rule.mode === 'goal') {
+      const p = this.playerDecisions.get(rule);
+      return p ? { why: 'goal', percent: p.percent, met: p.value >= Number(rule.target) } : { why: 'unset', what: 'goal' };
+    }
+    if (rule.mode === 'condition' && !rule.condVar) return { why: 'unset', what: 'variable' };
+    if (rule.mode === 'condition') return { why: 'cond', name: rule.condVar, value: this.diagram.variables[rule.condVar] ?? 0, op: rule.condOp || '>=', than: Number(rule.condValue) || 0 };
+    const every = Math.max(1, Math.round(rule.every || 1));
+    return { why: 'due', at: (this.step - 1) % every + 1, every };
+  }
 
   // Does an artificial-player rule fire this step? 'interval' fires every N
   // steps; 'condition' fires while a named variable satisfies the comparison.
@@ -3348,6 +3386,19 @@ function flowReadout(w, diagram) {
   const part = (has, of) => (of === undefined ? fmtStat(has) : `${fmtStat(has)}/${fmtStat(of)}`);
   const test = () => (w.formula !== undefined ? w.formula
     : `${w.name} ${fmtStat(w.value)}, needs ${w.op === 'between' ? `between ${fmtStat(Math.min(w.than, w.than2))} and ${fmtStat(Math.max(w.than, w.than2))}` : `${w.op} ${fmtStat(w.than)}`}`);
+  // The side of a deal that fell short, in the words of the canvas.
+  const side = s => {
+    if (s.short === 'room') return s.has === -Infinity ? 'no input' : s.has <= 0 ? 'full' : `room ${part(s.has, s.need)}`;
+    const n = diagram.nodes.get(s.id);
+    if (n && ![NodeType.POOL, NodeType.SOURCE, NodeType.GATE, NodeType.CONVERTER].includes(n.type)) return 'no output';   // what it shows is not for sale
+    return `${s.color ? `${diagram.resourceTypeName(s.color) || 'filtered color'} ` : ''}${part(s.has, s.need)}`;
+  };
+  const rule = r => ({
+    due: () => `not due ${r.at}/${r.every}`,
+    cond: () => `${r.name} ${fmtStat(r.value)}, needs ${r.op} ${fmtStat(r.than)}`,
+    unset: () => `${r.what} not set`,
+    goal: () => (r.met ? 'goal reached' : `chance missed ${fmtStat(r.percent)}%`),
+  }[r.why]());
   const limit = {
     due: () => [`Not due ${w.at}/${w.every}`],
     chance: () => [`Chance missed ${fmtStat(w.chance)}%`],
@@ -3370,8 +3421,14 @@ function flowReadout(w, diagram) {
     share: () => [`Share 0/${fmtStat(w.units)}`, ...(w.of ? [`${w.by || 'Weight'} ${part(w.weight, w.of)}`] : [])],
     next: () => ['Not due', `next in ${w.in} step${w.in === 1 ? '' : 's'}`],
     turn: () => ['Not its turn'],
+    unpaired: () => ['No wire to pair with'],
+    self: () => ['Same node on both sides'],
+    other: () => ['Other side', ...flowReadout(w.of, diagram)],
+    deal: () => ['No deal', `${label(w.id)} ${side(w)}`, ...(w.taken ? ['taken earlier this step'] : [])],
+    player: () => ['Player waits', ...w.rules.map(rule)],
     first: () => ['Others first'],
     tickets: () => ['No tickets left'],
+    never: () => ['Sends nothing'],
     untraced: () => [`Not traced for a ${w.kind}`],
     sent: () => [],
   }[w.why]();

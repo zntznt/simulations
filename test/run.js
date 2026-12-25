@@ -7011,7 +7011,7 @@ test('why a wire did not move: each limit is named where the engine meets it', (
   // Not plain wires yet: it says what is known, and does not guess.
   eq(whyAfter('pool A = 9\ngate G\npool B\nA -> G : 2\nG -> B').join(' | '), 'Sent 2/2 | Stock 0');
   eq(whyAfter('pool A\ndelay W\npool B\nA -> W : 2\nW -> B').join(' | '), 'Stock 0 | Stock 0');
-  eq(whyAfter('pool A = 9\npool B = 9\npool C\npool D\ntrader T\nA -> T : 1\nB -> T : 1\nT -> C : 1\nT -> D : 1')[0], 'Not traced for a trader');
+  eq(whyAfter('pool A = 9\npool B = 9\npool C\npool D\ntrader T\nA -> T : 1\nB -> T : 1\nT -> C : 1\nT -> D : 1')[0], 'No deal; C 0/1');
   eq(flowReadout(undefined, new Diagram()).join(), '', 'nothing recorded, nothing said');
 });
 
@@ -7114,6 +7114,58 @@ test('why a delay or a queue sent nothing, or less: on the way, no room, or the 
   eq(steps('source S\nqueue Q\npool A = 1 cap=1\npool B\nS -> Q : 2\nQ -> A : 1\nQ -> B : 1', 3, Q({ processTime: 1 })).at(-1), 'Room 0 | Sent 1');
 });
 
+test('why a deal fell through: both wires say the same, or point to the other side', () => {
+  // Shop pays 3 to Smith, Smith pays 2 back.
+  const deal = (shop, smith, want, setup = () => {}, steps = 1) => eq(whyAfter(`pool Shop${shop}\npool Smith${smith}\ntrader T\nShop -> T : 3\nT -> Smith : 2`, steps, setup).join(' | '), want);
+  const wire = (d, i) => [...d.connections.values()][i], T = d => [...d.nodes.values()].find(n => n.type === NodeType.TRADER), both = t => `${t} | ${t}`;
+  deal(' = 9', ' = 9', 'Sent 3/3 | Sent 2/2');
+  deal(' = 1', ' = 9', both('No deal; Shop 1/3'));
+  deal(' = 9', ' = 1', both('No deal; Smith 1/2'));
+  // Room counts what it gives away in the same deal.
+  deal(' = 9', ' = 4 cap=4', both('No deal; Smith room 2/3'));
+  deal(' = 9', ' = 4 cap=4', both('No deal; Smith full'), d => { wire(d, 1).rate = 0; });
+  deal(' = 9', ' = 9', 'Not due 2/5 | Other side; Not due 2/5', d => { wire(d, 0).interval = 5; }, 2);
+  deal(' = 9', ' = 9', 'Other side; Chance missed 0% | Chance missed 0%', d => { wire(d, 1).chance = 0; });
+  deal(' = 9', ' = 9', 'Other side; Condition off; Smith 9, needs > 20 | Condition off; Smith 9, needs > 20', d => { Object.assign(wire(d, 1), { condEnabled: true, condOperator: '>', condValue: 20 }); });
+  deal(' = 9', ' = 9', 'Sent 3/3 | Rate 0', d => { wire(d, 1).rate = 0; });
+  deal(' = 9', ' = 9', 'Rate 0 | Rate 0', d => { wire(d, 0).rate = wire(d, 1).rate = 0; });
+  deal(' = 9', ' = 9', both('Waits for a trigger'), d => { T(d).activation = ActivationMode.PASSIVE; });
+  deal(' = 9', ' = 9', both('T is off; Smith 9, needs >= 20'), d => { const c = d.addConnection(new MConnection([...d.nodes.values()][1].id, T(d).id)); c.type = ConnectionType.STATE; c.activator = true; c.actOperator = '>='; c.actValue = 20; });
+  deal(' = 9', ' = 9', both('No deal; Shop Ore 0/3'), d => { d.resourceTypes = [{ name: 'Ore', color: '#ff0000' }]; wire(d, 0).colorFilter = '#ff0000'; });
+  eq(whyAfter('pool A = 9\ntrader T\nA -> T : 1')[0], 'No wire to pair with');
+  eq(whyAfter('pool A = 9\ntrader T\nA -> T : 1\nT -> A : 1').join(' | '), both('Same node on both sides'));
+  eq(whyAfter('pool A = 9\nregister R = "1"\ntrader T\nA -> T : 1\nT -> R : 0').join(' | '), both('No deal; R no input'));
+  eq(whyAfter('pool A = 9\ndelay W = 5\ntrader T\nA -> T : 1\nT -> W : 1').join(' | '), both('No deal; W no output'));
+  for (const n of ['queue Q', 'drain Q', 'register Q = "1"']) eq(whyAfter(`pool A = 9\n${n}\ntrader T\nA -> T : 0\nT -> Q : 1`).join(' | '), both('No deal; Q no output'));
+  eq(whyAfter('drain D\npool B\nD -> B : 1')[0], 'Sends nothing');
+  eq(whyAfter('drain D\npool B\nD -> B : 1', 1, d => { [...d.nodes.values()][0].activation = ActivationMode.INTERACTIVE; })[0], 'Sends nothing', 'a click changes nothing about that');
+  // Words of one step do not stand in the next, nor those of a click in between.
+  deal(' = 9', ' = 9', both('T not due 2/2'), d => { d.timeMode = 'async'; T(d).fireEvery = 2; }, 2);
+  const d = new Diagram(); d.loadJSON(dslParse('pool Shop = 9\npool Smith = 9\ntrader T\nShop -> T : 3\nT -> Smith : 2')); T(d).activation = ActivationMode.INTERACTIVE;
+  const e = new SimEngine(d); e.why = new Map(); e.reset(); e.fireInteractive(T(d).id); e.doStep(); eq(flowReadout(e.why.get(wire(d, 0).id), d).join(), 'Waits for a click');
+  // The paying wire is asked first, and when it is closed the other rolls no dice.
+  const asked = [], fires = e._connFires; e._connFires = function (c, n) { asked.push(c.id); return fires.call(this, c, n); }; T(d).activation = ActivationMode.AUTOMATIC; d.nodes.get(wire(d, 0).sourceId).activation = ActivationMode.PASSIVE;
+  e.doStep(); eq(asked.join(), [wire(d, 0).id, wire(d, 1).id].join()); asked.length = 0; wire(d, 0).chance = 0; e.doStep(); eq(asked.join(), wire(d, 0).id);
+  // One seller, two buyers, enough for one: the other was too late, not too poor.
+  eq(whyAfter('pool Shop = 3\npool A = 9\npool B = 9\ntrader T\ntrader U\nShop -> T : 3\nT -> A : 1\nShop -> U : 3\nU -> B : 1').join(' | '), 'Sent 3/3 | Sent 1/1 | No deal; Shop 0/3; taken earlier this step | No deal; Shop 0/3; taken earlier this step', 'what it got back comes at the end of the step');
+});
+
+test('why the player left a node alone: what each of its rules read', () => {
+  const one = (rules, want, steps = 1, set = () => {}) => eq(whyAfter('pool A = 9\npool B = 2\nA -> B : 1', steps, d => { const [a, b] = d.nodes.values(); a.activation = ActivationMode.INTERACTIVE; d.params = { gold: 3 }; d.aiPlayer = { enabled: true, rules: rules.map(r => ({ nodeId: a.id, ...(r.mode === 'goal' ? { goalId: b.id } : {}), ...r })) }; set(d); })[0], want);
+  one([], 'Waits for a click');
+  one([{ mode: 'interval', every: 3 }], 'Sent 1/1');
+  one([{ mode: 'interval', every: 3 }], 'Player waits; not due 2/3', 2);
+  one([{ mode: 'interval', every: 3 }], 'Waits for a click', 2, d => { d.aiPlayer.enabled = false; });
+  one([{ mode: 'condition', condVar: 'gold', condOp: '>=', condValue: 5 }], 'Player waits; gold 3, needs >= 5');
+  one([{ mode: 'goal', target: 2, chance: 80 }], 'Player waits; goal reached');
+  one([{ mode: 'goal', target: 4, chance: 0 }], 'Player waits; chance missed 0%');
+  one([{ mode: 'goal', target: 0, chance: 50 }], 'Player waits; goal not set');
+  one([{ mode: 'condition', condOp: '>=', condValue: 5 }], 'Player waits; variable not set');
+  one([{ mode: 'condition', condVar: 'nope', condValue: '5' }], 'Player waits; nope 0, needs >= 5');
+  one([{ mode: 'interval', every: 3 }, { mode: 'condition', condVar: 'gold', condOp: '<', condValue: 1 }], 'Player waits; not due 2/3; gold 3, needs < 1', 2);
+  one([{ mode: 'interval', every: 1 }], 'A is off; B 2, needs >= 5', 1, d => { const [a, b] = d.nodes.values(), c = d.addConnection(new MConnection(b.id, a.id)); c.type = ConnectionType.STATE; c.activator = true; c.actOperator = '>='; c.actValue = 5; });
+});
+
 test('recording a gate rolls no dice of its own', () => {
   for (const mode of ['deterministic', 'probabilistic', 'priority', 'least', 'bag', 'all']) {
     const run = why => { const d = new Diagram(); d.loadJSON(dslParse('source S\ngate G\npool A cap=9\npool B\npool C\nS -> G : 1d6\nG -> A\nG -> B\nG -> C')); [...d.nodes.values()][1].gateMode = mode; for (const c of [...d.connections.values()].slice(1)) c.weightFormula = 'randomInt(0, 4)'; d.seed = 'dice'; const e = new SimEngine(d); if (why) e.why = new Map(); e.reset(); for (let i = 0; i < 40; i++) e.doStep(); return JSON.stringify([...d.nodes.values()].map(n => n.resources)) + e._rng; };
@@ -7166,7 +7218,6 @@ test('recording why changes no run, and accounts for every plain wire at every s
         const s = traced.diagram.nodes.get(c.sourceId), t = traced.diagram.nodes.get(c.targetId);
         const text = flowReadout(w, traced.diagram).join('; ');
         assert(text && !/undefined|NaN|null|unknown/.test(text), `words: ${text} ${at}`);
-        if (!['pool', 'source', 'gate', 'converter', 'delay', 'queue'].includes(s.type) || t.type === 'trader') continue;
         assert(w.why !== 'untraced', `these are always explained: ${at}`);
         assert((w.why === 'sent') === (sent > 0 && !(sent < w.need)), `sent only when all of it went: ${at}`);
         if (w.why !== 'sent' && sent) assert(sent < w.need && w.has !== undefined, `a part has a limit: ${at}`);
