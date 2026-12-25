@@ -1162,7 +1162,7 @@ class SimEngine {
   }
 
   // Close the step: what each wire moved, and why the node behind an untried one did
-  // not act. Wires out of a delay or queue and those of a trader are not followed.
+  // not act. The wires of a trader are not followed.
   _settleWhy(ctx) {
     const d = this.diagram, sent = new Map();
     for (const t of ctx.transfers) sent.set(t.connId, (sent.get(t.connId) || 0) + t.amount);
@@ -1170,7 +1170,7 @@ class SimEngine {
       const src = d.nodes.get(c.sourceId), tgt = d.nodes.get(c.targetId);
       if (c.type !== ConnectionType.RESOURCE || !src || !tgt) continue;
       const moved = sent.get(c.id) || 0, kind = tgt.type === NodeType.TRADER ? tgt.type : src.type;
-      const acts = [NodeType.POOL, NodeType.SOURCE, NodeType.GATE, NodeType.CONVERTER].includes(kind);
+      const acts = [NodeType.POOL, NodeType.SOURCE, NodeType.GATE, NodeType.CONVERTER, NodeType.DELAY, NodeType.QUEUE].includes(kind);
       const w = (acts && (this.why.get(c.id) || this._idleWhy(this._targetDriven(c) ? tgt : src))) || { why: 'untraced', kind };
       if (moved && !(moved < w.need)) w.why = 'sent';
       this.why.set(c.id, { ...w, sent: moved });
@@ -1979,7 +1979,7 @@ class SimEngine {
       const { need: n, got, rate } = asked[i];
       if (rate === undefined) this._say(c.id, 'input', { recipe: !!recipe, parts: this._inputShort(node, recipe, need) });
       else if (n <= 0) this._say(c.id, 'rate', { need: 0, rate });
-      else this._say(c.id, got >= n ? 'sent' : outs.some((o, j) => j !== i && o.targetId === c.targetId && asked[j].got) ? 'crowd' : 'room', { need: n, has: got });
+      else this._say(c.id, got >= n ? 'sent' : this._crowded(outs, asked, i) ? 'crowd' : 'room', { need: n, has: got });
     });
     return conversions > 0;
   }
@@ -2428,11 +2428,11 @@ class SimEngine {
 
   _advanceDelays(ctx) {
     const d = this.diagram;
-    const { budget, rates: dryRates } = this._delayBudgets(ctx);
+    const { budget, rates: dryRates, shared } = this._delayBudgets(ctx);
     for (const n of d.nodes.values()) {
       if (n.type !== NodeType.DELAY) continue;
       const outs = d.outgoing(n.id).filter(c => c.type === ConnectionType.RESOURCE);
-      const still = [];
+      const still = [], asked = this.why && outs.map(() => ({ need: 0, got: 0, rate: 0, of: 0 }));
       for (const item of (n._queue || [])) {
         item.stepsLeft--;
         if (item.stepsLeft > 0) { still.push(item); continue; }
@@ -2444,7 +2444,7 @@ class SimEngine {
         // Rates from the pre-pass when it ran, so a random rate is drawn once.
         const rates = dryRates.get(item) || outs.map(c => Math.max(0, this._connRate(c)));
         // No positive rate: an even split, as before.
-        const split = this._carriedShares(n.id, item.amount, rates.some(r => r > 0) ? rates : rates.map(() => 1), outs);
+        const weights = rates.some(r => r > 0) ? rates : rates.map(() => 1), split = this._carriedShares(n.id, item.amount, weights, outs);
         const shares = split.shares, taken = outs.map(() => 0);
         let leftover = 0;
         outs.forEach((c, i) => {
@@ -2459,25 +2459,51 @@ class SimEngine {
           }
           taken[i] = Math.max(0, accept);
           leftover += shares[i] - taken[i];
+          if (asked) { const a = asked[i]; a.need += shares[i]; a.got += taken[i]; a.of = rates.reduce((x, y) => x + y, 0) || a.of; a.rate = rates[i] || a.rate; a.crowd ||= shared.has(bk); }
         });
         split.settle(taken);
         if (leftover > 0) still.push({ amount: leftover, color: item.color, stepsLeft: 1, held: true });
       }
       n._queue = still;
+      if (asked) this._sayDelay(outs, asked, still);
       for (const k of Object.keys(n.colorMap)) if (n.colorMap[k] <= 0) delete n.colorMap[k];
     }
   }
+
+  // What came out of a delay on each wire. Its rates only divide what is due, so an output asks
+  // for its share, and without any rate it is an even one. `still`: what is left inside.
+  _sayDelay(outs, asked, still) {
+    const units = asked.reduce((t, a) => t + a.need, 0);
+    outs.forEach((c, i) => {
+      const { need, got, rate, of } = asked[i];
+      if (!units) this._sayNext(c.id, still.map(it => it.stepsLeft));
+      else if (need > 0) this._say(c.id, got >= need ? 'sent' : this._crowded(outs, asked, i) ? 'crowd' : 'room', { need, has: got });
+      else if (of && !rate) this._say(c.id, 'rate', { need: 0, rate: 0 });
+      else this._say(c.id, 'share', { units, weight: rate, of, by: 'Rate' });
+    });
+  }
+
+  // Nothing is due: when the next will be, or that there is nothing inside.
+  _sayNext(connId, stepsLeft) {
+    if (stepsLeft.length) this._say(connId, 'next', { in: Math.min(...stepsLeft) });
+    else this._say(connId, 'stock', { has: 0 });
+  }
+
+  // Was the room of output i also given to somebody else: another delay, or a second wire to
+  // the same target?
+  _crowded(outs, asked, i) { return asked[i].crowd || outs.some((o, j) => j !== i && o.targetId === outs[i].targetId && asked[j].got > 0); }
 
   // When several delays release into one target that cannot take it all, split
   // its room fairly among them (the leftover unit takes turns). Releasing one
   // delay at a time gave the first one stored all of it, step after step.
   // Returns budget: "delayId>targetId" -> units that delay may release there
-  // this step (pairs without contention are absent, limited by room alone), and
-  // rates: matured item -> the output rates evaluated for it here.
+  // this step (pairs without contention are absent, limited by room alone),
+  // rates: matured item -> the output rates evaluated for it here, and shared: the
+  // pairs that lost room to another delay.
   _delayBudgets(ctx) {
-    const d = this.diagram, budget = new Map(), rates = new Map();
+    const d = this.diagram, budget = new Map(), rates = new Map(), shared = new Set();
     const delays = [...d.nodes.values()].filter(n => n.type === NodeType.DELAY && (n._queue || []).length);
-    if (delays.length < 2) return { budget, rates };
+    if (delays.length < 2) return { budget, rates, shared };
     // Dry run of what each delay would release, assuming every share is taken.
     // The split carry is restored afterwards.
     const saved = this._splitCredit ? new Map([...this._splitCredit].map(([k, v]) => [k, v.slice()])) : null;
@@ -2506,9 +2532,12 @@ class SimEngine {
       const room = this._acceptable(tgtId, Infinity, ctx);
       if (room >= want.reduce((a, b) => a + b, 0)) continue;
       const alloc = this._fairAllocate(room, want, 'd>' + tgtId + '|' + ids.join(','));
-      ids.forEach((id, i) => budget.set(id + '>' + tgtId, alloc[i]));
+      ids.forEach((id, i) => {
+        budget.set(id + '>' + tgtId, alloc[i]);
+        if (alloc[i] < want[i] && alloc.some((a, j) => j !== i && a > 0)) shared.add(id + '>' + tgtId);
+      });
     }
-    return { budget, rates };
+    return { budget, rates, shared };
   }
 
   // Queue: a FIFO with one or more parallel servers. Up to `servers` units are
@@ -2530,11 +2559,13 @@ class SimEngine {
       // Progress each busy server; release a finished unit to an output with
       // room. A finished unit with nowhere to go holds its server (retried next
       // step) rather than vanishing.
-      const stillBusy = [];
+      const stillBusy = [], asked = this.why && outs.map(() => ({ got: 0 }));
+      let done = 0, held = 0;
       for (const proc of n._procs) {
         if (proc.stepsLeft > 0) proc.stepsLeft--;
         if (proc.stepsLeft > 0) { stillBusy.push(proc); continue; }
         let released = false;
+        done++;
         // Outputs take turns: the scan starts after the last one released to.
         if (!this._fairTurn) this._fairTurn = new Map();
         const qKey = 'q' + n.id, start = this._fairTurn.get(qKey) || 0;
@@ -2548,10 +2579,12 @@ class SimEngine {
             if (n.colorMap[proc.color]) n.colorMap[proc.color] = Math.max(0, n.colorMap[proc.color] - 1);
             n.processed = (n.processed || 0) + 1;
             released = true;
+            if (asked) asked[outs.indexOf(c)].got++;
             break;
           }
+          if (asked) asked[outs.indexOf(c)].room = this._acceptable(c.targetId, 1, ctx);
         }
-        if (!released) { proc.stepsLeft = 0; stillBusy.push(proc); } // output full; hold
+        if (!released) { proc.stepsLeft = 0; stillBusy.push(proc); held++; } // output full; hold
       }
       n._procs = stillBusy;
 
@@ -2567,6 +2600,8 @@ class SimEngine {
         const own = n.processFormula ? Math.max(1, Math.round(evalFormula(n.processFormula, d.variables))) : pt;
         n._procs.push({ color: unit.color, stepsLeft: own });
       }
+
+      if (asked) this._sayQueue(outs, asked, done, held, n._procs);
 
       // Reneging: units that have now waited their patience without reaching a
       // server give up and leave the line (counted as lost, not served).
@@ -2591,6 +2626,19 @@ class SimEngine {
 
       for (const k of Object.keys(n.colorMap)) if (n.colorMap[k] <= 0) delete n.colorMap[k];
     }
+  }
+
+  // What came out of a queue on each wire. A finished unit asks the outputs in turn, so one
+  // that is held has asked them all. `procs`: who is served next.
+  _sayQueue(outs, asked, done, held, procs) {
+    outs.forEach((c, i) => {
+      const { got, room } = asked[i], why = this._crowded(outs, asked, i) ? 'crowd' : 'room';
+      if (!done) this._sayNext(c.id, procs.map(p => p.stepsLeft));
+      else if (held) this._say(c.id, why, { need: got + held, has: got || room });
+      else if (got) this._say(c.id, 'sent');
+      else if (room !== undefined) this._say(c.id, why, { has: room });
+      else this._say(c.id, 'turn');
+    });
   }
 
   // Remove one unit from the front of a queue's FIFO buffer (keeps it counted
@@ -3319,7 +3367,9 @@ function flowReadout(w, diagram) {
     input: () => (w.recipe ? ['Input short', ...w.parts.map(p => `${diagram.resourceTypeName(p.color) || diagram.resourceOrigin(p.color)} ${part(p.has, p.need)}`)] : [`Input ${part(w.parts[0].has, w.parts[0].need)}`]),
     weight: () => [`Weight ${fmtStat(w.weight)}${w.weight > 0 ? ', rounded to 0' : ''}`],
     drawn: () => [`Drawn 0/${fmtStat(w.units)}`, `Weight ${part(w.weight, w.of)}`],
-    share: () => [`Share 0/${fmtStat(w.units)}`, `Weight ${part(w.weight, w.of)}`],
+    share: () => [`Share 0/${fmtStat(w.units)}`, ...(w.of ? [`${w.by || 'Weight'} ${part(w.weight, w.of)}`] : [])],
+    next: () => ['Not due', `next in ${w.in} step${w.in === 1 ? '' : 's'}`],
+    turn: () => ['Not its turn'],
     first: () => ['Others first'],
     tickets: () => ['No tickets left'],
     untraced: () => [`Not traced for a ${w.kind}`],
