@@ -78,7 +78,7 @@ class App {
       this._tourRaf = requestAnimationFrame(() => { this._tourRaf = 0; this._positionTour(); });
     };
     this._tourRaf = 0;
-    this._tourKey = (e) => { if (e.key === 'Escape') this._endTour(false); };
+    this._tourKey = (e) => { if (e.key === 'Escape' && !this.renderer.finding) this._endTour(false); };
 
     // Scenario branching: checkpoints are full sim-state snapshots you can
     // fork from; branches are finished timelines kept as ghost traces in the
@@ -2179,7 +2179,7 @@ _scrollRails() {
     window.addEventListener('keydown', (e) => {
       const tag = e.target.tagName;
       // A slider has no undo of its own, so Ctrl+Z on one means the diagram's.
-      // From a field too. In a dialog the browser's own search is the useful one.
+      // From a field of the panel too. In a dialog the browser's own search is the useful one.
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f' && !this._modalOpen() && !document.body.classList.contains('embed')) { e.preventDefault(); this._openFind(); return; }
       const undoing = e.target.type === 'range' && (e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key);
       if (!undoing && (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT')) return;

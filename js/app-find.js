@@ -6,15 +6,18 @@ class AppFind {
     const $ = id => document.getElementById(id), text = $('find-text');
     if (!this._findBound) {
       this._findBound = true;
-      text.oninput = () => { this._findAt = null; this.renderer.render(); };
+      // Said while typing. A jump is said by the canvas, with its place in the list.
+      text.oninput = () => { this._findAt = null; this.renderer.render(); this._announce($('find-count').textContent); };
       $('find-prev').onclick = () => this._findGo(-1);
       $('find-next').onclick = () => this._findGo(1);
       $('find-close').onclick = () => this._closeFind();
       $('find').onkeydown = e => {
+        if (e.isComposing) return;   // that Enter or Escape is for the input method
         if (e.key === 'Enter' && e.target === text) { e.preventDefault(); this._findGo(e.shiftKey ? -1 : 1); }
         if (e.key === 'Escape') { e.stopPropagation(); this._closeFind(); }
       };
     }
+    this._hideContextMenu();
     $('find').classList.remove('hidden');
     this._findAt = null;
     this.renderer.finding = () => this._found();
@@ -64,6 +67,16 @@ class AppFind {
     const R = this.renderer;
     if (R._scale < 0.4) { R.zoomStep(0.7 / R._scale); R.centerOn(to.x, to.y); }
     this.editor._keyboardGoTo(to, all);
+    this._uncover(to);
+  }
+
+  // What was found may lie under the search bar or another panel on the canvas. Then bring it to
+  // the middle of what is free between them.
+  _uncover({ x, y }) {
+    const R = this.renderer, c = R.canvasRect(), px = c.left + x * R._scale + R._panX, py = c.top + y * R._scale + R._panY, near = 40;
+    const [bar, knob, map] = ['find', 'knob', 'minimap'].map(id => document.getElementById(id)).map(el => el.getClientRects().length ? el.getBoundingClientRect() : null);
+    if (![bar, knob, map].some(b => b && px > b.left - near && px < b.right + near && py > b.top - near && py < b.bottom + near)) return;
+    R.setPan(R._panX + (c.left + c.right) / 2 - px, R._panY + ((bar || c).bottom + (knob ? knob.top : c.bottom)) / 2 - py);
   }
 }
 App._mixin(AppFind);
