@@ -2043,7 +2043,7 @@ class AppProps {
       return;
     }
     if (!by) { node.setCount(Math.max(0, to), color); return; }
-    if (by > 0) { if (node.resources < node.capacity) node.addResources(by, color); } else node.takeResources(-by);
+    if (by > 0) node.addResources(by, color); else node.takeResources(-by);
     // At rest this field IS the starting amount, so the nudge has to move the
     // reset baseline with it. addResources/takeResources only touch the live
     // count (setCount is what writes the baseline), so the +/- buttons changed
@@ -2051,6 +2051,14 @@ class AppProps {
     // reload put it straight back.
     node._initialResources = node.resources;
     node._initialColorMap = { ...node.colorMap };
+  }
+
+  // Mid-run an amount belongs to the run and its list, so typing one is no step of Undo. What
+  // was typed before the first step is the model's, also when the field is left after it.
+  _amountInput(input) {
+    let start = false;
+    input.addEventListener('input', () => { if (this.engine.step === 0) start = true; });
+    input.addEventListener('change', e => { if (!start) e.stopPropagation(); start = false; });
   }
 
   _nodeProps(panel, node) {
@@ -2085,11 +2093,10 @@ class AppProps {
       if (node.limited) {
         this._field(panel, 'Stock', 'number', isFinite(node.resources) ? node.resources : 0, v => {
           // Mid-run this is the stock left, not a new start for Reset to return to.
-          const base = [node._initialResources, node._initialColorMap];
-          node.setCount(Math.max(0, parseInt(v) || 0), node.resourceColor || DEFAULT_COLOR);
-          if (this.engine.step > 0) [node._initialResources, node._initialColorMap] = base;
+          this._setAmount(node, parseInt(v) || 0, node.resourceColor || DEFAULT_COLOR);
           this.renderer.render();
         });
+        this._amountInput(panel.lastElementChild.querySelector('input'));
       }
     }
 
@@ -2118,8 +2125,7 @@ class AppProps {
       // (these nudge the live value without changing the starting baseline).
       const stepRow = panel.lastElementChild;
       stepRow.classList.add('amount-row');
-      // Mid-run the amount belongs to the run and its list: no step of Undo, like the buttons.
-      stepRow.querySelector('input').addEventListener('change', e => { if (this.engine.step > 0) e.stopPropagation(); });
+      this._amountInput(stepRow.querySelector('input'));
       const stepBtns = document.createElement('div');
       stepBtns.className = 'stepper';
       for (const [icon, aria, delta] of [['minus', 'Remove one resource', -1], ['plus', 'Add one resource', 1]]) {
@@ -2128,6 +2134,7 @@ class AppProps {
         b.setAttribute('aria-label', aria);
         b.className = 'btn';
         b.addEventListener('click', () => {
+          if (delta > 0 ? node.resources >= node.capacity : node.resources <= 0) return;
           this._setAmount(node, null, node.displayColor || DEFAULT_COLOR, delta);
           this.renderer.render();
           this._refreshResourceCount();
