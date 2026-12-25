@@ -6084,6 +6084,35 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     if (Object.values(one).every(v => v === true) && Object.keys(one).length === 9) ok('batch: workers run the engine of this page, also after the site was updated'); else fail('one engine per page: ' + JSON.stringify(one) + ' asked ' + asked);
   }
 
+  // A batch that breaks off half way: no numbers from it, the result from before is back and named so,
+  // the buttons work, and the same batch run again is the one it would have been. In a page of its
+  // own, since the error goes to the console.
+  {
+    const ctx = await browser.newContext(), p = await ctx.newPage(); await p.addInitScript(() => localStorage.setItem('sim_seen_welcome', '1')); await p.goto(URL); await p.waitForFunction(() => window.app?.diagram);
+    const broke = await p.evaluate(async () => {
+      const app = window.app, d = app.diagram, $ = id => document.getElementById(id), out = {}, set = (id, v) => { $(id).value = v; }, text = id => $(id).textContent, tick = ms => new Promise(r => setTimeout(r, ms));
+      const real = SimEngine.prototype._mcTrial; let left = Infinity; SimEngine.prototype._mcTrial = function* (...a) { if (left-- < 1) throw new Error('made to fail'); return yield* real.apply(this, a); };
+      app._clearAll(); d.loadJSON(dslParse('economy v1\nparam rate = 2\nparam cost = 1\nsource S @ 100,100\npool Gold @ 300,100\nS -> Gold : (rate + cost * randomInt(0,3))')); d.assertions = ['always Gold >= 0']; app._resetHistory(); app.engine.reset(); SimEngine.mcPool.minWork = Infinity;
+      const NEW = 'Stopped on an error: made to fail. No result.', OLD = 'Stopped on an error: made to fail. This is the result from before.', free = () => !app._mcBusy && ['mc-run', 'mc-sweep-run', 'mc-seek-run', 'mc-sens-run'].every(id => !$(id).disabled) && !$('mc-cancel');
+      app._openMonteCarlo(); set('mc-seed', 'broke'); set('mc-runs', 40); set('mc-steps', 30);
+      left = 25; $('mc-run').focus(); await app._runMonteCarlo(); out.first = text('mc-results') === NEW && text('mc-status') === NEW && free() && !app._mcKept && !app._mcLast && $('mc-modal').contains(document.activeElement);
+      left = Infinity; await app._runMonteCarlo(); const good = app._mcLast, key = JSON.stringify(good), html = () => { const c = $('mc-results').cloneNode(true); c.querySelector('#mc-say')?.remove(); return c.innerHTML; }, shown = html(); out.retry = !$('mc-say') && /^Results ready\. 40 runs/.test(text('mc-status')) && good.runs === 40;
+      const back = () => text('mc-say') === OLD && text('mc-status') === OLD && document.querySelectorAll('#mc-say').length === 1 && html() === shown && app._mcLast === good && JSON.stringify(good) === key && free();
+      left = 25; set('mc-seed', 'other'); await app._runMonteCarlo(); out.batch = back(); left = 25; await app._runMonteCarlo(); out.twice = back();
+      set('mc-runs', 20); set('mc-sweep-param', 'rate'); set('mc-sweep-from', 1); set('mc-sweep-to', 3); set('mc-sweep-count', 3); left = 45; await app._runSweep(); out.sweep = back();
+      app._pickSweep2('cost'); left = 65; await app._runSweep(); out.grid = back(); app._pickSweep2(''); set('mc-seek-target', 90); left = 25; await app._runSeek(); out.find = back(); left = 45; await app._runSensitivity(); out.sensitivity = back();
+      // Added runs: the 40 stay, and once it works they and 20 more are the 60.
+      set('mc-more-runs', 20); left = 10; await app._addRuns(() => null); out.add = back(); left = Infinity; set('mc-more-runs', 20); await app._addRuns(() => null); const grown = app._mcLast; set('mc-seed', 'broke'); set('mc-runs', 60); await app._runMonteCarlo(); out.added = grown.runs === 60 && JSON.stringify(grown.nodes) === JSON.stringify(app._mcLast.nodes);
+      app._hideModal('mc-overlay'); app._toggleFeature('checks'); const box = () => text('design-check-results'), check = async () => { $('check-run-mc').focus(); $('check-run-mc').click(); await tick(0); while ($('check-run-mc').disabled) await tick(20); };
+      set('check-runs', 40); set('check-steps', 30); left = 25; await check(); out.checkFirst = box() === NEW && !$('check-run-once').disabled && document.activeElement === $('check-run-mc') && text('canvas-live') === NEW;
+      left = Infinity; await check(); const passed = box(); left = 25; await check(); out.checks = /^40 of 40 runs passed/.test(passed) && box() === OLD + passed; left = Infinity; await check(); out.checksRetry = box() === passed;
+      app._toggleFeature('branches'); app._branches = [{ name: 'Run A', seed: 's', moves: 0, history: app.engine.history.concat({ step: 30, snap: {} }), diagram: { ...d.toJSON(), params: { rate: 5, cost: 1 } } }]; app._renderProps(); const go = document.querySelector('[data-focus-key="branch-batch"]');
+      left = 250; go.focus(); await app._checkBranchBatch(go); out.branchFirst = text('branch-batch') === NEW && !go.disabled && document.activeElement === go; left = Infinity; await app._checkBranchBatch(go); const diff = text('branch-batch'); left = 250; await app._checkBranchBatch(go); left = 250; await app._checkBranchBatch(go); out.branch = /95% interval/.test(diff) && text('branch-batch') === OLD + diff;
+      return out;
+    });
+    await ctx.close(); if (Object.values(broke).every(v => v === true) && Object.keys(broke).length === 15) ok('a batch that breaks off says so, keeps the result from before and can be run again'); else fail('a batch that breaks off: ' + JSON.stringify(broke));
+  }
+
   // The same run again: a model built part by part gives what Reset gives, however it is started,
   // and moving the speed slider does not change a seeded run.
   const repeat = await page.evaluate(async () => {

@@ -672,6 +672,7 @@ class AppProps {
     const runs = 200, steps = br.history[br.history.length - 1].step;
     const seed = this.diagram.seed || br.seed || Math.random().toString(36).slice(2, 10);
     btn.disabled = true;
+    const before = out.querySelector('.branch-diff-val') ? [...out.childNodes].filter(n => n.id !== 'branch-failed') : null;
     out.textContent = `Running ${runs} runs of each...`;
     try {
       const opts = { seed };
@@ -706,9 +707,12 @@ class AppProps {
       if (!rows.length) out.append('No nodes in common to compare.');
       else if (rows.length > 10) out.append(`and ${rows.length - 10} more`);
     } catch (e) {
-      out.textContent = `Batch failed: ${e.message}`;
+      const p = Object.assign(document.createElement('p'), { id: 'branch-failed', className: 'mc-empty', textContent: this._failedText(e, before) });
+      out.replaceChildren(p, ...(before || []));
+      this._announce(p.textContent);
     } finally {
       btn.disabled = false;
+      if (document.activeElement === document.body) btn.focus();   // a disabled button loses it
     }
   }
 

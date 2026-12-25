@@ -143,6 +143,13 @@ class AppAnalysis {
     this._markMCStale();
   }
 
+  // For a batch or check that broke off: it gives no numbers, not even for the runs it did play.
+  // Says what is on screen instead. The error itself goes to the console.
+  _failedText(e, before) {
+    console.error(e);
+    return `Stopped on an error: ${String(e?.message || e).replace(/\.$/, '')}. ${before ? 'This is the result from before.' : 'No result.'}`;
+  }
+
   // Why there is no new result, above the last one if there is one.
   _mcSay(out, text) {
     document.getElementById('mc-say')?.remove();
@@ -183,14 +190,13 @@ class AppAnalysis {
         const b = document.getElementById(id);
         if (b) b.disabled = this._mcPrevDisabled ? !!this._mcPrevDisabled[id] : false;
       }
-      // A run that broke off on an error leaves its progress bar behind.
-      if (out.querySelector('.mc-progress')) this._mcCancelled(out, 'The run stopped on an error.');
       this._mcBefore = null;
       // Finished: say so, and hand focus to the results if it was on the run
       // controls (now gone or re-enabled) rather than somewhere the user chose.
       if (document.getElementById('mc-overlay').classList.contains('hidden')) return;
       const first = out.querySelector('p:not(#mc-outdated)');
-      if (status) status.textContent = `Results ready. ${first ? first.textContent.trim() : ''}`.trim();
+      // Not when there is no new result: _mcSay has said why.
+      if (status && !document.getElementById('mc-say')) status.textContent = `Results ready. ${first ? first.textContent.trim() : ''}`.trim();
       const a = document.activeElement;
       if (!a || a === document.body || !a.isConnected || ids.includes(a.id) || out.contains(a)) out.focus();
     }
@@ -208,7 +214,7 @@ class AppAnalysis {
     const res = this._mcLast, more = this._mcNum('mc-more-runs', 1, MC_MOST_RUNS - res.runs, Math.min(100, MC_MOST_RUNS - res.runs));
     await this._playBatch(res.runs + more, res.maxSteps, { prior: res, kept: this._mcKept, view: view() });
     const add = document.getElementById('mc-add'), lost = document.getElementById('mc-lost');
-    if (lost) document.getElementById('mc-status').textContent += ' ' + lost.textContent;
+    if (lost && this._mcLast !== res) document.getElementById('mc-status').textContent += ' ' + lost.textContent;
     if (add && !add.disabled && document.activeElement === document.getElementById('mc-results')) add.focus();
   }
 
@@ -329,6 +335,8 @@ class AppAnalysis {
       this._bindCohorts(out, res, base, view);
       if (res.drew) this._bindMore(res, view);
       this._markMCStale();
+    } catch (e) {
+      this._mcCancelled(out, this._failedText(e, this._mcBefore));
     } finally {
       this._mcBusy = false;
       this._mcSetRunning(false);
@@ -880,6 +888,8 @@ class AppAnalysis {
         document.getElementById('mc-sweep-to').value = b.dataset.to;
         document.getElementById('mc-sweep-run').click();
       });
+    } catch (e) {
+      this._mcCancelled(out, this._failedText(e, this._mcBefore));
     } finally {
       this._mcBusy = false;
       this._mcSetRunning(false);
@@ -1018,6 +1028,8 @@ class AppAnalysis {
         s = search.next(metric.stat(res));
       }
       this._renderSeek(out, { name, metric: metric.label, op, target, current, runs, steps, seed, ...s.value });
+    } catch (e) {
+      this._mcCancelled(out, this._failedText(e, this._mcBefore));
     } finally {
       this._mcBusy = false;
       this._mcSetRunning(false);
@@ -1159,6 +1171,8 @@ class AppAnalysis {
       out.innerHTML = this._renderSensitivity(this._sensLast);
       document.getElementById('mc-export-sens')
         .addEventListener('click', () => this._exportSensitivityCSV());
+    } catch (e) {
+      this._mcCancelled(out, this._failedText(e, this._mcBefore));
     } finally {
       this._mcBusy = false;
       this._mcSetRunning(false);
@@ -1360,27 +1374,30 @@ class AppAnalysis {
     panel.appendChild(results);
     if (this._checkResults) this._renderCheckResults(results, this._checkResults);
 
-    const busy = (on, msg) => {
-      onceBtn.disabled = on; mcBtn.disabled = on;
-      if (on) results.textContent = msg;
+    // Plays a check. If it breaks off, the results from before stay, and say that they are.
+    const check = async (btn, msg, play) => {
+      onceBtn.disabled = mcBtn.disabled = true;
+      results.textContent = msg;
+      let failed = '';
+      try { this._checkResults = await play(); } catch (e) { failed = this._failedText(e, this._checkResults); }
+      onceBtn.disabled = mcBtn.disabled = false;
+      if (document.activeElement === document.body) btn.focus();   // a disabled button loses it
+      if (this._checkResults) this._renderCheckResults(results, this._checkResults); else results.textContent = '';
+      if (!failed) return;
+      results.prepend(Object.assign(document.createElement('p'), { className: 'mc-empty', textContent: failed }));
+      this._announce(failed);
     };
-    onceBtn.addEventListener('click', async () => {
+    onceBtn.addEventListener('click', () => {
       this.engine.stop(); this._syncRunButton();
       this._checkSteps = this._mcNum('check-steps', 1, 5000, 200);
-      busy(true, 'Checking, one run…');
-      try { this._checkResults = await this._runDesignChecks(this._checkSteps); } finally { busy(false); }
-      this._renderCheckResults(results, this._checkResults);
+      check(onceBtn, 'Checking, one run…', () => this._runDesignChecks(this._checkSteps));
     });
-    mcBtn.addEventListener('click', async () => {
+    mcBtn.addEventListener('click', () => {
       this.engine.stop(); this._syncRunButton();
       this._checkSteps = this._mcNum('check-steps', 1, 5000, 200);
       const runs = this._checkRuns = this._mcNum('check-runs', 1, 5000, 100);
-      busy(true, `Checking, ${runs} runs…`);
-      try {
-        this._checkResults = await this._runDesignChecksMC(runs, this._checkSteps,
-          (done, total) => { results.textContent = `Checking run ${done} / ${total}…`; });
-      } finally { busy(false); }
-      this._renderCheckResults(results, this._checkResults);
+      check(mcBtn, `Checking, ${runs} runs…`, () => this._runDesignChecksMC(runs, this._checkSteps,
+        (done, total) => { results.textContent = `Checking run ${done} / ${total}…`; }));
     });
   }
 
