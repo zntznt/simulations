@@ -516,9 +516,11 @@ class SimEngine {
     // until reset() or restoreState() sets it: an engine that was never reset
     // draws straight from SimRandom, as callers who seed it by hand expect.
     this._rng = undefined;
-    // Changes made to this run while it plays (move), in order, the values they put in force,
-    // and the steps at which Run was pressed. They belong to the run: the diagram never has them.
+    // Changes made to this run while it plays (move) and clicks on nodes, in order, the values
+    // the changes put in force, and the steps at which Run was pressed. They belong to the run: the
+    // diagram never has them.
     this.moves = [];
+    this.clicks = 0;          // all clicks so far, for whoever watches the list: several can share a line
     this.held = new Map();    // 'wire id, key' -> value
     this.plays = [];
   }
@@ -831,8 +833,9 @@ class SimEngine {
     Object.defineProperty(this.diagram.variables, '__prev', { value: { ...this.diagram.variables, step: this.step }, writable: true, configurable: true, enumerable: false });
     // The step being run is published first, so per-step variables read it.
     this.step++;
-    for (const m of this.moves) {
-      const c = m.step === this.step && this.diagram.connections.get(m.id);
+    // From the end: a run can hold thousands of clicks, and what is due was added last.
+    for (let i = this.moves.length - 1; i >= 0 && this.moves[i].step >= this.step - 1; i--) {
+      const m = this.moves[i], c = m.key && m.step === this.step && this.diagram.connections.get(m.id);
       if (!c) continue;
       m.from = Number(this.valueOf(c, m.key)) || 0;   // an earlier change may be gone in a rerun
       this.held.set(`${m.id} ${m.key}`, m.value);
@@ -901,7 +904,16 @@ class SimEngine {
     if (this._tid) { clearInterval(this._tid); this._tid = null; }
   }
 
-  fireInteractive(nodeId) { this._withRng(() => this._fireInteractive(nodeId)); }
+  // A click on a node. It acts at once, between two steps, so the log has it under the step on
+  // screen, with how often Run was pressed before it: that can roll dice too.
+  fireInteractive(nodeId) {
+    if (this.diagram.nodes.get(nodeId)?.activation !== ActivationMode.INTERACTIVE) return;
+    const last = this.moves.at(-1), plays = this.plays.length;
+    if (last?.clicks && last.id === nodeId && last.step === this.step && last.plays === plays) last.clicks++;
+    else this.moves.push({ step: this.step, id: nodeId, clicks: 1, plays });
+    this.clicks++;
+    this._withRng(() => this._fireInteractive(nodeId));
+  }
 
   _fireInteractive(nodeId) {
     const node = this.diagram.nodes.get(nodeId);
@@ -3591,12 +3603,21 @@ function* traceRun(base, knob, value, steps) {
   return { last: eng.step, values, dice, ended: eng.ended };
 }
 
-// Play a run again from its log (runLog): the same luck, the same Run presses and changes at the
-// same steps, up to the same step. Yields after each step and returns the engine.
+// Play a run again from its log (runLog): the same luck, the same Run presses, clicks and changes
+// at the same steps, up to the same step. Yields after each step and returns the engine.
 function* playLog(base, { seed, step, moves, plays }) {
   const d = new Diagram(), seq = _idSeq;
   try { d.loadJSON(structuredClone(base)); } finally { _idSeq = seq; }
-  const eng = new SimEngine(d), own = d.seed, press = () => { for (const at of plays) if (at === eng.step) { eng.plays.push(at); eng.ended = null; eng._beginRun(); } };
+  const eng = new SimEngine(d), own = d.seed, clicks = moves.filter(m => m.clicks);
+  const run = before => { while (eng.plays.length < before && plays[eng.plays.length] === eng.step) { eng.plays.push(eng.step); eng.ended = null; eng._beginRun(); } };
+  // What was done at this step, in the order it was.
+  const press = () => {
+    for (; clicks[0]?.step === eng.step; clicks.shift()) {
+      run(clicks[0].plays);
+      for (let i = 0; i < clicks[0].clicks; i++) eng._withRng(() => eng._fireInteractive(clicks[0].id));
+    }
+    run(Infinity);
+  };
   d.seed = seed;
   eng.reset();
   d.seed = own;

@@ -137,7 +137,7 @@ function createEconomy(opts = {}) {
       if (n.activation !== ActivationMode.INTERACTIVE) {
         throw new Error('fire(): ' + JSON.stringify(name) + ' is not interactive');
       }
-      return e.fireInteractive(n.id);
+      return e._withRng(() => e._fireInteractive(n.id));   // past the log of the app, which nothing reads here
     },
     // {label: value} for every tracked node (infinite sources excluded).
     values() {

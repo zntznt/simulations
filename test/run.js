@@ -7584,6 +7584,24 @@ test('cli --sweep --sinks adds net per step per value and its run-by-run differe
     const all = short.runLog(), less = finish(playLog(short.diagram.toJSON(), { ...all, moves: all.moves.slice(1) }));
     eq(sameRun(short, less), short.history.find(h => h.step >= 6 && h.flows.conns[w.id]).step, 'without the first it differs from the first time that wire moves again'); eq(less.moves.map(m => `${m.step} ${m.from} ${m.value}`).join(), '9 2 1', 'and the later one is still made');
   });
+  test('clicks are in the log: the same run again, in the order things were done, and one can be left out', () => {
+    const again = (e, log = e.runLog()) => finish(playLog(e.diagram.toJSON(), log)), click = (e, l) => e.fireInteractive(named(e, l).id), press = e => { e.run(); e.stop(); };
+    const model = 'economy v1\nsource S\npool Box = 40\npool Out\npool Bag = 40\nS -> Out : 1d6\nBox -> Out : 1d6\nBag -> Out : 2 chance=50', make = () => { const e = load(model); for (const l of ['Box', 'Bag']) named(e, l).activation = ActivationMode.INTERACTIVE; e.diagram.customVars = [{ name: 'w', kind: 'random', min: 1, max: 6, update: 'play' }]; e.reset(); return e; };
+    const e = make(); click(e, 'Box'); press(e); click(e, 'Box'); click(e, 'Box'); press(e); click(e, 'Bag'); go(e, 4); click(e, 'Bag'); e.move(wire(e).id, 'chance', 60); click(e, 'Bag'); press(e); go(e, 3); click(e, 'Box');
+    eq(e.moves.map(m => m.clicks ? `${m.step} ${e.diagram.nodes.get(m.id).label} ${m.clicks}x${m.plays}` : `${m.step} ${m.key}`).join(', '), '0 Box 1x0, 0 Box 2x1, 0 Bag 1x2, 4 Bag 1x2, 5 chance, 4 Bag 1x2, 7 Box 1x3');
+    eq(sameRun(e, again(e)), null, 'same run'); eq(JSON.stringify(again(e).runLog()), JSON.stringify(e.runLog()), 'same log');
+    const two = make(); go(two, 1); for (const l of ['Box', 'Bag', 'Box', 'Box']) click(two, l); eq(two.moves.map(m => m.clicks).join(), '1,1,2', 'another node is another line'); eq(two.clicks, 4, 'all counted'); go(two, 2); eq(sameRun(two, again(two)), null, 'in that order');
+    // Wire changes come into force however many clicks are around them.
+    two.move(wire(two).id, 'chance', 0); for (let i = 0; i < 50; i++) click(two, i % 2 ? 'Box' : 'Bag'); const outBefore = named(two, 'S').produced; go(two, 3); eq(named(two, 'S').produced, outBefore, 'chance 0 from the next step'); eq(sameRun(two, again(two)), null, 'and in the rerun');
+    // Each click left out gives the run that never had it.
+    const f = make(); press(f); go(f, 4); const plain = f.captureState(); click(f, 'Box'); click(f, 'Box'); go(f, 5); const log = f.runLog(), g = make(); g.restoreState(plain); go(g, 5);
+    eq(sameRun(g, again(f, { ...log, moves: [] })), null, 'as if never clicked'); eq(sameRun(f, g) !== null, true, 'and it did matter');
+    // The order at one step matters: Run rolls the variable, the click rolls the dice.
+    const h = make(); click(h, 'Box'); press(h); go(h, 2); eq(sameRun(h, again(h)), null, 'click, then Run'); const swapped = h.runLog(); swapped.moves[0].plays = 1; eq(sameRun(h, again(h, swapped)) !== null, true, 'not the other way round');
+    click(h, 'Out'); eq(h.moves.length, 1, 'only nodes that wait for a click'); const at = h.captureState(); click(h, 'Box'); h.restoreState(at); eq(h.moves.length, 1, 'a checkpoint has its own list'); h.reset(); eq(h.moves.length, 0, 'Reset forgets them');
+    // A click that reaches the goal, and playing on.
+    const w = load('economy v1\npool Box = 9\npool Win goal >= 3\nBox -> Win : 3'); named(w, 'Box').activation = ActivationMode.INTERACTIVE; w.reset(); press(w); go(w, 2); click(w, 'Box'); eq(w.ended?.step, 2, 'ended by the click'); press(w); go(w, 2); eq(sameRun(w, again(w)), null, 'past the goal');
+  });
   test('what the log does not know shows as a difference, with its step', () => {
     const e = load(FLAT); go(e, 3); named(e, 'Gold').addResources(5); go(e, 3); eq(sameRun(e, finish(playLog(e.diagram.toJSON(), e.runLog()))), 4, 'an amount changed by hand');
   });

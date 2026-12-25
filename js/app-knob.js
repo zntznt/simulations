@@ -138,16 +138,23 @@ class AppKnob {
     const $ = i => document.getElementById(i), { moves, step } = this.engine, d = this.diagram, name = id => d.nodes.get(id)?.label || d.nodes.get(id)?.type || '?';
     const last = moves.findLast(m => m.id === k.id && m.key === k.key);
     $('knob-run').disabled = !step || k.key === 'start' || k.value === (last ? last.value : k.start);
-    if (k.moves === moves && k.moved === moves.length) return;
+    // With nodes to click the list has its place from the start: growing at the first click, the
+    // panel would cover the node under the pointer.
+    const live = [...d.nodes.values()].some(n => n.activation === ActivationMode.INTERACTIVE);
+    $('knob-moves').classList.toggle('hidden', !moves.length && !live);
+    $('knob-moves').classList.toggle('can-click', live);
+    $('knob-rerun').disabled = !moves.length;
+    if (k.moves === moves && k.moved === moves.length && k.clicks === this.engine.clicks) return;
     if (k.moves) k.same = '';
-    k.moves = moves; k.moved = moves.length;
+    k.moves = moves; k.moved = moves.length; k.clicks = this.engine.clicks;
     // The chart is easily taken for the run on screen once that run was changed.
     $('knob-what').textContent = `Model from step 0${moves.length ? ', not this run' : ''}`;
-    $('knob-moves').classList.toggle('hidden', !moves.length);
     $('knob-same').textContent = k.same || '';
-    $('knob-log').replaceChildren(...moves.map(m => {
+    // The newest hundred: every click draws the list again.
+    const shown = moves.slice(-100), more = moves.length - shown.length;
+    $('knob-log').replaceChildren(...(more ? [Object.assign(document.createElement('li'), { textContent: `${more} earlier` })] : []), ...shown.map(m => {
       const c = d.connections.get(m.id), li = document.createElement('li'), text = document.createElement('span'), at = document.createElement('b'), b = document.createElement('button');
-      const wire = c ? `${name(c.sourceId)} → ${name(c.targetId)}` : 'Deleted wire', turned = `${{ rate: 'Rate', chance: 'Chance', weight: 'Weight' }[m.key]} ${fmtStat(m.from)} → ${fmtStat(m.value)}`;
+      const wire = m.clicks ? (d.nodes.has(m.id) ? name(m.id) : 'Deleted node') : c ? `${name(c.sourceId)} → ${name(c.targetId)}` : 'Deleted wire', turned = m.clicks ? `Clicked${m.clicks > 1 ? ` ${m.clicks}×` : ''}` : `${{ rate: 'Rate', chance: 'Chance', weight: 'Weight' }[m.key]} ${fmtStat(m.from)} → ${fmtStat(m.value)}`;
       at.textContent = `Step ${m.step}`;
       text.textContent = text.title = wire;
       b.className = 'btn'; b.title = 'Rerun without this';
@@ -181,8 +188,8 @@ class AppKnob {
     e.stop(); this._syncRunButton(); this._exitScrub();
     const say = t => { k.same = t; document.getElementById('knob-same').textContent = t; };
     if (without && without.step > e.step) { e.moves = e.moves.filter(m => m !== without); this._showMoves(); this._updateUndoButtons(); this._renderProps(); document.getElementById('knob-range').focus(); return; }
-    const log = e.runLog(), base = this.diagram.toJSON(), key = modelKey(base), rng = e._rng, moves = e.moves, state = this._lastState, job = k.rerun = {};
-    const over = () => this._knob !== k || k.rerun !== job || e.moves !== moves || moves.length !== log.moves.length || e._rng !== rng || e.step !== log.step || this._lastState !== state;
+    const log = e.runLog(), base = this.diagram.toJSON(), key = modelKey(base), rng = e._rng, moves = e.moves, clicks = e.clicks, state = this._lastState, job = k.rerun = {};
+    const over = () => this._knob !== k || k.rerun !== job || e.moves !== moves || moves.length !== log.moves.length || e.clicks !== clicks || e._rng !== rng || e.step !== log.step || this._lastState !== state;
     // A newer check says its own; one the run or the model has left behind says so.
     const drop = () => { if (this._knob === k && k.rerun === job) say('Not checked, the run moved on'); };
     const play = async log => {

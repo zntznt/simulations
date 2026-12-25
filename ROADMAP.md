@@ -38,7 +38,7 @@ What a working plan of 22 December proposed, against what is merged. The numbers
 
 | Plan | Merged | Still open |
 |---|---|---|
-| 4C | Change a wire in the run on screen and rerun it (#192) | Amounts and node clicks |
+| 4C | Change a wire in the run on screen and rerun it (#192), with the clicks on nodes | Amounts |
 
 **Proposed, not started:** 3D (a notebook of pinned results), 4D (traits and weighted goals for the player), 5B (search,
 hide and lock on a large canvas), and waves 6 (events and flow policies), 7 (computed starts, signed and
@@ -560,7 +560,8 @@ problems across the 11 templates, and the smallest fit zoom was 0.34.
       comes close.
 - [x] **Apply to run**: a wire's rate, chance or weight from the next step on, listed with its step.
   Rerun plays the run again and says whether it is the same; a change can be left out
-- [ ] Amounts and node clicks in that list
+- [x] Clicks on nodes in that list, played again and left out like the rest
+- [ ] Amounts in that list
 
 ## ✅ Move between scales
 
