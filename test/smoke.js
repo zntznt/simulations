@@ -6350,10 +6350,13 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     // Something other than the seed had a say: it is not passed off as the batch's run.
     const drop = SimEngine.use({ onStepEnd(e) { if (e.step === 2) [...e.diagram.nodes.values()][1].setCount(1); } });
     $('mc-open-run').click(); await checked(); out.differs = $('run-check').textContent === 'Differs from the batch at step 2' && $('run-check').className === 'bad'; drop(); app._hideModal('run-overlay');
+    // Out of a converter and a gate, each in its own words.
+    app._hideModal('mc-overlay'); app._clearAll(); app.diagram.loadJSON(dslParse('economy v1\nconverter Mill @ 100,100 = 1\npool Flour @ 300,100\ngate Sort @ 100,300 = 5\npool Good @ 300,250\npool Bad @ 300,350\nMill -> Flour : 2\nSort -> Good\nSort -> Bad')); const ws = [...app.diagram.connections.values()]; [...app.diagram.nodes.values()][0].inputAmount = 3; ws[2].weight = 0;
+    app._resetHistory(); app.engine.reset(); app._openMonteCarlo(); await app._runMonteCarlo(); $('mc-open-run').click(); await checked(); set('run-step', 1); out.nodes = ws.map(w => { set('run-wire', w.id); return words(); }).join(' | ') === 'Input 1/3 | Sent 5; Sort had 5 | Weight 0'; app._hideModal('run-overlay');
     app._hideModal('mc-overlay'); app._clearAll(); app._resetHistory();
     return out;
   });
-  if (Object.values(replayed).every(v => v === true) && Object.keys(replayed).length === 33) ok('run replay: any run and any step of a batch, checked against it, and the open model is left alone');
+  if (Object.values(replayed).every(v => v === true) && Object.keys(replayed).length === 34) ok('run replay: any run and any step of a batch, checked against it, and the open model is left alone');
   else fail('run replay: ' + JSON.stringify(replayed));
 
   // Try a change: turning never touches the model, the watched node stays while another

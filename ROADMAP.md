@@ -37,7 +37,7 @@ What a working plan of 22 December proposed, against what is merged. The numbers
 
 | Plan | Merged | Still open |
 |---|---|---|
-| 3C | Why a wire moved nothing (#183) | Gates, converters, delays, queues, traders, what the player decided |
+| 3C | Why a wire moved nothing (#183), also out of gates and converters | Delays, queues, traders, what the player decided |
 | 4C | Change a wire in the run on screen and rerun it (#192) | Amounts and node clicks |
 
 **Proposed, not started:** 3D (a notebook of pinned results), 4D (traits and weighted goals for the player), 5B (search,
@@ -548,7 +548,8 @@ problems across the 11 templates, and the smallest fit zoom was 0.34.
       the values the batch kept.
 - [x] **Why a wire moved nothing**, or less than it asked for, recorded as the step is played:
       not due, a missed chance, a condition, stock, room or a share taken by others.
-- [ ] The same for gates, converters, delays, queues, traders and what the player decided.
+- [x] The same for wires out of gates and converters.
+- [ ] The same for delays, queues, traders and what the player decided.
 
 ## ✅ Turn a knob
 

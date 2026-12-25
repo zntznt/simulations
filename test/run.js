@@ -7006,12 +7006,57 @@ test('why a wire did not move: each limit is named where the engine meets it', (
   // Tried and stuck is not the same as never tried.
   const triggered = type => d => { const t = d.addNode(new MNode(NodeType.SOURCE, 0, 0)), o = d.addNode(new MNode(NodeType.POOL, 0, 0)), n = [...d.nodes.values()].find(n => n.type === type); d.addConnection(new MConnection(t.id, o.id));
     n.activation = ActivationMode.PASSIVE; const c = d.addConnection(new MConnection(t.id, n.id)); c.type = ConnectionType.STATE; c.trigger = true; };
-  eq(whyAfter('converter C\npool B\nC -> B : 1', 1, triggered(NodeType.CONVERTER))[0], 'Not traced for a converter');
-  eq(whyAfter('gate G = 5\npool B = 4 cap=4\nG -> B', 1, triggered(NodeType.GATE))[0], 'Not traced for a gate');
+  eq(whyAfter('converter C\npool B\nC -> B : 1', 1, triggered(NodeType.CONVERTER))[0], 'Input 0/1');
+  eq(whyAfter('gate G = 5\npool B = 4 cap=4\nG -> B', 1, triggered(NodeType.GATE))[0], 'Room 0; G had 5');
   // Not plain wires yet: it says what is known, and does not guess.
   eq(whyAfter('pool A = 9\ngate G\npool B\nA -> G : 2\nG -> B').join(' | '), 'Sent 2/2 | Stock 0');
   eq(whyAfter('pool A\ndelay W = 3\npool B\nA -> W : 2\nW -> B').join(' | '), 'Stock 0 | Not traced for a delay');
   eq(flowReadout(undefined, new Diagram()).join(), '', 'nothing recorded, nothing said');
+});
+
+test('why a converter sent nothing, or less: what it lacked, or where it did not fit', () => {
+  const conv = (o = {}) => d => { Object.assign([...d.nodes.values()].find(n => n.type === NodeType.CONVERTER), o); };
+  const one = (src, want, o, setup = () => {}) => eq(whyAfter(src, 1, d => { conv(o)(d); setup(d); }).join(' | '), want, src.split('\n').join(' / '));
+  one('converter C = 1\npool B\nC -> B : 2', 'Input 1/3', { inputAmount: 3 });
+  one('converter C = 7\npool B\nC -> B : 2', 'Sent 4/4', { inputAmount: 3 });
+  // It keeps going until a store is full, and says how far it got over all its goes.
+  one('converter C = 9\npool B cap=3\nC -> B : 2', 'Sent 3/6; Room 3/6', { inputAmount: 3 });
+  one('converter C = 9\npool B = 3 cap=3\nC -> B : 2', 'Room 0/2', { inputAmount: 3 });
+  one('converter C = 6\npool B = 3 cap=3\npool W\nC -> B : 2\nC -> W : 1', 'Room 0/4 | Sent 2/2', { inputAmount: 3 });
+  one('converter C = 9\npool B\nC -> B : 0', 'Rate 0', { inputAmount: 3 });
+  // A recipe names each ingredient that is short, and only those.
+  const RED = '#ff0000', BLUE = '#0000ff', holds = map => d => { const c = [...d.nodes.values()].find(n => n.type === NodeType.CONVERTER); c.colorMap = map; c.resources = Object.values(map).reduce((a, b) => a + b, 0); c._initialResources = c.resources; c._initialColorMap = { ...map }; };
+  const recipe = { inputRecipe: [{ color: RED, amount: 3 }, { color: BLUE, amount: 2 }] }, types = 'type Ore = #ff0000\ntype Coal = #0000ff\n';
+  one(types + 'converter C\npool B\nC -> B : 1', 'Input short; Ore 1/3', recipe, holds({ [RED]: 1, [BLUE]: 5 }));
+  one(types + 'converter C\npool B\nC -> B : 1', 'Input short; Ore 0/3; Coal 0/2', recipe);
+  one('converter C\npool B\nC -> B : 1', 'Input short; Unnamed resource 0/3; Unnamed resource 0/2', recipe);
+  one(types + 'converter C\npool B\nC -> B : 1', 'Sent 1/1', recipe, holds({ [RED]: 3, [BLUE]: 2 }));
+});
+
+test('why an output of a gate got nothing: off, full or passed over', () => {
+  const one = (mode, src, want, setup = () => {}) => eq(whyAfter(src, 1, d => { [...d.nodes.values()].find(n => n.type === NodeType.GATE).gateMode = mode; setup(d); }).join(' | '), want, `${mode}: ${src.split('\n').join(' / ')}`);
+  const w = (...ws) => d => { let i = 0; for (const c of d.connections.values()) c.weight = ws[i++]; }, two = 'gate G = 1\npool A\npool B\nG -> A\nG -> B', five = two.replace('= 1', '= 5');
+  for (const mode of ['deterministic', 'probabilistic', 'priority', 'least', 'bag', 'all']) one(mode, five.replace('= 5', '= 0'), 'Stock 0 | Stock 0');
+  for (const mode of ['deterministic', 'probabilistic', 'priority', 'least', 'bag']) {
+    one(mode, five, 'Sent 5; G had 5 | Weight 0', w(1, 0));
+    // Even shares and tickets keep what is meant for the full one. The other modes send it on.
+    one(mode, 'gate G = 5\npool A = 2 cap=2\npool B\nG -> A\nG -> B', `Room 0; G had 5 | Sent ${{ deterministic: 2, bag: 1 }[mode] || 5}; G had 5`);
+    one(mode, 'gate G = 5\npool A cap=2\nG -> A', 'Sent 2; G had 5; Full now');
+  }
+  one('deterministic', two, 'Sent 1; G had 1 | Share 0/1; Weight 1/4; G had 1', w(3, 1));
+  // Held back for the full one: the other is not short of stock, it has had its part.
+  const held = 'gate G = 5\npool A = 2 cap=2\npool B\nG -> A\nG -> B', then = mode => whyAfter(held, 2, d => { [...d.nodes.values()][0].gateMode = mode; }).join(' | ');
+  eq(then('bag'), 'Room 0; G had 4 | No tickets left; G had 4');
+  eq(whyAfter('gate G = 1\npool A = 2 cap=2\npool B\nG -> A\nG -> B', 1, w(3, 1)).join(' | '), 'Room 0; G had 1 | Share 0/1; Weight 1/4; G had 1');
+  one('priority', five, 'Others first; G had 5 | Sent 5; G had 5', w(1, 2));
+  one('priority', 'gate G = 5\npool A cap=2\nG -> A\nG -> A', 'Sent 2; G had 5; Full now | Others first; G had 5; Full now', w(2, 1));
+  one('least', 'gate G = 1\npool A = 9\npool B\nG -> A\nG -> B', 'Others first; G had 1 | Sent 1; G had 1');
+  for (const mode of ['probabilistic', 'bag']) { const got = whyAfter(two, 1, d => { [...d.nodes.values()][0].gateMode = mode; w(3, 1)(d); }).sort().join(' | '); assert(/^Drawn 0\/1; Weight [13]\/4; G had 1 \| Sent 1; G had 1$/.test(got), got); }
+  // Each output takes its weight, so here a wire does ask for something.
+  one('all', five, 'Sent 3/3 | Sent 2/4; Stock 2/4', w(3, 4));
+  one('all', five, 'Sent 5/5 | Stock 0; taken earlier this step', w(5, 4));
+  one('all', 'gate G = 5\npool A cap=2\npool B\nG -> A\nG -> B', 'Sent 2/3; Room 2/3 | Sent 1/1', w(3, 1));
+  one('all', five, 'Weight 0 | Sent 1/1', w(0, 1));
 });
 
 test('why a wire got less: shared stock, shared room, pulls and all-or-nothing', () => {
@@ -7059,15 +7104,15 @@ test('recording why changes no run, and accounts for every plain wire at every s
         const s = traced.diagram.nodes.get(c.sourceId), t = traced.diagram.nodes.get(c.targetId);
         const text = flowReadout(w, traced.diagram).join('; ');
         assert(text && !/undefined|NaN|null|unknown/.test(text), `words: ${text} ${at}`);
-        if (!['pool', 'source'].includes(s.type) || t.type === 'trader') continue;
-        assert(w.why !== 'untraced', `a plain wire is always explained: ${at}`);
-        assert((w.why === 'sent') === (sent > 0 && sent >= w.need), `sent only when all of it went: ${at}`);
+        if (!['pool', 'source', 'gate', 'converter'].includes(s.type) || t.type === 'trader') continue;
+        assert(w.why !== 'untraced', `these are always explained: ${at}`);
+        assert((w.why === 'sent') === (sent > 0 && !(sent < w.need)), `sent only when all of it went: ${at}`);
         if (w.why !== 'sent' && sent) assert(sent < w.need && w.has !== undefined, `a part has a limit: ${at}`);
         seen.add(w.why);
       }
     }
   }
-  assert(seen.size >= 9, `the demos meet many of them: ${[...seen]}`);
+  assert(['input', 'weight', 'drawn'].some(k => seen.has(k)) && seen.size >= 10, `the demos meet many of them: ${[...seen]}`);
 });
 
 const runOut = it => { let r; do r = it.next(); while (!r.done); return r.value; };

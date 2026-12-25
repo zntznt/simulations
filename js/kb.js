@@ -616,7 +616,7 @@ const KB_ARTICLES = [
   },
   {
     id: 'run-replay', category: 'Running and analysis', title: 'Run replay',
-    keywords: 'why nothing moved wire blocked not due chance missed condition off stock room shared open a run replay one trial watch step by step surprising outlier batch selected check matches differs',
+    keywords: 'why nothing moved wire blocked not due chance missed condition off stock room shared converter gate input short ingredient recipe weight drawn share tickets others first open a run replay one trial watch step by step surprising outlier batch selected check matches differs',
     body: 'A batch says how often something happens. Run replay shows it happening. '
       + 'In a batch result, select the runs you wonder about and choose Open a run. The '
       + 'arrows go through the selected runs, and you can type any run number of the batch. '
@@ -635,9 +635,17 @@ const KB_ARTICLES = [
       + 'at that moment, before anything it sent on in the same step. Shared stock and '
       + 'Shared room: it was split with other wires that asked. Taken earlier this step: a pull, a '
       + 'trade or another wire was served first. All or nothing: a node that pulls all its '
-      + 'inputs together was missing one of them, and it says which. The reason is written '
-      + 'down while the step is played, never worked out afterward. Wires out of gates, delays, '
-      + 'queues and converters, and those of traders, are not traced all the way yet and say so. '
+      + 'inputs together was missing one of them, and it says which. '
+      + 'A wire out of a converter can say Input 1/3: it had 1 of the 3 it needs to start. With a recipe it '
+      + 'names each ingredient that is short. What arrives during a step counts from the next one. '
+      + 'A gate asks for nothing, it hands out what it holds, so its wires say how much it had. Weight 0: '
+      + 'this output is off. Room 0: the target was full. Drawn 0/5: 5 went out by chance and none came this way. '
+      + 'Share 0/1: its part of 1 came to less than a whole one, and counts toward the next. No tickets '
+      + 'left: it has had its part of this round, and what is left is meant for an output that is full. '
+      + 'Others first: outputs that come before it, by weight or by holding less, took everything. '
+      + 'Full now: the target has no room left after this. The reason is written '
+      + 'down while the step is played, never worked out afterward. Wires out of delays and '
+      + 'queues, and those of traders, are not traced all the way yet and say so. '
       + 'The replay has its own copy of the model, as it was when the batch ran. Your '
       + 'diagram stays as it is, and closing the replay takes you back to the batch.',
   },
