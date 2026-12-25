@@ -6044,9 +6044,20 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
       held[item] = await step() === 5 && await page.evaluate(t => document.getElementById('ctx-menu').classList.contains('hidden') && (t === 'Fit to view' || !document.getElementById(t === 'Help' ? 'help-overlay' : 'lib-overlay').classList.contains('hidden')), item);
       await page.keyboard.press('Escape');
     }
-    await page.setViewportSize(size); await page.evaluate(() => document.getElementById('btn-step').focus()); await hold(); held.step = await step() === 13;
-    await page.evaluate(() => { window.app._clearAll(); window.app._resetHistory(); });
-    if (Object.values(held).every(v => v === true) && Object.keys(held).length === 4) ok('Enter held down does one menu item and stops there, and still repeats Step'); else fail('Enter held down: ' + JSON.stringify(held));
+    await page.setViewportSize(size);
+    // Nor does it go on to a field or the canvas, or save twice. Each starts with two nodes, the first selected.
+    const from = async (f, arg) => { await page.evaluate(() => { const app = window.app; app._hideModal('lib-overlay'); localStorage.removeItem('sim_components'); localStorage.removeItem('sim_library'); app._clearAll(); app.diagram.loadJSON(dslParse('economy v1\nsource S @ 200,200\npool P @ 400,200\nS -> P : 1')); app.engine.reset(); app.renderer.render(); app.editor._select([...app.diagram.nodes.keys()][0], 'node'); document.getElementById('canvas').focus(); }); await page.evaluate(f, arg); await hold(); await page.waitForTimeout(100); };
+    const item = t => { const app = window.app; app._showContextMenu({ kind: 'node', id: [...app.diagram.nodes.keys()][0], count: 1 }, 300, 300); [...document.querySelectorAll('#ctx-menu .menu-item')].find(b => b.textContent.includes(t)).focus(); };
+    const now = () => page.evaluate(() => { const app = window.app; return { size: app.diagram.nodes.size + ' ' + app.diagram.connections.size, on: document.activeElement.id, comps: app._getComponents().length, lib: app._getLibrary().length, running: app.engine.running }; });
+    await from(item, 'Save as component'); let is = await now(); held.component = is.comps === 0 && is.on === 'comp-name';
+    await from(() => { window.app._openLibrary(); window.app._setLibraryTab('components'); window.app.editor._setSelection([...window.app.diagram.nodes.keys()], null, 'node'); document.getElementById('comp-name').focus(); }); is = await now(); held.oneComponent = is.comps === 1;
+    await from(() => { window.app._openLibrary(); window.app._setLibraryTab('mine'); document.getElementById('lib-save').focus(); }); await page.waitForFunction(() => window.app._getLibrary().length); await page.waitForTimeout(300); is = await now(); held.oneSave = is.lib === 1;
+    await from(t => { window.app._activateTool('place-pool'); const app = window.app; app._showContextMenu({ kind: 'node', id: [...app.diagram.nodes.keys()][0], count: 1 }, 300, 300); [...document.querySelectorAll('#ctx-menu .menu-item')].find(b => b.textContent.includes(t)).focus(); }, 'Copy'); held.place = (await now()).size === '2 1';
+    await from(() => window.app._activateTool('connect-state')); held.loop = (await now()).size === '2 1'; await page.evaluate(() => { window.app.editor.letGo?.(); window.app._activateTool('select'); });
+    await from(() => document.getElementById('step-counter').focus()); is = await now(); held.counter = !is.running; await page.keyboard.press('Escape');
+    await from(() => document.getElementById('btn-step').focus()); held.step = await step() === 8;
+    await page.evaluate(() => { const app = window.app; localStorage.removeItem('sim_components'); localStorage.removeItem('sim_library'); app._hideModal('lib-overlay'); app._clearAll(); app._resetHistory(); });
+    if (Object.values(held).every(v => v === true) && Object.keys(held).length === 10) ok('Enter held down acts once and stays where it was pressed, and still repeats Step'); else fail('Enter held down: ' + JSON.stringify(held));
   }
 
   // A results table wider than its box can be read with the keyboard: with the focus in it, on a bar in

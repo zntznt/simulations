@@ -2161,14 +2161,14 @@ _scrollRails() {
       if (e.target.value !== '') this._tourCheck();
     });
 
-    // Enter held down keeps pressing whatever has the focus. It may repeat on the button where it
-    // went down (Step), and not go on to the next one: a menu closing gave the focus back to its
+    // Enter held down may repeat where it went down (Step, lines in a text), and does nothing more
+    // once the focus has left there, also when it comes back: a menu closing gave the focus to its
     // button, and the same key press then opened it again and chose Reset.
     let pressed = null;
     document.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter') return;
       if (!e.repeat) pressed = e.target;
-      else if (e.target !== pressed && e.target.closest?.('button')) e.preventDefault();
+      else if (e.target !== pressed) { pressed = null; e.preventDefault(); e.stopPropagation(); }
     }, true);
 
     // Keyboard: tool shortcuts (plain) + undo/redo/etc (mod).
