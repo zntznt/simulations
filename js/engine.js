@@ -2107,21 +2107,16 @@ class SimEngine {
         const t = this.diagram.nodes.get(c.targetId), v = t ? this._stateValueOf(t) : 0;
         return Number.isNaN(v) ? Number.MAX_VALUE : Math.max(-Number.MAX_VALUE, Math.min(Number.MAX_VALUE, v));
       });
-      for (let pass = 0; pass < EXACT_SAMPLE_LIMIT && node.resources > 0 && isFinite(node.resources); pass++) {
+      for (let pass = 0; pass < EXACT_SAMPLE_LIMIT && node.resources >= 1 && isFinite(node.resources); pass++) {
         // Asked again on every pass: one that got just what it could hold is still the lowest.
         const open = ranked.filter(i => this._acceptable(outs[i].targetId, 1, ctx) >= 1);
         if (!open.length) break;
         const low = Math.min(...open.map(i => level[i]));
         const group = open.filter(i => level[i] === low);        // tie order: ranked
         const next = Math.min(...open.map(i => level[i]).filter(v => v > low));
-        const n = node.resources, few = n < group.length;        // not enough for one each
-        const step = few ? 1 : Math.max(1, Math.min(Math.floor(n / group.length), Math.ceil(next - low)));
-        let movedPass = 0;
-        for (const i of few ? group.slice(0, n) : group) {
-          const moved = send(outs[i], step);
-          level[i] += moved; movedPass += moved;
-        }
-        if (!movedPass) break;                                   // less than a whole unit left
+        const n = node.resources;
+        const step = Math.max(1, Math.min(Math.floor(n / group.length), Math.ceil(next - low)));
+        for (const i of group.slice(0, n)) level[i] += send(outs[i], step);   // n: with less than one each, the first few
       }
       return movedAny;
     }
