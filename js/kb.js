@@ -461,7 +461,7 @@ const KB_ARTICLES = [
       + 'Apply to run uses the value in the run on screen instead, from the next step on. It works for a '
       + 'wire: its fixed rate, its chance, or its weight out of a gate. The chart still shows the model '
       + 'from step 0, not this run, as the line above it says. The wire reads 3→6: 3 in the model, 6 in this run. Each change is listed '
-      + 'with its step, and so are your clicks on nodes that wait for one: Step 5 Box Clicked 3×. Undo takes the changes back and returns the run to step 0, and Redo brings that run back until you play another. Reset drops them. They are not saved, and a batch leaves them out. '
+      + 'with its step, and so are your clicks on nodes that wait for one: Step 5 Box Clicked 3×. The newest 100 are shown. Undo takes the changes back and returns the run to step 0, and Redo brings that run back until you play another. Reset drops them. They are not saved, and a batch leaves them out. '
       + 'Rerun plays the run again with the same seed and the same changes, and compares. Differs from step 12 '
       + 'means something that is not in the list changed the run by then, such as an amount changed by hand. '
       + 'An edit to the model counts from step 0 in the rerun, so it can show much earlier than you made it. The cross plays the run again without that change or click and keeps the other run as a branch. If the rerun differs, nothing is removed. '
