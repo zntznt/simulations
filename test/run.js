@@ -7295,11 +7295,6 @@ test('runsFor: runs needed for a rounder, at least twice as tight range', () => 
   assert(/; ±\S+ needs about \d+ runs\)$/.test(balanceText('rate', [1, 4], cells)), balanceText('rate', [1, 4], cells));
 });
 
-test('index.html has the hash of the math.js it loads, or batches would run without workers', () => {
-  const read = f => fs.readFileSync(path.join(__dirname, '..', f)), hash = 'sha256-' + require('crypto').createHash('sha256').update(read('vendor/math.min.js')).digest('base64');
-  assert(read('index.html').toString().includes(`<script src="vendor/math.min.js" data-hash="${hash}">`), `after an update of math.js, set its data-hash in index.html to ${hash}`);
-});
-
 test('zoomRange: the first balance range padded a quarter each side, outward to 4 decimals', () => {
   eq(JSON.stringify(zoomRange([1, 4], [{ mean: -1, lo: -2, hi: 0 }, { mean: 2, lo: 1, hi: 3 }])), '{"from":0.5,"to":3.5}', 'range 1..3 padded by 0.5');
   // Open above: the range runs to the sweep's end (4) before padding.

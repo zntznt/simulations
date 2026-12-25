@@ -6081,7 +6081,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     const changed = async (file, from, to) => { let loads = 0; const r = await visit(file, async route => { const res = await route.fetch(), text = await res.text(); await route.fulfill({ response: res, body: ++loads > 1 ? text.replace(from, to) : text }); }); return loads > 1 && r.same && r.heard === 0; };
     one.helper = await changed('**/js/model.js*', 'function rollDice(', 'function rollDice(...a) { return dice(...a) + 10; }\nfunction dice(');
     one.engine = await changed('**/js/engine.js*', 'r = rollDice(conn.dice); break;', 'r = rollDice(conn.dice) + 10; break;');
-    one.math = await changed('**/vendor/math.min.js*', /$/, '\n');
+    one.math = await changed('**/vendor/math.min.js*', `"${await page.evaluate(() => math.version)}"`, '"0.0.0"');
     if (Object.values(one).every(v => v === true) && Object.keys(one).length === 10) ok('batch: workers run the engine of this page, also after the site was updated'); else fail('one engine per page: ' + JSON.stringify(one) + ' asked ' + asked);
   }
 
