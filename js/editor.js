@@ -600,6 +600,7 @@ class Editor {
   }
 
   _onUp(e) {
+    if (e.button > 1) return;   // the right one opens the menu, and finishes nothing
     if (this._panDrag) { this._panDrag = null; this._restoreCursor(); return; }
 
     if (this._labelDrag) {
@@ -798,6 +799,9 @@ class Editor {
   // editor's job is to settle the selection so the menu acts on the right thing,
   // then hand off the target descriptor and screen coordinates.
   _onRightClick(e) {
+    // A menu opened in the middle of a drag would keep its release, and leave the drag stuck. Only
+    // while the left or middle button is held: Ctrl and a click is how a Mac asks for the menu.
+    if (this._gestureActive() && (e.buttons & 5) && !e.ctrlKey) return;
     const pt = this.renderer.svgPoint(e.clientX, e.clientY);
     const hit = this.renderer.hitTest(pt.x, pt.y);
     let ctx;

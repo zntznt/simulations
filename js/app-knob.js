@@ -141,6 +141,8 @@ class AppKnob {
     if (k.moves === moves && k.moved === moves.length) return;
     if (k.moves) k.same = '';
     k.moves = moves; k.moved = moves.length;
+    // The chart is easily taken for the run on screen once that run was changed.
+    $('knob-what').textContent = `Model from step 0${moves.length ? ', not this run' : ''}`;
     $('knob-moves').classList.toggle('hidden', !moves.length);
     $('knob-same').textContent = k.same || '';
     $('knob-log').replaceChildren(...moves.map(m => {
@@ -333,13 +335,13 @@ class AppKnob {
 
   // Keep it: the preview ran from a reset, so the canvas goes back to one too.
   _applyKnob() {
-    const k = this._knob;
+    const k = this._knob, ran = this.engine.step;
     if (k.value === k.start) return;
     turnKnob(this.diagram, k, k.value);
     document.getElementById('btn-reset').click();
     this._renderProps();
     this._commit();
-    this._toast(`${document.getElementById('knob-name').textContent}: ${document.getElementById('knob-key').selectedOptions[0].text} is now ${fmtStat(k.value)}`);
+    this._toast(`${document.getElementById('knob-name').textContent}: ${document.getElementById('knob-key').selectedOptions[0].text} is now ${fmtStat(k.value)}${ran ? '. Run back at step 0' : ''}`);
     document.getElementById('knob-range').focus();
   }
 }

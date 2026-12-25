@@ -420,7 +420,7 @@ const KB_ARTICLES = [
   },
   {
     id: 'params', category: 'Values and formulas', title: 'Diagram parameters',
-    keywords: 'parameter constant global tune balance dial setting variable',
+    keywords: 'parameter constant global tune balance dial setting variable change during run this run only apply controls',
     body: 'Parameters are named constants that belong to the whole model, defined '
       + 'in the Parameters panel of the diagram settings rail. Any formula can read a parameter by '
       + 'name, which makes them ideal for the numbers you want to tune in one '
@@ -429,12 +429,13 @@ const KB_ARTICLES = [
       + 'design without hunting through individual nodes. Parameters are the dials '
       + 'of your model. With a parameter and a measurable node, choose Try settings '
       + 'to compare seeded runs from reset. Mark outside conditions as Assumptions. '
-      + 'Apply controls resets the run and keeps only Control edits. Discard or leave '
+      + 'Apply to model keeps only Control edits, in the model, and takes the run back to step 0. A parameter cannot be '
+      + 'changed for one run only: Try a change does that for a wire. Discard or leave '
       + 'the panel to drop the preview. Roles apply to this preview only.',
   },
   {
     id: 'try-change', category: 'Running and analysis', title: 'Try a change',
-    keywords: 'try a change knob turn range lines point target reach nearest slider rate chance start starting amount weight watch what if compare before after preview split dice differ apply run live now while running rerun replay again intervene',
+    keywords: 'try a change knob turn range lines point target reach nearest slider rate chance start starting amount weight watch what if compare before after preview split dice differ apply run live now while running change during run this run only rerun replay again intervene',
     body: 'Turn one setting and see what it does before you keep it. Select a wire or a node and '
       + 'choose Try a change, in its settings or with a right click. A wire turns its rate or '
       + 'chance, a wire out of a gate its weight, and a node its starting amount. '
@@ -459,7 +460,7 @@ const KB_ARTICLES = [
       + 'takes the run back to step 0. Click the old value, or double-click the slider, to go back. '
       + 'Apply to run uses the value in the run on screen instead, from the next step on. It works for a '
       + 'wire: its fixed rate, its chance, or its weight out of a gate. The chart still shows the model '
-      + 'from step 0. The wire reads 3→6: 3 in the model, 6 in this run. Each change is listed '
+      + 'from step 0, not this run, as the line above it says. The wire reads 3→6: 3 in the model, 6 in this run. Each change is listed '
       + 'with its step. Undo takes them back and returns the run to step 0, and Redo brings that run back until you play another. Reset drops them. They are not saved, and a batch leaves them out. '
       + 'Rerun plays the run again with the same seed and the same changes, and compares. Differs from step 12 '
       + 'means something that is not in the list changed the run by then: an amount changed by hand or a clicked node. '
@@ -675,7 +676,7 @@ const KB_ARTICLES = [
       + 'panel lists each node\'s difference from the latest branch at the same '
       + 'step, one run each side. Check with a batch reruns the branch\'s model and '
       + 'the current one 200 times on shared seeds and gives each node\'s difference '
-      + 'with a 95% interval, so you can tell a real effect from luck. Models with '
+      + 'with a 95% interval, so you can tell a real effect from luck. It compares models, so it cannot test a change made in a run. Models with '
       + 'a goal also get goal reached (%) and steps to goal rows. It is '
       + 'the tool for asking what if without rebuilding the run by hand. '
       + 'Forking keeps the current run as a branch. Checkpoints and branches '
