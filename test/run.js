@@ -7023,6 +7023,7 @@ test('why a converter sent nothing, or less: what it lacked, or where it did not
   one('converter C = 9\npool B cap=3\nC -> B : 2', 'Sent 3/6; Room 3/6', { inputAmount: 3 });
   one('converter C = 9\npool B = 3 cap=3\nC -> B : 2', 'Room 0/2', { inputAmount: 3 });
   one('converter C = 6\npool B = 3 cap=3\npool W\nC -> B : 2\nC -> W : 1', 'Room 0/4 | Sent 2/2', { inputAmount: 3 });
+  one('converter C = 3\npool B cap=2\nC -> B : 2\nC -> B : 1', 'Sent 2/2 | Shared room 0/1', { inputAmount: 3 });
   one('converter C = 9\npool B\nC -> B : 0', 'Rate 0', { inputAmount: 3 });
   // A recipe names each ingredient that is short, and only those.
   const RED = '#ff0000', BLUE = '#0000ff', holds = map => d => { const c = [...d.nodes.values()].find(n => n.type === NodeType.CONVERTER); c.colorMap = map; c.resources = Object.values(map).reduce((a, b) => a + b, 0); c._initialResources = c.resources; c._initialColorMap = { ...map }; };
@@ -7044,6 +7045,13 @@ test('why an output of a gate got nothing: off, full or passed over', () => {
     one(mode, 'gate G = 5\npool A cap=2\nG -> A', 'Sent 2; G had 5; Full now');
   }
   one('deterministic', two, 'Sent 1; G had 1 | Share 0/1; Weight 1/4; G had 1', w(3, 1));
+  // Parts of a unit: some modes hand them on, some only deal in whole ones.
+  one('priority', five.replace('= 5', '= 0.5'), 'Sent 0.5; G had 0.5 | Others first; G had 0.5', w(2, 1));
+  one('probabilistic', five.replace('= 5', '= 0.5'), 'Stock 0.5 | Stock 0.5');
+  one('random', 'gate G = 3\npool A = 2 cap=2.5\npool B\nG -> A\nG -> B', 'Room 0.5; G had 3 | Sent 3; G had 3');
+  one('priority', 'gate G = 1\npool A = 2 cap=2.5\npool B\nG -> A\nG -> B', 'Others first; G had 1 | Sent 1; G had 1', w(1, 2));
+  // Two tickets, one unit a step: every second draw is no draw at all.
+  for (let k = 1; k <= 6; k++) { const got = whyAfter('source S\ngate G\npool A\npool B\nS -> G : 1\nG -> A\nG -> B', k + 1, d => { [...d.nodes.values()][1].gateMode = 'bag'; d.seed = 'bag'; }).slice(1).sort(); eq(got[0], k % 2 ? 'Drawn 0/1; Weight 1/2; G had 1' : 'No tickets left; G had 1', `step ${k + 1}`); }
   // Held back for the full one: the other is not short of stock, it has had its part.
   const held = 'gate G = 5\npool A = 2 cap=2\npool B\nG -> A\nG -> B', then = mode => whyAfter(held, 2, d => { [...d.nodes.values()][0].gateMode = mode; }).join(' | ');
   eq(then('bag'), 'Room 0; G had 4 | No tickets left; G had 4');
@@ -7053,10 +7061,20 @@ test('why an output of a gate got nothing: off, full or passed over', () => {
   one('least', 'gate G = 1\npool A = 9\npool B\nG -> A\nG -> B', 'Others first; G had 1 | Sent 1; G had 1');
   for (const mode of ['probabilistic', 'bag']) { const got = whyAfter(two, 1, d => { [...d.nodes.values()][0].gateMode = mode; w(3, 1)(d); }).sort().join(' | '); assert(/^Drawn 0\/1; Weight [13]\/4; G had 1 \| Sent 1; G had 1$/.test(got), got); }
   // Each output takes its weight, so here a wire does ask for something.
-  one('all', five, 'Sent 3/3 | Sent 2/4; Stock 2/4', w(3, 4));
+  one('all', five, 'Sent 3/3 | Sent 2/4; Stock 2/4; taken earlier this step', w(3, 4));
+  one('all', five, 'Sent 5/5 | Weight 0', w(5, 0));
+  one('all', five.replace('= 5', '= 2'), 'Sent 2/4; Stock 2/4 | Stock 0; taken earlier this step', w(4, 4));
+  one('all', five, 'Weight 0.3, rounded to 0 | Sent 1/1', w(0.3, 1));
   one('all', five, 'Sent 5/5 | Stock 0; taken earlier this step', w(5, 4));
   one('all', 'gate G = 5\npool A cap=2\npool B\nG -> A\nG -> B', 'Sent 2/3; Room 2/3 | Sent 1/1', w(3, 1));
   one('all', five, 'Weight 0 | Sent 1/1', w(0, 1));
+});
+
+test('recording a gate rolls no dice of its own', () => {
+  for (const mode of ['deterministic', 'probabilistic', 'priority', 'least', 'bag', 'all']) {
+    const run = why => { const d = new Diagram(); d.loadJSON(dslParse('source S\ngate G\npool A cap=9\npool B\npool C\nS -> G : 1d6\nG -> A\nG -> B\nG -> C')); [...d.nodes.values()][1].gateMode = mode; for (const c of [...d.connections.values()].slice(1)) c.weightFormula = 'randomInt(0, 4)'; d.seed = 'dice'; const e = new SimEngine(d); if (why) e.why = new Map(); e.reset(); for (let i = 0; i < 40; i++) e.doStep(); return JSON.stringify([...d.nodes.values()].map(n => n.resources)) + e._rng; };
+    eq(run(true), run(false), mode);
+  }
 });
 
 test('why a wire got less: shared stock, shared room, pulls and all-or-nothing', () => {

@@ -1484,7 +1484,7 @@ class SimEngine {
     if (node.type === NodeType.GATE) {
       if (this.why && !(node.resources > 0)) for (const c of outs) this._say(c.id, 'stock', { has: 0 });
       if (!(node.resources > 0)) return any;
-      const was = this.why && { had: node.resources, first: ctx.transfers.length, shut: outs.map(c => this._acceptable(c.targetId, 1, ctx) < 1) };
+      const was = this.why && { had: node.resources, first: ctx.transfers.length, rooms: outs.map(c => this._acceptable(c.targetId, 1, ctx)) };
       const moved = this._fireGate(node, outs, ctx);
       if (was && node.gateMode !== 'all') this._sayGate(node, outs, ctx, was);
       return moved || any;
@@ -1977,9 +1977,9 @@ class SimEngine {
     }
     if (asked) outs.forEach((c, i) => {
       const { need: n, got, rate } = asked[i];
-      if (rate === undefined) this._say(c.id, 'input', { parts: this._inputShort(node, recipe, need) });
+      if (rate === undefined) this._say(c.id, 'input', { recipe: !!recipe, parts: this._inputShort(node, recipe, need) });
       else if (n <= 0) this._say(c.id, 'rate', { need: 0, rate });
-      else this._say(c.id, got < n ? 'room' : 'sent', { need: n, has: got });
+      else this._say(c.id, got >= n ? 'sent' : outs.some((o, j) => j !== i && o.targetId === c.targetId && asked[j].got) ? 'crowd' : 'room', { need: n, has: got });
     });
     return conversions > 0;
   }
@@ -1988,7 +1988,7 @@ class SimEngine {
   // without a recipe the plain amount.
   _inputShort(node, recipe, need) {
     if (!recipe) return [{ has: node.resources, need }];
-    return recipe.map(ing => ({ color: ing.color, has: node.colorMap[ing.color] || 0, need: Math.max(1, Math.round(ing.amount || 1)) })).filter(p => p.has < p.need);
+    return recipe.map(ing => ({ color: ing.color, has: node.colorMap[ing.color] || 0, need: Math.max(1, Math.round(ing.amount || 1)) })).filter(p => !(p.has >= p.need));
   }
 
   // Per-output gate weight (>= 0). A formula over diagram variables takes
@@ -2043,18 +2043,19 @@ class SimEngine {
     const weights = outs.map(c => this._connWeight(c));
     const first = ctx.transfers.length;
     const mode = node.gateMode === 'random' ? 'probabilistic' : node.gateMode;
-    if (this.why) this._gateWeights = weights;   // for _sayGate: a weight formula may roll dice
+    // For _sayGate: a weight formula may roll dice, and with tickets not every output is in a draw.
+    if (this.why) this._gateWeights = Object.assign(weights, { drew: new Set() });
 
     if (mode === 'all') {
       // All-outputs: each output gets its full weight amount (work-conserving).
-      if (this.why) for (const c of outs) this._say(c.id, 'stock', { has: 0, taken: true });   // until its turn comes
+      if (this.why) outs.forEach((c, i) => (weights[i] > 0 ? this._say(c.id, 'stock', { has: 0, taken: true }) : this._say(c.id, 'weight', { weight: 0 })));   // until its turn comes
       for (const conn of outs) {
         if (node.resources <= 0) break;
         const weight = this._connWeight(conn), want = Math.max(0, roundUnits(weight));
         if (this.why) this._say(conn.id, want > 0 ? 'sent' : 'weight', { need: want, weight });
         if (want <= 0) continue;
         const amt = Math.min(want, node.resources);
-        if (this.why && amt < want) this._limit(conn.id, 'stock', { has: amt });
+        if (this.why && amt < want) this._limit(conn.id, 'stock', { has: amt, taken: movedAny });
         const accept = this._acceptable(conn.targetId, amt, ctx);
         if (this.why && accept < amt) this._limit(conn.id, 'room', { has: accept });
         if (accept <= 0) continue;
@@ -2152,6 +2153,7 @@ class SimEngine {
         }
         draws++;
         const open = bag.map((t, i) => (t > 0 && this._acceptable(outs[i].targetId, 1, ctx) >= 1 ? t : 0));
+        if (this.why) open.forEach((t, i) => { if (t > 0) this._gateWeights.drew.add(i); });
         const total = open.reduce((a, b) => a + b, 0);
         if (total <= 0) break;
         let r = SimRandom.random() * total, pick = open.findIndex(t => (r -= t) < 0);
@@ -2228,20 +2230,22 @@ class SimEngine {
   // out what it holds, so an output is off, full or passed over. Even shares and tickets hold
   // units back for a full output, and then the others had their part already.
   // was: how things stood before it fired.
-  _sayGate(node, outs, ctx, { had, first, shut }) {
+  _sayGate(node, outs, ctx, { had, first, rooms }) {
     const got = new Map(), weights = this._gateWeights, of = weights.reduce((a, b) => a + b, 0);
     let units = 0;
     for (let i = first; i < ctx.transfers.length; i++) { const t = ctx.transfers[i]; got.set(t.connId, (got.get(t.connId) || 0) + t.amount); units += t.amount; }
     const passed = { priority: 'first', least: 'first', probabilistic: 'drawn', random: 'drawn', bag: 'drawn' }[node.gateMode] || 'share';
+    // By chance, tickets and least a unit goes whole or not at all, the others fill up what is left.
+    const shut = room => (passed === 'drawn' || node.gateMode === 'least' ? room < 1 : room <= 0);
     outs.forEach((c, i) => {
-      const weight = weights[i], full = this._acceptable(c.targetId, 1, ctx) < 1, more = { gate: node.id, had };
+      const weight = weights[i], room = this._acceptable(c.targetId, 1, ctx), full = room <= 0, more = { gate: node.id, had };
       if (got.get(c.id)) this._say(c.id, 'sent', { ...more, full });
       else if (!(weight > 0)) this._say(c.id, 'weight', { weight });
-      else if (shut[i]) this._say(c.id, 'room', { ...more, has: 0 });
-      else if (full) this._say(c.id, 'first', { ...more, full });   // another output has the same target
-      else if (had < 1 || had === Infinity) this._say(c.id, 'stock', { has: had });   // no whole units to hand out
+      else if (shut(rooms[i])) this._say(c.id, 'room', { ...more, has: rooms[i] });
+      else if (shut(room)) this._say(c.id, 'first', { ...more, full });   // another output has the same target
+      else if (!units && (had < 1 || had === Infinity)) this._say(c.id, 'stock', { has: had });   // no whole units to hand out
       else if (passed === 'share') this._say(c.id, passed, { ...more, units: Math.floor(had), weight, of });
-      else if (!units && node.gateMode === 'bag') this._say(c.id, 'tickets', more);
+      else if (node.gateMode === 'bag' && !weights.drew.has(i)) this._say(c.id, 'tickets', more);
       else if (!units) this._say(c.id, 'stock', { has: had });   // colors of less than a unit each
       else this._say(c.id, passed, { ...more, units, weight, of });
     });
@@ -3320,7 +3324,7 @@ function flowReadout(w, diagram) {
     trigger: () => ['Waits for a trigger'],
     beat: () => [`${label(w.node)} not due ${w.at}/${w.every}`],
     phase: () => [`${label(w.node)} starts at step ${w.step}`],
-    input: () => (w.parts[0].color ? ['Input short', ...w.parts.map(p => `${diagram.resourceTypeName(p.color) || diagram.resourceOrigin(p.color)} ${part(p.has, p.need)}`)] : [`Input ${part(w.parts[0].has, w.parts[0].need)}`]),
+    input: () => (w.recipe ? ['Input short', ...w.parts.map(p => `${diagram.resourceTypeName(p.color) || diagram.resourceOrigin(p.color)} ${part(p.has, p.need)}`)] : [`Input ${part(w.parts[0].has, w.parts[0].need)}`]),
     weight: () => [`Weight ${fmtStat(w.weight)}${w.weight > 0 ? ', rounded to 0' : ''}`],
     drawn: () => [`Drawn 0/${fmtStat(w.units)}`, `Weight ${part(w.weight, w.of)}`],
     share: () => [`Share 0/${fmtStat(w.units)}`, `Weight ${part(w.weight, w.of)}`],
