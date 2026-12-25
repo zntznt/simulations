@@ -6033,6 +6033,22 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   if (Object.values(panelKeys).every(v => v === true) && Object.keys(panelKeys).length === 10) ok('phone menu: every panel takes the focus, and its fields are the next stops'); else fail('phone menu panels: ' + JSON.stringify(panelKeys));
   }
 
+  // Enter held down on a phone menu item does that item once. It used to go on to the menu button and
+  // Reset, and the run was gone. On Step it still repeats.
+  {
+    const held = {}, size = page.viewportSize(); await page.setViewportSize({ width: 390, height: 844 });
+    const hold = async () => { for (let i = 0; i < 8; i++) await page.keyboard.down('Enter'); await page.keyboard.up('Enter'); }, step = () => page.evaluate(() => window.app.engine.step);
+    for (const item of ['Fit to view', 'Library', 'Help']) {
+      await page.evaluate(() => { const app = window.app; app._clearAll(); app.diagram.loadJSON(dslParse('economy v1\nsource S\npool P\nS -> P : 1')); app.engine.reset(); for (let i = 0; i < 5; i++) document.getElementById('btn-step').click(); document.getElementById('btn-mobile-menu').focus(); });
+      await page.keyboard.press('Enter'); await page.evaluate(t => [...document.querySelectorAll('#ctx-menu .menu-item')].find(b => b.textContent.trim() === t).focus(), item); await hold();
+      held[item] = await step() === 5 && await page.evaluate(t => document.getElementById('ctx-menu').classList.contains('hidden') && (t === 'Fit to view' || !document.getElementById(t === 'Help' ? 'help-overlay' : 'lib-overlay').classList.contains('hidden')), item);
+      await page.keyboard.press('Escape');
+    }
+    await page.setViewportSize(size); await page.evaluate(() => document.getElementById('btn-step').focus()); await hold(); held.step = await step() === 13;
+    await page.evaluate(() => { window.app._clearAll(); window.app._resetHistory(); });
+    if (Object.values(held).every(v => v === true) && Object.keys(held).length === 4) ok('Enter held down does one menu item and stops there, and still repeats Step'); else fail('Enter held down: ' + JSON.stringify(held));
+  }
+
   // A results table wider than its box can be read with the keyboard: with the focus in it, on a bar in
   // Chromium and on the box itself in Firefox, the arrow keys bring the interval and the tails into view.
   {
