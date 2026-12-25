@@ -7064,7 +7064,9 @@ test('why an output of a gate got nothing: off, full or passed over', () => {
   one('all', five, 'Sent 3/3 | Sent 2/4; Stock 2/4; taken earlier this step', w(3, 4));
   one('all', five, 'Sent 5/5 | Weight 0', w(5, 0));
   one('all', five.replace('= 5', '= 2'), 'Sent 2/4; Stock 2/4 | Stock 0; taken earlier this step', w(4, 4));
-  one('all', five, 'Weight 0.3, rounded to 0 | Sent 1/1', w(0.3, 1));
+  // Part of a unit is rounded by chance, up or down. Down is said, with the weight it came from.
+  const rounded = new Set(Array.from({ length: 20 }, (_, k) => whyAfter(five, 1, d => { [...d.nodes.values()][0].gateMode = 'all'; w(0.5, 1)(d); d.seed = 'r' + k; })[0]));
+  eq([...rounded].sort().join(' | '), 'Sent 1/1 | Weight 0.5, rounded to 0');
   one('all', five, 'Sent 5/5 | Stock 0; taken earlier this step', w(5, 4));
   one('all', 'gate G = 5\npool A cap=2\npool B\nG -> A\nG -> B', 'Sent 2/3; Room 2/3 | Sent 1/1', w(3, 1));
   one('all', five, 'Weight 0 | Sent 1/1', w(0, 1));
