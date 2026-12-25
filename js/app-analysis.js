@@ -113,7 +113,8 @@ class AppAnalysis {
   // result on screen aside in case this run is cancelled. Adding runs to a result keeps
   // the model it was made from (`kept`).
   _mcBeginProgress(out, label, kept = null) {
-    this._mcBefore = this._mcKept && { kept: this._mcKept, last: this._mcLast, shown: [...out.childNodes] };
+    const { _gridLast, _sweepLast, _sensLast, _mcView } = this;   // what its exports and menus read
+    this._mcBefore = this._mcKept && { kept: this._mcKept, last: this._mcLast, shown: [...out.childNodes], read: { _gridLast, _sweepLast, _sensLast, _mcView } };
     const base = kept ? null : structuredClone(this.diagram.toJSON());
     this._mcKept = kept || { base, key: modelKey(base) };
     this._mcLast = null;
@@ -136,8 +137,8 @@ class AppAnalysis {
 
   // Back to the result that was there before the cancelled run, if any.
   _mcCancelled(out, text) {
-    const { kept = null, last = null, shown = [] } = this._mcBefore || {};
-    this._mcKept = kept; this._mcLast = last;
+    const { kept = null, last = null, shown = [], read } = this._mcBefore || {};
+    this._mcKept = kept; this._mcLast = last; Object.assign(this, read);
     out.replaceChildren(...shown);
     this._mcSay(out, text || (kept ? 'Cancelled. This is the result from before.' : 'Cancelled.'));
     this._markMCStale();
@@ -1372,33 +1373,49 @@ class AppAnalysis {
     results.id = 'design-check-results';
     results.style.marginTop = '8px';
     panel.appendChild(results);
-    if (this._checkResults) this._renderCheckResults(results, this._checkResults);
+    onceBtn.disabled = mcBtn.disabled = !!this._checking;
+    if (this._checking) results.textContent = 'Checking…'; else this._showChecks();
 
-    // Plays a check. If it breaks off, the results from before stay, and say that they are.
-    const check = async (btn, msg, play) => {
-      onceBtn.disabled = mcBtn.disabled = true;
-      results.textContent = msg;
-      let failed = '';
-      try { this._checkResults = await play(); } catch (e) { failed = this._failedText(e, this._checkResults); }
-      onceBtn.disabled = mcBtn.disabled = false;
-      if (document.activeElement === document.body) btn.focus();   // a disabled button loses it
-      if (this._checkResults) this._renderCheckResults(results, this._checkResults); else results.textContent = '';
-      if (!failed) return;
-      results.prepend(Object.assign(document.createElement('p'), { className: 'mc-empty', textContent: failed }));
-      this._announce(failed);
+    // The panel may be drawn again or closed while this plays, so everything is looked up by id.
+    const check = async (id, msg, play) => {
+      const $ = id => document.getElementById(id), say = text => { const box = $('design-check-results'); if (box) box.textContent = text; };
+      const free = on => { this._checking = !on; for (const b of ['check-run-once', 'check-run-mc']) if ($(b)) $(b).disabled = !on; };
+      const key = this._checkKey(); free(false); say(msg); this._checkFailed = null;
+      try { this._checkResults = { ...await play(say), key }; } catch (e) { this._checkFailed = { text: this._failedText(e, this._checkResults), key }; }
+      free(true);
+      if (!$('design-check-results')) return;
+      if (document.activeElement === document.body && !this._modalOpen()) $(id).focus();   // a disabled button loses it
+      this._showChecks();
+      if (this._checkFailed) this._announce(this._checkFailed.text);
     };
     onceBtn.addEventListener('click', () => {
       this.engine.stop(); this._syncRunButton();
       this._checkSteps = this._mcNum('check-steps', 1, 5000, 200);
-      check(onceBtn, 'Checking, one run…', () => this._runDesignChecks(this._checkSteps));
+      check('check-run-once', 'Checking, one run…', () => this._runDesignChecks(this._checkSteps));
     });
     mcBtn.addEventListener('click', () => {
       this.engine.stop(); this._syncRunButton();
       this._checkSteps = this._mcNum('check-steps', 1, 5000, 200);
       const runs = this._checkRuns = this._mcNum('check-runs', 1, 5000, 100);
-      check(mcBtn, `Checking, ${runs} runs…`, () => this._runDesignChecksMC(runs, this._checkSteps,
-        (done, total) => { results.textContent = `Checking run ${done} / ${total}…`; }));
+      check('check-run-mc', `Checking, ${runs} runs…`, say => this._runDesignChecksMC(runs, this._checkSteps,
+        (done, total) => say(`Checking run ${done} / ${total}…`)));
     });
+  }
+
+  // What a check result belongs to: the model and its list of checks.
+  _checkKey() {
+    const json = this.diagram.toJSON();
+    return modelKey(json) + JSON.stringify(json.assertions || []);
+  }
+
+  // The last check result, with what there is to know about it above: that the last try broke
+  // off, and that it is about another state of the model.
+  _showChecks() {
+    const box = document.getElementById('design-check-results'), key = this._checkKey(), note = (className, textContent) => box.prepend(Object.assign(document.createElement('p'), { className, textContent }));
+    box.textContent = '';
+    if (this._checkResults) this._renderCheckResults(box, this._checkResults);
+    if (this._checkResults && this._checkResults.key !== key) note('mc-stale-badge', 'The model or its checks have changed since this result.');
+    if (this._checkFailed?.key === key) note('mc-empty', this._checkFailed.text);
   }
 
   // Parse the saved assertion list into checkable + broken entries.

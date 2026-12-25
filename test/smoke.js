@@ -6089,7 +6089,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   // own, since the error goes to the console.
   {
     const ctx = await browser.newContext(), p = await ctx.newPage(); await p.addInitScript(() => localStorage.setItem('sim_seen_welcome', '1')); await p.goto(URL); await p.waitForFunction(() => window.app?.diagram);
-    const broke = await p.evaluate(async () => {
+    const broke = await Promise.race([new Promise(r => setTimeout(r, 60000, { stuck: false })), p.evaluate(async () => {
       const app = window.app, d = app.diagram, $ = id => document.getElementById(id), out = {}, set = (id, v) => { $(id).value = v; }, text = id => $(id).textContent, tick = ms => new Promise(r => setTimeout(r, ms));
       const real = SimEngine.prototype._mcTrial; let left = Infinity; SimEngine.prototype._mcTrial = function* (...a) { if (left-- < 1) throw new Error('made to fail'); return yield* real.apply(this, a); };
       app._clearAll(); d.loadJSON(dslParse('economy v1\nparam rate = 2\nparam cost = 1\nsource S @ 100,100\npool Gold @ 300,100\nS -> Gold : (rate + cost * randomInt(0,3))')); d.assertions = ['always Gold >= 0']; app._resetHistory(); app.engine.reset(); SimEngine.mcPool.minWork = Infinity;
@@ -6108,9 +6108,17 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
       left = Infinity; await check(); const passed = box(); left = 25; await check(); out.checks = /^40 of 40 runs passed/.test(passed) && box() === OLD + passed; left = Infinity; await check(); out.checksRetry = box() === passed;
       app._toggleFeature('branches'); app._branches = [{ name: 'Run A', seed: 's', moves: 0, history: app.engine.history.concat({ step: 30, snap: {} }), diagram: { ...d.toJSON(), params: { rate: 5, cost: 1 } } }]; app._renderProps(); const go = document.querySelector('[data-focus-key="branch-batch"]');
       left = 250; go.focus(); await app._checkBranchBatch(go); out.branchFirst = text('branch-batch') === NEW && !go.disabled && document.activeElement === go; left = Infinity; await app._checkBranchBatch(go); const diff = text('branch-batch'); left = 250; await app._checkBranchBatch(go); left = 250; await app._checkBranchBatch(go); out.branch = /95% interval/.test(diff) && text('branch-batch') === OLD + diff;
+      // The panel drawn again meanwhile, and a window opened over it.
+      left = 250; const slow = app._checkBranchBatch(go); app._renderProps(); out.branchDrawn = document.querySelector('[data-focus-key="branch-batch"]').disabled; await slow; out.branchDrawn &&= text('branch-batch') === OLD + diff && !document.querySelector('[data-focus-key="branch-batch"]').disabled; left = Infinity;
+      app._toggleFeature('checks'); await check(); left = 60; set('check-runs', 100); $('check-run-mc').click(); app._toggleFeature('params'); app._toggleFeature('checks'); out.checksDrawn = $('check-run-mc').disabled && $('check-run-once').disabled; app._openMonteCarlo(); document.activeElement.blur(); while (app._checking) await tick(20);
+      out.checksDrawn &&= box() === OLD + passed && !$('check-run-mc').disabled; out.behind = document.activeElement === document.body; app._hideModal('mc-overlay'); left = Infinity;
+      d.params.rate = 7; left = 5; await check(); out.changed = box().startsWith(OLD + 'The model or its checks have changed since this result.'); d.params.rate = 2; d.assertions = ['always Gold >= 1']; app._renderProps(); out.changed &&= box().startsWith('The model or its checks have changed since this result.'); left = Infinity;
+      // Added up wrongly after the workers are done, and shown wrongly: neither hangs, and exports stay with what is on screen.
+      SimEngine.prototype._mcTrial = real; SimEngine.mcPool.minWork = 0; app._openMonteCarlo(); app._pickSweep2('cost'); set('mc-runs', 10); await app._runSweep(); const grid = app._gridLast, render = app._renderSweepGrid; app._renderSweepGrid = () => { throw new Error('made to fail'); }; await app._runSweep(); out.reads = app._gridLast === grid && text('mc-say') === OLD; app._renderSweepGrid = render;
+      const sum = SimEngine.prototype._mcSummary; SimEngine.prototype._mcSummary = () => { throw new Error('made to fail'); }; set('mc-runs', 200); await app._runMonteCarlo(); out.workers = text('mc-say') === OLD && free(); SimEngine.prototype._mcSummary = sum;
       return out;
-    });
-    await ctx.close(); if (Object.values(broke).every(v => v === true) && Object.keys(broke).length === 15) ok('a batch that breaks off says so, keeps the result from before and can be run again'); else fail('a batch that breaks off: ' + JSON.stringify(broke));
+    }).catch(e => ({ threw: e.message.slice(0, 200) }))]);
+    await ctx.close(); if (Object.values(broke).every(v => v === true) && Object.keys(broke).length === 21) ok('a batch that breaks off says so, keeps the result from before and can be run again'); else fail('a batch that breaks off: ' + JSON.stringify(broke));
   }
 
   // The same run again: a model built part by part gives what Reset gives, however it is started,
