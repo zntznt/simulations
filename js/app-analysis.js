@@ -1368,8 +1368,7 @@ class AppAnalysis {
       this.engine.stop(); this._syncRunButton();
       this._checkSteps = this._mcNum('check-steps', 1, 5000, 200);
       busy(true, 'Checking, one run…');
-      this._checkResults = await this._runDesignChecks(this._checkSteps);
-      busy(false);
+      try { this._checkResults = await this._runDesignChecks(this._checkSteps); } finally { busy(false); }
       this._renderCheckResults(results, this._checkResults);
     });
     mcBtn.addEventListener('click', async () => {
@@ -1377,9 +1376,10 @@ class AppAnalysis {
       this._checkSteps = this._mcNum('check-steps', 1, 5000, 200);
       const runs = this._checkRuns = this._mcNum('check-runs', 1, 5000, 100);
       busy(true, `Checking, ${runs} runs…`);
-      this._checkResults = await this._runDesignChecksMC(runs, this._checkSteps,
-        (done, total) => { results.textContent = `Checking run ${done} / ${total}…`; });
-      busy(false);
+      try {
+        this._checkResults = await this._runDesignChecksMC(runs, this._checkSteps,
+          (done, total) => { results.textContent = `Checking run ${done} / ${total}…`; });
+      } finally { busy(false); }
       this._renderCheckResults(results, this._checkResults);
     });
   }

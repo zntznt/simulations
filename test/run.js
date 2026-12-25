@@ -4992,6 +4992,14 @@ testAsync('runMonteCarloAsync honours shouldCancel — resolves null, no results
   assert(res === null, `cancelled batch resolves to null (got ${res && typeof res})`);
 });
 
+testAsync('runMonteCarloAsync rejects when a trial fails late, and gives the random stream back', async () => {
+  const { d, e } = setup(); conn(d, node(d, NodeType.SOURCE), node(d, NodeType.POOL)).rate = 1; let slices = 0;
+  const before = JSON.stringify(SimRandom.getState());
+  const failing = e.runMonteCarloAsync(1000, 1000, { seed: 'late', onProgress: () => { slices++; }, perStep: () => { if (slices > 1) throw new Error('late'); } });
+  const said = await Promise.race([failing.then(() => 'resolved', err => err.message), new Promise(r => setTimeout(r, 3000, 'never settled'))]);
+  eq(said, 'late'); eq(JSON.stringify(SimRandom.getState()), before, 'random stream');
+});
+
 testAsync('runMonteCarloAsync completes normally without a cancel signal', async () => {
   const { d, e } = setup();
   const s = node(d, NodeType.SOURCE);

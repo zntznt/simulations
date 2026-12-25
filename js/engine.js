@@ -2942,9 +2942,9 @@ class SimEngine {
   }
 
   _mcAsyncLocal(runs, maxSteps, opts) {
-    return new Promise(resolve => {
+    return new Promise((resolve, reject) => {
       const job = this._mcTrials(runs, maxSteps, opts);
-      const tick = () => {
+      const slice = () => {
         // Cooperative cancellation: bail between chunks if the caller asks to
         // stop (e.g. a Cancel button on a long batch). Resolves to null so the
         // caller can distinguish a cancelled run from a completed one.
@@ -2970,6 +2970,8 @@ class SimEngine {
         if (opts.onProgress) opts.onProgress(r.value.done, r.value.total);
         setTimeout(tick, 0);
       };
+      // Past the first slice nothing else catches an error, and the caller would wait for good.
+      const tick = () => { try { slice(); } catch (e) { job.return(); reject(e); } };
       tick();
     });
   }
