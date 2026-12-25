@@ -1098,6 +1098,8 @@ class Editor {
       return;
     }
     if (this._canvasFocused() && e.key === 'Enter') {
+      // Held down it goes on firing an interactive node, but a tool acts once.
+      if (e.repeat && !(this.tool === 'select' && this.engine.running)) { e.preventDefault(); return; }
       if (this._keyboardActivate()) { e.preventDefault(); return; }
     }
     // Enter (when it has nothing else to do) or F6 moves into the selected

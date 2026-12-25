@@ -69,11 +69,12 @@ class AppLibrary {
     // Enter in either name field commits its save, so the right-click
     // "Save as component…" flow is type-name-then-Enter.
     document.getElementById('comp-name').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); this._saveComponent(); }
+      if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat) this._saveComponent(); }
     });
     document.getElementById('lib-name').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); document.getElementById('lib-save').click(); }
+      if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat) document.getElementById('lib-save').click(); }
     });
+    for (const id of ['comp-save', 'lib-save']) document.getElementById(id).addEventListener('keydown', e => this._onePress(e));
 
     // Tabs: one focused list per view. Counts update on every open/save.
     // ARIA tab pattern: one tab stop for the row (roving tabindex), arrow keys
