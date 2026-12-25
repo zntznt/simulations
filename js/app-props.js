@@ -2031,34 +2031,26 @@ class AppProps {
     panel.appendChild(delRow);
   }
 
-  // Apply an amount edit from the properties panel. Mid-run a Delay's or a
-  // Queue's count is not free-standing state: it is the total of the in-flight
-  // pipeline (`_queue`, or `_fifo` plus the units in service), which the model
-  // primitives know nothing about. Editing the count alone leaves the pipeline
-  // owing the old amount, so it releases resources the node no longer has, or
-  // strands ones nothing will ever release. At rest the count is the starting
-  // baseline and the engine seeds the pipeline from it when the run begins, so
-  // the plain primitives are right there.
-  // `nudge` keeps a mixed holding's colours intact for the +/- steppers; the
-  // typed field deliberately retypes the whole amount to a single colour.
-  _setLiveAmount(node, target, color, nudge = false) {
-    if (this.engine.step > 0 && (node.type === NodeType.DELAY || node.type === NodeType.QUEUE)) {
-      this.engine.setLiveCount(node, target, color);
+  // Apply an amount edit from the properties panel: `to` an amount, or one more or less
+  // (`by`), which keeps a mixed holding's colours intact where the typed field deliberately
+  // retypes the whole amount to a single colour. Mid-run it belongs to the run, which has
+  // it in its list. At rest the count is the starting baseline, and the engine seeds a
+  // Delay's or Queue's pipeline from it when the run begins.
+  _setAmount(node, to, color, by = 0) {
+    if (this.engine.step > 0) {
+      this.engine.setAmount(node.id, { to, by, color });
+      this._showMoves();
       return;
     }
-    if (!nudge) { node.setCount(Math.max(0, target), color); return; }
-    const delta = Math.max(0, target) - node.resources;
-    if (delta > 0) node.addResources(delta, color);
-    else if (delta < 0) node.takeResources(-delta);
+    if (!by) { node.setCount(Math.max(0, to), color); return; }
+    if (by > 0) { if (node.resources < node.capacity) node.addResources(by, color); } else node.takeResources(-by);
     // At rest this field IS the starting amount, so the nudge has to move the
     // reset baseline with it. addResources/takeResources only touch the live
     // count (setCount is what writes the baseline), so the +/- buttons changed
     // the number on the canvas, in undo and in autosave, and then Reset or a
     // reload put it straight back.
-    if (this.engine.step === 0) {
-      node._initialResources = node.resources;
-      node._initialColorMap = { ...node.colorMap };
-    }
+    node._initialResources = node.resources;
+    node._initialColorMap = { ...node.colorMap };
   }
 
   _nodeProps(panel, node) {
@@ -2114,20 +2106,7 @@ class AppProps {
         // retyping a pool's amount used to convert every typed resource it held
         // to untyped grey: the node greyed out on the canvas and Holdings
         // started listing a raw hex instead of the resource type's name.
-        const color = node.displayColor || DEFAULT_COLOR;
-        if (this.engine.step > 0) {
-          // Mid-run this field is labelled "Amount (live)" and reads as a
-          // transient nudge, exactly like the +/- steppers beside it. setCount
-          // also rewrites the reset baseline, so restore it: otherwise Reset
-          // came back to a number typed mid-run rather than the run's start.
-          const baseCount = node._initialResources;
-          const baseMap = { ...node._initialColorMap };
-          this._setLiveAmount(node, Math.max(0, parseInt(v) || 0), color);
-          node._initialResources = baseCount;
-          node._initialColorMap = baseMap;
-        } else {
-          node.setCount(Math.max(0, parseInt(v) || 0), color);
-        }
+        this._setAmount(node, Math.max(0, parseInt(v) || 0), node.displayColor || DEFAULT_COLOR);
         this.renderer.render();
         // The hero readout and the per-type holdings sit in this same panel and
         // are not rebuilt by an edit, so without this the panel showed the old
@@ -2139,6 +2118,8 @@ class AppProps {
       // (these nudge the live value without changing the starting baseline).
       const stepRow = panel.lastElementChild;
       stepRow.classList.add('amount-row');
+      // Mid-run the amount belongs to the run and its list: no step of Undo, like the buttons.
+      stepRow.querySelector('input').addEventListener('change', e => { if (this.engine.step > 0) e.stopPropagation(); });
       const stepBtns = document.createElement('div');
       stepBtns.className = 'stepper';
       for (const [icon, aria, delta] of [['minus', 'Remove one resource', -1], ['plus', 'Add one resource', 1]]) {
@@ -2147,9 +2128,7 @@ class AppProps {
         b.setAttribute('aria-label', aria);
         b.className = 'btn';
         b.addEventListener('click', () => {
-          if (delta < 0 && node.resources <= 0) return;
-          if (delta > 0 && node.capacity !== Infinity && node.resources >= node.capacity) return;
-          this._setLiveAmount(node, node.resources + delta, node.displayColor || DEFAULT_COLOR, true);
+          this._setAmount(node, null, node.displayColor || DEFAULT_COLOR, delta);
           this.renderer.render();
           this._refreshResourceCount();
           this._refreshTypeReadouts();

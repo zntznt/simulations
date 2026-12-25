@@ -7590,7 +7590,7 @@ test('cli --sweep --sinks adds net per step per value and its run-by-run differe
     const e = make(); click(e, 'Box'); press(e); click(e, 'Box'); click(e, 'Box'); press(e); click(e, 'Bag'); go(e, 4); click(e, 'Bag'); e.move(wire(e).id, 'chance', 60); click(e, 'Bag'); press(e); go(e, 3); click(e, 'Box');
     eq(e.moves.map(m => m.clicks ? `${m.step} ${e.diagram.nodes.get(m.id).label} ${m.clicks}x${m.plays}` : `${m.step} ${m.key}`).join(', '), '0 Box 1x0, 0 Box 2x1, 0 Bag 1x2, 4 Bag 1x2, 5 chance, 4 Bag 1x2, 7 Box 1x3');
     eq(sameRun(e, again(e)), null, 'same run'); eq(JSON.stringify(again(e).runLog()), JSON.stringify(e.runLog()), 'same log');
-    const two = make(); go(two, 1); for (const l of ['Box', 'Bag', 'Box', 'Box']) click(two, l); eq(two.moves.map(m => m.clicks).join(), '1,1,2', 'another node is another line'); eq(two.clicks, 4, 'all counted'); go(two, 2); eq(sameRun(two, again(two)), null, 'in that order');
+    const two = make(); go(two, 1); for (const l of ['Box', 'Bag', 'Box', 'Box']) click(two, l); eq(two.moves.map(m => m.clicks).join(), '1,1,2', 'another node is another line'); eq(two.acts, 4, 'all counted'); go(two, 2); eq(sameRun(two, again(two)), null, 'in that order');
     // Wire changes come into force however many clicks are around them.
     two.move(wire(two).id, 'chance', 0); for (let i = 0; i < 50; i++) click(two, i % 2 ? 'Box' : 'Bag'); const outBefore = named(two, 'S').produced; go(two, 3); eq(named(two, 'S').produced, outBefore, 'chance 0 from the next step'); eq(sameRun(two, again(two)), null, 'and in the rerun');
     // Each click left out gives the run that never had it.
@@ -7601,6 +7601,26 @@ test('cli --sweep --sinks adds net per step per value and its run-by-run differe
     click(h, 'Out'); eq(h.moves.length, 1, 'only nodes that wait for a click'); const at = h.captureState(); click(h, 'Box'); h.restoreState(at); eq(h.moves.length, 1, 'a checkpoint has its own list'); h.reset(); eq(h.moves.length, 0, 'Reset forgets them');
     // A click that reaches the goal, and playing on.
     const w = load('economy v1\npool Box = 9\npool Win goal >= 3\nBox -> Win : 3'); named(w, 'Box').activation = ActivationMode.INTERACTIVE; w.reset(); press(w); go(w, 2); click(w, 'Box'); eq(w.ended?.step, 2, 'ended by the click'); press(w); go(w, 2); eq(sameRun(w, again(w)), null, 'past the goal');
+  });
+  test('amounts changed by hand are in the log: typed ones are set again, plus and minus add and take', () => {
+    const again = (e, log = e.runLog()) => finish(playLog(e.diagram.toJSON(), log)), RED = '#ff0000', G = DEFAULT_COLOR, set = (e, l, to, color = G) => e.setAmount(named(e, l).id, { to, color }), by = (e, l, by, color = G) => e.setAmount(named(e, l).id, { by, color });
+    const lines = e => e.moves.map(m => `${m.step} ${e.diagram.nodes.get(m.id).label} ${m.clicks ? 'click' : m.by ? m.by * m.times : `${m.from}>${m.to}`}`).join(', ');
+    const e = load(FLAT); go(e, 4); set(e, 'Gold', 5); set(e, 'Gold', 50); go(e, 2); for (let i = 0; i < 3; i++) by(e, 'Gold', 1); by(e, 'Gold', -1); go(e, 2);
+    eq(line(e, 'Gold'), '0,3,6,9,12,53,56,61,64'); eq(lines(e), '4 Gold 12>50, 6 Gold 3, 6 Gold -1', 'typing 50 is one line'); eq(sameRun(e, again(e)), null, 'same run'); eq(JSON.stringify(again(e).runLog()), JSON.stringify(e.runLog()), 'same log');
+    const without = i => { const log = e.runLog(); log.moves.splice(i, 1); return again(e, log); };
+    eq(line(without(0), 'Gold'), '0,3,6,9,12,15,18,23,26', 'the rest still adds'); eq(line(without(1), 'Gold'), '0,3,6,9,12,53,56,58,61');
+    const typed = load(FLAT); go(typed, 2); by(typed, 'Gold', 1); go(typed, 1); set(typed, 'Gold', 50); const log = typed.runLog(); log.moves.shift(); const less = again(typed, log); eq(named(less, 'Gold').resources, 50, 'typed is typed'); eq(less.moves[0].from, 9, 'told from what it was then');
+    // Only this run: Reset goes back to the start of the model.
+    const start = JSON.stringify(typed.diagram.toJSON().nodes.map(n => n.initialResources ?? n.resources)); typed.reset(); eq(JSON.stringify(typed.diagram.toJSON().nodes.map(n => n.initialResources ?? n.resources)), start); eq([named(typed, 'Gold').resources, typed.moves.length].join(), '0,0');
+    // Nothing to change is no line: full, empty, gone.
+    const f = load('economy v1\nsource S\npool P = 2 cap=2\npool E\nS -> E : 0'); go(f, 1); by(f, 'P', 1); by(f, 'E', -1); set(f, 'E', 0); f.setAmount('gone', { by: 1 }); eq(f.moves.length, 0); by(f, 'P', -1); by(f, 'P', 1); by(f, 'P', 1); eq(lines(f), '1 P -1, 1 P 1', 'up to the brim');
+    // Colors, and what stands in line in a delay or a queue, unit by unit.
+    const m = load('economy v1\nsource S\npool P\ndelay W\nqueue Q\npool A\npool B\nS -> P : 3\nP -> W : 2\nW -> A : 1\nW -> B : 1\nS -> Q : 2\nQ -> A : 1'); named(m, 'W').delay = 3; named(m, 'Q').processTime = 2; m.reset(); go(m, 4);
+    set(m, 'P', 7, RED); by(m, 'P', 1); by(m, 'P', 1, RED); by(m, 'P', -1, RED); for (let i = 0; i < 5; i++) by(m, 'W', 1); set(m, 'W', 4); set(m, 'W', 9); by(m, 'Q', -1); by(m, 'Q', -1); set(m, 'Q', 8, RED); go(m, 6); by(m, 'W', -1); go(m, 3);
+    eq(sameRun(m, again(m)), null, 'pool, delay and queue'); eq(m.moves.filter(x => x.to !== undefined && named(m, 'W').id === x.id).length, 2, 'in a line each typed amount counts');
+    // With clicks, Run and wire changes at the same step.
+    const c = load('economy v1\nsource S\npool Box = 20\npool Out\nS -> Out : 1d6\nBox -> Out : 1d6'); named(c, 'Box').activation = ActivationMode.INTERACTIVE; c.diagram.customVars = [{ name: 'w', kind: 'random', min: 1, max: 6, update: 'play' }]; c.reset(); go(c, 2);
+    by(c, 'Box', 1); c.fireInteractive(named(c, 'Box').id); c.run(); c.stop(); by(c, 'Box', 1); c.move(wire(c).id, 'chance', 50); set(c, 'Out', 3); const at = c.captureState(); go(c, 5); eq(sameRun(c, again(c)), null, 'all together'); eq(lines({ ...c, moves: c.moves.filter(x => !x.key), diagram: c.diagram }).split(', ').length, 4); c.restoreState(at); go(c, 5); eq(sameRun(c, again(c)), null, 'after a checkpoint');
   });
   test('what the log does not know shows as a difference, with its step', () => {
     const e = load(FLAT); go(e, 3); named(e, 'Gold').addResources(5); go(e, 3); eq(sameRun(e, finish(playLog(e.diagram.toJSON(), e.runLog()))), 4, 'an amount changed by hand');

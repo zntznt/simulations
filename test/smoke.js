@@ -5926,6 +5926,22 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     if (Object.values(clicked).every(v => v === true) && Object.keys(clicked).length === 8) ok('clicks on nodes are in the list of the run, played again and left out'); else fail('clicks in the run: ' + JSON.stringify(clicked) + ' ' + list);
   }
 
+  // Amounts changed by hand during a run, with the field and its buttons: listed, played again and
+  // left out, and gone with Reset.
+  {
+    const amount = {}, gold = () => page.evaluate(() => [...window.app.diagram.nodes.values()].find(n => n.label === 'Gold').resources), rows = () => page.evaluate(() => [...document.querySelectorAll('#knob-log li')].map(li => li.innerText.replace(/\s+/g, ' ').trim()).join(' | ')), step = async n => { for (let i = 0; i < n; i++) await page.click('#btn-step'); }, said = re => page.waitForFunction(re => new RegExp(re).test(document.getElementById('knob-same').textContent), re).then(() => page.textContent('#knob-same'));
+    await page.evaluate(() => { const app = window.app, d = app.diagram; app._clearAll(); app._resetHistory(); d.loadJSON(dslParse('economy v1\nsource S @ 150,150\npool Gold @ 400,150\npool Out @ 600,150\nS -> Gold : 3\nGold -> Out : 1d2')); d.seed = 'amount'; app.engine.reset(); app.renderer.render(); app.editor._select([...d.nodes.values()][1].id, 'node'); document.getElementById('try-change').click(); });
+    await step(4); const undo = await page.evaluate(() => window.app._undoStack.length), field = page.locator('#props-content .amount-row input'), more = page.locator('#props-content .amount-row button');
+    const was = await gold(); await field.click(); await field.fill('5'); await field.fill('50'); await field.press('Tab'); amount.typed = await gold() === 50 && await rows() === `Step 4 Gold Amount ${was} → 50`; await step(2);
+    for (const k of [1, 1, 1, 0]) await more.nth(k).click(); amount.buttons = /\| Step 6 Gold Amount \+3 \| Step 6 Gold Amount -1$/.test(await rows()); await step(3); const had = await gold();
+    await page.click('#knob-rerun'); amount.same = await said('^(Same|Differs)') === 'Same run to step 9' && await gold() === had; amount.undo = await page.evaluate(n => window.app._undoStack.length === n && !window.app._runChanges(), undo);
+    await page.locator('#knob-log button').first().click(); await said('^Kept'); amount.without = await gold() === had - 50 + was && (await rows()).startsWith('Step 6 Gold Amount +3');
+    amount.batch = await page.evaluate(() => { window.app._openMonteCarlo(); const t = document.getElementById('mc-moves').textContent; window.app._hideModal('mc-overlay'); return t; }) === 'Leaves out 2 changes made in this run';
+    await page.click('#btn-reset'); amount.reset = await gold() === 0 && await rows() === ''; await field.fill('7'); await field.press('Tab'); amount.model = await page.evaluate(() => { const app = window.app; return !app.engine.moves.length && [...app.diagram.nodes.values()][1]._initialResources === 7; });
+    await page.evaluate(() => { const app = window.app; app._closeKnob(); app._clearAll(); app._resetHistory(); });
+    if (Object.values(amount).every(v => v === true) && Object.keys(amount).length === 8) ok('amounts changed by hand are in the list of the run, played again and left out'); else fail('amounts in the run: ' + JSON.stringify(amount) + ' ' + await rows());
+  }
+
   // Undo after a change in the run takes that back and leaves the model; Redo returns the run.
   // Only then does it go to the model's own steps, and it says when that closes the diagram.
   const takenBack = await page.evaluate(async () => {
@@ -6692,7 +6708,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     deal = trade({ n: 0 }, { n: 99 }, 50); link(add(NodeType.SOURCE, 0, { resourceColor: '#fdd835' }), deal[0]); r.render(); r._steady = true; steps(10); out.fastTrade = cap(deal[1]) === 'Grain 9/50'; r._steady = false;
     // An edit, a rewind and a jump are not the step's doing.
     fresh(); s = add(NodeType.SOURCE, 0); p = add(NodeType.POOL, 150); link(s, p); r.render(); steps(3); app._addCheckpoint(); steps(6);
-    app._setLiveAmount(p, 50, '#9e9e9e'); steps(1); out.edit = cap(p) === '+1';
+    app._setAmount(p, 50, '#9e9e9e'); steps(1); out.edit = cap(p) === '+1';
     app._forkFrom(app._checkpoints.at(-1)); p = [...d.nodes.values()].find(n => n.type === NodeType.POOL); out.rewind = cap(p) === ''; steps(1); out.afterRewind = cap(p) === '+1';
     // At speed a pool that fills and empties never says full while it is not.
     fresh(); s = add(NodeType.SOURCE, 0); p = add(NodeType.POOL, 150, { capacity: 10 }); const q = add(NodeType.DRAIN, 300); link(s, p, { rate: 10, interval: 4 }); link(p, q, { rate: 10 }); r.render();
@@ -6713,7 +6729,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     // step what it delivers shows inside a delay.
     fresh(); s = add(NodeType.SOURCE, 0, { activation: ActivationMode.INTERACTIVE }); p = add(NodeType.POOL, 150); b = add(NodeType.DELAY, 300); link(s, p, { rate: 7 }); link(s, b, { rate: 7 }); r.render(); e.fireInteractive(s.id);
     out.click = cap(p) === '+7' && [...r._nodeEls.get(b.id).querySelectorAll('.n-live rect')].some(x => +x.getAttribute('height') > 0);
-    app._setLiveAmount(p, 50, '#9e9e9e'); e.fireInteractive(s.id); out.clickAfterEdit = cap(p) === '+7';
+    app._setAmount(p, 50, '#9e9e9e'); e.fireInteractive(s.id); out.clickAfterEdit = cap(p) === '+7';
     // A wire is no bigger than what it draws.
     // A gate names the output a full target made it short-change, live, at speed and
     // in a replay. Luck alone, or a split still rounding, is not worth a word.

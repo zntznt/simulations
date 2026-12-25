@@ -516,11 +516,11 @@ class SimEngine {
     // until reset() or restoreState() sets it: an engine that was never reset
     // draws straight from SimRandom, as callers who seed it by hand expect.
     this._rng = undefined;
-    // Changes made to this run while it plays (move) and clicks on nodes, in order, the values
-    // the changes put in force, and the steps at which Run was pressed. They belong to the run: the
+    // What was done to this run while it plays, in order: wires turned (move), nodes clicked and
+    // amounts changed by hand (setAmount). Then the values the turned wires have, and the steps at which Run was pressed. They belong to the run: the
     // diagram never has them.
     this.moves = [];
-    this.clicks = 0;          // all clicks so far, for whoever watches the list: several can share a line
+    this.acts = 0;            // clicks and amounts so far, for whoever watches the list: several can share a line
     this.held = new Map();    // 'wire id, key' -> value
     this.plays = [];
   }
@@ -908,11 +908,46 @@ class SimEngine {
   // screen, with how often Run was pressed before it: that can roll dice too.
   fireInteractive(nodeId) {
     if (this.diagram.nodes.get(nodeId)?.activation !== ActivationMode.INTERACTIVE) return;
-    const last = this.moves.at(-1), plays = this.plays.length;
-    if (last?.clicks && last.id === nodeId && last.step === this.step && last.plays === plays) last.clicks++;
-    else this.moves.push({ step: this.step, id: nodeId, clicks: 1, plays });
-    this.clicks++;
+    const last = this._lastAct(nodeId);
+    if (last?.clicks) last.clicks++;
+    else this.moves.push({ step: this.step, id: nodeId, clicks: 1, plays: this.plays.length });
+    this.acts++;
     this._withRng(() => this._fireInteractive(nodeId));
+  }
+
+  // The line of the log that something done to this node now would continue, if any.
+  _lastAct(id) {
+    const last = this.moves.at(-1);
+    return last && !last.key && last.id === id && last.step === this.step && last.plays === this.plays.length ? last : null;
+  }
+
+  // Change by hand what a node holds, in this run only: `to` an amount of one color, or `by` one
+  // more or less in the mix it has. It acts at once, like a click, and is in the log the same way.
+  setAmount(id, { to, by, color }) {
+    const node = this.diagram.nodes.get(id), last = this._lastAct(id), line = [NodeType.DELAY, NodeType.QUEUE].includes(node?.type);
+    if (!node) return;
+    const act = by ? { by, color } : { to: Math.max(0, to), color }, from = node.resources;
+    // Typing 50 passes through 5. What a delay or queue holds stands in line, so there each counts.
+    if (!by && last?.to !== undefined && !line) { Object.assign(last, act); this._applyAmount(node, act); }
+    else if (by && last?.by === by && last.color === color) { if (this._applyAmount(node, act)) last.times++; }
+    else if (this._applyAmount(node, act)) this.moves.push({ step: this.step, id, ...act, ...(by ? { times: 1 } : { from }), plays: this.plays.length });
+    this.acts++;
+  }
+
+  // Returns whether there was something to change.
+  _applyAmount(node, { to, by, color }) {
+    const had = JSON.stringify([node.resources, node.colorMap]);
+    if (by > 0 && node.resources >= node.capacity) return false;
+    if (node.type === NodeType.DELAY || node.type === NodeType.QUEUE) this.setLiveCount(node, by ? node.resources + by : to, color);
+    else if (by > 0) node.addResources(by, color);
+    else if (by < 0) node.takeResources(-by);
+    else {
+      // setCount is for the starting amount, which Reset goes back to. This is not.
+      const { _initialResources, _initialColorMap } = node;
+      node.setCount(to, color);
+      Object.assign(node, { _initialResources, _initialColorMap });
+    }
+    return JSON.stringify([node.resources, node.colorMap]) !== had;
   }
 
   _fireInteractive(nodeId) {
@@ -3603,25 +3638,29 @@ function* traceRun(base, knob, value, steps) {
   return { last: eng.step, values, dice, ended: eng.ended };
 }
 
-// Play a run again from its log (runLog): the same luck, the same Run presses, clicks and changes
+// Play a run again from its log (runLog): the same luck, the same Run presses, clicks, amounts and changes
 // at the same steps, up to the same step. Yields after each step and returns the engine.
 function* playLog(base, { seed, step, moves, plays }) {
   const d = new Diagram(), seq = _idSeq;
   try { d.loadJSON(structuredClone(base)); } finally { _idSeq = seq; }
-  const eng = new SimEngine(d), own = d.seed, clicks = moves.filter(m => m.clicks);
+  const eng = new SimEngine(d), own = d.seed, log = structuredClone(moves), acts = log.filter(m => !m.key);
   const run = before => { while (eng.plays.length < before && plays[eng.plays.length] === eng.step) { eng.plays.push(eng.step); eng.ended = null; eng._beginRun(); } };
   // What was done at this step, in the order it was.
   const press = () => {
-    for (; clicks[0]?.step === eng.step; clicks.shift()) {
-      run(clicks[0].plays);
-      for (let i = 0; i < clicks[0].clicks; i++) eng._withRng(() => eng._fireInteractive(clicks[0].id));
+    for (; acts[0]?.step === eng.step; acts.shift()) {
+      const m = acts[0], node = d.nodes.get(m.id);
+      run(m.plays);
+      for (let i = 0; i < m.clicks; i++) eng._withRng(() => eng._fireInteractive(m.id));
+      if (m.clicks || !node) continue;
+      if (!m.by) m.from = node.resources;   // an earlier line may be gone in a rerun
+      for (let i = 0; i < (m.times || 1); i++) eng._applyAmount(node, m);
     }
     run(Infinity);
   };
   d.seed = seed;
   eng.reset();
   d.seed = own;
-  eng.moves = structuredClone(moves);
+  eng.moves = log;
   press();
   while (eng.step < step) { eng.doStep(); press(); yield eng.step; }
   return eng;

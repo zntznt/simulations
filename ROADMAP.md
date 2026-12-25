@@ -32,13 +32,8 @@ What a working plan of 22 December proposed, against what is merged. The numbers
 | 3C | Why a wire moved nothing, or less, for every kind of node and for the player | #183, #200, #202, #203 |
 | 4A | Try a change on a wire or node before keeping it | #184 |
 | 4B | Point at the chart to find the values that lead there | #185 |
+| 4C | Change the run on screen, and play it again with or without each change: wires, clicks and amounts | #192, #204, #205 |
 | 5A | Fold a group | #191 |
-
-**Merged in part**
-
-| Plan | Merged | Still open |
-|---|---|---|
-| 4C | Change a wire in the run on screen and rerun it (#192), with the clicks on nodes | Amounts |
 
 **Proposed, not started:** 3D (a notebook of pinned results), 4D (traits and weighted goals for the player), 5B (search,
 hide and lock on a large canvas), and waves 6 (events and flow policies), 7 (computed starts, signed and
@@ -561,7 +556,7 @@ problems across the 11 templates, and the smallest fit zoom was 0.34.
 - [x] **Apply to run**: a wire's rate, chance or weight from the next step on, listed with its step.
   Rerun plays the run again and says whether it is the same; a change can be left out
 - [x] Clicks on nodes in that list, played again and left out like the rest
-- [ ] Amounts in that list
+- [x] Amounts changed by hand in that list
 
 ## ✅ Move between scales
 
