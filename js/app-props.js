@@ -78,8 +78,9 @@ class AppProps {
 
     // A diagram-rail feature takes over the panel when active, replacing the
     // selection view until it's toggled off (or a node/connection is selected).
+    const meta = this._activeFeature && this._featureMeta()[this._activeFeature];
+    panel.parentElement.setAttribute('aria-label', meta ? meta.title : 'Properties');
     if (this._activeFeature) {
-      const meta = this._featureMeta()[this._activeFeature];
       if (meta) {
         this._title(panel, meta.title, meta.kb);
         meta.render(panel);

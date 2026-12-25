@@ -6006,6 +6006,30 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   }
   await page.evaluate(() => { const app = window.app; document.getElementById('timeline').style.height = ''; document.getElementById('btn-timeline').click(); document.getElementById('btn-minimap').click(); app.editor.letGo(); app._clearAll(); app._resetHistory(); });
   if (Object.values(ends).every(v => v === true) && Object.keys(ends).length === 12) ok('a drag ends wherever it is let go, and when it is taken away, and what it moved is saved'); else fail('how a drag ends: ' + JSON.stringify(ends));
+  // Phone layout, keyboard only: a panel picked in the menu gets the focus, on its Close button, so
+  // the next Tab is in it.
+  // It used to stay on the menu button, and Tab then went through what the sheet covers and the
+  // canvas, where picking a node put another panel in its place.
+  {
+  const panelKeys = {}, size = page.viewportSize(); await openEcon('economy v1\npool A @ 200,200\nparam price = 3\npool B @ 420,200\nA -> B : (price)'); await page.setViewportSize({ width: 390, height: 844 });
+  const at = () => page.evaluate(() => { const e = document.activeElement, p = document.getElementById('props-panel'), r = e.getBoundingClientRect(); return { on: e === p, inside: p.contains(e), id: e.id, tag: e.tagName, value: e.value, seen: r.width > 0 && r.top < innerHeight && r.bottom > 0, name: p.getAttribute('aria-label'), title: document.querySelector('#props-content .props-title')?.firstChild.textContent }; });
+  const pick = async item => { await page.evaluate(() => document.getElementById('btn-mobile-menu').focus()); await page.keyboard.press('Enter'); for (let i = 0; i < 40 && (await page.evaluate(() => document.activeElement.textContent.trim())) !== item; i++) await page.keyboard.press('ArrowDown'); await page.keyboard.press('Enter'); await page.waitForTimeout(300); return at(); };
+  const panels = await page.evaluate(() => { const meta = window.app._featureMeta(); return [...document.querySelectorAll('#diagram-rail .rail-btn')].map(b => meta[b.dataset.feature]?.title).filter(Boolean); }), lost = [];
+  for (const title of panels) { const a = await pick(title); await page.keyboard.press('Tab'); const b = await at(); if (!(a.id === 'props-close' && a.seen && a.name === title && b.inside && b.id !== a.id && b.title === a.title)) lost.push([title, a, b]); }
+  panelKeys.panels = panels.length >= 8 && !lost.length || JSON.stringify(lost).slice(0, 400);
+  await pick('Parameters'); let field = await at(); for (let i = 0; i < 8 && field.value !== '3'; i++) { await page.keyboard.press('Tab'); field = await at(); } await page.keyboard.press('Control+a'); await page.keyboard.type('5'); await page.keyboard.press('Enter'); panelKeys.edits = field.value === '3' && await page.evaluate(() => window.app.diagram.params.price === 5); await page.keyboard.press('Control+z'); panelKeys.undoes = await page.evaluate(() => window.app.diagram.params.price === 3 && window.app.diagram.nodes.size === 2);
+  // Picking it again puts it away, and closing it leaves the focus on something that is there.
+  await pick('Parameters'); panelKeys.again = await page.evaluate(() => !document.body.classList.contains('props-open') && document.activeElement.id === 'btn-mobile-menu'); await pick('Parameters'); await page.keyboard.press('Enter'); panelKeys.closes = await page.evaluate(() => !document.body.classList.contains('props-open') && document.activeElement.id === 'canvas');
+  // A tap does the same, and a selected node's panel is not called Parameters.
+  await page.click('#btn-mobile-menu'); await page.locator('#ctx-menu .menu-item', { hasText: 'Parameters' }).click(); await page.waitForTimeout(300); panelKeys.tap = (await at()).id === 'props-close'; await page.evaluate(() => { const n = [...window.app.diagram.nodes.values()][0]; if (n) window.app.editor._select(n.id, 'node'); }); panelKeys.named = (await at()).name === 'Properties';
+  // The keys of the canvas do not act on it from the panel, and a click in the panel leaves Escape to the tool.
+  const count = () => page.evaluate(() => { const n = [...window.app.diagram.nodes.values()]; return `${n.length} ${n[0]?.y}`; }), had = await count(); await pick('Parameters'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('Backspace'); await page.waitForTimeout(80); panelKeys.quiet = await count() === had;
+  await page.evaluate(() => { const app = window.app; app._closeFeature(); app.editor._select(null, null); app.diagram.params = {}; app._commit(); app._openMonteCarlo(); }); await page.locator('#mc-param-hint button').first().focus(); await page.keyboard.press('Enter'); await page.waitForTimeout(300); panelKeys.hint = await page.evaluate(() => document.querySelector('#props-content .props-title')?.firstChild.textContent === 'Parameters' && document.activeElement.id === 'props-close') || JSON.stringify(await at());
+  await page.setViewportSize(size); await page.evaluate(() => { const app = window.app; const n = [...app.diagram.nodes.values()][0]; app._closeFeature(); if (n) app.editor._select(n.id, 'node'); app._activateTool('delete'); });
+  await page.locator('#props-content .props-title').click(); await page.keyboard.press('Escape'); panelKeys.escape = await page.evaluate(() => window.app.editor.tool === 'select');
+  await page.evaluate(() => { window.app._activeFeature = null; window.app._clearAll(); window.app._resetHistory(); window.app._renderProps(); });
+  if (Object.values(panelKeys).every(v => v === true) && Object.keys(panelKeys).length === 10) ok('phone menu: every panel takes the focus, and its fields are the next stops'); else fail('phone menu panels: ' + JSON.stringify(panelKeys));
+  }
 
   // The same run again: a model built part by part gives what Reset gives, however it is started,
   // and moving the speed slider does not change a seeded run.
