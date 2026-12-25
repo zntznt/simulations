@@ -868,7 +868,7 @@ class App {
   // Changes made in the run are the latest thing done, and in no snapshot. Take them back before
   // any step of the model, and keep the run for Redo.
   _undoRunChanges() {
-    const n = this.engine.moves.length, run = this.engine.captureState();
+    const n = this.engine.moves.filter(m => m.key).length, run = this.engine.captureState();
     // Before the buttons are refreshed: with both off for a moment, the focus would leave them.
     this._runChanged = false;
     this._undoneRun = run;

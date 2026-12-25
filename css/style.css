@@ -335,6 +335,7 @@ body.embed #sim-status { left: 12px; }
 #knob-moves.hidden, #mc-moves.hidden { display: none; }
 #mc-moves { padding: 0 16px; }
 #knob-log { list-style: none; margin: 0 0 6px; padding: 0; max-height: 84px; overflow: auto; font-family: var(--mono); font-size: 11px; }
+#knob-log.steady { height: 54px; }
 #knob-log li { display: flex; align-items: center; gap: 8px; }
 #knob-log span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #knob-log li { white-space: nowrap; }

@@ -5903,6 +5903,22 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   });
   if (Object.values(inrun).every(v => v === true) && Object.keys(inrun).length === 25) ok('change the run on screen: next step, model untouched, rerun checked'); else fail('change the run on screen: ' + JSON.stringify(inrun));
 
+  // Clicks on nodes during a run are in the list too: played again, left out one by one, and no
+  // step of Undo, which would take the whole run back.
+  {
+    const clicked = {}, spot = l => page.evaluate(l => { const app = window.app, n = [...app.diagram.nodes.values()].find(n => n.label === l), r = document.querySelector(`#canvas .node[data-id="${n.id}"], #canvas [data-id="${n.id}"]`).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, l);
+    const rows = () => page.evaluate(() => [...document.querySelectorAll('#knob-log li')].map(li => li.innerText.replace(/\s+/g, ' ').trim()).join(' | ')), same = () => page.waitForFunction(() => /^(Same|Differs|Kept|Not)/.test(document.getElementById('knob-same').textContent)).then(() => page.textContent('#knob-same')), out = () => page.evaluate(() => [...window.app.diagram.nodes.values()].find(n => n.label === 'Out').resources), wait = n => page.waitForFunction(n => window.app.engine.step >= n, n);
+    await page.evaluate(() => { const app = window.app, d = app.diagram; app._clearAll(); app._resetHistory(); d.loadJSON(dslParse('economy v1\nsource S @ 150,150\npool Gold @ 400,150\npool Box @ 150,250 = 90\npool Out @ 400,250\nS -> Gold : 3\nBox -> Out : 1d6')); [...d.nodes.values()][2].activation = ActivationMode.INTERACTIVE; d.seed = 'click'; app.engine.reset(); app.engine.speed = 4; app.renderer.render(); app.renderer.fitView(); app.renderer.setPan(app.renderer._panX, app.renderer._panY - 170); app.editor._select([...d.connections.values()][0].id, 'conn'); document.getElementById('try-change').click(); });
+    const tall = () => page.evaluate(() => document.getElementById('knob').getBoundingClientRect().height), before = await tall(); clicked.idle = await page.isDisabled('#knob-rerun');
+    const undo = await page.evaluate(() => window.app._undoStack.length); await page.click('#btn-run'); await wait(2); const at = await spot('Box'); for (let i = 0; i < 3; i++) await page.mouse.click(at.x, at.y); await wait(5); await page.mouse.click(at.x, at.y); await wait(6); await page.click('#btn-run');
+    const list = await rows(), had = await out(); clicked.list = /^Step \d Box Clicked/.test(list) && (await page.evaluate(() => window.app.engine.moves.reduce((t, m) => t + m.clicks, 0))) === 4 && /Box Clicked$/.test(list); clicked.undo = await page.evaluate(n => window.app._undoStack.length === n && !window.app._runChanged, undo);
+    clicked.steady = await tall() === before; await page.click('#knob-rerun'); clicked.same = /^Same run to step \d+$/.test(await same()) && await out() === had;
+    const left = await page.evaluate(() => window.app.engine.moves.slice(0, -1).reduce((t, m) => t + m.clicks, 0)); await page.locator('#knob-log button').last().click(); await page.waitForFunction(() => /^Kept/.test(document.getElementById('knob-same').textContent)); clicked.without = await page.evaluate(() => window.app.engine.moves.reduce((t, m) => t + m.clicks, 0)) === left && await out() < had && await page.evaluate(() => window.app._branches.length === 1);
+    clicked.batch = await page.evaluate(() => { window.app._openMonteCarlo(); const t = document.getElementById('mc-moves').textContent; window.app._hideModal('mc-overlay'); return /^Leaves out \d+ changes? made in this run$/.test(t); });
+    await page.evaluate(() => { const app = window.app; app._closeKnob(); app._clearAll(); app._resetHistory(); app.engine.speed = Number(document.getElementById('sim-speed').value) || app.engine.speed; });
+    if (Object.values(clicked).every(v => v === true) && Object.keys(clicked).length === 7) ok('clicks on nodes are in the list of the run, played again and left out'); else fail('clicks in the run: ' + JSON.stringify(clicked) + ' ' + list);
+  }
+
   // Undo after a change in the run takes that back and leaves the model; Redo returns the run.
   // Only then does it go to the model's own steps, and it says when that closes the diagram.
   const takenBack = await page.evaluate(async () => {
