@@ -5959,16 +5959,16 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   });
   await openEcon('economy v1\npool Near @ 200,200\npool Far @ 400,200'); await pickUp('Near'); const far = await spot('Far');
   await page.mouse.click(far.x, far.y, { button: 'right' }); which.rightClick = await wires() === '0 true true' && await page.locator('.ctx-menu:not(.hidden)').count() === 1; await page.keyboard.press('Escape');
-  await page.evaluate(() => { document.querySelectorAll('.ctx-menu').forEach(m => m.classList.add('hidden')); window.app._activateTool('select'); }); await pickUp('Near'); await page.mouse.click(far.x, far.y); which.leftClick = await wires() === '1 true false';
+  await page.evaluate(() => { window.app._hideContextMenu(); window.app._activateTool('select'); }); await pickUp('Near'); await page.mouse.click(far.x, far.y); which.leftClick = await wires() === '1 true false';
   // A right click in the middle of a left drag opens no menu, so the drag ends where it is let go.
   await page.evaluate(() => window.app._activateTool('select')); await page.mouse.move(640, 250); await page.mouse.down(); await page.mouse.move(700, 290, { steps: 3 }); const onCanvas = await page.evaluate(() => !!document.elementFromPoint(700, 290).closest('#canvas') && window.app.editor._gestureActive()); await page.mouse.down({ button: 'right' }); await page.mouse.up({ button: 'right' }); await page.mouse.move(720, 315, { steps: 3 }); await page.mouse.up();
   which.dragEnds = onCanvas && await page.evaluate(() => !window.app.editor._gestureActive() && document.getElementById('ctx-menu').classList.contains('hidden'));
   // On a Mac, Ctrl and a click ask for the menu, and the press is one of the left button.
   which.ctrlClick = await page.evaluate(() => {
     const send = (type, buttons) => document.elementFromPoint(640, 250).dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 640, clientY: 250, button: 0, buttons, ctrlKey: true }));
-    window.app.editor.letGo(); document.getElementById('ctx-menu').classList.add('hidden'); send('mousedown', 1); send('contextmenu', 1); const open = !document.getElementById('ctx-menu').classList.contains('hidden'); send('mouseup', 0); return open;
+    window.app.editor.letGo(); window.app._hideContextMenu(); send('mousedown', 1); send('contextmenu', 1); const open = !document.getElementById('ctx-menu').classList.contains('hidden'); send('mouseup', 0); return open;
   });
-  await page.evaluate(() => { window.app.editor.letGo(); document.getElementById('ctx-menu').classList.add('hidden'); window.app._activateTool('select'); window.app._clearAll(); window.app._resetHistory(); });
+  await page.evaluate(() => { window.app.editor.letGo(); window.app._hideContextMenu(); window.app._activateTool('select'); window.app._clearAll(); window.app._resetHistory(); });
   if (Object.values(which).every(v => v === true) && Object.keys(which).length === 13) ok('the preview, a batch and kept settings say which run they mean, and a right click makes no wire'); else fail('which run is meant: ' + JSON.stringify(which));
 
   // A drag ends wherever it is let go, over a grayed out button too, and when the browser or a second
