@@ -710,6 +710,7 @@ class AppProps {
         line.append(label + ' ', val);
         out.appendChild(line);
       }
+      out.modelKey = modelKey(now);
       if (!rows.length) out.append('No nodes in common to compare.');
       else if (rows.length > 10) out.append(`and ${rows.length - 10} more`);
     } catch (e) {
@@ -718,6 +719,11 @@ class AppProps {
       if (out.isConnected) this._announce(p.textContent);
     } finally {
       this._comparing = null;
+      // "Current" is the model as it was at the start: say so if it no longer is.
+      out.querySelector('.mc-stale-badge')?.remove();
+      if (out.querySelector('.branch-diff-val') && out.modelKey !== modelKey(this.diagram.toJSON())) {
+        out.prepend(Object.assign(document.createElement('p'), { className: 'mc-stale-badge', textContent: 'The model has changed since this result.' }));
+      }
       btn.disabled = false;
       if (document.activeElement === document.body && !this._modalOpen()) btn.focus();   // a disabled button loses it
     }

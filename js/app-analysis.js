@@ -1381,7 +1381,7 @@ class AppAnalysis {
       const $ = id => document.getElementById(id), say = text => { const box = $('design-check-results'); if (box) box.textContent = text; };
       const free = on => { this._checking = !on; for (const b of ['check-run-once', 'check-run-mc']) if ($(b)) $(b).disabled = !on; };
       const key = this._checkKey(); free(false); say(msg); this._checkFailed = null;
-      try { this._checkResults = { ...await play(say), key }; } catch (e) { this._checkFailed = { text: this._failedText(e, this._checkResults), key }; }
+      try { this._checkResults = { ...await play(say), key }; } catch (e) { this._checkFailed = { text: this._failedText(e, this._checkResults), key: this._checkKey() }; }
       free(true);
       if (!$('design-check-results')) return;
       if (document.activeElement === document.body && !this._modalOpen()) $(id).focus();   // a disabled button loses it
@@ -1402,10 +1402,10 @@ class AppAnalysis {
     });
   }
 
-  // What a check result belongs to: the model and its list of checks.
+  // What a check result belongs to: the model, its seed and its list of checks.
   _checkKey() {
     const json = this.diagram.toJSON();
-    return modelKey(json) + JSON.stringify(json.assertions || []);
+    return modelKey(json) + JSON.stringify([json.seed, json.assertions || []]);
   }
 
   // The last check result, with what there is to know about it above: that the last try broke
