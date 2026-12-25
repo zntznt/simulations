@@ -7134,8 +7134,18 @@ test('why a deal fell through: both wires say the same, or point to the other si
   deal(' = 9', ' = 9', both('No deal; Shop Ore 0/3'), d => { d.resourceTypes = [{ name: 'Ore', color: '#ff0000' }]; wire(d, 0).colorFilter = '#ff0000'; });
   eq(whyAfter('pool A = 9\ntrader T\nA -> T : 1')[0], 'No wire to pair with');
   eq(whyAfter('pool A = 9\ntrader T\nA -> T : 1\nT -> A : 1').join(' | '), both('Same node on both sides'));
-  eq(whyAfter('pool A = 9\nregister R = "1"\ntrader T\nA -> T : 1\nT -> R : 0').join(' | '), both('No deal; R takes nothing'));
-  eq(whyAfter('pool A = 9\ndelay W = 5\ntrader T\nA -> T : 1\nT -> W : 1').join(' | '), both('No deal; W pays nothing'));
+  eq(whyAfter('pool A = 9\nregister R = "1"\ntrader T\nA -> T : 1\nT -> R : 0').join(' | '), both('No deal; R no input'));
+  eq(whyAfter('pool A = 9\ndelay W = 5\ntrader T\nA -> T : 1\nT -> W : 1').join(' | '), both('No deal; W no output'));
+  for (const n of ['queue Q', 'drain Q', 'register Q = "1"']) eq(whyAfter(`pool A = 9\n${n}\ntrader T\nA -> T : 0\nT -> Q : 1`).join(' | '), both('No deal; Q no output'));
+  eq(whyAfter('drain D\npool B\nD -> B : 1')[0], 'Sends nothing');
+  eq(whyAfter('drain D\npool B\nD -> B : 1', 1, d => { [...d.nodes.values()][0].activation = ActivationMode.INTERACTIVE; })[0], 'Sends nothing', 'a click changes nothing about that');
+  // Words of one step do not stand in the next, nor those of a click in between.
+  deal(' = 9', ' = 9', both('T not due 2/2'), d => { d.timeMode = 'async'; T(d).fireEvery = 2; }, 2);
+  const d = new Diagram(); d.loadJSON(dslParse('pool Shop = 9\npool Smith = 9\ntrader T\nShop -> T : 3\nT -> Smith : 2')); T(d).activation = ActivationMode.INTERACTIVE;
+  const e = new SimEngine(d); e.why = new Map(); e.reset(); e.fireInteractive(T(d).id); e.doStep(); eq(flowReadout(e.why.get(wire(d, 0).id), d).join(), 'Waits for a click');
+  // The paying wire is asked first, and when it is closed the other rolls no dice.
+  const asked = [], fires = e._connFires; e._connFires = function (c, n) { asked.push(c.id); return fires.call(this, c, n); }; T(d).activation = ActivationMode.AUTOMATIC; d.nodes.get(wire(d, 0).sourceId).activation = ActivationMode.PASSIVE;
+  e.doStep(); eq(asked.join(), [wire(d, 0).id, wire(d, 1).id].join()); asked.length = 0; wire(d, 0).chance = 0; e.doStep(); eq(asked.join(), wire(d, 0).id);
   // One seller, two buyers, enough for one: the other was too late, not too poor.
   eq(whyAfter('pool Shop = 3\npool A = 9\npool B = 9\ntrader T\ntrader U\nShop -> T : 3\nT -> A : 1\nShop -> U : 3\nU -> B : 1').join(' | '), 'Sent 3/3 | Sent 1/1 | No deal; Shop 0/3; taken earlier this step | No deal; Shop 0/3; taken earlier this step', 'what it got back comes at the end of the step');
 });
@@ -7150,6 +7160,8 @@ test('why the player left a node alone: what each of its rules read', () => {
   one([{ mode: 'goal', target: 2, chance: 80 }], 'Player waits; goal reached');
   one([{ mode: 'goal', target: 4, chance: 0 }], 'Player waits; chance missed 0%');
   one([{ mode: 'goal', target: 0, chance: 50 }], 'Player waits; goal not set');
+  one([{ mode: 'condition', condOp: '>=', condValue: 5 }], 'Player waits; variable not set');
+  one([{ mode: 'condition', condVar: 'nope', condValue: '5' }], 'Player waits; nope 0, needs >= 5');
   one([{ mode: 'interval', every: 3 }, { mode: 'condition', condVar: 'gold', condOp: '<', condValue: 1 }], 'Player waits; not due 2/3; gold 3, needs < 1', 2);
   one([{ mode: 'interval', every: 1 }], 'A is off; B 2, needs >= 5', 1, d => { const [a, b] = d.nodes.values(), c = d.addConnection(new MConnection(b.id, a.id)); c.type = ConnectionType.STATE; c.activator = true; c.actOperator = '>='; c.actValue = 5; });
 });

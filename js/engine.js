@@ -850,6 +850,7 @@ class SimEngine {
     this.shutWires.clear();
     this.tradeSnags.clear();
     this.why?.clear();
+    this._deals.clear();   // a click between two steps may have left some
     const { fired, transfers } = this._tick();
     this.stepStart = this._tickSnap; // where everything stood, for showing what this step changed
     this._tickSnap = null; // fireInteractive between steps reads live state
@@ -1175,11 +1176,10 @@ class SimEngine {
       const src = d.nodes.get(c.sourceId), tgt = d.nodes.get(c.targetId);
       if (c.type !== ConnectionType.RESOURCE || !src || !tgt) continue;
       const moved = sent.get(c.id) || 0, trader = [tgt, src].find(n => n.type === NodeType.TRADER);
-      const w = (trader ? this._deals.get(c.id) || this._idleWhy(trader) : this.why.get(c.id) || this._idleWhy(this._targetDriven(c) ? tgt : src)) || { why: 'untraced', kind: (trader || src).type };
+      const w = (!trader && (src.type === NodeType.DRAIN || src.type === NodeType.REGISTER)) ? { why: 'never' } : (trader ? this._deals.get(c.id) || this._idleWhy(trader) : this.why.get(c.id) || this._idleWhy(this._targetDriven(c) ? tgt : src)) || { why: 'untraced', kind: (trader || src).type };
       if (moved && !(moved < w.need)) w.why = 'sent';
       this.why.set(c.id, { ...w, sent: moved });
     }
-    this._deals.clear();
   }
 
   // Why a node was not even tried this step.
@@ -2864,19 +2864,20 @@ class SimEngine {
 
   // ── Connection helpers ────────────────────────────────────────────────────
 
-  // Does an artificial-player rule fire this step? 'interval' fires every N
-  // steps; 'condition' fires while a named variable satisfies the comparison.
   // Why a rule of the player just did not act, from what it read. A roll is not made again.
   _passedOn(rule) {
     if (rule.mode === 'goal') {
       const p = this.playerDecisions.get(rule);
-      return p ? { why: 'goal', percent: p.percent, met: p.value >= Number(rule.target) } : { why: 'unset' };
+      return p ? { why: 'goal', percent: p.percent, met: p.value >= Number(rule.target) } : { why: 'unset', what: 'goal' };
     }
+    if (rule.mode === 'condition' && !rule.condVar) return { why: 'unset', what: 'variable' };
     if (rule.mode === 'condition') return { why: 'cond', name: rule.condVar, value: this.diagram.variables[rule.condVar] ?? 0, op: rule.condOp || '>=', than: Number(rule.condValue) || 0 };
     const every = Math.max(1, Math.round(rule.every || 1));
     return { why: 'due', at: (this.step - 1) % every + 1, every };
   }
 
+  // Does an artificial-player rule fire this step? 'interval' fires every N
+  // steps; 'condition' fires while a named variable satisfies the comparison.
   _aiRuleFires(rule) {
     if (rule.mode === 'goal') {
       const goal = this.diagram.nodes.get(rule.goalId);
@@ -3387,15 +3388,15 @@ function flowReadout(w, diagram) {
     : `${w.name} ${fmtStat(w.value)}, needs ${w.op === 'between' ? `between ${fmtStat(Math.min(w.than, w.than2))} and ${fmtStat(Math.max(w.than, w.than2))}` : `${w.op} ${fmtStat(w.than)}`}`);
   // The side of a deal that fell short, in the words of the canvas.
   const side = s => {
-    if (s.short === 'room') return s.has === -Infinity ? 'takes nothing' : s.has <= 0 ? 'full' : `room ${part(s.has, s.need)}`;
+    if (s.short === 'room') return s.has === -Infinity ? 'no input' : s.has <= 0 ? 'full' : `room ${part(s.has, s.need)}`;
     const n = diagram.nodes.get(s.id);
-    if (n && (n.type === NodeType.DELAY || n.type === NodeType.QUEUE)) return 'pays nothing';
+    if (n && ![NodeType.POOL, NodeType.SOURCE, NodeType.GATE, NodeType.CONVERTER].includes(n.type)) return 'no output';   // what it shows is not for sale
     return `${s.color ? `${diagram.resourceTypeName(s.color) || 'filtered color'} ` : ''}${part(s.has, s.need)}`;
   };
   const rule = r => ({
     due: () => `not due ${r.at}/${r.every}`,
     cond: () => `${r.name} ${fmtStat(r.value)}, needs ${r.op} ${fmtStat(r.than)}`,
-    unset: () => 'goal not set',
+    unset: () => `${r.what} not set`,
     goal: () => (r.met ? 'goal reached' : `chance missed ${fmtStat(r.percent)}%`),
   }[r.why]());
   const limit = {
@@ -3427,6 +3428,7 @@ function flowReadout(w, diagram) {
     player: () => ['Player waits', ...w.rules.map(rule)],
     first: () => ['Others first'],
     tickets: () => ['No tickets left'],
+    never: () => ['Sends nothing'],
     untraced: () => [`Not traced for a ${w.kind}`],
     sent: () => [],
   }[w.why]();

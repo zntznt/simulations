@@ -648,7 +648,7 @@ const KB_ARTICLES = [
       + 'of a delay divide what is due by their rates, and those of a queue take turns. Not its turn: '
       + 'what was ready went to another output. '
       + 'A trader makes the whole deal or none, so both its wires say No deal and which side fell short, by '
-      + 'what it had or by room. Other side: this wire was ready, and the one it is paired with was not. '
+      + 'what it had or by room. Other side: the wire it is paired with was not open. '
       + 'Player waits: the artificial player could have clicked this node, and each of its rules says why it did not. '
       + 'The reason is written '
       + 'down while the step is played, never worked out afterward. '
