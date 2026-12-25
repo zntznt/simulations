@@ -74,7 +74,7 @@ SimEngine.mcPool = {
         settled = true;
         clearInterval(poll);
         for (const w of workers) w.terminate();
-        resolve(typeof v === 'function' ? v() : v);
+        resolve(typeof v === 'function' ? Promise.resolve().then(v) : v);   // an error in it rejects
       };
       const fallback = () => settle(() => engine._mcAsyncLocal(runs, maxSteps, opts));
       poll = setInterval(() => { if (opts.shouldCancel && opts.shouldCancel()) settle(null); }, 50);
@@ -89,7 +89,7 @@ SimEngine.mcPool = {
             if (data.error) { fallback(); return; }
             if (data.trials) {
               slices[i] = data.trials;
-              if (slices.every(Boolean)) settle(engine._mcSummary(job, prior.concat(slices.flat())));
+              if (slices.every(Boolean)) settle(() => engine._mcSummary(job, prior.concat(slices.flat())));
               return;
             }
             done[i] = data.done;

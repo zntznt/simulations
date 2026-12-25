@@ -642,15 +642,19 @@ class AppProps {
     if (this._checkpoints.length || this._branches.length) this._info(panel, 'Not saved with the diagram.');
     const latest = this._branches.at(-1);
     if (latest?.diagram) {
-      const btn = document.createElement('button');
-      btn.className = 'btn branch-action-btn';
-      btn.dataset.focusKey = 'branch-batch';
-      btn.title = `Rerun "${latest.name}" and the current model over many runs on shared seeds, with 95% intervals`;
-      btn.append(this._faIcon('dice'), ' Check with a batch');
-      btn.addEventListener('click', () => this._checkBranchBatch(btn));
-      const out = document.createElement('div');
-      out.id = 'branch-batch';
-      out.className = 'props-info';
+      // Drawn again while a comparison plays: the same button and text, which it will fill in.
+      let { btn, out } = this._comparing || {};
+      if (!btn) {
+        btn = document.createElement('button');
+        btn.className = 'btn branch-action-btn';
+        btn.dataset.focusKey = 'branch-batch';
+        btn.title = `Rerun "${latest.name}" and the current model over many runs on shared seeds, with 95% intervals`;
+        btn.append(this._faIcon('dice'), ' Check with a batch');
+        btn.addEventListener('click', () => this._checkBranchBatch(btn));
+        out = document.createElement('div');
+        out.id = 'branch-batch';
+        out.className = 'props-info';
+      }
       panel.append(btn, out);
     }
   }
@@ -662,21 +666,24 @@ class AppProps {
   async _checkBranchBatch(btn) {
     const br = this._branches.at(-1);
     const out = document.getElementById('branch-batch');
-    if (!br?.diagram || !out) return;
+    if (!br?.diagram || !out || this._comparing) return;
     // The same model twice can only give zeros, which would read as proof that a change made in
     // the run did nothing.
-    if (modelKey(br.diagram) === modelKey(this.diagram.toJSON())) {
+    const now = this.diagram.toJSON();
+    if (modelKey(br.diagram) === modelKey(now)) {
       out.textContent = 'Same model on both sides, so there is nothing to compare. A batch leaves out changes made in a run.';
       return;
     }
     const runs = 200, steps = br.history[br.history.length - 1].step;
     const seed = this.diagram.seed || br.seed || Math.random().toString(36).slice(2, 10);
     btn.disabled = true;
+    this._comparing = { btn, out };
+    const before = out.querySelector('.branch-diff-val') ? [...out.childNodes].filter(n => n.id !== 'branch-failed') : null;
     out.textContent = `Running ${runs} runs of each...`;
     try {
       const opts = { seed };
       const a = await this.engine.runMonteCarloAsync(runs, steps, { ...opts, baseJSON: br.diagram });
-      const b = await this.engine.runMonteCarloAsync(runs, steps, { ...opts, baseJSON: this.diagram.toJSON() });
+      const b = await this.engine.runMonteCarloAsync(runs, steps, { ...opts, baseJSON: now });
       if (!a || !b) { out.textContent = 'Cancelled.'; return; }
       const theirs = new Map(a.nodes.map(n => [n.id, n]));
       const rows = [];
@@ -703,12 +710,22 @@ class AppProps {
         line.append(label + ' ', val);
         out.appendChild(line);
       }
+      out.modelKey = modelKey(now);
       if (!rows.length) out.append('No nodes in common to compare.');
       else if (rows.length > 10) out.append(`and ${rows.length - 10} more`);
     } catch (e) {
-      out.textContent = `Batch failed: ${e.message}`;
+      const p = Object.assign(document.createElement('p'), { id: 'branch-failed', className: 'mc-empty', textContent: this._failedText(e, before) });
+      out.replaceChildren(p, ...(before || []));
+      if (out.isConnected) this._announce(p.textContent);
     } finally {
+      this._comparing = null;
+      // "Current" is the model as it was at the start: say so if it no longer is.
+      out.querySelector('.mc-stale-badge')?.remove();
+      if (out.querySelector('.branch-diff-val') && out.modelKey !== modelKey(this.diagram.toJSON())) {
+        out.prepend(Object.assign(document.createElement('p'), { className: 'mc-stale-badge', textContent: 'The model has changed since this result.' }));
+      }
       btn.disabled = false;
+      if (document.activeElement === document.body && !this._modalOpen()) btn.focus();   // a disabled button loses it
     }
   }
 
