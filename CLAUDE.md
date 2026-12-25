@@ -172,6 +172,7 @@ Workers run the page's own code: the text of math.js, model.js and engine.js, ta
 right after the page started and checked against what it runs (`mcOwnCode`), plus the
 function `mcWorker`. Do not let a worker load files itself: once the site was updated
 it would get another engine than the open page, and one batch would mix the two.
+Of math.js only the version is compared: give a bundle changed by hand its own.
 
 ### Plugin hooks
 

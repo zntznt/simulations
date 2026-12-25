@@ -6033,6 +6033,36 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   if (Object.values(panelKeys).every(v => v === true) && Object.keys(panelKeys).length === 10) ok('phone menu: every panel takes the focus, and its fields are the next stops'); else fail('phone menu panels: ' + JSON.stringify(panelKeys));
   }
 
+  // Enter held down on a phone menu item does that item once. It used to go on to the menu button and
+  // Reset, and the run was gone. On Step it still repeats.
+  {
+    const held = {}, size = page.viewportSize(); await page.setViewportSize({ width: 390, height: 844 });
+    const hold = async () => { for (let i = 0; i < 8; i++) await page.keyboard.down('Enter'); await page.keyboard.up('Enter'); }, step = () => page.evaluate(() => window.app.engine.step);
+    for (const item of ['Fit to view', 'Library', 'Help']) {
+      await page.evaluate(() => { const app = window.app; app._clearAll(); app.diagram.loadJSON(dslParse('economy v1\nsource S\npool P\nS -> P : 1')); app.engine.reset(); for (let i = 0; i < 5; i++) document.getElementById('btn-step').click(); document.getElementById('btn-mobile-menu').focus(); });
+      await page.keyboard.press('Enter'); await page.evaluate(t => [...document.querySelectorAll('#ctx-menu .menu-item')].find(b => b.textContent.trim() === t).focus(), item); await hold();
+      held[item] = await step() === 5 && await page.evaluate(t => document.getElementById('ctx-menu').classList.contains('hidden') && (t === 'Fit to view' || !document.getElementById(t === 'Help' ? 'help-overlay' : 'lib-overlay').classList.contains('hidden')), item);
+      await page.keyboard.press('Escape');
+    }
+    await page.setViewportSize(size);
+    // Nor does it go on to a field or the canvas, or save twice. Each starts with two nodes, the first selected.
+    const from = async (f, arg) => { await page.evaluate(() => { const app = window.app; app._hideModal('lib-overlay'); localStorage.removeItem('sim_components'); localStorage.removeItem('sim_library'); app._clearAll(); app.diagram.loadJSON(dslParse('economy v1\nsource S @ 200,200\npool P @ 400,200\nS -> P : 1')); app.engine.reset(); app.renderer.render(); app.editor._select([...app.diagram.nodes.keys()][0], 'node'); document.getElementById('canvas').focus(); }); await page.evaluate(f, arg); await hold(); await page.waitForTimeout(100); };
+    const item = t => { const app = window.app; app._showContextMenu({ kind: 'node', id: [...app.diagram.nodes.keys()][0], count: 1 }, 300, 300); [...document.querySelectorAll('#ctx-menu .menu-item')].find(b => b.textContent.includes(t)).focus(); };
+    const now = () => page.evaluate(() => { const app = window.app; return { size: app.diagram.nodes.size + ' ' + app.diagram.connections.size, on: document.activeElement.id, comps: app._getComponents().length, lib: app._getLibrary().length, running: app.engine.running }; });
+    await from(item, 'Save as component'); let is = await now(); held.component = is.comps === 0 && is.on === 'comp-name';
+    await from(() => { window.app._openLibrary(); window.app._setLibraryTab('components'); window.app.editor._setSelection([...window.app.diagram.nodes.keys()], null, 'node'); document.getElementById('comp-name').focus(); }); is = await now(); held.oneComponent = is.comps === 1;
+    await from(() => { window.app._openLibrary(); window.app._setLibraryTab('mine'); document.getElementById('lib-save').focus(); }); await page.waitForFunction(() => window.app._getLibrary().length); await page.waitForTimeout(300); is = await now(); held.oneSave = is.lib === 1;
+    await from(() => { window.app._openLibrary(); window.app._setLibraryTab('mine'); document.getElementById('lib-name').focus(); }); await page.waitForFunction(() => window.app._getLibrary().length); await page.waitForTimeout(300); held.oneName = (await now()).lib === 1;
+    await from(() => { window.app._openLibrary(); window.app._setLibraryTab('components'); window.app.editor._setSelection([...window.app.diagram.nodes.keys()], null, 'node'); document.getElementById('comp-save').focus(); }); held.oneButton = (await now()).comps === 1;
+    await from(() => { const app = window.app; app._saveLibrary([{ id: 'a', name: 'One', date: '', data: app.diagram.toJSON(), nodes: 2 }]); app._openLibrary(); app._setLibraryTab('mine'); document.querySelector('#lib-pane-mine [aria-label^="More actions"]').click(); [...document.querySelectorAll('#ctx-menu .menu-item')].find(b => b.textContent.includes('Rename')).focus(); }); held.rename = await page.evaluate(() => document.activeElement.matches('#lib-pane-mine input') && document.activeElement.value === 'One');
+    await from(t => { window.app._activateTool('place-pool'); const app = window.app; app._showContextMenu({ kind: 'node', id: [...app.diagram.nodes.keys()][0], count: 1 }, 300, 300); [...document.querySelectorAll('#ctx-menu .menu-item')].find(b => b.textContent.includes(t)).focus(); }, 'Copy'); held.place = (await now()).size === '2 1';
+    await from(() => window.app._activateTool('connect-state')); held.loop = (await now()).size === '2 1'; await page.evaluate(() => { window.app.editor.letGo?.(); window.app._activateTool('select'); });
+    await from(() => document.getElementById('step-counter').focus()); is = await now(); held.counter = !is.running; await page.keyboard.press('Escape');
+    await from(() => document.getElementById('btn-step').focus()); held.step = await step() === 8;
+    await page.evaluate(() => { const app = window.app; localStorage.removeItem('sim_components'); localStorage.removeItem('sim_library'); app._hideModal('lib-overlay'); app._clearAll(); app._resetHistory(); });
+    if (Object.values(held).every(v => v === true) && Object.keys(held).length === 13) ok('Enter held down acts once and stays where it was pressed, and still repeats Step'); else fail('Enter held down: ' + JSON.stringify(held));
+  }
+
   // A results table wider than its box can be read with the keyboard: with the focus in it, on a bar in
   // Chromium and on the box itself in Firefox, the arrow keys bring the interval and the tails into view.
   {
@@ -6070,7 +6100,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     });
     await page.context().unroute('**/js/engine.js*', updated); Object.assign(one, got, { quiet: asked === 0 });
     // Another visit: a font that never comes does not hold the workers up, and code that is not what
-    // the page runs, in a helper outside the classes or in the engine, is not trusted.
+    // the page runs, in a helper outside the classes, in the engine or in math.js, is not trusted.
     const visit = async (what, how) => {
       const ctx = await browser.newContext(), p = await ctx.newPage(); await p.route(what, how); await p.goto(URL, { waitUntil: 'domcontentloaded' }); await p.waitForFunction(() => window.app);
       const r = await p.evaluate(async () => { const e = window.app.engine; window.app.diagram.loadJSON(dslParse('economy v1\nsource S\npool P\nS -> P : 1d6')); e.reset(); SimEngine.mcPool.minWork = 0; let heard = 0; const W = window.Worker; window.Worker = class extends W { constructor(...a) { super(...a); this.addEventListener('message', m => { if (m.data.trials) heard++; }); } };
@@ -6081,7 +6111,8 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     const changed = async (file, from, to) => { let loads = 0; const r = await visit(file, async route => { const res = await route.fetch(), text = await res.text(); await route.fulfill({ response: res, body: ++loads > 1 ? text.replace(from, to) : text }); }); return loads > 1 && r.same && r.heard === 0; };
     one.helper = await changed('**/js/model.js*', 'function rollDice(', 'function rollDice(...a) { return dice(...a) + 10; }\nfunction dice(');
     one.engine = await changed('**/js/engine.js*', 'r = rollDice(conn.dice); break;', 'r = rollDice(conn.dice) + 10; break;');
-    if (Object.values(one).every(v => v === true) && Object.keys(one).length === 9) ok('batch: workers run the engine of this page, also after the site was updated'); else fail('one engine per page: ' + JSON.stringify(one) + ' asked ' + asked);
+    one.math = await changed('**/vendor/math.min.js*', `"${await page.evaluate(() => math.version)}"`, '"0.0.0"');
+    if (Object.values(one).every(v => v === true) && Object.keys(one).length === 10) ok('batch: workers run the engine of this page, also after the site was updated'); else fail('one engine per page: ' + JSON.stringify(one) + ' asked ' + asked);
   }
 
   // A batch that breaks off half way: no numbers from it, the result from before is back and named so,
