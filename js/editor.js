@@ -23,6 +23,7 @@ class Editor {
     this.isKeyboardBlocked = null; // callback() -> true while a modal dialog owns the keyboard
     this._dragSourceNodeId = null; // node id where a select-mode drag originated
     this._touchMode = null;      // 'single' | 'pinch'
+    this._touchEl = null;        // what the finger started on
     this._pinch = null;          // last pinch state {dist, cx, cy}
     this._specialDrag = null;    // {type:'note'|'group', id, origX, origY, nodeItems?, startX, startY, moved}
     this._resizeDrag = null;     // {type, id, corner, origX, origY, origW, origH, startX, startY, moved}
@@ -150,6 +151,20 @@ class Editor {
   get _connecting() { return this._from && this.diagram.nodes.has(this._from.sourceId) ? this._from : null; }
   set _connecting(from) { this._from = from; }
 
+  // End every gesture where it is, without a release: a drag, pan or resize left in flight stays
+  // glued to the cursor with no way out. Where it actually moved something, commit that, so undo
+  // and autosave match what is on screen.
+  endGesture() {
+    const moved = this._dragMoved
+      || !!(this._resizeDrag && this._resizeDrag.moved)
+      || !!(this._specialDrag && this._specialDrag.moved)
+      || !!this._labelDrag || !!this._connHandleDrag;
+    const boxing = !!this._marquee;
+    this.letGo();
+    if (boxing) { this.renderer.selectedIds = this.selection; this.renderer.render(); }   // the preview marked more
+    if (moved) this._changed();
+  }
+
   // Release every gesture in progress, keeping nothing. What it held may be gone from the diagram.
   letGo() {
     const had = this._gestureActive();
@@ -202,14 +217,30 @@ class Editor {
     window.addEventListener('mousemove', e => {
       if (this._gestureActive() && !this.svg.contains(e.target)) this._onMove(e);
     });
+    // pointerup as well: a grayed out button swallows the mouseup. It comes when no button is held
+    // any more, whichever was last.
+    // Touch events go to the element the finger started on, and nowhere once a redraw has replaced
+    // that one, as it does with a handle. Then the finger's pointer events stand in for them.
+    // Only that finger's: another one may be scrolling a panel.
+    const orphan = e => e.pointerType === 'touch' && e.pointerId === this._pressId && !!this._touchEl && !this._touchEl.isConnected;
+    window.addEventListener('pointermove', e => {
+      if (this._gestureActive() && orphan(e)) this._onMove(e);
+    });
+    window.addEventListener('pointerup', e => {
+      if (this._gestureActive() && (e.pointerType === 'touch' ? orphan(e) : !this.svg.contains(e.target)))
+        this._onUp({ button: 0, clientX: e.clientX, clientY: e.clientY });
+    });
     window.addEventListener('mouseup', e => {
       if (this._gestureActive() && !this.svg.contains(e.target)) this._onUp(e);
     });
+    // The browser can take a drag away, and then sends no release. Scrolling a panel does this
+    // too, so a wire that waits for its second click stays.
+    window.addEventListener('pointercancel', () => { if (this._gestureActive()) this.endGesture(); });
 
     window.addEventListener('keydown', e => this._onKey(e));
     // Focus arriving from outside the canvas and its properties panel restarts
     // the Tab walk at the top; a click (which also focuses the svg) does not.
-    this.svg.addEventListener('pointerdown', () => { this._ptrAt = performance.now(); });
+    this.svg.addEventListener('pointerdown', e => { this._ptrAt = performance.now(); this._pressId = e.pointerId; });
     this.svg.addEventListener('focus', e => {
       const from = e.relatedTarget;
       this._tabFresh = performance.now() - (this._ptrAt || 0) > 300
@@ -600,6 +631,7 @@ class Editor {
   }
 
   _onUp(e) {
+    if (e.button > 1) return;   // the right one opens the menu, and finishes nothing
     if (this._panDrag) { this._panDrag = null; this._restoreCursor(); return; }
 
     if (this._labelDrag) {
@@ -798,6 +830,9 @@ class Editor {
   // editor's job is to settle the selection so the menu acts on the right thing,
   // then hand off the target descriptor and screen coordinates.
   _onRightClick(e) {
+    // A menu opened in the middle of a drag would keep its release, and leave the drag stuck. Only
+    // while the left or middle button is held: Ctrl and a click is how a Mac asks for the menu.
+    if (this._gestureActive() && (e.buttons & 5) && !e.ctrlKey) return;
     const pt = this.renderer.svgPoint(e.clientX, e.clientY);
     const hit = this.renderer.hitTest(pt.x, pt.y);
     let ctx;
@@ -852,16 +887,12 @@ class Editor {
   _onTouchStart(e) {
     if (e.touches.length === 1) {
       this._touchMode = 'single';
+      this._touchEl = e.target;
       this._onDown(this._touchShim(e.touches[0], e));
     } else if (e.touches.length === 2) {
-      // Two fingers: pinch-zoom / pan. Abort every pending single-touch gesture
-      // so nothing is left half-applied (node drag, marquee, connect, and the
-      // note/chart/group special-drag and group-placement gestures).
+      // Two fingers: pinch-zoom / pan. End what the first one was doing.
       this._touchMode = 'pinch';
-      this._drag = null; this._dragMoved = false;
-      this._marquee = null; this._connecting = null;
-      this._specialDrag = null; this._groupPlaceDrag = null; this._resizeDrag = null;
-      this.renderer.clearTemp(); this.renderer.clearMarquee();
+      this.endGesture();
       this._pinch = this._pinchState(e);
     }
     if (e.cancelable) e.preventDefault();
@@ -1106,16 +1137,7 @@ class Editor {
       }
     }
     if (e.key === 'Escape') {
-      // Escape releases every gesture, not just the three that used to be listed
-      // here. A drag, pan or resize left in flight otherwise stays glued to the
-      // cursor with no way out. Where the gesture actually moved something,
-      // commit it on the way out so undo and autosave match what is on screen.
-      const moved = this._dragMoved
-        || !!(this._resizeDrag && this._resizeDrag.moved)
-        || !!(this._specialDrag && this._specialDrag.moved)
-        || !!this._labelDrag || !!this._connHandleDrag;
-      this.letGo();
-      if (moved) this._changed();
+      this.endGesture();
       this._select(null, null);
     }
     // Arrow keys nudge the selection (grid step when snap is on, else 4px;

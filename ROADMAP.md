@@ -15,6 +15,35 @@ core loop or vendoring). Full detail for each lives in its section further down.
 
 **Nothing is queued right now.** New items should come from real use.
 
+### Exploration plan, as of main `0c52837` (24 December 2026)
+
+What a working plan of 22 December proposed, against what is merged. The numbers are the plan's own.
+
+**Merged**
+
+| Plan | What it is | Merged in |
+|---|---|---|
+| 2A | The end of each run told apart from a step | #179 |
+| 2B | Follow a range, a tail or two marks, and export those runs | #180 |
+| 2C | Spread of runs told apart from how sure the mean is | #186 |
+| 2D | Add runs to a batch | #187 |
+| 3B | Open one run of a batch and step through it | #182 |
+| 4A | Try a change on a wire or node before keeping it | #184 |
+| 4B | Point at the chart to find the values that lead there | #185 |
+| 5A | Fold a group | #191 |
+
+**Merged in part**
+
+| Plan | Merged | Still open |
+|---|---|---|
+| 3A | Keep the last result with its setup (#181) | The engine version it was made with |
+| 3C | Why a wire moved nothing (#183) | Gates, converters, delays, queues, traders, what the player decided |
+| 4C | Change a wire in the run on screen and rerun it (#192) | Amounts and node clicks |
+
+**Proposed, not started:** 3D (a notebook of pinned results), 4D (traits and weighted goals for the player), 5B (search,
+hide and lock on a large canvas), and waves 6 (events and flow policies), 7 (computed starts, signed and
+fractional amounts, tables of inputs to look values up in) and 8 (importing observations). None is promised.
+
 The new-user sprint (items 1–3), plugin hooks (item 4), the Monte Carlo worker pool (item 5), parameterized components (item 6), GIF export (item 7) and easier connection picking (item 8) have shipped. Everything else is in the [reviewed backlog](#-backlog--reviewed-for-usefulness).
 
 ---
@@ -519,7 +548,7 @@ problems across the 11 templates, and the smallest fit zoom was 0.34.
       the values the batch kept.
 - [x] **Why a wire moved nothing**, or less than it asked for, recorded as the step is played:
       not due, a missed chance, a condition, stock, room or a share taken by others.
-- [ ] The same for converters, delays, queues, traders and what the player decided.
+- [ ] The same for gates, converters, delays, queues, traders and what the player decided.
 
 ## ✅ Turn a knob
 

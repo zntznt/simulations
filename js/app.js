@@ -1805,6 +1805,11 @@ _scrollRails() {
     this._announceTimer = setTimeout(() => { live.textContent = ''; }, 5000);
   }
 
+  // Phone widths: a sheet that opens covers what Tab would reach next, so it gets the focus. Its
+  // Close button and not a field, which would bring up the phone's keyboard. Elsewhere that button
+  // is not displayed, and this does nothing.
+  _focusSheet() { document.getElementById('props-close').focus({ preventScroll: true }); }
+
   // The first usable control in the properties panel, focused. The keyboard's
   // way from a canvas selection to its fields (Enter, F6, Tab past the last item).
   _focusProps() {
@@ -2118,10 +2123,10 @@ _scrollRails() {
       };
       const onUp = () => {
         document.removeEventListener('mousemove', onMove);
-        document.removeEventListener('mouseup', onUp);
+        for (const type of ['pointerup', 'mouseup']) document.removeEventListener(type, onUp);
       };
       document.addEventListener('mousemove', onMove);
-      document.addEventListener('mouseup', onUp);
+      for (const type of ['pointerup', 'mouseup']) document.addEventListener(type, onUp);   // a grayed out button swallows the mouseup
     });
 
     // Undo / redo
@@ -2209,6 +2214,7 @@ _scrollRails() {
     document.querySelector('#mc-param-hint button').addEventListener('click', () => {
       closeMC();
       if (this._activeFeature !== 'params') this._toggleFeature('params');
+      this._focusSheet();
     });
     document.getElementById('mc-overlay').addEventListener('click', (e) => {
       if (e.target.id === 'mc-overlay') closeMC();
@@ -2265,7 +2271,10 @@ _scrollRails() {
           if (!meta[name]) continue;
           const icon = [...(btn.querySelector('i')?.classList || [])]
             .find(c => c.startsWith('fa-') && c !== 'fa-solid');
-          add(meta[name].title, icon ? icon.slice(3) : 'sliders', () => this._toggleFeature(name));
+          add(meta[name].title, icon ? icon.slice(3) : 'sliders', () => {
+            this._toggleFeature(name);
+            if (this._activeFeature) this._focusSheet();
+          });
         }
         sep();
         add('Fit to view', 'expand', () => this.renderer.fitView());
