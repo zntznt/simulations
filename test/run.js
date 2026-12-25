@@ -7010,7 +7010,8 @@ test('why a wire did not move: each limit is named where the engine meets it', (
   eq(whyAfter('gate G = 5\npool B = 4 cap=4\nG -> B', 1, triggered(NodeType.GATE))[0], 'Room 0; G had 5');
   // Not plain wires yet: it says what is known, and does not guess.
   eq(whyAfter('pool A = 9\ngate G\npool B\nA -> G : 2\nG -> B').join(' | '), 'Sent 2/2 | Stock 0');
-  eq(whyAfter('pool A\ndelay W = 3\npool B\nA -> W : 2\nW -> B').join(' | '), 'Stock 0 | Not traced for a delay');
+  eq(whyAfter('pool A\ndelay W\npool B\nA -> W : 2\nW -> B').join(' | '), 'Stock 0 | Stock 0');
+  eq(whyAfter('pool A = 9\npool B = 9\npool C\npool D\ntrader T\nA -> T : 1\nB -> T : 1\nT -> C : 1\nT -> D : 1')[0], 'Not traced for a trader');
   eq(flowReadout(undefined, new Diagram()).join(), '', 'nothing recorded, nothing said');
 });
 
@@ -7084,6 +7085,26 @@ test('least gate: the same counts as handing out one unit at a time, also when o
   }
 });
 
+test('why a delay or a queue sent nothing, or less: on the way, no room, or the turn of another', () => {
+  // What each step said on the wires out of the first node of that type.
+  const steps = (src, n, setup = () => {}) => Array.from({ length: n }, (_, k) => { const type = /queue/.test(src) ? NodeType.QUEUE : NodeType.DELAY; let from = 0; return whyAfter(src, k + 1, d => { setup(d); from = [...d.connections.values()].filter(c => c.type === ConnectionType.RESOURCE).findIndex(c => d.nodes.get(c.sourceId).type === type); }).slice(from).join(' | '); });
+  const of = (type, o) => d => { for (const x of d.nodes.values()) if (x.type === type) Object.assign(x, o); }, once = d => { [...d.nodes.values()][0].activation = ActivationMode.STARTING; };
+  const D = o => d => { once(d); of(NodeType.DELAY, o)(d); }, Q = o => d => { once(d); of(NodeType.QUEUE, o)(d); };
+  eq(steps('source S\ndelay W\npool B\nS -> W : 5\nW -> B : 1', 5, D({ delay: 3 })).join(' / '), 'Stock 0 / Not due; next in 2 steps / Not due; next in 1 step / Sent 5/5 / Stock 0');
+  eq(steps('source S\ndelay W\npool B cap=2\nS -> W : 5\nW -> B : 1', 3, D({ delay: 1 })).slice(1).join(' / '), 'Sent 2/5; Room 2/5 / Room 0/3');
+  // The rates of a delay divide what is due.
+  eq(steps('source S\ndelay W\npool A\npool B\npool C\nS -> W : 1\nW -> A : 3\nW -> B : 1\nW -> C : 0', 2, D({ delay: 1 }))[1], 'Sent 1/1 | Share 0/1; Rate 1/4 | Rate 0');
+  // Two delays, or two wires, and one store.
+  eq(whyAfter('source S\ndelay V\ndelay W\npool B cap=4\nS -> V : 4\nS -> W : 4\nV -> B : 1\nW -> B : 1', 2, D({ delay: 1 })).slice(2).join(' | '), 'Sent 2/4; Shared room 2/4 | Sent 2/4; Shared room 2/4');
+  eq(whyAfter('source S\ndelay V\ndelay W\npool B = 4 cap=4\nS -> V : 4\nS -> W : 4\nV -> B : 1\nW -> B : 1', 2, D({ delay: 1 })).slice(2).join(' | '), 'Room 0/4 | Room 0/4', 'nobody got any');
+  eq(steps('source S\ndelay W\npool B cap=2\nS -> W : 4\nW -> B : 1\nW -> B : 1', 2, D({ delay: 1 }))[1], 'Sent 2/2 | Shared room 0/2');
+  eq(steps('source S\nqueue Q\npool B\nS -> Q : 2\nQ -> B : 1', 6, Q({ processTime: 2 })).join(' / '), 'Stock 0 / Not due; next in 2 steps / Not due; next in 1 step / Sent 1 / Not due; next in 1 step / Sent 1');
+  eq(steps('source S\nqueue Q\npool B = 3 cap=3\nS -> Q : 3\nQ -> B : 1', 3, Q({ processTime: 1, servers: 2 })).at(-1), 'Room 0/2');
+  eq(steps('source S\nqueue Q\npool B cap=1\nS -> Q : 3\nQ -> B : 1', 3, Q({ processTime: 1, servers: 3 })).at(-1), 'Sent 1/3; Room 1/3');
+  eq(steps('source S\nqueue Q\npool A\npool B\nS -> Q : 2\nQ -> A : 1\nQ -> B : 1', 4, Q({ processTime: 1 })).slice(2).join(' / '), 'Sent 1 | Not its turn / Not its turn | Sent 1');
+  eq(steps('source S\nqueue Q\npool A = 1 cap=1\npool B\nS -> Q : 2\nQ -> A : 1\nQ -> B : 1', 3, Q({ processTime: 1 })).at(-1), 'Room 0 | Sent 1');
+});
+
 test('recording a gate rolls no dice of its own', () => {
   for (const mode of ['deterministic', 'probabilistic', 'priority', 'least', 'bag', 'all']) {
     const run = why => { const d = new Diagram(); d.loadJSON(dslParse('source S\ngate G\npool A cap=9\npool B\npool C\nS -> G : 1d6\nG -> A\nG -> B\nG -> C')); [...d.nodes.values()][1].gateMode = mode; for (const c of [...d.connections.values()].slice(1)) c.weightFormula = 'randomInt(0, 4)'; d.seed = 'dice'; const e = new SimEngine(d); if (why) e.why = new Map(); e.reset(); for (let i = 0; i < 40; i++) e.doStep(); return JSON.stringify([...d.nodes.values()].map(n => n.resources)) + e._rng; };
@@ -7136,7 +7157,7 @@ test('recording why changes no run, and accounts for every plain wire at every s
         const s = traced.diagram.nodes.get(c.sourceId), t = traced.diagram.nodes.get(c.targetId);
         const text = flowReadout(w, traced.diagram).join('; ');
         assert(text && !/undefined|NaN|null|unknown/.test(text), `words: ${text} ${at}`);
-        if (!['pool', 'source', 'gate', 'converter'].includes(s.type) || t.type === 'trader') continue;
+        if (!['pool', 'source', 'gate', 'converter', 'delay', 'queue'].includes(s.type) || t.type === 'trader') continue;
         assert(w.why !== 'untraced', `these are always explained: ${at}`);
         assert((w.why === 'sent') === (sent > 0 && !(sent < w.need)), `sent only when all of it went: ${at}`);
         if (w.why !== 'sent' && sent) assert(sent < w.need && w.has !== undefined, `a part has a limit: ${at}`);
@@ -7144,7 +7165,7 @@ test('recording why changes no run, and accounts for every plain wire at every s
       }
     }
   }
-  assert(['input', 'weight', 'drawn'].some(k => seen.has(k)) && seen.size >= 10, `the demos meet many of them: ${[...seen]}`);
+  assert(['input', 'next'].every(k => seen.has(k)) && seen.size >= 10, `the demos meet many of them: ${[...seen]}`);
 });
 
 const runOut = it => { let r; do r = it.next(); while (!r.done); return r.value; };
