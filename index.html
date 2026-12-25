@@ -756,7 +756,9 @@
 <!-- Right-click context menu (populated and positioned by app.js) -->
 <div id="ctx-menu" class="ctx-menu hidden" role="menu" aria-label="Context menu"></div>
 
-<script src="vendor/math.min.js"></script>
+<!-- data-hash: what the workers of a batch may take for this file, see js/mc-pool.js. Not integrity,
+     which would leave the page without formulas while a cache still has the previous one. -->
+<script src="vendor/math.min.js" data-hash="sha256-tN4eMdp3l8Par3uNrjsdi7CnKWycyFkPk1msAlD43dY="></script>
 <script src="js/model.js"></script>
 <script src="js/engine.js"></script>
 <script src="js/mc-pool.js"></script>

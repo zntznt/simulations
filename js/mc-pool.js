@@ -32,7 +32,7 @@ function mcWorker({ data: { job, from, to } }) {
 }
 
 // Is this text what the page runs? Compares every class and function, word for word.
-// shortcut: top level constants and math.js are not compared, add them if one ever slips by.
+// shortcut: top level constants are not compared, add them if one ever slips by. math.js has a hash.
 function mcOwnCode(text) {
   return [...text.matchAll(/^(?:class|function\*?) (\w+)/gm)].every(([, name]) => text.includes(String((0, eval)(name))));
 }
@@ -40,11 +40,12 @@ function mcOwnCode(text) {
 SimEngine.mcPool = {
   // Resolves to the workers' script, or to null when there is none to trust. Read once the
   // page's own scripts have run, so it does not hold them up, from what was cached for them
-  // just then, also when that is stale by now.
+  // just then, also when that is stale by now. The hash of math.js is in index.html, which loads
+  // before it: when what comes last is still what the page asked for first, so was the script between.
   url: location.protocol === 'file:' ? null
     : new Promise(ready => addEventListener('DOMContentLoaded', () => setTimeout(ready), { once: true }))
       .then(() => Promise.all(['vendor/math.min.js', 'js/model.js', 'js/engine.js']
-        .map(f => fetch(f, { cache: 'force-cache' }).then(r => (r.ok ? r.text() : Promise.reject(new Error(f)))))))
+        .map(f => fetch(f, { cache: 'force-cache', integrity: document.querySelector(`script[src="${f}"]`).dataset.hash }).then(r => (r.ok ? r.text() : Promise.reject(new Error(f)))))))
       .then(([math, model, engine]) => (mcOwnCode(model) && mcOwnCode(engine)
         ? URL.createObjectURL(new Blob([[math, model, engine, `onmessage = ${mcWorker};`].join('\n')], { type: 'text/javascript' })) : null))
       .catch(() => null),
