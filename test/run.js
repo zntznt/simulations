@@ -7072,6 +7072,18 @@ test('why an output of a gate got nothing: off, full or passed over', () => {
   one('all', five, 'Weight 0 | Sent 1/1', w(0, 1));
 });
 
+test('least gate: the same counts as handing out one unit at a time, also when outputs fill up', () => {
+  let k = 7; const int = n => { k = (k * 1103515245 + 12345) % 2147483648; return Math.floor(k / 2147483648 * n); };
+  for (let m = 0; m < 400; m++) {
+    const units = 1 + int(12), outs = Array.from({ length: 2 + int(4) }, () => { const holds = int(5); return { holds, cap: int(3) ? holds + int(4) : Infinity }; });
+    const d = new Diagram(); d.loadJSON(dslParse(`gate G = ${units}\n` + outs.map((o, i) => `pool P${i} = ${o.holds}${o.cap === Infinity ? '' : ` cap=${o.cap}`}`).join('\n') + '\n' + outs.map((o, i) => `G -> P${i}`).join('\n')));
+    [...d.nodes.values()][0].gateMode = 'least'; const e = new SimEngine(d); e.reset(); e.doStep();
+    const want = outs.map(o => o.holds); let left = units;
+    for (; left; left--) { const low = Math.min(...want.filter((v, i) => v < outs[i].cap)); const i = want.findIndex((v, i) => v === low && v < outs[i].cap); if (i < 0) break; want[i]++; }
+    eq([...d.nodes.values()].map(n => n.resources).join(), [left, ...want].join(), `${units} units, ${JSON.stringify(outs)}`);
+  }
+});
+
 test('recording a gate rolls no dice of its own', () => {
   for (const mode of ['deterministic', 'probabilistic', 'priority', 'least', 'bag', 'all']) {
     const run = why => { const d = new Diagram(); d.loadJSON(dslParse('source S\ngate G\npool A cap=9\npool B\npool C\nS -> G : 1d6\nG -> A\nG -> B\nG -> C')); [...d.nodes.values()][1].gateMode = mode; for (const c of [...d.connections.values()].slice(1)) c.weightFormula = 'randomInt(0, 4)'; d.seed = 'dice'; const e = new SimEngine(d); if (why) e.why = new Map(); e.reset(); for (let i = 0; i < 40; i++) e.doStep(); return JSON.stringify([...d.nodes.values()].map(n => n.resources)) + e._rng; };
