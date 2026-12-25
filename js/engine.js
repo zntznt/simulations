@@ -1105,8 +1105,6 @@ class SimEngine {
         if (this.why) this._sayAll(node, 'off', shut);
         continue;
       }
-      // Tried from here on. What a gate or converter does next is not followed.
-      if (this.why && (node.type === NodeType.GATE || node.type === NodeType.CONVERTER)) this._sayAll(node, 'untraced', { kind: node.type });
       if (!this._fireNode(node, ctx, forced)) continue;
       activated.add(node.id);
       fired.push(node.id);
@@ -1164,8 +1162,7 @@ class SimEngine {
   }
 
   // Close the step: what each wire moved, and why the node behind an untried one did
-  // not act. Only wires a pool or source sends along are followed all the way. For the
-  // rest it keeps what is certain and says the remainder is not traced.
+  // not act. Wires out of a delay or queue and those of a trader are not followed.
   _settleWhy(ctx) {
     const d = this.diagram, sent = new Map();
     for (const t of ctx.transfers) sent.set(t.connId, (sent.get(t.connId) || 0) + t.amount);
@@ -1173,9 +1170,9 @@ class SimEngine {
       const src = d.nodes.get(c.sourceId), tgt = d.nodes.get(c.targetId);
       if (c.type !== ConnectionType.RESOURCE || !src || !tgt) continue;
       const moved = sent.get(c.id) || 0, kind = tgt.type === NodeType.TRADER ? tgt.type : src.type;
-      const plain = kind === NodeType.POOL || kind === NodeType.SOURCE, acts = plain || kind === NodeType.GATE || kind === NodeType.CONVERTER;
+      const acts = [NodeType.POOL, NodeType.SOURCE, NodeType.GATE, NodeType.CONVERTER].includes(kind);
       const w = (acts && (this.why.get(c.id) || this._idleWhy(this._targetDriven(c) ? tgt : src))) || { why: 'untraced', kind };
-      if (moved && !(plain && moved < w.need)) w.why = 'sent';
+      if (moved && !(moved < w.need)) w.why = 'sent';
       this.why.set(c.id, { ...w, sent: moved });
     }
   }
@@ -1486,7 +1483,11 @@ class SimEngine {
 
     if (node.type === NodeType.GATE) {
       if (this.why && !(node.resources > 0)) for (const c of outs) this._say(c.id, 'stock', { has: 0 });
-      return (node.resources > 0 && this._fireGate(node, outs, ctx)) || any;
+      if (!(node.resources > 0)) return any;
+      const was = this.why && { had: node.resources, first: ctx.transfers.length, rooms: outs.map(c => this._acceptable(c.targetId, 1, ctx)) };
+      const moved = this._fireGate(node, outs, ctx);
+      if (was && node.gateMode !== 'all') this._sayGate(node, outs, ctx, was);
+      return moved || any;
     }
     if (node.type === NodeType.CONVERTER) {
       return this._fireConverter(node, outs, ctx) || any;
@@ -1931,6 +1932,7 @@ class SimEngine {
     const need = recipe ? 0 : Math.max(1, Math.round(node.inputAmount || 1));
     const defaultColor = node.outputColor || DEFAULT_COLOR;
     let conversions = 0, guard = 0;
+    const asked = this.why && outs.map(() => ({ need: 0, got: 0 }));   // over all its goes in this step
 
     while (guard++ < 10000) {
       // Check input availability
@@ -1947,11 +1949,12 @@ class SimEngine {
       // Figure out how much each output can take, reserving as we go so two
       // connections to the same target can't jointly exceed its capacity.
       const grants = [];
-      for (const c of outs) {
-        const want = Math.max(0, roundUnits(this._connRate(c)));
+      outs.forEach((c, i) => {
+        const rate = this._connRate(c), want = Math.max(0, roundUnits(rate));
         const amt = this._acceptable(c.targetId, want, ctx);
         if (amt > 0) { this._reserve(c.targetId, amt, ctx); grants.push({ c, amt }); }
-      }
+        if (asked) { const a = asked[i]; a.need += want; a.got += amt; a.rate = rate; }
+      });
       if (!grants.length) break; // every output full — stop, keep the inputs
 
       // Consume inputs
@@ -1972,7 +1975,20 @@ class SimEngine {
         this._give(g.c.targetId, outColor, g.amt, g.c.id, ctx);
       }
     }
+    if (asked) outs.forEach((c, i) => {
+      const { need: n, got, rate } = asked[i];
+      if (rate === undefined) this._say(c.id, 'input', { recipe: !!recipe, parts: this._inputShort(node, recipe, need) });
+      else if (n <= 0) this._say(c.id, 'rate', { need: 0, rate });
+      else this._say(c.id, got >= n ? 'sent' : outs.some((o, j) => j !== i && o.targetId === c.targetId && asked[j].got) ? 'crowd' : 'room', { need: n, has: got });
+    });
     return conversions > 0;
+  }
+
+  // What a converter was missing when it could not start: the ingredients it lacked, or
+  // without a recipe the plain amount.
+  _inputShort(node, recipe, need) {
+    if (!recipe) return [{ has: node.resources, need }];
+    return recipe.map(ing => ({ color: ing.color, has: node.colorMap[ing.color] || 0, need: Math.max(1, Math.round(ing.amount || 1)) })).filter(p => !(p.has >= p.need));
   }
 
   // Per-output gate weight (>= 0). A formula over diagram variables takes
@@ -2027,15 +2043,21 @@ class SimEngine {
     const weights = outs.map(c => this._connWeight(c));
     const first = ctx.transfers.length;
     const mode = node.gateMode === 'random' ? 'probabilistic' : node.gateMode;
+    // For _sayGate: a weight formula may roll dice, and with tickets not every output is in a draw.
+    if (this.why) this._gateWeights = Object.assign(weights, { drew: new Set() });
 
     if (mode === 'all') {
       // All-outputs: each output gets its full weight amount (work-conserving).
+      if (this.why) outs.forEach((c, i) => (weights[i] > 0 ? this._say(c.id, 'stock', { has: 0, taken: true }) : this._say(c.id, 'weight', { weight: 0 })));   // until its turn comes
       for (const conn of outs) {
         if (node.resources <= 0) break;
-        const want = Math.max(0, roundUnits(this._connWeight(conn)));
+        const weight = this._connWeight(conn), want = Math.max(0, roundUnits(weight));
+        if (this.why) this._say(conn.id, want > 0 ? 'sent' : 'weight', { need: want, weight });
         if (want <= 0) continue;
         const amt = Math.min(want, node.resources);
+        if (this.why && amt < want) this._limit(conn.id, 'stock', { has: amt, taken: movedAny });
         const accept = this._acceptable(conn.targetId, amt, ctx);
+        if (this.why && accept < amt) this._limit(conn.id, 'room', { has: accept });
         if (accept <= 0) continue;
         const taken = node.takeResources(accept);
         let moved = 0;
@@ -2131,6 +2153,7 @@ class SimEngine {
         }
         draws++;
         const open = bag.map((t, i) => (t > 0 && this._acceptable(outs[i].targetId, 1, ctx) >= 1 ? t : 0));
+        if (this.why) open.forEach((t, i) => { if (t > 0) this._gateWeights.drew.add(i); });
         const total = open.reduce((a, b) => a + b, 0);
         if (total <= 0) break;
         let r = SimRandom.random() * total, pick = open.findIndex(t => (r -= t) < 0);
@@ -2201,6 +2224,31 @@ class SimEngine {
     split.settle(delivered);
     this._noteSplit(outs, weights, ctx, first);
     return movedAny;
+  }
+
+  // What each output of a gate got, and if nothing, why. A gate asks for nothing: it hands
+  // out what it holds, so an output is off, full or passed over. Even shares and tickets hold
+  // units back for a full output, and then the others had their part already.
+  // was: how things stood before it fired.
+  _sayGate(node, outs, ctx, { had, first, rooms }) {
+    const got = new Map(), weights = this._gateWeights, of = weights.reduce((a, b) => a + b, 0);
+    let units = 0;
+    for (let i = first; i < ctx.transfers.length; i++) { const t = ctx.transfers[i]; got.set(t.connId, (got.get(t.connId) || 0) + t.amount); units += t.amount; }
+    const passed = { priority: 'first', least: 'first', probabilistic: 'drawn', random: 'drawn', bag: 'drawn' }[node.gateMode] || 'share';
+    // By chance, tickets and least a unit goes whole or not at all, the others fill up what is left.
+    const shut = room => (passed === 'drawn' || node.gateMode === 'least' ? room < 1 : room <= 0);
+    outs.forEach((c, i) => {
+      const weight = weights[i], room = this._acceptable(c.targetId, 1, ctx), full = room <= 0, more = { gate: node.id, had };
+      if (got.get(c.id)) this._say(c.id, 'sent', { ...more, full });
+      else if (!(weight > 0)) this._say(c.id, 'weight', { weight });
+      else if (shut(rooms[i])) this._say(c.id, 'room', { ...more, has: rooms[i] });
+      else if (shut(room)) this._say(c.id, 'first', { ...more, full });   // another output has the same target
+      else if (!units && (had < 1 || had === Infinity)) this._say(c.id, 'stock', { has: had });   // no whole units to hand out
+      else if (passed === 'share') this._say(c.id, passed, { ...more, units: Math.floor(had), weight, of });
+      else if (node.gateMode === 'bag' && !weights.drew.has(i)) this._say(c.id, 'tickets', more);
+      else if (!units) this._say(c.id, 'stock', { has: had });   // colors of less than a unit each
+      else this._say(c.id, passed, { ...more, units, weight, of });
+    });
   }
 
   // Record how a gate's split compares with its weights: `due` is what each output
@@ -3276,10 +3324,17 @@ function flowReadout(w, diagram) {
     trigger: () => ['Waits for a trigger'],
     beat: () => [`${label(w.node)} not due ${w.at}/${w.every}`],
     phase: () => [`${label(w.node)} starts at step ${w.step}`],
+    input: () => (w.recipe ? ['Input short', ...w.parts.map(p => `${diagram.resourceTypeName(p.color) || diagram.resourceOrigin(p.color)} ${part(p.has, p.need)}`)] : [`Input ${part(w.parts[0].has, w.parts[0].need)}`]),
+    weight: () => [`Weight ${fmtStat(w.weight)}${w.weight > 0 ? ', rounded to 0' : ''}`],
+    drawn: () => [`Drawn 0/${fmtStat(w.units)}`, `Weight ${part(w.weight, w.of)}`],
+    share: () => [`Share 0/${fmtStat(w.units)}`, `Weight ${part(w.weight, w.of)}`],
+    first: () => ['Others first'],
+    tickets: () => ['No tickets left'],
     untraced: () => [`Not traced for a ${w.kind}`],
     sent: () => [],
   }[w.why]();
-  return w.sent > 0 ? [`Sent ${part(w.sent, w.need)}`, ...limit] : limit;
+  const gate = w.gate ? [`${label(w.gate)} had ${fmtStat(w.had)}`, ...(w.full ? ['Full now'] : [])] : [];
+  return w.sent > 0 ? [`Sent ${part(w.sent, w.need)}`, ...limit, ...gate] : [...limit, ...gate];
 }
 
 // One trial of a batch, run again on its own: trial `i` of the batch `res` that ran the
