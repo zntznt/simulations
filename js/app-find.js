@@ -7,7 +7,11 @@ class AppFind {
     if (!this._findBound) {
       this._findBound = true;
       // Said while typing. A jump is said by the canvas, with its place in the list.
-      text.oninput = () => { this._findAt = null; this.renderer.render(); this._announce($('find-count').textContent); };
+      text.oninput = () => {
+        const was = $('find-count').textContent;
+        this._findAt = null; this.renderer.render();
+        if ($('find-count').textContent !== was) this._announce($('find-count').textContent);
+      };
       $('find-prev').onclick = () => this._findGo(-1);
       $('find-next').onclick = () => this._findGo(1);
       $('find-close').onclick = () => this._closeFind();
@@ -76,7 +80,9 @@ class AppFind {
     const R = this.renderer, c = R.canvasRect(), px = c.left + x * R._scale + R._panX, py = c.top + y * R._scale + R._panY, near = 40;
     const [bar, knob, map] = ['find', 'knob', 'minimap'].map(id => document.getElementById(id)).map(el => el.getClientRects().length ? el.getBoundingClientRect() : null);
     if (![bar, knob, map].some(b => b && px > b.left - near && px < b.right + near && py > b.top - near && py < b.bottom + near)) return;
-    R.setPan(R._panX + (c.left + c.right) / 2 - px, R._panY + ((bar || c).bottom + (knob ? knob.top : c.bottom)) / 2 - py);
+    // The minimap is in a corner, and reaches the middle only on a narrow canvas.
+    const mid = (c.left + c.right) / 2, low = Math.min(knob ? knob.top : c.bottom, map && map.left < mid ? map.top : c.bottom);
+    R.setPan(R._panX + mid - px, R._panY + (bar.bottom + low) / 2 - py);
   }
 }
 App._mixin(AppFind);
