@@ -2647,7 +2647,7 @@ class AppProps {
           this._section(panel, 'Timing', 'conditions');
           // A node that acts on a click or a trigger only never asks these settings (see _connFires).
           // The guide behind the ? says what to do instead.
-          const acts = [tgt, src].find(n => n?.type === NodeType.TRADER) || (this.engine._targetDriven(conn) ? tgt : src);
+          const acts = moverOf(this.diagram, conn);
           if (acts?.activation === ActivationMode.INTERACTIVE) this._info(panel, 'Clicks ignore these and Condition');
           if (acts?.activation === ActivationMode.PASSIVE) this._info(panel, 'Triggers ignore these and Condition');
 

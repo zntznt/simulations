@@ -3563,6 +3563,12 @@ class TrialReplay {
   }
 }
 
+// The node that moves things along a wire: a trader on it, a target that pulls, or the source.
+function moverOf(diagram, conn) {
+  const src = diagram.nodes.get(conn.sourceId), tgt = diagram.nodes.get(conn.targetId), trader = [tgt, src].find(n => n?.type === NodeType.TRADER);
+  return trader || (tgt?.flowMode === 'pull' && (src?.type === NodeType.POOL || src?.type === NodeType.SOURCE) ? tgt : src);
+}
+
 // ── Turning one knob ────────────────────────────────────────────────────────
 // Try another value for one setting of one wire or node: the same model and seed from a
 // reset, with and without the change, step by step.
@@ -3581,7 +3587,9 @@ function knobsOf(diagram, id) {
   if (from === NodeType.GATE) return c.weightFormula ? [] : [knob('weight', 'Weight', Number(c.weight) || 0, wide(Number(c.weight) || 0, 10))];
   if (from === NodeType.QUEUE) return [];   // it hands on one finished unit at a time
   if (c.rateMode === RateMode.FIXED) out.push(knob('rate', 'Rate', Number(c.rate) || 0, wide(Number(c.rate) || 0, 10)));
-  if ([NodeType.POOL, NodeType.SOURCE, NodeType.TRADER].includes(from) || to === NodeType.TRADER) out.push(knob('chance', 'Chance %', Number(c.chance), 100));
+  // A click or a trigger never asks for the chance, so there it would turn nothing.
+  const asked = ![ActivationMode.INTERACTIVE, ActivationMode.PASSIVE].includes(moverOf(diagram, c)?.activation);
+  if (asked && ([NodeType.POOL, NodeType.SOURCE, NodeType.TRADER].includes(from) || to === NodeType.TRADER)) out.push(knob('chance', 'Chance %', Number(c.chance), 100));
   return out;
 }
 

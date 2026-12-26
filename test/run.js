@@ -34,7 +34,7 @@ function loadEngine() {
     'let demos; const App = { _mixin(c) { demos = c.prototype; } };\n' +
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
-    ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, knobsOf, knobValues, sameReading, settingsAt, turnKnob, traceRun, compareRuns, playLog, sameRun, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,' +
+    ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, moverOf, knobsOf, knobValues, sameReading, settingsAt, turnKnob, traceRun, compareRuns, playLog, sameRun, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,' +
     ' MARK_COLUMNS, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, runsWithin, meanInterval, tailRuns, meanReadout, sameSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
@@ -44,7 +44,7 @@ const API = loadEngine();
 const { goalSummary, runsWithin, meanInterval, tailRuns, meanReadout, sameSummary, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange } = API;
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
-  MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, knobsOf, knobValues, sameReading, settingsAt, turnKnob, traceRun, compareRuns, playLog, sameRun, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,
+  MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, moverOf, knobsOf, knobValues, sameReading, settingsAt, turnKnob, traceRun, compareRuns, playLog, sameRun, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,
   dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF,
 } = API;
 
@@ -3623,10 +3623,10 @@ test('a click and a trigger skip interval, chance and condition, as the settings
 test('no built-in example sets an interval, chance or condition that a click or trigger skips', () => {
   const idle = [];
   for (const name of Object.getOwnPropertyNames(API.demos).filter(k => /^_demo[A-Z]/.test(k))) {
-    const d = buildDemo(name), e = new SimEngine(d);
+    const d = buildDemo(name);
     for (const c of d.connections.values()) {
       if (c.type !== ConnectionType.RESOURCE) continue;
-      const src = d.nodes.get(c.sourceId), tgt = d.nodes.get(c.targetId), acts = [tgt, src].find(n => n.type === NodeType.TRADER) || (e._targetDriven(c) ? tgt : src);
+      const src = d.nodes.get(c.sourceId), tgt = d.nodes.get(c.targetId), acts = moverOf(d, c);
       if ([ActivationMode.INTERACTIVE, ActivationMode.PASSIVE].includes(acts.activation) && (c.chance < 100 || c.interval > 1 || c.condEnabled)) idle.push(`${name}: ${src.label} to ${tgt.label}`);
     }
   }
@@ -7267,6 +7267,15 @@ test('recording why changes no run, and accounts for every plain wire at every s
 });
 
 const runOut = it => { let r; do r = it.next(); while (!r.done); return r.value; };
+
+test('knobsOf offers a chance only where it is asked for: not on a click or a trigger', () => {
+  const keys = (src, who, mode, set = () => {}) => { const d = new Diagram(); d.loadJSON(dslParse(src)); const n = [...d.nodes.values()].find(n => n.label === who); n.activation = mode; set(n, [...d.connections.values()][0]); return knobsOf(d, [...d.connections.keys()][0]).map(k => k.key).join(); };
+  const push = 'source A\npool B\nA -> B : 3', deal = 'pool A\npool B\ntrader T\nA -> T : 1\nT -> B : 1', pull = n => { n.flowMode = 'pull'; };
+  for (const [mode, chance] of [['automatic', ',chance'], ['starting', ',chance'], ['interactive', ''], ['passive', '']]) {
+    eq(keys(push, 'A', mode), 'rate' + chance, `pushed, ${mode}`); eq(keys(push, 'B', mode, pull), 'rate' + chance, `pulled, ${mode}`); eq(keys(deal, 'T', mode), 'rate' + chance, `traded, ${mode}`);
+  }
+  eq(keys(push, 'B', 'interactive'), 'rate,chance', 'the other end does not matter'); eq(keys(push, 'A', 'interactive', (n, c) => { c.rateMode = 'dice'; }), '', 'then nothing is left to turn');
+});
 
 test('knobsOf offers what a wire or node can be turned to, within a range', () => {
   const d = new Diagram();
