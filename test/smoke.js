@@ -6593,6 +6593,8 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     // Keys and buttons count while the mouse rests on either chart, and the canvas shortcuts stay out of it.
     const rests = []; await spot('knob-flow-chart', 20); await page.mouse.down(); await page.mouse.up(); await page.keyboard.press('ArrowRight'); rests.push(await at()); await page.focus('#knob-first'); await page.keyboard.press('Enter'); rests.push(await at());
     await spot('knob-chart', 50); await page.focus('#knob-back'); await page.keyboard.press('Enter'); rests.push(await at()); await page.keyboard.press('ArrowLeft'); rests.push(await at()); const tool = () => page.evaluate(() => window.app.editor.tool), had = await tool(); await page.keyboard.press('d'); rests.push(await tool() === had); await page.mouse.move(5, 5); is('resting', rests.join(), 'Step 21,Step 7,Step 21,Step 20,true');
+    // The same for the keys of the chart above, with the mouse at rest on this one.
+    await spot('knob-flow-chart', 30); await page.focus('#knob-chart'); await page.keyboard.press('ArrowLeft'); is('above', await at(), 'Step 79'); await page.mouse.move(5, 5); await page.focus('#knob-flow-chart');
     // Back twice before the new pair is there: the second press finds nothing and says so.
     is('twice', await page.evaluate(() => { const $ = i => document.getElementById(i), k = window.app._knob; $('knob-first').click(); $('knob-all').click(); $('knob-back').click(); const off = $('knob-back').disabled; $('knob-back').click(); $('knob-all').click(); return `${off} ${k.at}`; }), 'true 20'); await measured();
     // Another wire: the knob and the watched node stay, and so does the step.

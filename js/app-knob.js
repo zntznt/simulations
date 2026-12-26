@@ -81,7 +81,7 @@ class AppKnob {
       if (held) return;
       if (!go && e.key !== 'Enter' && e.key !== ' ') return;
       e.preventDefault();
-      if (!go) take(); else if (k?.after) this._pointKnob(this._knobStep(...go));
+      if (!go) take(); else if (k?.after) { k.hover = null; this._pointKnob(this._knobStep(...go)); }
     };
     $('knob').addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); this._closeKnob(); } });
     // The mouse can point while the keyboard is on the canvas, so the first Escape is caught anywhere.
