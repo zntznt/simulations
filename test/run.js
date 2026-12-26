@@ -6112,6 +6112,20 @@ test('a component saved during a run starts like the model it came from', () => 
   const bare = new Diagram(); bare.insertComponent({ nodes: [{ id: 'a', type: 'pool', label: 'P', x: 0, y: 0 }], conns: [] }); const p = by(bare, 'P'); eq([p.resources, p._initialResources, JSON.stringify(p.colorMap)].join(), '0,0,{}');
 });
 
+test('a delay and a queue inserted during a run let their units go like ones that were there', () => {
+  const c = new Diagram(); c.loadJSON(dslParse('delay W = 4\nqueue Q = 3\npool Out\nW -> Out : 1\nQ -> Out : 1')); [...c.nodes.values()][0].delay = 2;
+  const comp = JSON.parse(JSON.stringify({ nodes: [...c.nodes.values()], conns: [...c.connections.values()] }));
+  const play = before => {
+    const d = new Diagram(); d.loadJSON(dslParse('source S\npool P\ndelay Own\nS -> P : 1\nS -> Own : 2\nOwn -> P : 1')); d.nodes.get([...d.nodes.keys()][2]).delay = 3;
+    const e = new SimEngine(d); e.reset(); for (let i = 0; i < before; i++) e.doStep();
+    const own = JSON.stringify([...d.nodes.values()][2]._queue), ids = d.insertComponent(comp); if (!before) e.reset(); e.joinRun(ids);
+    if (before) eq(JSON.stringify([...d.nodes.values()][2]._queue), own, 'what was on its way stays as it was');
+    const seen = []; for (let i = 0; i < 8; i++) { e.doStep(); seen.push(ids.map(id => d.nodes.get(id).resources).join('/')); }
+    const q = d.nodes.get(ids[1]); return `${seen.join(' ')}, served ${q.processed}, waited ${q.totalWait}`;
+  };
+  eq(play(7), play(0)); assert(/0\/0\/7, served 3/.test(play(7)), 'all of it came out');
+});
+
 test('insertComponent takes a separate x and y offset', () => {
   const { nodes, conns } = rateComponent();
   const { d } = setup();

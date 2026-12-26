@@ -43,6 +43,7 @@ class AppClipboard {
     }
     // Shift the clipboard so a repeated paste lands further out.
     for (const nd of cb.nodes) { nd.x += 24; nd.y += 24; }
+    this.engine.joinRun(newIds);
     this.renderer.render();
     this.editor._setSelection(newIds, newIds.length === 1 ? newIds[0] : null, 'node');
     this._commit();

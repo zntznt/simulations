@@ -587,8 +587,8 @@ class SimEngine {
   // releases its starting stock on Run instead of stranding it forever (a caller
   // may not reset() before it runs). At step 0 the count is the baseline, so
   // rebuilding from it is always correct and safe to repeat.
-  _seedPipelines() {
-    for (const n of this.diagram.nodes.values()) {
+  _seedPipelines(nodes = this.diagram.nodes.values()) {
+    for (const n of nodes) {
       if (n.type === NodeType.DELAY) {
         n._queue = Object.entries(n.colorMap).filter(([, a]) => a > 0)
           .map(([color, amount]) => ({ amount, color, stepsLeft: n.delay }));
@@ -597,10 +597,13 @@ class SimEngine {
         // at a run start nothing has been served yet.
         n._procs = [];
         n._fifo = Object.entries(n.colorMap).filter(([, a]) => a > 0)
-          .map(([color, amount]) => ({ amount, color, enq: 0 }));
+          .map(([color, amount]) => ({ amount, color, enq: this.step }));
       }
     }
   }
+
+  // Nodes pasted or inserted while a run is on begin there with what they hold.
+  joinRun(ids) { if (this.step > 0) this._seedPipelines(ids.map(id => this.diagram.nodes.get(id))); }
 
   // Set a Delay's or Queue's live count while keeping its pipeline in step with
   // it. Their count is not free-standing state, so writing `resources` alone
