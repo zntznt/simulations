@@ -30,7 +30,7 @@ class AppClipboard {
     const newIds = [];
     for (const nd of cb.nodes) {
       const node = new MNode(nd.type, nd.x + 24, nd.y + 24);
-      node.loadJSON({ ...nd, id: node.id, x: nd.x + 24, y: nd.y + 24 });
+      node.loadJSON({ ...nodeAtStart(nd), id: node.id, x: nd.x + 24, y: nd.y + 24 });
       this.diagram.addNode(node);
       idMap.set(nd.id, node.id);
       newIds.push(node.id);

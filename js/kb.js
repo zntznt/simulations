@@ -738,7 +738,8 @@ const KB_ARTICLES = [
       + 'the selection and choose Save as component). Each time you click Insert, '
       + 'the app places a fresh independent copy (new node IDs, ready to edit) '
       + 'so modifying a placed copy never touches the saved original or any other '
-      + 'instance. Components are a fast way to build repeated patterns such as a '
+      + 'instance. A copy starts with the amounts its model starts with, also when you saved or copied it during a run. '
+      + 'Components are a fast way to build repeated patterns such as a '
       + 'source-pool-drain trio, a feedback loop or a probability gate, without '
       + 'redrawing them every time.',
   },
