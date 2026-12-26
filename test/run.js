@@ -3620,6 +3620,19 @@ test('a click and a trigger skip interval, chance and condition, as the settings
   }
 });
 
+test('no built-in example sets an interval, chance or condition that a click or trigger skips', () => {
+  const idle = [];
+  for (const name of Object.getOwnPropertyNames(API.demos).filter(k => /^_demo[A-Z]/.test(k))) {
+    const d = buildDemo(name), e = new SimEngine(d);
+    for (const c of d.connections.values()) {
+      if (c.type !== ConnectionType.RESOURCE) continue;
+      const src = d.nodes.get(c.sourceId), tgt = d.nodes.get(c.targetId), acts = [tgt, src].find(n => n.type === NodeType.TRADER) || (e._targetDriven(c) ? tgt : src);
+      if ([ActivationMode.INTERACTIVE, ActivationMode.PASSIVE].includes(acts.activation) && (c.chance < 100 || c.interval > 1 || c.condEnabled)) idle.push(`${name}: ${src.label} to ${tgt.label}`);
+    }
+  }
+  eq(idle.join(), '');
+});
+
 test('sync time mode (default) ignores per-node fireEvery', () => {
   const { d, e } = setup();
   const s = node(d, NodeType.SOURCE); s.fireEvery = 5;   // ignored when sync
