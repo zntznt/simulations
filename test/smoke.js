@@ -255,7 +255,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     const s1 = { c: count() === 'Step 1 of 6', formula: text().includes(faucet.formula), value: text().includes(String(t.diagram.params.regenRate)), framed: await framed(faucet.id) };
     next();
     const ad = conn('Watch Ad', 'Energy');
-    const s2 = { dice: text().includes(ad.dice), chance: text().includes(`${ad.chance}%`), framed: await framed(ad.id) };
+    const s2 = { dice: text().includes(ad.dice), chance: !/chance/i.test(text()), framed: await framed(ad.id) };
     next();
     const gate = nodes().find(n => n.label === 'Rarity Roll');
     const s3 = { weights: ['70', '22', '7', '1'].every(w => text().includes(w)), framed: await framed(gate.id) };
