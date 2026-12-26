@@ -272,7 +272,8 @@ const KB_ARTICLES = [
       + 'continuously. Combine them to express rules like a 50% chance to spend '
       + 'gold, but only while the player has more than 10. All three are skipped when the node '
       + 'acts on a click, yours or the artificial player\'s, or on a trigger. For luck there, roll the '
-      + 'rate instead, with dice or a formula such as 8 * randomInt(0, 2), which gives 0 or 8.',
+      + 'rate instead, with a formula such as 8 * randomInt(0, 2), which gives 0 or 8. A trigger wire '
+      + 'also has a chance of its own.',
   },
   {
     id: 'capacity', category: 'Logic and control', title: 'Capacity',
