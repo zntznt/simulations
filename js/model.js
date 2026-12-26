@@ -1252,6 +1252,12 @@ function _formulaIdents(expr) {
   return [...String(expr || '').matchAll(_IDENT_RE)].map(m => m[0]);
 }
 
+// A saved node as its model starts. Saved during a run it also has what it held at that moment,
+// which is no start for a copy of it.
+function nodeAtStart({ initialResources, initialColorMap, ...n }) {
+  return { ...n, resources: initialResources ?? n.resources, colorMap: initialColorMap ?? n.colorMap };
+}
+
 // Diagram params (name → value) that a component's nodes/conns JSON uses.
 function componentParams(nodes, conns, params) {
   const used = {};
@@ -1377,7 +1383,7 @@ class Diagram {
     const idMap = new Map();
     for (const nd of comp.nodes) {
       const node = new MNode(nd.type, nd.x + ox, nd.y + oy);
-      node.loadJSON(_renameComponentRefs({ ...nd, id: node.id, x: nd.x + ox, y: nd.y + oy }, rename));
+      node.loadJSON(_renameComponentRefs({ ...nodeAtStart(nd), id: node.id, x: nd.x + ox, y: nd.y + oy }, rename));
       this.addNode(node);
       idMap.set(nd.id, node.id);
     }

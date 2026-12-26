@@ -4939,6 +4939,11 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     const touching = [...d.connections.values()].filter(x => ids.has(x.sourceId) || ids.has(x.targetId));
     const rewired = touching.length === 1 && ids.has(touching[0].sourceId) && ids.has(touching[0].targetId);
     const offsets = [first, pasteOnce()].map(ns => Math.min(...ns.map(n => n.x)) - 100);
+    // Copied during a run, pasted in it and after Reset: the copy starts like the original.
+    app._clearAll(); d.loadJSON(dslParse('source S @ 100,100\npool Gold @ 300,100 = 10\nS -> Gold : 3')); app.engine.reset();
+    for (let i = 0; i < 4; i++) app.engine.doStep();
+    app.editor._setSelection([[...d.nodes.keys()][1]], [...d.nodes.keys()][1], 'node'); app._copy();
+    const start = () => pasteOnce().map(n => [n.resources, n._initialResources]).join(), began = [start()]; document.getElementById('btn-reset').click(); began.push(start());
     // Undo: capped at 100, and a real edit after an undo drops the redo stack.
     app._clearAll(); app._resetHistory();
     for (let i = 0; i < 105; i++) { d.addNode(new MNode(NodeType.POOL, 10 * i, 10)); app._commit(); }
@@ -4966,12 +4971,12 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     history.replaceState(null, '', location.pathname);
     const label = back && back.nodes[0].label;
     app._clearAll(); app._resetHistory();
-    return { rewired, offsets, depth, redoAfterUndo, redoAfterEdit, budgetDepth, newestKept, minDepth, labelOk: label === u.label };
+    return { rewired, offsets, began, depth, redoAfterUndo, redoAfterEdit, budgetDepth, newestKept, minDepth, labelOk: label === u.label };
   });
-  if (uiEdges.rewired && uiEdges.offsets.join() === '24,48' && uiEdges.depth === 100
+  if (uiEdges.rewired && uiEdges.offsets.join() === '24,48' && uiEdges.began.join(' ') === '10,10 10,10' && uiEdges.depth === 100
       && uiEdges.redoAfterUndo === 2 && uiEdges.redoAfterEdit === 0 && uiEdges.labelOk
       && uiEdges.budgetDepth < 12 && uiEdges.budgetDepth >= 3 && uiEdges.newestKept && uiEdges.minDepth === 5)
-    ok('paste rewires internal links and steps out; undo caps at 100 and a size budget; share keeps Unicode');
+    ok('paste rewires internal links, steps out and starts like the original; undo caps at 100 and a size budget; share keeps Unicode');
   else fail('ui edges: ' + JSON.stringify(uiEdges));
 
   // Large diagrams: library entries hold the diagram as an object (older

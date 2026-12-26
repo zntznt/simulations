@@ -6074,6 +6074,16 @@ test('components saved without params insert as before', () => {
   eq([...d.connections.values()][0].sourceId, ids[0], 'connection rewired to the new ids');
 });
 
+test('a component saved during a run starts like the model it came from', () => {
+  const d = new Diagram(); d.loadJSON(dslParse('type Ore = #ff0000\nsource S\npool Gold = 10\nsource Mine\npool Mixed = 4\ndelay W\nqueue Q\ndrain Out\nS -> Gold : 3\nGold -> W : 2\nW -> Out : 1\nS -> Q : 2\nQ -> Out : 1\nMine -> Mixed : 1'));
+  const by = (d, l) => [...d.nodes.values()].find(n => n.label === l), mine = by(d, 'Mine'), mix = by(d, 'Mixed'); mine.limited = true; mine.setCount(100); mix.colorMap = { '#ff0000': 1, '#0000ff': 3 }; mix._initialColorMap = { ...mix.colorMap };
+  const saved = () => JSON.parse(JSON.stringify({ nodes: [...d.nodes.values()], conns: [...d.connections.values()] })), e = new SimEngine(d); e.reset();
+  const played = comp => { const t = new Diagram(); t.insertComponent(comp); t.seed = 'copy'; const x = new SimEngine(t), all = () => JSON.stringify([...t.nodes.values()].map(n => [n.label, n.resources, n.colorMap])), out = [all()]; for (let i = 0; i < 6; i++) x.doStep(); out.push(all()); x.reset(); return [...out, all()].join('\n'); };
+  const before = played(saved()); for (let i = 0; i < 15; i++) e.doStep(); eq(by(d, 'Gold').resources, 25, 'it has moved on'); eq(played(saved()), before, 'inserted, played and reset');
+  // An old one that never had an amount.
+  const bare = new Diagram(); bare.insertComponent({ nodes: [{ id: 'a', type: 'pool', label: 'P', x: 0, y: 0 }], conns: [] }); const p = by(bare, 'P'); eq([p.resources, p._initialResources, JSON.stringify(p.colorMap)].join(), '0,0,{}');
+});
+
 test('insertComponent takes a separate x and y offset', () => {
   const { nodes, conns } = rateComponent();
   const { d } = setup();
