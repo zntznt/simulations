@@ -78,7 +78,7 @@ class App {
       this._tourRaf = requestAnimationFrame(() => { this._tourRaf = 0; this._positionTour(); });
     };
     this._tourRaf = 0;
-    this._tourKey = (e) => { if (e.key === 'Escape') this._endTour(false); };
+    this._tourKey = (e) => { if (e.key === 'Escape' && !this.renderer.finding) this._endTour(false); };
 
     // Scenario branching: checkpoints are full sim-state snapshots you can
     // fork from; branches are finished timelines kept as ghost traces in the
@@ -1990,6 +1990,7 @@ _scrollRails() {
       syncDots();
     });
 
+    document.getElementById('btn-find').onclick = () => this._openFind();
     const mapBtn = document.getElementById('btn-minimap');
     mapBtn.addEventListener('click', () => {
       const on = !this._minimap.visible;
@@ -2178,6 +2179,8 @@ _scrollRails() {
     window.addEventListener('keydown', (e) => {
       const tag = e.target.tagName;
       // A slider has no undo of its own, so Ctrl+Z on one means the diagram's.
+      // From a field of the panel too. In a dialog the browser's own search is the useful one.
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f' && !this._modalOpen() && !document.body.classList.contains('embed')) { e.preventDefault(); this._openFind(); return; }
       const undoing = e.target.type === 'range' && (e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key);
       if (!undoing && (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT')) return;
       // Clicking a dialog's own chrome (its title, a section heading, the
@@ -2204,6 +2207,7 @@ _scrollRails() {
         const toolKeys = { s: 'select', d: 'delete', r: 'connect-resource', t: 'connect-state' };
         if (toolKeys[k]) { e.preventDefault(); this._activateTool(toolKeys[k]); }
         else if (e.key === '?') { e.preventDefault(); this._showModal('help-overlay'); }
+        else if (e.key === 'Escape' && this.renderer.finding) this._closeFind();
         else if (e.key === 'Escape' && this.timeline._sel) { this.timeline.clearSelection(); }
         // Disarm Delete. Its cursor is the same crosshair every tool uses, so
         // an armed Delete tool is easy to forget and the next click on the
@@ -2290,6 +2294,7 @@ _scrollRails() {
           });
         }
         sep();
+        add('Find on canvas', 'magnifying-glass', () => this._openFind());
         add('Fit to view', 'expand', () => this.renderer.fitView());
         add('Undo', 'rotate-left', () => document.getElementById('btn-undo').click());
         add('Redo', 'rotate-right', () => document.getElementById('btn-redo').click());

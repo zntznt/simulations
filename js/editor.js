@@ -1138,7 +1138,7 @@ class Editor {
         }
       }
     }
-    if (e.key === 'Escape') {
+    if (e.key === 'Escape' && !this.renderer.finding) {   // it closes the search first (App)
       this.endGesture();
       this._select(null, null);
     }

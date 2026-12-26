@@ -674,10 +674,11 @@ class Renderer {
     this._chartHover = null;  // { id, idx } — on-canvas chart hover readout
     this._scrubSnap = null;   // { nodeId: value } — history preview during scrubbing
     this.emphasis = null;     // { nodes:Set, conns:Set } — spotlight (Loops panel)
+    this.finding = null;      // () => what a search leaves lit, or null (App._found). Goes before `emphasis`
     this.unfolded = false;    // draw every group open, whatever the diagram says (replay)
     this._hid = new Map();    // node id -> the folded group it is put away in
     this._folds = new Map();  // group id -> its hidden nodes, for folded groups
-    this._under = new Set();  // ids of open groups put away inside a folded one
+    this._under = new Map();  // ids of open groups put away inside a folded one -> that one
     this._panX = 0;
     this._panY = 0;
     this._scale = 1;
@@ -930,6 +931,8 @@ class Renderer {
   isHidden(nodeId) { return this._hid.has(nodeId); }
   isFolded(group) { return this._folds.has(group.id); }
   isUnder(groupId) { return this._under.has(groupId); }
+  // The folded group a node or frame is put away in, if any.
+  foldOver(id) { return this._hid.get(id) || this._under.get(id) || null; }
 
   // What moves with a group: the nodes in it, and once folded the frames put away with them.
   carriedBy(g) {
@@ -951,10 +954,10 @@ class Renderer {
     this._folds = new Map();   // group id -> its nodes
     for (const [id, g] of this._hid) (this._folds.get(g.id) || this._folds.set(g.id, []).get(g.id)).push(d.nodes.get(id));
     // An open frame inside a folded one is put away with what it frames.
-    this._under = new Set();
+    this._under = new Map();
     for (const id of this._folds.keys()) for (const x of d.groups.values()) {
       const g = d.groups.get(id);
-      if (!this._folds.has(x.id) && x.x >= g.x && x.y >= g.y && x.x + x.w <= g.x + g.w && x.y + x.h <= g.y + g.h) this._under.add(x.id);
+      if (!this._folds.has(x.id) && x.x >= g.x && x.y >= g.y && x.x + x.w <= g.x + g.w && x.y + x.h <= g.y + g.h) this._under.set(x.id, g);
     }
     const key = [...this._hid].map(([id, g]) => `${id}:${g.id}`).join();
     if (key === (this._foldKey || '')) return;
@@ -1230,9 +1233,9 @@ class Renderer {
   // Spotlight mode (Loops panel): members of `emphasis` render at full
   // strength, everything else fades back. Applied after the sub-renders so it
   // wins over any per-element attributes they set; cleared by setting
-  // `emphasis` back to null.
+  // `emphasis` back to null. A search dims in the same way, and a picture to export not at all.
   _applyEmphasis() {
-    const em = this.emphasis;
+    const em = this.still ? null : (this.finding ? this.finding() : null) || this.emphasis;
     for (const [id, el] of this._nodeEls)
       el.setAttribute('opacity', !em ? '1' : (em.nodes.has(id) ? '1' : '0.18'));
     for (const [id, el] of this._connEls) {
@@ -1241,9 +1244,10 @@ class Renderer {
       el._labelG?.setAttribute('opacity', o);
     }
     const dim = !em ? '1' : '0.15';
-    for (const layer of [this.noteLayer, this.chartLayer]) layer.setAttribute('opacity', dim);
+    this.chartLayer.setAttribute('opacity', dim);
+    for (const [id, el] of this._noteEls) el.setAttribute('opacity', em?.boxes?.has(id) ? '1' : dim);
     // A folded group stands for the nodes in it, so it lights up with them.
-    for (const [id, el] of this._groupEls) el.setAttribute('opacity', em && this._folds.get(id)?.some(n => em.nodes.has(n.id)) ? '1' : dim);
+    for (const [id, el] of this._groupEls) el.setAttribute('opacity', em && (em.boxes?.has(id) || this._folds.get(id)?.some(n => em.nodes.has(n.id))) ? '1' : dim);
   }
 
   // World-coordinate rectangle currently visible in the viewport.

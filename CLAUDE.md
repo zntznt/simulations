@@ -118,6 +118,7 @@ methods are copied onto `App.prototype`:
 | `js/app-clipboard.js` | Copy/paste/duplicate + right-click context menu |
 | `js/app-export.js` | SVG/PNG/CSV export + shareable-URL encoding |
 | `js/app-knob.js` | Try a change: one setting turned, one node watched, before and after, and pointing at the chart to find a value |
+| `js/app-find.js` | Find on the canvas by name |
 | `js/app-replay.js` | One run of a batch on a canvas of its own (`TrialReplay`) |
 
 The mixin pattern at the bottom of each file:

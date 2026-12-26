@@ -309,6 +309,19 @@ body.embed #sim-status { left: 12px; }
 }
 #minimap.hidden { display: none; }
 
+/* Find on the canvas */
+#find {
+  position: absolute; right: 12px; top: 12px; z-index: 16; width: min(320px, calc(100% - 24px));
+  display: flex; align-items: center; gap: 2px; padding: 4px; background: var(--panel);
+  border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 4px 16px rgba(0,0,0,0.45);
+}
+#find.hidden { display: none; }
+@media (max-width: 900px) { #find { top: 52px; } }   /* below the Running pill, which it would cover */
+#find-text { flex: 1; min-width: 0; height: 30px; padding: 0 8px; background: var(--canvas); border: 1px solid var(--border); border-radius: 6px; color: var(--text-bright); font: 13px var(--font); }
+#find-count { padding: 0 8px; font: 12px var(--mono); color: var(--text-dim); white-space: nowrap; }
+#find .btn { width: 30px; height: 30px; min-height: 30px; padding: 0; background: transparent; }
+@media (max-width: 768px) { #find .btn { width: 40px; height: 40px; } #find-text { height: 40px; font-size: 16px; } }   /* below 16px a phone zooms the page in */
+
 /* Turn one knob: what to turn on the left, what it does on the right. */
 #knob {
   position: absolute; left: 50%; bottom: 56px; transform: translateX(-50%); z-index: 7;
