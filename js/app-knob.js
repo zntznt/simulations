@@ -226,16 +226,16 @@ class AppKnob {
   async _playKnob() {
     const k = this._knob, job = ++k.job, { base, value, start } = k, knob = { id: k.id, key: k.key }, steps = this._mcNum('knob-steps', 1, 1000, 50);
     const all = document.getElementById('knob-all').getAttribute('aria-pressed') === 'true', set = [k.modelKey, k.id, k.key, steps, all].join();
+    // Which flow is asked for. Until k.flow is that one it is shown as waiting, and not read.
+    const wire = this._flowOn() ? this._flowWire() : null, of = [k.modelKey, steps, wire].join();
+    k.flowKey = [set, value, wire].join();
+    this._showStep();
     if (set !== k.set) {
       Object.assign(k, { set, lines: new Map(), range: all ? knobValues({ key: k.key, value: start, max: k.max }) : [start], after: null, fan: null });
       this._pointKnob(null);
     }
     // Asked again after every wait: closing or another turn can come between.
     const over = () => this._knob !== k || k.job !== job;
-    // Which flow is asked for: until k.flow is that one, it is shown as waiting.
-    const wire = this._flowOn() ? this._flowWire() : null, of = [k.modelKey, steps, wire].join();
-    k.flowKey = [set, value, wire].join();
-    this._showStep();
     let t0 = performance.now();
     const play = async (v, wire = null) => {
       const run = traceRun(base, v === null ? null : knob, v, steps, wire);
@@ -393,12 +393,12 @@ class AppKnob {
     };
     $('knob-wire').onchange = () => { this._knob.wire = $('knob-wire').value; this._playKnob(); };
     // Jumping keeps the step and the node to come back to, also when another node is watched there.
-    $('knob-first').onclick = () => { const k = this._knob; if (k.at !== k.flow.split) k.jumps.push({ at: k.at ?? null, watch: k.watch }); k.at = k.flow.split; this._showStep(); };
+    $('knob-first').onclick = () => { const k = this._knob; if (k.at !== k.flow.split) k.jumps.push({ at: k.at ?? null, watch: k.watch }); this._stayAt(k.flow.split); };
     $('knob-back').onclick = () => {
       const k = this._knob, { at, watch } = k.jumps.pop();
-      k.at = at;
       if (this.diagram.nodes.has(watch)) $('knob-watch').value = k.watch = watch;
       this._drawKnob();
+      this._stayAt(at);
       if (!k.jumps.length) chart.focus();   // the button is off now
     };
     // Pointing reads a step, a click or the arrow keys stay on it.
@@ -412,15 +412,17 @@ class AppKnob {
     chart.onkeydown = e => {
       const k = this._knob, held = e.ctrlKey || e.metaKey || e.altKey, end = k?.view?.last ?? 0, at = Math.min(k?.at ?? end, end);
       const to = { ArrowLeft: at - 1, ArrowDown: at - 1, ArrowRight: at + 1, ArrowUp: at + 1, PageDown: at - 10, PageUp: at + 10, Home: 0, End: end }[e.key];
-      // As on the chart above: the canvas must not move or delete what is selected.
-      if (to === undefined && e.key !== 'Delete' && e.key !== 'Backspace') return;
+      // Kept from the canvas as on the chart above: Undo and the other shortcuts go through.
+      if (e.key === 'Escape' || e.key === 'Tab' || (held && to === undefined && e.key !== 'Delete' && e.key !== 'Backspace')) return;
       e.stopPropagation();
       if (held || to === undefined || !k?.view) return;
       e.preventDefault();
-      k.at = Math.max(0, Math.min(end, to));
-      this._showStep();
+      this._stayAt(Math.max(0, Math.min(end, to)));
     };
   }
+
+  // Go to a step (null: none) by key or button. A mouse resting on a chart no longer counts until it moves.
+  _stayAt(step) { this._knob.at = step; this._knob.hover = null; this._pointKnob(null); }
 
   // Both runs of the wire on the time axis of the chart above. They start at step 1: a reset moves nothing.
   _drawFlow() {
