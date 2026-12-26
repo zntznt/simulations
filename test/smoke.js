@@ -4944,6 +4944,10 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     for (let i = 0; i < 4; i++) app.engine.doStep();
     app.editor._setSelection([[...d.nodes.keys()][1]], [...d.nodes.keys()][1], 'node'); app._copy();
     const start = () => pasteOnce().map(n => [n.resources, n._initialResources]).join(), began = [start()]; document.getElementById('btn-reset').click(); began.push(start());
+    // A delay and a queue pasted or inserted during a run let go of what they start with.
+    app._clearAll(); d.loadJSON(dslParse('delay W @ 100,100 = 4\nqueue Q @ 100,300 = 3\npool Out @ 300,200\nW -> Out : 1\nQ -> Out : 1')); app.engine.reset(); app.editor._setSelection([...d.nodes.keys()], null, 'node'); app._copy(); const parts = structuredClone(app._clipboard);
+    for (let i = 0; i < 3; i++) app.engine.doStep(); const late = [pasteOnce()]; { const had = new Set(d.nodes.keys()); app._insertComponent({ name: 'Part', ...parts }); late.push([...d.nodes.values()].filter(n => !had.has(n.id))); }
+    for (let i = 0; i < 9; i++) app.engine.doStep(); began.push(late.map(ns => ns.map(n => n.resources).join('/')).join());
     // Undo: capped at 100, and a real edit after an undo drops the redo stack.
     app._clearAll(); app._resetHistory();
     for (let i = 0; i < 105; i++) { d.addNode(new MNode(NodeType.POOL, 10 * i, 10)); app._commit(); }
@@ -4973,7 +4977,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     app._clearAll(); app._resetHistory();
     return { rewired, offsets, began, depth, redoAfterUndo, redoAfterEdit, budgetDepth, newestKept, minDepth, labelOk: label === u.label };
   });
-  if (uiEdges.rewired && uiEdges.offsets.join() === '24,48' && uiEdges.began.join(' ') === '10,10 10,10' && uiEdges.depth === 100
+  if (uiEdges.rewired && uiEdges.offsets.join() === '24,48' && uiEdges.began.join(' ') === '10,10 10,10 0/0/7,0/0/7' && uiEdges.depth === 100
       && uiEdges.redoAfterUndo === 2 && uiEdges.redoAfterEdit === 0 && uiEdges.labelOk
       && uiEdges.budgetDepth < 12 && uiEdges.budgetDepth >= 3 && uiEdges.newestKept && uiEdges.minDepth === 5)
     ok('paste rewires internal links, steps out and starts like the original; undo caps at 100 and a size budget; share keeps Unicode');

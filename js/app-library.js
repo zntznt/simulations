@@ -194,6 +194,7 @@ class AppLibrary {
 
   _insertComponent(comp, values = {}) {
     const newIds = this.diagram.insertComponent(comp, values, this._componentOffset(comp));
+    this.engine.joinRun(newIds);
     this.renderer.render();
     this.editor._setSelection(newIds, newIds.length === 1 ? newIds[0] : null, 'node');
     this._commit();
