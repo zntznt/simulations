@@ -318,9 +318,21 @@
             <p id="knob-same" role="status"></p>
           </div>
           <div class="knob-hear">
-            <p id="knob-what">Model from step 0</p>
+            <div class="knob-head">
+              <p id="knob-what">Model from step 0</p>
+              <button class="btn" id="knob-flow-on" title="What one wire moves in each step, before and after" aria-pressed="false">Compare flow</button>
+            </div>
             <div id="knob-chart" tabindex="0" role="slider" aria-label="Point at a line" aria-describedby="knob-what" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"></div>
             <p id="knob-said" role="status"></p>
+            <div id="knob-flow" hidden>
+              <div class="knob-row"><label>Flow <select id="knob-wire"></select></label></div>
+              <div id="knob-flow-chart" tabindex="0" role="slider" aria-label="Step" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"></div>
+              <p id="knob-flow-said" role="status"></p>
+              <div class="knob-row">
+                <button class="btn" id="knob-first">First difference</button>
+                <button class="btn" id="knob-back" title="Back to the step and node from before the jump">Back</button>
+              </div>
+            </div>
           </div>
           <div class="knob-corner">
             <button class="btn" data-kb-article="try-change" title="Learn about trying a change in the guide" aria-label="Learn about trying a change in the guide"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></button>

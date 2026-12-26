@@ -2,6 +2,7 @@
 // it does to a node you keep an eye on. Everything runs on copies (traceRun in engine.js),
 // so the model only changes on Apply, as one undo step. The other way around: the whole range
 // is played too, and pointing at a spot on the chart finds the values that lead there.
+// Compare flow puts what one wire moved, before and after, under the watched node's chart, step for step.
 
 class AppKnob {
   // Open on a wire or node, or move the open knob to it. The watched node stays put.
@@ -10,7 +11,7 @@ class AppKnob {
     const $ = i => document.getElementById(i);
     if (!this._knob) {
       if (!this._knobBound) this._bindKnob();
-      this._knob = { id: null, key: null, before: null, job: 0 };
+      this._knob = { id: null, key: null, before: null, job: 0, jumps: [] };
       $('knob').classList.remove('hidden');
     }
     const k = this._knob;
@@ -59,6 +60,7 @@ class AppKnob {
     $('knob-watch').onchange = () => { this._knob.watch = $('knob-watch').value; this._drawKnob(); };
     $('knob-steps').onchange = open(() => { this._mcNum('knob-steps', 1, 1000, 50); this._knob.before = null; this._playKnob(); });
     $('knob-all').onclick = () => { $('knob-all').setAttribute('aria-pressed', String($('knob-all').getAttribute('aria-pressed') !== 'true')); this._playKnob(); };
+    this._bindFlow();
     $('knob-apply').onclick = () => this._applyKnob();
     $('knob-run').onclick = () => this._applyToRun();
     $('knob-rerun').onclick = () => this._rerun();
@@ -83,7 +85,7 @@ class AppKnob {
     };
     $('knob').addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); this._closeKnob(); } });
     // The mouse can point while the keyboard is on the canvas, so the first Escape is caught anywhere.
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && this._knob?.point) { e.stopPropagation(); this._pointKnob(null); } }, true);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && (this._knob?.point || this._knob?.hover != null)) { e.stopPropagation(); this._knob.hover = null; this._pointKnob(null); } }, true);
   }
 
   // What to watch at first: what was watched last time, else where the change arrives.
@@ -109,6 +111,7 @@ class AppKnob {
     $('knob-key').replaceChildren(...knobs.map(x => new Option(x.label, x.key, false, x === knob)));
     $('knob-watch').replaceChildren(...[...d.nodes.values()].filter(n => n.type !== NodeType.SOURCE || n.limited).map(n => new Option(name(n), n.id, false, n.id === k.watch)));
     if (k.watch && ![...$('knob-watch').options].some(o => o.value === k.watch)) k.watch = $('knob-watch').value;
+    this._listWires();
     const base = structuredClone(d.toJSON());
     base.seed ||= 'try';
     const key = modelKey(base) + base.seed;
@@ -229,9 +232,13 @@ class AppKnob {
     }
     // Asked again after every wait: closing or another turn can come between.
     const over = () => this._knob !== k || k.job !== job;
+    // Which flow is asked for: until k.flow is that one, it is shown as waiting.
+    const wire = this._flowOn() ? this._flowWire() : null, of = [k.modelKey, steps, wire].join();
+    k.flowKey = [set, value, wire].join();
+    this._showStep();
     let t0 = performance.now();
-    const play = async v => {
-      const run = traceRun(base, v === null ? null : knob, v, steps);
+    const play = async (v, wire = null) => {
+      const run = traceRun(base, v === null ? null : knob, v, steps, wire);
       for (;;) {
         const r = run.next();
         if (r.done) return r.value;
@@ -250,6 +257,15 @@ class AppKnob {
     if (k.range.includes(value)) k.lines.set(value, after);
     k.after = after; k.played = value;
     this._drawKnob();
+    // Two runs of their own: the others are not measured. Before stays while only the knob turns.
+    if (wire !== null && k.flow?.key !== k.flowKey) {
+      const a = k.flow?.of === of ? k.flow.a : await play(null, wire);
+      if (!a || over()) return;
+      const b = value === start ? a : await play(value, wire);
+      if (!b || over()) return;
+      k.flow = { key: k.flowKey, of, a, b, ...compareFlow(a, b) };
+      this._drawFlow();
+    }
     // The ends first: they set the scale.
     for (const v of [k.range.at(-1), ...k.range]) {
       if (k.lines.has(v)) continue;
@@ -285,12 +301,13 @@ class AppKnob {
       + `<path class="knob-fan" d="${k.fan.path}"/><path class="knob-before" d="${line(x)}"/><path class="mc-band-median" d="${line(y)}"/>`
       + `<circle cx="${px(a.last)}" cy="${py(r.from)}" r="2.5" fill="var(--text-dim)"/><circle cx="${px(b.last)}" cy="${py(r.to)}" r="3" fill="var(--accent)"/>`
       + `<text class="mc-band-tick" x="${L - 5}" y="${T + 7}" text-anchor="end">${fmtStat(hi)}</text><text class="mc-band-tick" x="${L - 5}" y="${H - B}" text-anchor="end">${fmtStat(lo)}</text>`
-      + `<text class="mc-band-tick" x="${L}" y="${H - 4}">step 0</text><text class="mc-band-tick" x="${W - R}" y="${H - 4}" text-anchor="end">${last}</text><g class="knob-point"></g></svg>`;
+      + `<text class="mc-band-tick" x="${L}" y="${H - 4}">step 0</text><text class="mc-band-tick" x="${W - R}" y="${H - 4}" text-anchor="end">${last}</text><line class="knob-cursor" y1="${T}" y2="${H - B}" visibility="hidden"/><g class="knob-point"></g></svg>`;
+    this._drawFlow();
     this._pointKnob(k.point);
   }
 
-  _sayKnob([head, ...rest]) {
-    const box = document.getElementById('knob-said'), el = (tag, t, c = '') => Object.assign(document.createElement(tag), { textContent: t, className: c });
+  _sayKnob([head, ...rest], id = 'knob-said') {
+    const box = document.getElementById(id), el = (tag, t, c = '') => Object.assign(document.createElement(tag), { textContent: t, className: c });
     const parts = [el('b', head), ...rest.flatMap(t => [el('i', ', ', 'sr-only'), el('span', t)])];
     if (box.textContent !== parts.map(p => p.textContent).join('')) box.replaceChildren(...parts);
   }
@@ -338,6 +355,115 @@ class AppKnob {
     chart.setAttribute('aria-valuemax', String(k.view?.last ?? 0));
     chart.setAttribute('aria-valuenow', String(hit ? p.step : k.after?.last ?? 0));
     chart.setAttribute('aria-valuetext', (said || []).join(', '));
+    this._showStep();
+  }
+
+  // ── Compare flow ──
+  _flowOn() { return document.getElementById('knob-flow-on').getAttribute('aria-pressed') === 'true'; }
+
+  // The wire picked, else the one being turned, else one at the turned node.
+  _flowWire() {
+    const k = this._knob, wires = [...this.diagram.connections.values()].filter(c => c.type === ConnectionType.RESOURCE), at = f => wires.find(f)?.id;
+    return k.wire ?? at(c => c.id === k.id) ?? at(c => c.sourceId === k.id) ?? at(c => c.targetId === k.id) ?? wires[0]?.id ?? '';
+  }
+
+  // Wires between the same two nodes are numbered. A picked wire that was deleted stays picked:
+  // another one's flow must not pass for it.
+  _listWires() {
+    document.getElementById('knob-flow').hidden = !this._flowOn();
+    if (!this._flowOn()) return;
+    const d = this.diagram, name = id => d.nodes.get(id)?.label || d.nodes.get(id)?.type || '?', seen = new Map(), at = this._flowWire();
+    const list = [...d.connections.values()].filter(c => c.type === ConnectionType.RESOURCE).map(c => {
+      const text = `${name(c.sourceId)} → ${name(c.targetId)}`, n = (seen.get(text) || 0) + 1;
+      seen.set(text, n);
+      return new Option(n > 1 ? `${text} (${n})` : text, c.id, false, c.id === at);
+    });
+    if (!list.some(o => o.value === at)) list.push(new Option(at ? 'Deleted wire' : 'No wires', at, false, true));
+    document.getElementById('knob-wire').replaceChildren(...list);
+  }
+
+  _bindFlow() {
+    const $ = i => document.getElementById(i), chart = $('knob-flow-chart');
+    $('knob-flow-on').onclick = () => {
+      const k = this._knob, on = !this._flowOn();
+      $('knob-flow-on').setAttribute('aria-pressed', String(on));
+      if (!on) Object.assign(k, { flow: null, at: null, hover: null, jumps: [] });
+      this._listWires(); this._playKnob();
+      $('knob').scrollTop = $('knob').scrollHeight;   // where the panel scrolls, what was asked for is below
+    };
+    $('knob-wire').onchange = () => { this._knob.wire = $('knob-wire').value; this._playKnob(); };
+    // Jumping keeps the step and the node to come back to, also when another node is watched there.
+    $('knob-first').onclick = () => { const k = this._knob; if (k.at !== k.flow.split) k.jumps.push({ at: k.at ?? null, watch: k.watch }); k.at = k.flow.split; this._showStep(); };
+    $('knob-back').onclick = () => {
+      const k = this._knob, { at, watch } = k.jumps.pop();
+      k.at = at;
+      if (this.diagram.nodes.has(watch)) $('knob-watch').value = k.watch = watch;
+      this._drawKnob();
+      if (!k.jumps.length) chart.focus();   // the button is off now
+    };
+    // Pointing reads a step, a click or the arrow keys stay on it.
+    const spot = e => { const v = this._knob?.view, box = chart.querySelector('svg')?.getBoundingClientRect(); return v && box ? Math.max(0, Math.min(v.last, Math.round(((e.clientX - box.left) / box.width * v.W - v.L) / (v.W - v.L - v.R) * v.last))) : null; };
+    const hover = s => { if (this._knob) { this._knob.hover = s; this._showStep(); } };
+    let down = false;
+    chart.onpointermove = e => hover(spot(e));
+    chart.onpointerdown = e => { down = e.button === 0; hover(spot(e)); };
+    chart.onpointerup = e => { if (down && e.button === 0 && this._knob) { this._knob.at = spot(e) ?? this._knob.at; this._showStep(); } down = false; };
+    chart.onpointerleave = chart.onpointercancel = () => { down = false; hover(null); };
+    chart.onkeydown = e => {
+      const k = this._knob, held = e.ctrlKey || e.metaKey || e.altKey, end = k?.view?.last ?? 0, at = Math.min(k?.at ?? end, end);
+      const to = { ArrowLeft: at - 1, ArrowDown: at - 1, ArrowRight: at + 1, ArrowUp: at + 1, PageDown: at - 10, PageUp: at + 10, Home: 0, End: end }[e.key];
+      // As on the chart above: the canvas must not move or delete what is selected.
+      if (to === undefined && e.key !== 'Delete' && e.key !== 'Backspace') return;
+      e.stopPropagation();
+      if (held || to === undefined || !k?.view) return;
+      e.preventDefault();
+      k.at = Math.max(0, Math.min(end, to));
+      this._showStep();
+    };
+  }
+
+  // Both runs of the wire on the time axis of the chart above. They start at step 1: a reset moves nothing.
+  _drawFlow() {
+    const k = this._knob, f = k.flow, chart = document.getElementById('knob-flow-chart');
+    if (!f || !k.view) { chart.replaceChildren(); return this._showStep(); }
+    const { W, L, R, px } = k.view, H = 58, T = 8, B = 6, hi = Math.max(...f.a.moved || [0], ...f.b.moved || [0]) || 1, py = v => (H - B - v / hi * (H - T - B)).toFixed(1);
+    const line = (t, c) => t.moved && t.last ? `<path class="${c}" d="${t.moved.slice(1).map((v, i) => `${i ? 'L' : 'M'}${px(i + 1)},${py(v)}`).join(' ')}"/>` : '';
+    const dot = (t, r, color) => t.moved && t.last ? `<circle cx="${px(t.last)}" cy="${py(t.moved[t.last])}" r="${r}" fill="var(${color})"/>` : '';
+    chart.innerHTML = `<svg class="mc-bands-svg" viewBox="0 0 ${W} ${H}" aria-hidden="true"><line class="mc-band-axis" x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}"/>`
+      + (f.split !== null ? `<line class="knob-split" x1="${px(f.split)}" y1="${T}" x2="${px(f.split)}" y2="${H - B}"/>` : '')
+      + line(f.a, 'knob-before') + line(f.b, 'mc-band-median') + dot(f.a, 2.5, '--text-dim') + dot(f.b, 3, '--accent')
+      + `<text class="mc-band-tick" x="${L - 5}" y="${T + 7}" text-anchor="end">${fmtStat(hi)}</text><text class="mc-band-tick" x="${L - 5}" y="${H - B}" text-anchor="end">0</text>`
+      + `<line class="knob-cursor" y1="${T}" y2="${H - B}" visibility="hidden"/></svg>`;
+    this._showStep();
+  }
+
+  // One cursor on both charts: the step pointed at in either, else the one stayed on.
+  _showStep() {
+    const k = this._knob, $ = i => document.getElementById(i), f = k?.flow, on = k && this._flowOn();
+    const at = on && k.view ? k.hover ?? k.point?.step ?? k.at ?? null : null, step = at === null ? null : Math.min(at, k.view.last), waiting = !f || f.key !== k.flowKey;
+    for (const l of document.querySelectorAll('#knob .knob-cursor')) {
+      l.setAttribute('visibility', step === null ? 'hidden' : 'visible');
+      if (step !== null) for (const x of ['x1', 'x2']) l.setAttribute(x, k.view.px(step));
+    }
+    if (!on) return;
+    const n = this.diagram.nodes.get(k.watch), turned = f && f.a !== f.b, both = read => (turned ? `${read(f.a)} → ${read(f.b)}` : read(f.a));
+    const word = v => ({ absent: 'no wire', reset: 'at reset', ended: 'ended' })[v] ?? fmtStat(v);
+    const said = [waiting ? 'Measuring' : f.from === null ? 'No such wire' : `Moved ${fmtStat(f.from)}${turned ? ` → ${fmtStat(f.to)}` : ''} by step ${turned && f.a.last !== f.b.last ? both(t => t.last) : f.a.last}`];
+    if (!waiting && step !== null) {
+      said.push(`Step ${step}: ${both(t => word(flowAt(t, step)))}`);
+      if (n) said.push(`${n.label || n.type} ${both(t => (step > t.last ? 'ended' : fmtStat(t.values.get(n.id)[step])))}`);
+    }
+    $('knob-flow').classList.toggle('waiting', waiting);
+    $('knob-flow').setAttribute('aria-busy', String(waiting));
+    const chart = $('knob-flow-chart');
+    $('knob-flow-said').setAttribute('aria-live', document.activeElement === chart || k.hover != null || k.point ? 'off' : 'polite');   // the chart itself says it then
+    this._sayKnob(said, 'knob-flow-said');
+    chart.setAttribute('aria-valuemax', String(k.view?.last ?? 0));
+    chart.setAttribute('aria-valuenow', String(step ?? k.view?.last ?? 0));
+    chart.setAttribute('aria-valuetext', said.join(', '));
+    $('knob-first').textContent = waiting ? 'First difference' : f.split === null ? (f.from === null ? 'First difference' : 'No difference') : `First difference: ${f.split}`;
+    $('knob-first').disabled = waiting || f.split === null;
+    $('knob-back').disabled = !k.jumps.length;
   }
 
   // Keep it: the preview ran from a reset, so the canvas goes back to one too.

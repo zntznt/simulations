@@ -438,7 +438,7 @@ const KB_ARTICLES = [
   },
   {
     id: 'try-change', category: 'Running and analysis', title: 'Try a change',
-    keywords: 'try a change click knob turn range lines point target reach nearest slider rate chance start starting amount weight watch what if compare before after preview split dice differ apply run live now while running change during run this run only rerun replay again intervene',
+    keywords: 'try a change click knob turn range lines point target reach nearest slider rate chance start starting amount weight watch what if compare before after preview split dice differ apply run live now while running change during run this run only rerun replay again intervene compare flow wire moved amount total first difference step',
     body: 'Turn one setting and see what it does before you keep it. Select a wire or a node and '
       + 'choose Try a change, in its settings or with a right click. A wire turns its rate or '
       + 'chance, a wire out of a gate its weight, and a node its starting amount. '
@@ -459,6 +459,13 @@ const KB_ARTICLES = [
       + 'played. Click to turn the knob to the value, or move away to leave it. On the '
       + 'keyboard, the arrow keys move along a line and between lines, and Enter picks. '
       + 'Range turns the faint lines off, so the chart fits the two main ones. '
+      + 'Compare flow shows what one wire moved in each step, before and after, on the same steps as the chart above. '
+      + 'It starts with the wire you turn, and the Flow menu picks another without changing the knob or the node you watch. '
+      + 'Moved 69 → 69 is the total of each run, and Step 7: 6 → 4 is one step of them. The totals can match while the steps do not, and '
+      + 'a node can hold the same amount while more passes through it. Point at the lower chart to read a step. A click or the arrow keys '
+      + 'stay on it. First difference goes to the first step where the wire moved another amount, and Back returns to the step and the '
+      + 'node you had before. 0 means nothing moved in that step. At reset is before the first step, ended means that run had stopped, and '
+      + 'no wire means there is no such wire. These are amounts, not reasons. To see why a wire moved nothing, open one run of a batch. '
       + 'Your model does not change while you turn. Apply to model keeps the value as one undo step and '
       + 'takes the run back to step 0. Click the old value, or double-click the slider, to go back. '
       + 'Apply to run uses the value in the run on screen instead, from the next step on. It works for a '

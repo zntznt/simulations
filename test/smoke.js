@@ -6556,6 +6556,65 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     if (!wrong.length) ok('try a change: pointing at the chart finds the values that lead there, by mouse and keyboard'); else fail('point at a line: ' + wrong.map(k => `${k}: "${got[k]}" not "${want[k]}"`).join(' | '));
   }
 
+  // Compare flow: what one wire moved in each step, under the watched node, in the same preview.
+  await page.evaluate(() => {
+    const app = window.app; app._clearAll(); app._demoFactory(); app.diagram.seed = 'perf'; app._resetHistory(); app.engine.reset(); app.renderer.render();
+    for (let i = 0; i < 3; i++) app.engine.doStep();
+    const node = l => [...app.diagram.nodes.values()].find(n => n.label === l).id, wire = (a, b) => [...app.diagram.connections.values()].find(c => c.sourceId === node(a) && c.targetId === node(b)).id;
+    window.__flow = { node, wire, held: () => JSON.stringify([app.diagram.toJSON(), app.engine.step, app.engine.history, app.engine._rng, app._undoStack, app._redoStack]) };
+    window.__flow.before = window.__flow.held(); app._knobWatch = null;
+    app.editor._select(wire('Wire Drawer', 'Wire'), 'conn'); document.getElementById('try-change').click();
+  });
+  {
+    const got = {}, want = {}, is = (name, a, b) => { got[name] = String(a); want[name] = String(b); };
+    const measured = () => page.waitForFunction(() => { const k = window.app._knob; return k.after && k.played === k.value && (!window.app._flowOn() || k.flow?.key === k.flowKey); });
+    const said = () => page.evaluate(() => [...document.querySelectorAll('#knob-flow-said b, #knob-flow-said span')].map(e => e.textContent).join('; ')), first = () => page.textContent('#knob-first');
+    const turn = async v => { await page.fill('#knob-value', String(v)); await page.press('#knob-value', 'Enter'); await measured(); };
+    const held = () => page.evaluate(() => window.__flow.held() === window.__flow.before), pick = l => page.selectOption('#knob-watch', { label: l }), node = () => page.evaluate(() => document.getElementById('knob-watch').selectedOptions[0].text);
+    await page.fill('#knob-steps', '80'); await page.press('#knob-steps', 'Enter'); await pick('Wire Drawer'); await measured();
+    is('off', await page.isVisible('#knob-flow') || await page.isVisible('#knob-wire') || await page.evaluate(() => !!window.app._knob.flow), false);
+    await page.click('#knob-flow-on'); await measured();
+    is('default', await page.evaluate(() => document.getElementById('knob-wire').selectedOptions[0].text), 'Wire Drawer → Wire'); is('identical', `${await said()} | ${await first()} | ${await page.isDisabled('#knob-first')}`, 'Moved 69 by step 80 | No difference | true');
+    // Rate 3 to 2: as much in the end, but not at the same steps.
+    await turn(2); is('totals', `${await said()} | ${await first()}`, 'Moved 69 → 69 by step 80 | First difference: 7');
+    // Stay on a step, jump, look from another node, and come back to both.
+    await page.focus('#knob-flow-chart'); await page.keyboard.press('Home'); is('reset', (await said()).split('; ')[1], 'Step 0: at reset → at reset');
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight'); is('keys', (await said()).split('; ')[1], await page.evaluate(() => { const { a, b } = window.app._knob.flow; return `Step 4: ${a.moved[4]} → ${b.moved[4]}`; }));
+    is('voice', await page.getAttribute('#knob-flow-chart', 'aria-valuetext'), (await said()).replaceAll('; ', ', ')); is('now', await page.getAttribute('#knob-flow-chart', 'aria-valuenow'), 4);
+    await page.focus('#knob-first'); await page.keyboard.press('Enter'); is('jump', (await said()).split('; ')[1], 'Step 7: 6 → 4');
+    is('aligned', await page.evaluate(() => { const [x, y] = [...document.querySelectorAll('#knob .knob-cursor')].map(l => l.getBoundingClientRect().left), split = document.querySelector('#knob-flow-chart .knob-split').getBoundingClientRect().left; return Math.abs(x - y) < 0.5 && Math.abs(y - split) < 0.5; }), true);
+    await pick('Wire'); is('listener', /^Moved 69 → 69 by step 80; Step 7: 6 → 4; Wire \d+ → \d+$/.test(await said()), true);
+    await page.focus('#knob-back'); await page.keyboard.press('Enter'); is('back', `${await node()} | ${(await said()).split('; ')[1].slice(0, 7)} | ${await page.isDisabled('#knob-back')} | ${await page.evaluate(() => document.activeElement.id)}`, 'Wire Drawer | Step 4: | true | knob-flow-chart');
+    // The mouse: pointing reads, leaving returns, a click stays. The chart above moves the same cursor and still picks a setting.
+    const spot = async (chart, step) => { const q = await page.evaluate(([c, s]) => { const v = window.app._knob.view, b = document.querySelector(`#${c} svg`).getBoundingClientRect(); return { x: b.left + v.px(s) / v.W * b.width, y: b.top + b.height / 2 }; }, [chart, step]); await page.mouse.move(q.x, q.y); };
+    const at = async () => (await said()).split('; ')[1].split(':')[0];
+    await spot('knob-flow-chart', 30); const seen = [await at()]; await page.keyboard.press('Escape'); seen.push(await at()); await spot('knob-flow-chart', 31); await page.mouse.move(5, 5); seen.push(await at()); await spot('knob-flow-chart', 20); await page.mouse.down(); await page.mouse.up(); await page.mouse.move(5, 5); seen.push(await at());
+    await spot('knob-chart', 50); seen.push(await at(), await page.evaluate(() => !!window.app._knob.hit)); await page.mouse.move(5, 5); seen.push(await at()); is('mouse', seen.join(), 'Step 30,Step 4,Step 4,Step 20,Step 50,true,Step 20');
+    // Another wire: the knob and the watched node stay, and so does the step.
+    await page.selectOption('#knob-wire', { label: 'QC Sorter → Shipping' }); await measured(); is('wire', `${await page.textContent('#knob-name')} | ${await page.inputValue('#knob-value')} | ${await node()} | ${await at()}`, 'Wire Drawer → Wire | 2 | Wire Drawer | Step 20'); is('amounts', await page.evaluate(() => window.app._knob.flow.a.moved.reduce((s, v) => s + v, 0)), 46);
+    is('untouched', await held(), true);
+    // A second turn never shows the pair from before it as its own, and only the last of many counts.
+    const quick = await page.evaluate(() => { const $ = i => document.getElementById(i), out = []; for (const v of [1, 5, 4, 9]) { $('knob-range').value = v; $('knob-range').dispatchEvent(new Event('input')); out.push($('knob-flow-said').textContent, $('knob-first').disabled, $('knob-flow').classList.contains('waiting')); } return out.join(); });
+    is('waiting', quick, Array(4).fill('Measuring,true,true').join()); await measured(); is('last', await page.evaluate(() => { const { a, b, key } = window.app._knob.flow, k = window.app._knob, run = traceRun(k.base, { id: k.id, key: 'rate' }, 9, 80, document.getElementById('knob-wire').value); let r; do r = run.next(); while (!r.done); return key === k.flowKey && a !== b && b.moved.join() === r.value.moved.join(); }), true);
+    // Off: nothing is measured, the readings are the same, and closing leaves everything as it was.
+    const readings = () => page.evaluate(() => { const k = window.app._knob; return JSON.stringify([[...k.before.values], [...k.after.values], k.after.dice]); }), withFlow = await readings(); await page.click('#knob-flow-on'); await measured(); is('same', await readings() === withFlow, true); is('stops', await page.evaluate(() => window.app._knob.flow === null && [...document.querySelectorAll('#knob .knob-cursor')].every(l => l.getAttribute('visibility') === 'hidden')), true); is('staged', await page.inputValue('#knob-value'), 9);
+    await page.click('#knob-flow-on'); await measured(); await page.click('#knob-close'); is('closed', await held(), true);
+    // Wires between the same nodes keep apart, a run that ended has no amount, and a deleted wire is not replaced by another.
+    await page.evaluate(() => { const app = window.app; app._clearAll(); app.diagram.loadJSON(dslParse('economy v1\nsource A @ 100,100\npool X @ 300,100 goal >= 12\npool Y @ 300,300\nA -> X : 3\nA -> X : 1\nA -> Y : 0')); app._resetHistory(); app.engine.reset(); app.renderer.render(); app._knobWatch = null; app._openKnob([...app.diagram.connections.keys()][0]); }); await turn(5);
+    is('twins', await page.evaluate(() => [...document.getElementById('knob-wire').options].map(o => o.text).join()), 'A → X,A → X (2),A → Y'); is('goal', await said(), 'Moved 9 → 10 by step 3 → 2'); await page.focus('#knob-flow-chart'); await page.keyboard.press('End');
+    const beyond = await page.evaluate(() => { const app = window.app; app._knob.at = 3; app._showStep(); return document.getElementById('knob-flow-said').querySelectorAll('span')[0].textContent; }); is('ended', beyond, 'Step 3: 3 → ended');
+    await page.selectOption('#knob-wire', { label: 'A → X (2)' }); await measured(); is('second', await said(), 'Moved 3 → 2 by step 3 → 2; Step 3: 1 → ended; X 12 → ended'); is('common', await first(), 'No difference');
+    await page.selectOption('#knob-wire', { label: 'A → Y' }); await measured(); is('zero', (await said()).split('; ')[1], 'Step 3: 0 → ended');
+    await page.evaluate(() => { const app = window.app; app.diagram.removeConnection([...app.diagram.connections.keys()][2]); app._commit(); }); await measured(); is('deleted', `${await said()} | ${await page.evaluate(() => document.getElementById('knob-wire').selectedOptions[0].text)} | ${await page.isDisabled('#knob-first')}`, 'No such wire; Step 3: no wire → no wire; X 12 → ended | Deleted wire | true');
+    await page.evaluate(() => window.app.undo()); await measured(); is('returns', (await said()).split('; ')[0], 'Moved 0 → 0 by step 3 → 2');
+    // A narrow window: nothing sticks out sideways, and what was opened can be reached.
+    const size = page.viewportSize(); await page.setViewportSize({ width: 390, height: 740 }); await page.locator('#knob-first').scrollIntoViewIfNeeded();
+    is('narrow', await page.evaluate(() => { const box = document.getElementById('knob'), b = box.getBoundingClientRect(); return box.scrollWidth <= box.clientWidth && b.left >= 0 && b.right <= innerWidth && ['knob-flow-on', 'knob-wire', 'knob-flow-chart', 'knob-first', 'knob-back'].every(i => { const r = document.getElementById(i).getBoundingClientRect(); return r.left >= b.left && r.right <= b.right; }); }), true);
+    await page.setViewportSize(size); await page.click('#knob-flow-on'); await page.evaluate(() => { const app = window.app; app._closeKnob(); app._clearAll(); app._resetHistory(); document.getElementById('knob-steps').value = '50'; delete window.__flow; });
+    const wrong = Object.keys(want).filter(k => got[k] !== want[k]);
+    if (!wrong.length) ok('compare flow: one wire before and after, on the steps of the watched node, and back again'); else fail('compare flow: ' + wrong.map(k => `${k}: "${got[k]}" not "${want[k]}"`).join(' | '));
+  }
+
   // Find a setting: searches, explains, applies one value as one undo step, and says
   // so when nothing works.
   const seek = await page.evaluate(async () => {
