@@ -5953,6 +5953,17 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     if (Object.values(amount).every(v => v === true) && Object.keys(amount).length === 11) ok('amounts changed by hand are in the list of the run, played again and left out'); else fail('amounts in the run: ' + JSON.stringify(amount) + ' ' + await rows());
   }
 
+  // The settings of a wire say when its interval, chance and condition are never asked: the node that
+  // moves things along it acts on a click or a trigger only. Not said where they do count.
+  const skips = await page.evaluate(() => {
+    const app = window.app, d = app.diagram, out = {}, say = (src, mode, who, set = () => {}) => { app._clearAll(); d.loadJSON(dslParse(src)); const n = [...d.nodes.values()].find(n => n.label === who); n.activation = mode; set(n); app.renderer.render(); app.editor._select([...d.connections.keys()][0], 'conn'); const t = document.getElementById('props-content').textContent; return `${/A click skips interval, chance and condition/.test(t) ? 'click' : ''}${/A trigger skips interval, chance and condition/.test(t) ? 'trigger' : ''}`; };
+    const push = 'source Risk @ 100,100\npool Coins @ 300,100\nRisk -> Coins : 8 chance=50', deal = 'pool Shop @ 100,100 = 9\npool Smith @ 500,100 = 9\ntrader Market @ 300,100\nShop -> Market : 1\nMarket -> Smith : 1', pull = n => { n.flowMode = 'pull'; };
+    for (const m of ['interactive', 'passive', 'automatic', 'starting']) out[m] = say(push, m, 'Risk');
+    out.pull = say(push, 'interactive', 'Coins', pull); out.other = say(push, 'interactive', 'Coins'); out.trader = say(deal, 'passive', 'Market'); out.gate = say('gate Risk @ 100,100 = 5\npool Coins @ 300,100\nRisk -> Coins', 'interactive', 'Risk');
+    app._clearAll(); app._resetHistory(); return out;
+  });
+  if (JSON.stringify(skips) === JSON.stringify({ interactive: 'click', passive: 'trigger', automatic: '', starting: '', pull: 'click', other: '', trader: 'trigger', gate: '' })) ok('a wire says when a click or a trigger skips its interval, chance and condition'); else fail('wire that skips its settings: ' + JSON.stringify(skips));
+
   // Find on the canvas: what matches stays lit and the rest dims, Enter goes through it in reading
   // order and opens a folded group on the way, and neither model, undo nor a picture notices.
   {

@@ -2645,6 +2645,10 @@ class AppProps {
         } else {
           // Only Source / Pool outputs honor timing, color filter, condition.
           this._section(panel, 'Timing', 'conditions');
+          // A node that acts on a click or a trigger only never asks these settings (see _connFires).
+          const acts = [tgt, src].find(n => n?.type === NodeType.TRADER) || (this.engine._targetDriven(conn) ? tgt : src);
+          if (acts?.activation === ActivationMode.INTERACTIVE) this._info(panel, 'A click skips interval, chance and condition. For luck, roll the rate instead, with dice or a formula.');
+          if (acts?.activation === ActivationMode.PASSIVE) this._info(panel, 'A trigger skips interval, chance and condition. The trigger wire has a chance of its own.');
 
           this._field(panel, 'Interval', 'number', conn.interval, v => {
             conn.interval = Math.max(1, parseInt(v) || 1);

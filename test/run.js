@@ -3605,6 +3605,21 @@ test('async firePhase offsets the first firing', () => {
   e.doStep(); eq(p.resources, 2, 'fires on step 4');
 });
 
+test('a click and a trigger skip interval, chance and condition, as the settings of a wire say', () => {
+  const off = [c => { c.chance = 0; }, c => { c.interval = 1000; }, c => { Object.assign(c, { condEnabled: true, condRefMode: 'formula', condFormula: '0' }); }];
+  for (const [k, set] of off.entries()) {
+    const moved = mode => {
+      const d = new Diagram(); d.loadJSON(dslParse('source Tick\npool Tock\npool Box = 50\npool Out\nBox -> Out : 1\nTick -> Tock : 1'));
+      const [tick, , box, out] = [...d.nodes.values()]; set([...d.connections.values()][0]); box.activation = mode;
+      if (mode === ActivationMode.PASSIVE) d.addConnection(Object.assign(new MConnection(tick.id, box.id, ConnectionType.STATE), { trigger: true }));
+      const e = new SimEngine(d); e.reset(); e.doStep(); const first = out.resources;   // an interval always lets step 1 through
+      for (let i = 0; i < 3; i++) { if (mode === ActivationMode.INTERACTIVE) e.fireInteractive(box.id); e.doStep(); }
+      return out.resources - first;
+    };
+    eq([ActivationMode.AUTOMATIC, ActivationMode.INTERACTIVE, ActivationMode.PASSIVE].map(moved).join(), '0,3,3', `setting ${k}`);
+  }
+});
+
 test('sync time mode (default) ignores per-node fireEvery', () => {
   const { d, e } = setup();
   const s = node(d, NodeType.SOURCE); s.fireEvery = 5;   // ignored when sync

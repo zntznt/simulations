@@ -270,7 +270,9 @@ const KB_ARTICLES = [
       + 'connection a percentage probability of firing each time, for randomness. '
       + 'An interval fires the connection only every few steps rather than '
       + 'continuously. Combine them to express rules like a 50% chance to spend '
-      + 'gold, but only while the player has more than 10.',
+      + 'gold, but only while the player has more than 10. All three are skipped when the node '
+      + 'acts on a click, yours or the artificial player\'s, or on a trigger. For luck there, roll the '
+      + 'rate instead, with dice or a formula such as 8 * randomInt(0, 2), which gives 0 or 8.',
   },
   {
     id: 'capacity', category: 'Logic and control', title: 'Capacity',
