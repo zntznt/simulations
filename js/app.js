@@ -385,7 +385,7 @@ class App {
     const tracked = chart.nodeIds.map(id => d.nodes.get(id).label);
     return [
       card([faucet.id, faucet.sourceId, faucet.targetId], 'conn', `A real free-to-play economy. This faucet's rate isn't a number, it's a <b>formula</b>: ${code(faucet.formula)}. That name is a <b>parameter</b>, currently ${code(d.params[faucet.formula])}, so changing it once retunes everything that reads it.`),
-      card([ad.id, ad.sourceId, ad.targetId], 'conn', `<b>Watch Ad</b> refills energy with <b>dice</b>: ${code(ad.dice)} at a ${ad.chance}% chance. Randomness like this means one run is only one sample, which is why Batch exists.`),
+      card([ad.id, ad.sourceId, ad.targetId], 'conn', `<b>Watch Ad</b> refills energy with <b>dice</b>: ${code(ad.dice)}. Randomness like this means one run is only one sample, which is why Batch exists.`),
       card([gate.id, ...drops.flatMap(c => [c.id, c.targetId])], 'node', `<b>Rarity Roll</b> is a <b>gate</b> with <b>Random</b> routing, and this is the game's drop table. Each box rolls against weights of ${list(drops.map(c => c.weight))}.`),
       card([level.id], 'node', `A <b>register</b> computes a value instead of holding resources. Here ${code(level.label)} is ${code(level.formula)}, so each level costs more XP than the last. At level ${unlock.actValue} it unlocks the <b>Elite Stage</b>.`),
       {
