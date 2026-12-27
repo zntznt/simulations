@@ -3634,8 +3634,9 @@ function turnKnob(diagram, { id, key }, value) {
 }
 
 // Play `base` from a reset as Run does, with a knob turned or not. Yields after each step. Returns
-// every node's value at every step, and where the dice stood, up to the last step.
-function* traceRun(base, knob, value, steps) {
+// every node's value at every step, and where the dice stood, up to the last step. Asked about a
+// wire, also what it `moved` in each step: all transfers on it added up. Reset is null, no step yet.
+function* traceRun(base, knob, value, steps, wire = null) {
   const d = new Diagram(), seq = _idSeq;
   // Loading builds nodes with throwaway ids first. Trying things must not use ids up.
   try { d.loadJSON(structuredClone(base)); } finally { _idSeq = seq; }
@@ -3645,8 +3646,10 @@ function* traceRun(base, knob, value, steps) {
   eng.reset();
   eng._beginRun();
   note();
+  const moved = d.connections.has(wire) ? [null] : null;
+  if (moved) eng.onStep = (step, _, transfers) => { moved[step] = transfers.reduce((t, m) => t + (m.connId === wire ? m.amount : 0), 0); };
   while (eng.step < steps && !eng.ended) { eng.doStep(); note(); yield eng.step; }
-  return { last: eng.step, values, dice, ended: eng.ended };
+  return { last: eng.step, values, dice, ended: eng.ended, moved };
 }
 
 // Play a run again from its log (runLog): the same luck, the same Run presses, clicks, amounts and changes
@@ -3703,4 +3706,17 @@ function compareRuns(a, b, id) {
   if (split === null && a.last !== b.last) split = end;
   else if (split !== null && a.last === b.last) { let k = end; while (!differ(k)) k--; if (end - k >= Math.max(2, end / 10)) same = k + 1; }
   return { from: x[a.last], to: y[b.last], split, same, dice: at(k => a.dice[k] !== b.dice[k]) };
+}
+
+// What a traced wire carried in one step, or why there is no amount: the run has no such wire, it
+// stood at its reset, or it had ended.
+function flowAt(t, step) { return !t.moved ? 'absent' : step < 1 ? 'reset' : step > t.last ? 'ended' : t.moved[step]; }
+
+// One wire in two traces: the total of each (null without the wire) and the first step both
+// measured with another amount.
+function compareFlow(a, b) {
+  const total = t => t.moved && t.moved.reduce((sum, v) => sum + v, 0), end = a.moved && b.moved ? Math.min(a.last, b.last) : 0;
+  let k = 1;
+  while (k <= end && sameReading(a.moved[k], b.moved[k])) k++;
+  return { from: total(a), to: total(b), split: k <= end ? k : null };
 }

@@ -34,7 +34,7 @@ function loadEngine() {
     'let demos; const App = { _mixin(c) { demos = c.prototype; } };\n' +
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
-    ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, moverOf, knobsOf, knobValues, sameReading, settingsAt, turnKnob, traceRun, compareRuns, playLog, sameRun, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,' +
+    ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, moverOf, knobsOf, knobValues, sameReading, settingsAt, turnKnob, traceRun, compareRuns, flowAt, compareFlow, playLog, sameRun, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,' +
     ' MARK_COLUMNS, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, runsWithin, meanInterval, tailRuns, meanReadout, sameSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
@@ -44,7 +44,7 @@ const API = loadEngine();
 const { goalSummary, runsWithin, meanInterval, tailRuns, meanReadout, sameSummary, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange } = API;
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
-  MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, moverOf, knobsOf, knobValues, sameReading, settingsAt, turnKnob, traceRun, compareRuns, playLog, sameRun, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,
+  MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, moverOf, knobsOf, knobValues, sameReading, settingsAt, turnKnob, traceRun, compareRuns, flowAt, compareFlow, playLog, sameRun, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,
   dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF,
 } = API;
 
@@ -7378,6 +7378,59 @@ test('compareRuns: where two runs part, when they agree again and when the dice 
   const paired = 'source A\npool X\nA -> X : 3', half = d => [...d.connections.values()][0];
   const d = new Diagram(); d.loadJSON(dslParse(paired)); half(d).chance = 50; const base = { ...d.toJSON(), seed: 's' }, k = { id: half(d).id, key: 'chance' }, X = [...d.nodes.keys()][1];
   const r = compareRuns(runOut(traceRun(base, null, 0, 30)), runOut(traceRun(base, k, 80, 30)), X); eq(r.dice, null, 'the same rolls against another chance'); assert(r.to > r.from && r.split > 0);
+});
+
+// ── What one wire moves, before and after ──
+// The factory, 80 steps on one seed, seen from its labels. `edit` changes the second side's model.
+const flowPair = (from, to, { knob = null, value = 0, edit = null } = {}) => {
+  const d = buildDemo('_demoFactory'), base = { ...d.toJSON(), seed: 'perf' }, other = structuredClone(base), id = l => [...d.nodes.values()].find(n => n.label === l).id;
+  const wire = [...d.connections.values()].find(c => c.sourceId === id(from) && c.targetId === id(to)).id;
+  if (edit) edit(other, id, wire);
+  const a = runOut(traceRun(base, null, 0, 80, wire)), b = runOut(traceRun(other, knob && { id: wire, key: knob }, value, 80, wire));
+  return { a, b, id, wire, base, other, r: compareFlow(a, b) };
+};
+
+test('compareFlow: 69 units either way, but not at the same steps', () => {
+  const { a, b, r } = flowPair('Wire Drawer', 'Wire', { knob: 'rate', value: 2 });
+  eq(JSON.stringify(r), '{"from":69,"to":69,"split":7}'); eq([a.moved[7], b.moved[7]].join(), '6,4');
+  for (let k = 1; k < 7; k++) eq(a.moved[k], b.moved[k], `step ${k}`);
+  eq(a.moved.length, 81, 'one entry for every step, the reset among them');
+});
+
+test('compareFlow: the same stock can hide a different flow', () => {
+  const needs = n => flowPair('Wire Drawer', 'Wire', { edit: (m, id) => { m.nodes.find(x => x.id === id('Circuit Lab')).inputAmount = n; } }), x = needs(8), y = needs(9), stock = t => t.b.values.get(t.id('Wire Drawer'));
+  eq(stock(x).length, 81); eq(stock(x).join(), stock(y).join(), 'every reading');
+  eq(JSON.stringify(compareFlow(x.b, y.b)), '{"from":131,"to":146,"split":13}'); eq([x.b.moved[13], y.b.moved[13]].join(), '2,3');
+});
+
+test('compareFlow: the same flow can arrive somewhere else', () => {
+  const edit = (m, id) => { m.connections.find(c => c.sourceId === id('QC Sorter') && c.targetId === id('Scrap Bin')).targetId = id('Shipping'); };
+  const pass = flowPair('QC Sorter', 'Shipping', { edit }), scrap = flowPair('QC Sorter', 'Scrap Bin', { edit });
+  eq(JSON.stringify([pass.r, scrap.r]), '[{"from":46,"to":46,"split":null},{"from":9,"to":9,"split":null}]', 'two wires, each with its own amounts');
+  const end = m => m.nodes.find(n => n.id === scrap.id(m.connections.find(c => c.id === scrap.wire).targetId === scrap.id('Shipping') ? 'Shipping' : 'Scrap Bin')).label;
+  eq([end(scrap.base), end(scrap.other)].join(), 'Scrap Bin,Shipping'); const ship = scrap.id('Shipping'); eq([scrap.a, scrap.b].map(t => t.values.get(ship)[80]).join(), '46,55');
+});
+
+test('a wire trace adds up every transfer, tells its wires apart and says what it did not measure', () => {
+  const go = (src, steps, pick = 0, knob = null, value = 0) => { const d = new Diagram(); d.loadJSON(dslParse(src)); const c = [...d.connections.values()][pick]; return runOut(traceRun({ ...d.toJSON(), seed: 's' }, knob && { id: c.id, key: knob }, value, steps, c?.id ?? 'gone')); };
+  // Two wires between the same nodes, and a tick that sends several colors along one wire.
+  const twin = 'source A\npool X\nA -> X : 3\nA -> X : 1'; eq([0, 1].map(i => go(twin, 2, i).moved.join()).join(' | '), ',3,3 | ,1,1');
+  const d = new Diagram(); d.loadJSON(dslParse('pool P\npool Q\nP -> Q : 6')); const [P] = d.nodes.values(), [w] = d.connections.values(); P.setCount(6); P.colorMap = { '#111111': 4, '#222222': 2 }; P._initialColorMap = { ...P.colorMap };
+  let parts = 0; const e = new SimEngine(d); e.onStep = (s, _, t) => { parts += t.length; }; const base = d.toJSON(); e.reset(); e.doStep(); assert(parts > 1, 'more than one transfer'); const both = runOut(traceRun(base, null, 0, 2, w.id));
+  eq(both.moved.join(), ',6,0', 'added up, and a step without any is a measured 0');
+  // Nothing moves at a reset, a run that ended has no later step, and a wire that is not there has none at all.
+  const short = go('source A\npool X goal >= 12\nA -> X : 3', 20), fast = go('source A\npool X goal >= 12\nA -> X : 3', 20, 0, 'rate', 6);
+  eq([0, 2, 3, 4, 5].map(k => `${flowAt(short, k)}/${flowAt(fast, k)}`).join(' '), 'reset/reset 3/6 3/ended 3/ended ended/ended'); eq(JSON.stringify(compareFlow(short, fast)), '{"from":12,"to":12,"split":1}');
+  const none = runOut(traceRun(base, null, 0, 2, 'gone')); eq([none.moved, flowAt(none, 1), JSON.stringify(compareFlow(both, none))].join(), ',absent,{"from":6,"to":null,"split":null}'); eq(JSON.stringify(compareFlow(both, both)), '{"from":6,"to":6,"split":null}');
+  const same = { last: 2, moved: [null, 1, 1] }, longer = { last: 3, moved: [null, 1, 1, 5] }; eq(compareFlow(same, longer).split, null, 'a step only one run has is no measured difference');
+});
+
+test('measuring a wire changes nothing about the run', () => {
+  for (const name of Object.getOwnPropertyNames(API.demos).filter(n => n.startsWith('_demo'))) {
+    const d = buildDemo(name), base = { ...d.toJSON(), seed: 'knob' }, plain = runOut(traceRun(base, null, 0, 30)); assert(!plain.moved, 'only on request');
+    const wires = [...d.connections.values()].filter(c => c.type === ConnectionType.RESOURCE);
+    for (const c of [wires[0], wires.at(-1)].filter(Boolean)) { const t = runOut(traceRun(base, null, 0, 30, c.id)); eq(JSON.stringify([t.last, [...t.values], t.dice, t.ended]), JSON.stringify([plain.last, [...plain.values], plain.dice, plain.ended]), `${name}: readings and dice`); eq(t.moved.length, t.last + 1); }
+  }
 });
 
 test('runsIn keeps the runs inside every mark, both bounds included', () => {
