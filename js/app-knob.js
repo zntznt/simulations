@@ -4,6 +4,8 @@
 // is played too, and pointing at a spot on the chart finds the values that lead there.
 // Compare flow puts what one wire moved, before and after, under the watched node's chart, step for step.
 // Map turns a second knob too (k.two) and plays the values around both, each pair one run.
+// k.tried has every setting turned away from the model, by item and key. The slider and the map show two
+// of them, the rest are held: every run but the gray one has them all.
 
 class AppKnob {
   // Open on a wire or node, or move the open knob to it. The watched node stays put.
@@ -12,11 +14,12 @@ class AppKnob {
     const $ = i => document.getElementById(i);
     if (!this._knob) {
       if (!this._knobBound) this._bindKnob();
-      this._knob = { id: null, key: null, before: null, job: 0, jumps: [] };
+      // What was put back, or was turned when the panel closed, can be brought back in the same diagram.
+      this._knob = { id: null, key: null, before: null, job: 0, jumps: [], used: {}, tried: new Map(), put: this._knobPut?.doc === this._doc ? this._knobPut.list : null, doc: this._doc };
       $('knob').classList.remove('hidden');
     }
     const k = this._knob;
-    if (k.id !== id) { if (k.id) k.prev = { id: k.id, key: k.key }; k.id = id; k.key = null; k.value = null; }
+    if (k.id !== id) { if (k.id) k.prev = { id: k.id, key: k.key }; k.id = id; k.key = null; }
     this._refreshKnob();
     if (!k.watch) this._watchFrom(id);
     // Phone: the sheet with this item's settings would cover it.
@@ -37,7 +40,9 @@ class AppKnob {
 
   _closeKnob() {
     if (!this._knob) return;
-    this._knobWatch = this._knob.watch;
+    const k = this._knob;
+    this._knobWatch = k.watch;
+    this._knobPut = { doc: k.doc, list: this._tried(k).length ? [...k.tried.values()] : k.put };
     this._knob = null;
     const box = document.getElementById('knob'), had = box.contains(document.activeElement);
     box.classList.add('hidden');
@@ -47,10 +52,10 @@ class AppKnob {
 
   _bindKnob() {
     this._knobBound = true;
-    const $ = i => document.getElementById(i), turn = v => { this._knob.value = v; this._showKnob(); this._playKnob(); };
+    const $ = i => document.getElementById(i), turn = v => { this._turnTo(this._knob, v); this._showKnob(); this._playKnob(); };
     // Closing takes focus from a field being typed in, which commits it to no knob at all.
     const open = f => () => { if (this._knob) f(); };
-    $('knob-key').onchange = () => { this._knob.prev = { id: this._knob.id, key: this._knob.key }; this._knob.key = $('knob-key').value; this._knob.value = null; this._refreshKnob(); };
+    $('knob-key').onchange = () => { this._knob.prev = { id: this._knob.id, key: this._knob.key }; this._knob.key = $('knob-key').value; this._refreshKnob(); };
     $('knob-range').oninput = () => turn($('knob-range').valueAsNumber);
     $('knob-range').ondblclick = $('knob-start').onclick = () => turn(this._knob.start);
     $('knob-value').onchange = open(() => {
@@ -60,6 +65,11 @@ class AppKnob {
     $('knob-watch').onchange = () => { this._knob.watch = $('knob-watch').value; this._drawKnob(); };
     $('knob-steps').onchange = open(() => { this._mcNum('knob-steps', 1, 1000, 50); this._knob.before = null; this._playKnob(); });
     $('knob-all').onclick = () => { $('knob-all').setAttribute('aria-pressed', String($('knob-all').getAttribute('aria-pressed') !== 'true')); this._playKnob(); };
+    // Everything back to the model, and again to what was tried. What is watched, the map and the steps stay.
+    const put = (tried, kept) => { Object.assign(this._knob, { tried, put: kept }); this._refreshKnob(); };
+    $('knob-put').onclick = () => put(new Map(), [...this._knob.tried.values()]);
+    // What was turned since stays, unless it is one of those.
+    $('knob-bring').onclick = () => put(new Map([...this._knob.tried, ...this._knob.put.map(t => [this._knobRef(t), t])]), null);
     this._bindFlow();
     this._bindMap();
     $('knob-apply').onclick = () => this._applyKnob();
@@ -102,11 +112,15 @@ class AppKnob {
     if (!k) return;
     const d = this.diagram, $ = i => document.getElementById(i), knobs = knobsOf(d, k.id);
     if (!knobs.length) { this._closeKnob(); return; }
-    const knob = knobs.find(x => x.key === k.key) || knobs[0], name = n => n?.label || n?.type || '?';
-    // Not turned: it follows an edit made elsewhere. Turned: it keeps what is being tried.
-    // Another setting (its old one is gone, or another was picked): start from its own value.
-    if (k.value == null || k.value === k.start || knob.key !== k.key) k.value = knob.value;
-    Object.assign(k, { key: knob.key, start: knob.value, min: knob.min, max: knob.max });
+    // Not turned: it follows an edit made elsewhere. Turned: it keeps what is being tried, until its item or
+    // setting is gone, the model has that value itself or another diagram is opened.
+    if (k.doc !== this._doc) { k.doc = this._doc; k.tried.clear(); k.put = null; }
+    k.all = this._allKnobs();
+    for (const [ref, t] of k.tried) { const x = k.all.get(ref); if (!x || x.value === t.value) k.tried.delete(ref); }
+    if (k.put) { k.put = k.put.filter(t => { const x = k.all.get(this._knobRef(t)); return x && x.value !== t.value; }); if (!k.put.length) k.put = null; }
+    const knob = knobs.find(x => x.key === (k.key || k.used[k.id])) || knobs[0], name = n => n?.label || n?.type || '?';
+    k.used[k.id] = knob.key;   // coming back to an item finds its setting again
+    Object.assign(k, { key: knob.key, start: knob.value, min: knob.min, max: knob.max, value: k.tried.get(this._knobRef(knob))?.value ?? knob.value });
     const c = d.connections.get(k.id);
     $('knob-name').textContent = c ? `${name(d.nodes.get(c.sourceId))} → ${name(d.nodes.get(c.targetId))}` : name(d.nodes.get(k.id));
     $('knob-key').replaceChildren(...knobs.map(x => new Option(x.label, x.key, false, x === knob)));
@@ -129,12 +143,85 @@ class AppKnob {
     range.max = String(max);
     range.step = String(whole ? 1 : Number((max / 100).toPrecision(1)));
     range.value = String(k.value);
-    if (document.activeElement !== $('knob-value')) $('knob-value').value = String(k.value);
+    this._fillKnob('knob-value', k);
     $('knob-start').textContent = fmtStat(k.start);
     $('knob-start').title = `Back to ${fmtStat(k.start)}`;
     $('knob-start').setAttribute('aria-label', $('knob-start').title);
-    $('knob-apply').disabled = k.value === k.start && !this._second();
+    $('knob-apply').disabled = !k.tried.size;
+    this._showHeld();
     this._showMoves();
+  }
+
+  _knobRef(x) { return `${x.id} ${x.key}`; }
+
+  // What is turned, without the ones given.
+  _tried(...but) { const refs = but.filter(Boolean).map(x => this._knobRef(x)); return [...this._knob.tried].filter(([ref]) => !refs.includes(ref)).map(([, t]) => t); }
+
+  // Its own value is no change.
+  _turnTo(x, value) {
+    const { tried } = this._knob;
+    x.value = value;
+    if (value === x.start) tried.delete(this._knobRef(x)); else tried.set(this._knobRef(x), { id: x.id, key: x.key, value });
+  }
+
+  // Everything on the canvas that can be turned, by item and key. Items with the same name are numbered.
+  _allKnobs() {
+    const d = this.diagram, name = id => d.nodes.get(id)?.label || d.nodes.get(id)?.type || '?', seen = new Map();
+    return new Map([...d.nodes.keys(), ...d.connections.keys()].flatMap(id => {
+      const c = d.connections.get(id), text = c ? `${name(c.sourceId)} → ${name(c.targetId)}` : name(id), knobs = knobsOf(d, id);
+      if (!knobs.length) return [];
+      const n = (seen.get(text) || 0) + 1;
+      seen.set(text, n);
+      return knobs.map(x => [this._knobRef(x), { ...x, name: n > 1 ? `${text} (${n})` : text }]);
+    }));
+  }
+
+  // The settings turned besides the one on the slider. A name puts it on the slider, the cross puts it back.
+  // Rows stay the same elements while their settings do: a press can end a number being typed.
+  _showHeld() {
+    const k = this._knob, $ = i => document.getElementById(i), list = $('knob-held-list'), box = $('knob-held'), held = this._tried(k), had = box.contains(document.activeElement);
+    const old = new Map([...list.children].map(li => [li.dataset.ref, li])), rows = held.map(t => old.get(this._knobRef(t)) || this._heldRow(t));
+    for (const li of old.values()) if (!rows.includes(li)) li.remove();
+    rows.forEach((li, i) => { if (list.children[i] !== li) list.insertBefore(li, list.children[i] || null); });
+    held.forEach((t, i) => {
+      const x = k.all.get(this._knobRef(t)), text = `${x.name}, ${x.label}`, back = `Back to ${fmtStat(x.value)}`, [pick, value, off] = rows[i].children;
+      pick.firstChild.textContent = text;
+      pick.title = `Turn ${text}`;
+      value.textContent = `${fmtStat(x.value)} → ${fmtStat(t.value)}`;
+      off.title = back;
+      off.setAttribute('aria-label', `${text}: ${back}`);
+    });
+    $('knob-put').hidden = !held.length;
+    $('knob-bring').hidden = !k.put;
+    $('knob-held-said').textContent = held.length ? 'Also turned' : k.put ? `${k.put.length} put back` : '';
+    box.hidden = !held.length && !k.put;
+    // The keyboard was on something that is gone: the button that undoes it, else the slider.
+    if (had && !(box.contains(document.activeElement) && document.activeElement.getClientRects().length)) (box.querySelector('.knob-row .btn:not([hidden])') || $('knob-range')).focus();
+  }
+
+  _heldRow(t) {
+    const li = document.createElement('li'), pick = document.createElement('button'), off = document.createElement('button'), list = document.getElementById('knob-held-list');
+    li.dataset.ref = this._knobRef(t);
+    pick.className = off.className = 'btn';
+    pick.append(document.createElement('span'));
+    off.append(this._faIcon('xmark'));
+    pick.onclick = () => {
+      const k = this._knob, c = this.diagram.connections.get(t.id), hidden = (c ? [c.sourceId, c.targetId] : [t.id]).every(id => this.renderer.isHidden(id));
+      k.prev = { id: k.id, key: k.key };
+      Object.assign(k, { id: t.id, key: t.key });
+      this._refreshKnob();
+      // It is the open one already, so nothing else moves. One in a folded group is not selected: Delete would take it unseen.
+      if (hidden) this.editor._select(null, null); else this.editor._select(t.id, c ? 'conn' : 'node');
+      document.getElementById('knob-range').focus();
+    };
+    off.onclick = () => {
+      const at = [...list.children].indexOf(li);
+      this._knob.tried.delete(li.dataset.ref);
+      this._refreshKnob();
+      (list.children[Math.min(at, list.children.length - 1)]?.lastChild || document.getElementById('knob-range')).focus();   // Safari leaves a pressed button without the focus
+    };
+    li.append(pick, document.createElement('b'), off);
+    return li;
   }
 
   // The changes made in the run on screen, and whether this value would be another.
@@ -143,7 +230,7 @@ class AppKnob {
     if (!k) return;
     const $ = i => document.getElementById(i), { moves, step } = this.engine, d = this.diagram, name = id => d.nodes.get(id)?.label || d.nodes.get(id)?.type || '?';
     const last = moves.findLast(m => m.id === k.id && m.key === k.key);
-    $('knob-run').disabled = !step || !d.connections.has(k.id) || !!this._second() || k.value === (last ? last.value : k.start);
+    $('knob-run').disabled = !step || !d.connections.has(k.id) || !!this._tried(k).length || k.value === (last ? last.value : k.start);
     // With nodes to click the list has its place from the start: growing at the first click, the
     // panel would cover the node under the pointer.
     const live = [...d.nodes.values()].some(n => n.activation === ActivationMode.INTERACTIVE);
@@ -228,13 +315,13 @@ class AppKnob {
   // still playing and keeps the lines already there. The chart keeps the last finished pair until then.
   async _playKnob() {
     const k = this._knob, job = ++k.job, { base, value, start } = k, knob = { id: k.id, key: k.key }, steps = this._mcNum('knob-steps', 1, 1000, 50);
-    const all = document.getElementById('knob-all').getAttribute('aria-pressed') === 'true', two = this._second(), set = [k.modelKey, k.id, k.key, steps, all, two && [two.id, two.key, two.value]].join();
+    const all = document.getElementById('knob-all').getAttribute('aria-pressed') === 'true', others = this._tried(k), set = [k.modelKey, k.id, k.key, steps, all, ...others.map(t => [t.id, t.key, t.value])].join();
     // Which flow is asked for. Until k.flow is that one it is shown as waiting, and not read.
     const wire = this._flowOn() ? this._flowWire() : null, of = [k.modelKey, steps, wire].join();
     k.flowKey = [set, value, wire].join();
     this._showStep();
     if (set !== k.set) {
-      Object.assign(k, { set, lines: new Map(), range: all ? knobValues({ key: k.key, value: start, min: k.min, max: k.max }) : two ? [] : [start], after: null, fan: null });
+      Object.assign(k, { set, lines: new Map(), range: all ? knobValues({ key: k.key, value: start, min: k.min, max: k.max }) : others.length ? [] : [start], after: null, fan: null });
       this._pointKnob(null);
     }
     this._setMap(steps);
@@ -242,7 +329,7 @@ class AppKnob {
     const over = () => this._knob !== k || k.job !== job;
     let t0 = performance.now();
     // No value: the model as it is.
-    const play = async (v, wire = null, also = v === null ? null : two) => {
+    const play = async (v, wire = null, also = v === null ? [] : others) => {
       const run = traceRun(base, v === null ? null : knob, v, steps, wire, also);
       for (;;) {
         const r = run.next();
@@ -256,8 +343,8 @@ class AppKnob {
     const before = k.before || await play(null);
     if (!before || over()) return;
     k.before = before;
-    if (!two) k.lines.set(start, before);
-    const after = k.lines.get(value) || this._cellRun(value, two ? two.value : k.two?.start) || await play(value);
+    if (!others.length) k.lines.set(start, before);
+    const after = k.lines.get(value) || this._cellRun(value, k.two?.value) || await play(value);
     if (!after || over()) return;
     if (k.range.includes(value)) k.lines.set(value, after);
     k.after = after; k.played = value;
@@ -266,17 +353,18 @@ class AppKnob {
     if (wire !== null && k.flow?.key !== k.flowKey) {
       const a = k.flow?.of === of ? k.flow.a : await play(null, wire);
       if (!a || over()) return;
-      const b = value === start && !two ? a : await play(value, wire);
+      const b = !k.tried.size ? a : await play(value, wire);
       if (!b || over()) return;
       k.flow = { key: k.flowKey, of, a, b, ...compareFlow(a, b) };
       this._drawFlow();
     }
     if (k.two) {
-      const { rows, cols, runs } = k.map;
-      runs.set([start, k.two.start].join(), before).set([value, k.two.value].join(), after);
+      const { rows, cols, runs } = k.map, held = this._tried(k, k.two);
+      if (!held.length) runs.set([start, k.two.start].join(), before);
+      runs.set([value, k.two.value].join(), after);
       for (const w of rows) for (const v of cols) {
         if (this._cellRun(v, w)) continue;
-        const run = await play(v, null, { id: k.two.id, key: k.two.key, value: w });
+        const run = await play(v, null, [...held, { id: k.two.id, key: k.two.key, value: w }]);
         if (!run || over()) return;
         runs.set([v, w].join(), run);
         this._drawKnob();
@@ -489,9 +577,6 @@ class AppKnob {
   // ── Map ──
   _mapOn() { return document.getElementById('knob-map-on').getAttribute('aria-pressed') === 'true'; }
 
-  // The second knob, once it is turned.
-  _second() { const t = this._knob.two; return t && t.value !== t.start ? { id: t.id, key: t.key, value: t.value } : null; }
-
   // What a number field asks of a knob: whole units, except on a wire.
   _typed(k, field) {
     const v = field.valueAsNumber;
@@ -499,23 +584,16 @@ class AppKnob {
     return Math.max(k.min, k.key === 'chance' ? Math.min(100, v) : this.diagram.nodes.has(k.id) ? Math.round(v) : v);
   }
 
-  // Everything else that can be turned. It starts on the one turned before this one, else the one
-  // used last time, else one close by.
+  // Everything else that can be turned. It starts on the one on the slider before this one if that is
+  // turned, else the last one turned, else the one used last time, else one close by.
   _listTwo() {
-    const k = this._knob, d = this.diagram, $ = i => document.getElementById(i), name = id => d.nodes.get(id)?.label || d.nodes.get(id)?.type || '?';
+    const k = this._knob, d = this.diagram, $ = i => document.getElementById(i);
     $('knob-map').hidden = !this._mapOn();
     if (!this._mapOn()) { k.two = null; return; }
-    const seen = new Map(), all = [...d.nodes.keys(), ...d.connections.keys()].flatMap(id => {
-      const c = d.connections.get(id), text = c ? `${name(c.sourceId)} → ${name(c.targetId)}` : name(id), knobs = knobsOf(d, id);
-      if (!knobs.length) return [];
-      const n = (seen.get(text) || 0) + 1;
-      seen.set(text, n);
-      return knobs.map(x => ({ ...x, name: n > 1 ? `${text} (${n})` : text }));
-    }).filter(x => x.id !== k.id || x.key !== k.key).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    const all = [...k.all.values()].filter(x => x.id !== k.id || x.key !== k.key).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
     const c = d.connections.get(k.id), is = x => all.find(y => x && y.id === x.id && y.key === x.key), at = id => all.find(x => x.id === id);
-    const old = k.two, knob = is(old) || is(k.prev) || is(this._knobTwo) || at(k.id) || at(c?.targetId) || at(c?.sourceId) || all[0];
-    // As the first knob: not turned it follows an edit, turned it keeps what is being tried.
-    k.two = knob ? { ...knob, start: knob.value, value: old && knob === is(old) && old.value !== old.start ? old.value : knob.value } : null;
+    const turned = this._tried(k), knob = is(k.two) || is(turned.find(t => k.prev && this._knobRef(t) === this._knobRef(k.prev))) || is(turned.at(-1)) || is(k.prev) || is(this._knobTwo) || at(k.id) || at(c?.targetId) || at(c?.sourceId) || all[0];
+    k.two = knob ? { ...knob, start: knob.value, value: k.tried.get(this._knobRef(knob))?.value ?? knob.value } : null;
     $('knob-two').replaceChildren(...(all.length ? all.map(x => new Option(`${x.name}, ${x.label}`, `${x.id} ${x.key}`, false, x === knob)) : [new Option('Nothing else to turn', '')]));
     this._showTwo();
   }
@@ -526,15 +604,23 @@ class AppKnob {
     $('knob-start2').textContent = t ? fmtStat(t.start) : '';
     $('knob-start2').title = t ? `Back to ${fmtStat(t.start)}` : '';
     $('knob-start2').setAttribute('aria-label', $('knob-start2').title);
-    if (document.activeElement !== $('knob-value2')) $('knob-value2').value = t ? String(t.value) : '';
+    this._fillKnob('knob-value2', t);
+  }
+
+  // A number being typed is left alone, unless the field is now for another setting or value.
+  _fillKnob(id, x) {
+    const field = document.getElementById(id), of = x ? `${this._knobRef(x)} ${x.value}` : '';
+    if (document.activeElement !== field || field.dataset.of !== of) field.value = x ? String(x.value) : '';
+    field.dataset.of = of;
   }
 
   // The values around both knobs. They stay while the turned ones are among them.
   _setMap(steps) {
     const k = this._knob, t = k.two;
     if (!t) { k.map = k.cell = null; return this._drawMap(); }
-    const key = [k.modelKey, steps, k.id, k.key, t.id, t.key].join();
-    if (k.map?.key !== key) { k.map = { key, cols: [], rows: [], runs: new Map() }; k.cell = null; }
+    const axes = [k.modelKey, steps, k.id, k.key, t.id, t.key].join(), key = [axes, ...this._tried(k, t).map(x => [x.id, x.key, x.value])].join(), same = k.map?.axes === axes;
+    // Other held values give other runs, at the same places.
+    if (k.map?.key !== key) { k.map = { key, axes, cols: same ? k.map.cols : [], rows: same ? k.map.rows : [], runs: new Map() }; k.cell = null; }
     const m = k.map, near = (old, x, value, start) => { if (old.includes(value)) return old; const own = knobNear({ ...x, value: start }); return own.includes(value) ? own : knobNear({ ...x, value: start }, value); };
     m.cols = near(m.cols, k, k.value, k.start); m.rows = near(m.rows, t, t.value, t.start);
     for (const c of m.runs.keys()) { const [v, w] = c.split(',').map(Number); if (!m.cols.includes(v) || !m.rows.includes(w)) m.runs.delete(c); }
@@ -549,15 +635,15 @@ class AppKnob {
     const $ = i => document.getElementById(i), grid = $('knob-grid'), turn = () => { this._showTwo(); this._showKnob(); this._playKnob(); };
     const cellOf = e => { const c = e.target.closest?.('td'); return c && this._knob?.map ? [this._knob.map.cols[c.cellIndex - 1], this._knob.map.rows[c.parentNode.rowIndex - 1]] : null; };
     const look = c => { const k = this._knob; if (!k || String(k.cell) === String(c)) return; k.cell = c; this._pointKnob(null); this._showCell(); };
-    const take = c => { const k = this._knob; if (!c || !k?.two) return; k.cell = null; [k.value, k.two.value] = c; turn(); };
+    const take = c => { const k = this._knob; if (!c || !k?.two) return; k.cell = null; this._turnTo(k, c[0]); this._turnTo(k.two, c[1]); turn(); };
     $('knob-map-on').onclick = () => {
       $('knob-map-on').setAttribute('aria-pressed', String(!this._mapOn()));
       this._refreshKnob();
       if (this._mapOn()) $('knob-map').scrollIntoView({ block: 'nearest' });
     };
     $('knob-two').onchange = () => { const [id, key] = $('knob-two').value.split(' '); this._knobTwo = this._knob.two = { id, key }; this._refreshKnob(); };
-    $('knob-start2').onclick = () => { this._knob.two.value = this._knob.two.start; turn(); };
-    $('knob-value2').onchange = () => { const t = this._knob?.two; if (!t) return; t.value = this._typed(t, $('knob-value2')); $('knob-value2').value = String(t.value); turn(); };
+    $('knob-start2').onclick = () => { const t = this._knob.two; this._turnTo(t, t.start); turn(); };
+    $('knob-value2').onchange = () => { const t = this._knob?.two; if (!t) return; this._turnTo(t, this._typed(t, $('knob-value2'))); $('knob-value2').value = String(t.value); turn(); };
     // Pointing tries a pair, a click or Enter turns both knobs to it. Leaving puts it back.
     grid.onpointermove = e => look(cellOf(e));
     grid.onpointerleave = grid.onpointercancel = grid.onblur = () => look(null);
@@ -587,15 +673,17 @@ class AppKnob {
       grid.dataset.shape = shape;
     }
     const run = (x, y) => { const r = this._cellRun(m.cols[x], m.rows[y]); return r?.values.has(watch) ? r : null; }, end = r => r.values.get(watch)[r.last];
-    const ends = this._cellRuns().filter(r => r.values.has(watch)).map(end).filter(isFinite), lo = Math.min(...ends), hi = Math.max(...ends), names = this._axes();
+    const ends = this._cellRuns().filter(r => r.values.has(watch)).map(end).filter(isFinite), lo = Math.min(...ends), hi = Math.max(...ends), names = this._axes(), held = this._tried(k, t).length;
     grid.caption.textContent = `→ ${names[0]}  ↓ ${names[1]}`;
     m.rows.forEach((w, y) => m.cols.forEach((v, x) => {
       const c = grid.rows[y + 1].cells[x + 1], r = run(x, y), right = run(x + 1, y), below = run(x, y + 1);
-      c.textContent = r ? fmtStat(end(r)) : '';
+      // Safari drops a click if the text under it is replaced before the button is let go, even by the same text.
+      const reads = r ? fmtStat(end(r)) : '';
+      if (c.textContent !== reads) c.textContent = reads;
       c.style.setProperty('--heat', r && hi > lo && isFinite(end(r)) ? `${Math.round((end(r) - lo) / (hi - lo) * 34)}%` : '0%');
       c.classList.toggle('edge-x', !!(r && right && !samePath(r, right, watch)));
       c.classList.toggle('edge-y', !!(r && below && !samePath(r, below, watch)));
-      c.classList.toggle('own', v === k.start && w === t.start);
+      c.classList.toggle('own', !held && v === k.start && w === t.start);   // the model as it is
       c.setAttribute('aria-selected', String(v === k.value && w === t.value));
       c.setAttribute('aria-label', `${names[0]} ${fmtStat(v)}, ${names[1]} ${fmtStat(w)}: ${r ? fmtStat(end(r)) : 'not played yet'}`);
     }));
@@ -633,12 +721,11 @@ class AppKnob {
 
   // Keep it: the preview ran from a reset, so the canvas goes back to one too.
   _applyKnob() {
-    const k = this._knob, ran = this.engine.step, two = this._second(), said = [];
-    if (k.value === k.start && !two) return;
-    // In the order they were tried.
-    if (two) turnKnob(this.diagram, two, two.value);
-    if (k.value !== k.start) { turnKnob(this.diagram, k, k.value); said.push(`${document.getElementById('knob-name').textContent}: ${document.getElementById('knob-key').selectedOptions[0].text} is now ${fmtStat(k.value)}`); }
-    if (two) said.push(`${k.two.name}: ${k.two.label} is now ${fmtStat(two.value)}`);
+    const k = this._knob, ran = this.engine.step, tried = this._tried();
+    if (!tried.length) return;
+    const said = tried.length > 2 ? [`${tried.length} settings changed`] : tried.map(t => { const x = k.all.get(this._knobRef(t)); return `${x.name}: ${x.label} is now ${fmtStat(t.value)}`; });
+    for (const t of tried) turnKnob(this.diagram, t, t.value);
+    k.tried.clear(); k.put = null;
     document.getElementById('btn-reset').click();
     this._renderProps();
     this._commit();

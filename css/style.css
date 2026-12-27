@@ -345,6 +345,17 @@ body.embed #sim-status { left: 12px; }
 #knob-name { color: var(--text-bright); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: auto; }
 #knob-start, #knob-start2 { font-family: var(--mono); padding: 3px 8px; }
 #knob-apply { min-width: 96px; }
+#knob-held[hidden], #knob-put[hidden], #knob-bring[hidden] { display: none; }
+#knob-held-said { flex: 1; }
+#knob-put, #knob-bring { min-height: 26px; height: 26px; padding: 0 8px; font-size: 11px; }
+#knob-held-list { list-style: none; margin: 4px 0 0; padding: 0; max-height: 78px; overflow: auto; font-family: var(--mono); font-size: 11px; }
+#knob-held-list li { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+#knob-held-list .btn { min-height: 26px; height: 26px; padding: 0; border-color: transparent; background: transparent; }
+#knob-held-list .btn:first-child { flex: 1; min-width: 0; justify-content: flex-start; font: 12px var(--font); overflow: hidden; }
+#knob-held-list .btn:first-child span { overflow: hidden; text-overflow: ellipsis; }
+#knob-held-list .btn:last-child { width: 26px; flex-shrink: 0; }
+#knob-held-list b { color: var(--text-bright); font-weight: 400; }
+#knob-held-list .btn * { pointer-events: none; }   /* the button is what is clicked: Safari drops the click if a text in it changes meanwhile */
 #knob-moves.hidden, #mc-moves.hidden { display: none; }
 #mc-moves { padding: 0 16px; }
 #knob-log { list-style: none; margin: 0 0 6px; padding: 0; max-height: 84px; overflow: auto; font-family: var(--mono); font-size: 11px; }
@@ -365,6 +376,7 @@ body.embed #sim-status { left: 12px; }
 .knob-hit { fill: none; stroke: var(--text-bright); stroke-width: 2; }
 .knob-point circle { fill: var(--text-bright); }
 #knob-chart { cursor: crosshair; touch-action: none; border-radius: 6px; }
+#knob-chart svg, #knob-flow-chart svg { pointer-events: none; }   /* drawn again while runs come in: Safari would not tell that the pointer left */
 .knob-split { stroke: var(--text-faint); stroke-dasharray: 2 3; }
 .knob-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 4px; }
 #knob-what { margin: 0 auto 0 0; font-size: 11px; color: var(--text); }

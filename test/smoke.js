@@ -6547,7 +6547,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     await page.evaluate(() => { const [, shop] = [...window.app.diagram.nodes.values()]; window.app.editor._select(shop.id, 'node'); window.app._knob.after = null; const c = document.getElementById('knob-chart'); c.focus(); for (const held of [{}, { ctrlKey: true }, { altKey: true }, { metaKey: true }]) c.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true, ...held })); });
     got.early = String(await model() === before && await page.evaluate(() => [...window.app.diagram.nodes.values()][1].x === 300)); want.early = 'true';
     // Escape puts it back with the keyboard on the canvas too, and the tray stays open.
-    await page.evaluate(c => window.app.editor._select(c, 'conn'), wire); await page.selectOption('#knob-key', 'rate'); await filled(); await page.focus('#canvas'); await spot(10, 22); await check('hover', 'Rate 6; Shop 22 at step 10'); await page.keyboard.press('Escape'); await check('canvas', 'Shop 3 at step 50'); got.stays = String(await page.isVisible('#knob')); want.stays = 'true'; await page.mouse.move(5, 5);
+    await page.evaluate(c => window.app.editor._select(c, 'conn'), wire); await page.selectOption('#knob-key', 'rate'); await filled(); await page.focus('#canvas'); await spot(10, 22); await check('hover', 'Rate 6; Shop 22 at step 10'); await page.keyboard.press('Escape'); await check('canvas', 'Shop 3 → 12 at step 50; Splits at step 1'); got.stays = String(await page.isVisible('#knob')); want.stays = 'true'; await page.mouse.move(5, 5);
     // A big value with a small range is said as finely as it is pointed at. A flat chart has one value.
     await page.evaluate(() => { const app = window.app; app._closeKnob(); app._clearAll(); app.diagram.loadJSON(dslParse('economy v1\nsource A @ 100,100\npool P @ 300,100 = 1000 cap=1030\npool Q @ 300,300 = 1000\nA -> P : 1')); app._resetHistory(); app.engine.reset(); app.renderer.render(); app._knobWatch = null; app._openKnob([...app.diagram.connections.keys()][0]); });
     await filled(); await spot(50, 1010); await check('fine', 'No line at 1010; Nearest Rate 0; P 1000 at step 50'); await page.mouse.move(5, 5); await page.selectOption('#knob-watch', { label: 'Q' }); await spot(25, 1000.5); await check('flat', 'Rate 1; Q 1000 at step 25; Also 0, 2, 3, 4, 5 +5');
@@ -6588,7 +6588,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     // The mouse: pointing reads, leaving returns, a click stays. The chart above moves the same cursor and still picks a setting.
     const spot = async (chart, step) => { const q = await page.evaluate(([c, s]) => { const v = window.app._knob.view, b = document.querySelector(`#${c} svg`).getBoundingClientRect(); return { x: b.left + v.px(s) / v.W * b.width, y: b.top + b.height / 2 }; }, [chart, step]); await page.mouse.move(q.x, q.y); };
     const at = async () => (await said()).split('; ')[1].split(':')[0];
-    await spot('knob-flow-chart', 30); const seen = [await at()]; await page.keyboard.press('Escape'); seen.push(await at()); await spot('knob-flow-chart', 31); await page.mouse.move(5, 5); seen.push(await at()); await spot('knob-flow-chart', 20); await page.mouse.down(); await page.mouse.up(); await page.mouse.move(5, 5); seen.push(await at());
+    await spot('knob-flow-chart', 30); const seen = [await at()]; await page.keyboard.press('Escape'); seen.push(await at()); await spot('knob-flow-chart', 31); await page.evaluate(() => window.app._drawKnob()); await page.mouse.move(5, 5); seen.push(await at()); await spot('knob-flow-chart', 20); await page.mouse.down(); await page.mouse.up(); await page.mouse.move(5, 5); seen.push(await at());
     await spot('knob-chart', 50); seen.push(await at(), await page.evaluate(() => !!window.app._knob.hit)); await page.mouse.move(5, 5); seen.push(await at()); is('mouse', seen.join(), 'Step 30,Step 4,Step 4,Step 20,Step 50,true,Step 20');
     // Keys and buttons count while the mouse rests on either chart, and the canvas shortcuts stay out of it.
     const rests = []; await spot('knob-flow-chart', 20); await page.mouse.down(); await page.mouse.up(); await page.keyboard.press('ArrowRight'); rests.push(await at()); await page.focus('#knob-first'); await page.keyboard.press('Enter'); rests.push(await at());
@@ -6657,7 +6657,9 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     await page.keyboard.press('Enter'); await played(); is('enter', await both(), '4,8,4,8'); await cell(2, 2).click(); await played(); is('click', `${await both()} | ${(await page.textContent('#knob-said')).split(',')[0]}`, '2,9,2,9 | Shipping 46 → 57 at step 80');
     // A run of its own has one change at a time. The flow is that of both changes.
     await page.evaluate(() => window.app.engine.doStep()); await page.evaluate(() => window.app._showMoves()); is('run', await page.isDisabled('#knob-run'), true); await page.evaluate(() => window.app.engine.reset());
-    await page.click('#knob-flow-on'); await played(); is('flow', await page.evaluate(() => { const k = window.app._knob, t = traceRun(k.base, { id: k.id, key: k.key }, 2, 80, k.flow.key.split(',').at(-1), { ...k.two, value: 9 }); let r; do r = t.next(); while (!r.done); return JSON.stringify(r.value.moved) === JSON.stringify(k.flow.b.moved) && k.flow.a !== k.flow.b; }), true); await page.click('#knob-flow-on'); await played();
+    await page.click('#knob-flow-on'); await played(); is('flow', await page.evaluate(() => { const k = window.app._knob, t = traceRun(k.base, { id: k.id, key: k.key }, 2, 80, k.flow.key.split(',').at(-1), [{ ...k.two, value: 9 }]); let r; do r = t.next(); while (!r.done); return JSON.stringify(r.value.moved) === JSON.stringify(k.flow.b.moved) && k.flow.a !== k.flow.b; }), true); await page.click('#knob-flow-on'); await played();
+    // A cell pressed while runs come in: drawing the map again does not lose the click.
+    await cell(4, 2).hover(); await page.mouse.down(); await page.evaluate(() => window.app._drawMap()); await page.mouse.up(); await played(); is('pressed', await both(), '4,9,4,9'); await cell(2, 2).click(); await played();
     is('untouched', await held(), true);
     // Without the range the chart has the two main lines and no third.
     await page.click('#knob-all'); await played(); is('two lines', await page.evaluate(() => window.app._knob.lines.size), 0); await page.click('#knob-all'); await played();
@@ -6677,6 +6679,80 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     await page.click('#knob-map-on'); is('closed', await page.isVisible('#knob-map'), false); await page.evaluate(() => { const app = window.app; app._closeKnob(); app._clearAll(); app._resetHistory(); app._knobTwo = null; document.getElementById('knob-steps').value = '50'; delete window.__map; });
     const wrong = Object.keys(want).filter(k => got[k] !== want[k]);
     if (!wrong.length) ok('map: two settings at once, where one stops mattering, and both kept as one change'); else fail('map: ' + wrong.map(k => `${k}: "${got[k]}" not "${want[k]}"`).join(' | '));
+  }
+
+  // Held: what was turned stays turned while others are, on the map too, and nothing of it is in the model until Apply.
+  await page.evaluate(() => {
+    const app = window.app; app._closeKnob(); app._clearAll(); app._demoFactory(); app.diagram.seed = 'perf'; app._resetHistory(); app.engine.reset(); app.renderer.render();
+    const id = l => [...app.diagram.nodes.values()].find(n => n.label === l).id;
+    window.__held = { id, held: () => JSON.stringify([app.diagram.toJSON(), app.engine.step, app.engine._rng, app._undoStack.length]) };
+    window.__held.before = window.__held.held(); app._knobWatch = id('Shipping'); app._knobTwo = app._knobPut = null;
+    app.editor._select(id('Circuit Lab'), 'node'); document.getElementById('try-change').click();
+  });
+  {
+    const got = {}, want = {}, is = (name, a, b) => { got[name] = String(a); want[name] = String(b); };
+    const played = () => page.waitForFunction(() => { const a = window.app, k = a._knob; return k.after && k.played === k.value && (!a._flowOn() || k.flow?.key === k.flowKey) && (!k.map || a._cellRuns().length === k.map.cols.length * k.map.rows.length); });
+    const type = async (field, v) => { await page.fill(field, String(v)); await page.press(field, 'Enter'); await played(); }, words = async s => (await page.locator(s).allTextContents()).map(t => t.trim()).join('; ');
+    const list = () => words('#knob-held-list li'), said = () => words('#knob-said b, #knob-said span'), pick = l => page.evaluate(l => window.app.editor._select(window.__held.id(l), 'node'), l), same = () => page.evaluate(() => window.__held.held() === window.__held.before);
+    const grid = () => page.evaluate(() => [...document.querySelectorAll('#knob-grid tr')].slice(1).map(r => [...r.cells].map(c => c.textContent + (c.classList.contains('edge-x') ? '|' : '') + (c.classList.contains('edge-y') ? '_' : '')).join(' ')).join(' / '));
+    const view = () => page.evaluate(() => { const k = window.app._knob, $ = i => document.getElementById(i); return [k.id, k.key, k.two?.id, k.two?.key, k.watch, k.at, $('knob-steps').value, $('knob-wire').value, k.map?.cols, k.map?.rows].join(); });
+    await type('#knob-steps', 80); await page.selectOption('#knob-key', 'inputAmount'); await type('#knob-value', 10);
+    is('one', await page.isVisible('#knob-held'), false);
+    // Another item on the canvas: the first change is held, and the gray line is still the model.
+    await pick('Assembly Station'); await page.selectOption('#knob-key', 'processTime'); await played();
+    is('field', `${await page.evaluate(() => document.activeElement.id)} ${await page.inputValue('#knob-value')}`, 'knob-value 3');   // still on the keyboard, for another setting
+    is('held', `${await list()} | ${await said()} | ${await page.isDisabled('#knob-apply')} | ${await words('#knob-start')}`, 'Circuit Lab, Consumes3 → 10 | Shipping 46 → 30 at step 80; Splits at step 18; Dice differ from step 18 | false | 3');
+    // The map begins with the setting turned before this one, then explores another two with it held.
+    await page.click('#knob-map-on'); await played(); is('two', `${await words('#knob-two option:checked')} ${await page.inputValue('#knob-value2')}`, 'Circuit Lab, Consumes 10');
+    await page.selectOption('#knob-two', { label: 'Circuit Lab, Capacity' }); await played();
+    is('map', await grid(), '7 30 30 30 30 30 / 8 30 30 30 30 30 / 9 30_ 30_ 30_ 30_ 30_ / 10 66|_ 57| 46| 41| 38 / 11 67| 57| 46| 41| 38');
+    is('kept', `${await list()} | ${await page.locator('#knob-grid .own').count()}`, 'Circuit Lab, Consumes3 → 10 | 0');
+    await type('#knob-value2', 10); is('three', `${await list()} | ${await said()}`, 'Circuit Lab, Consumes3 → 10; Circuit Lab, Capacity9 → 10 | Shipping 46 → 46 at step 80; Splits at step 18; Dice differ from step 18');
+    // All of it is what one run with those values gives, for the wire too.
+    await page.locator('#knob-cell-2-4').click(); await page.click('#knob-flow-on'); await played();
+    await page.locator('#knob-first').click(); is('promise', await page.evaluate(() => {
+      const app = window.app, k = app._knob, seq = _idSeq, d = new Diagram(), n = l => d.nodes.get(window.__held.id(l)); d.loadJSON(structuredClone(k.base)); _idSeq = seq; n('Circuit Lab').inputAmount = 10; n('Circuit Lab').capacity = 10; n('Assembly Station').processTime = 2;
+      const t = traceRun({ ...d.toJSON(), seed: 'perf' }, null, 0, 80, document.getElementById('knob-wire').value); let r; do r = t.next(); while (!r.done);
+      return [samePath(r.value, k.after, k.watch), JSON.stringify(r.value.moved) === JSON.stringify(k.flow.b.moved), k.flow.a !== k.flow.b, k.at > 0].join();
+    }), 'true,true,true,true');
+    // Back to the original and again to the experiment, with the same question.
+    const asked = await view(); await page.click('#knob-put'); await played();
+    is('original', `${await words('#knob-held-said')} | ${await list()} | ${await said()} | ${await page.isDisabled('#knob-apply')} | ${await view() === asked} | ${await page.locator('#knob-grid .own').count()}`, '3 put back |  | Shipping 46 at step 80 | true | true | 1');
+    is('one button', await page.isVisible('#knob-put'), false); await page.click('#knob-bring'); await played(); is('again', `${await list()} | ${await said()} | ${await view() === asked}`, 'Circuit Lab, Consumes3 → 10; Circuit Lab, Capacity9 → 10 | Shipping 46 → 57 at step 80; Splits at step 22; Dice differ from step 20 | true');
+    is('model', await same(), true);
+    // A name in the list goes on the slider and what was there is held instead. The cross puts one back.
+    await page.click('#knob-held-list li:nth-child(1) button'); await played();
+    is('pick', `${await words('#knob-name')} ${await page.inputValue('#knob-key')} ${await page.inputValue('#knob-value')} | ${await list()} | ${await page.evaluate(() => window.app._selectedId === window.__held.id('Circuit Lab'))}`, 'Circuit Lab inputAmount 10 | Circuit Lab, Capacity9 → 10; Assembly Station, Process time3 → 2 | true');
+    await page.click('#knob-held-list li:nth-child(2) button:last-child'); await played(); is('cross', `${await list()} | ${await page.evaluate(() => document.activeElement.getAttribute('aria-label'))}`, 'Circuit Lab, Capacity9 → 10 | Circuit Lab, Capacity: Back to 9');
+    await pick('Assembly Station'); await pick('Circuit Lab'); await played(); is('returns', `${await page.inputValue('#knob-key')} ${await page.inputValue('#knob-value')}`, 'inputAmount 10');
+    // One change can go in the run on screen, not several.
+    await page.evaluate(() => { const c = [...window.app.diagram.connections.values()].find(c => c.type === 'resource' && c.rateMode === 'fixed'); window.app.editor._select(c.id, 'conn'); }); await type('#knob-value', 9); await page.evaluate(() => { window.app.engine.doStep(); window.app._showMoves(); }); is('run', await page.isDisabled('#knob-run'), true);
+    await page.evaluate(() => window.app.engine.reset()); await page.click('#knob-start');
+    // Closing keeps what was tried for the next time in this diagram.
+    await page.press('#knob-range', 'Escape'); is('close', `${await page.isVisible('#knob')} | ${await same()}`, 'false | true'); await pick('Assembly Station'); await page.click('#try-change'); await played();
+    is('open', `${await words('#knob-held-said')} | ${await page.isDisabled('#knob-apply')}`, '2 put back | true'); await page.click('#knob-bring'); await played(); is('restored', await list(), 'Circuit Lab, Consumes3 → 10; Circuit Lab, Capacity9 → 10');
+    // An edit elsewhere leaves them, one that gives a setting that very value takes it off the list. Then all are kept, and undone, as one.
+    await page.evaluate(() => { const app = window.app; app.diagram.nodes.get(window.__held.id('Circuit Lab')).capacity = 10; app._commit(); }); await played(); is('edit', await list(), 'Circuit Lab, Consumes3 → 10'); await page.evaluate(() => window.app.undo()); await played();
+    await page.selectOption('#knob-key', 'processTime'); await type('#knob-value', 2); const lab = () => page.evaluate(() => { const d = window.app.diagram.nodes, n = l => d.get(window.__held.id(l)); return [n('Circuit Lab').inputAmount, n('Circuit Lab').capacity, n('Assembly Station').processTime].join(); });
+    const tried = await list(); await page.click('#knob-apply'); await played(); is('apply', `${tried} | ${await lab()} | ${await page.isVisible('#knob-held')} | ${await page.isDisabled('#knob-apply')}`, 'Circuit Lab, Consumes3 → 10 | 10,9,2 | false | true');
+    await page.evaluate(() => window.app.undo()); await played(); is('undo', `${await lab()} | ${await page.isVisible('#knob-held')}`, '3,9,3 | false');
+    // Turned after All back: it stays with what is brought back. A number still being typed counts, and the button does what it said.
+    await type('#knob-value', 2); await pick('Circuit Lab'); await page.selectOption('#knob-two', { label: 'Circuit Lab, Capacity' }); await page.click('#knob-put'); await played(); await page.fill('#knob-value2', '12'); await page.click('#knob-bring'); await played();
+    is('since', `${await list()} | ${await page.isVisible('#knob-bring')}`, 'Circuit Lab, Capacity9 → 12; Assembly Station, Process time3 → 2 | false');
+    // Taking the last one off leaves the keyboard in the panel, and one in a folded group is turned without selecting what cannot be seen.
+    await page.click('#knob-held-list li:nth-child(1) button:last-child'); await page.keyboard.press('Enter'); await played(); is('keyboard', `${await list()} | ${await page.evaluate(() => document.activeElement.id)}`, ' | knob-range');
+    await type('#knob-value', 6); await pick('Assembly Station'); await page.evaluate(() => { const app = window.app; app._toggleFold([...app.diagram.groups.values()].find(g => app.diagram.groupMembers(g).some(n => n.id === window.__held.id('Circuit Lab'))).id); }); await played();
+    await page.click('#knob-held-list li:nth-child(1) button'); await played(); is('folded', await page.evaluate(() => { const app = window.app, lab = window.__held.id('Circuit Lab'); return [app.renderer.isHidden(lab), app._knob.id === lab, app._selectedId].join(); }), 'true,true,'); await page.evaluate(() => window.app.undo()); await played(); await page.click('#knob-start'); await pick('Assembly Station');
+    // A row clicked while a number is being typed: the number counts, which adds a row, and the click does too.
+    await type('#knob-value', 2); await pick('Circuit Lab'); await page.selectOption('#knob-two', { label: 'Circuit Lab, Capacity' }); await page.fill('#knob-value2', '12'); await page.click('#knob-held-list li:nth-child(1) button'); await played();
+    is('typing', `${await words('#knob-name')} ${await page.inputValue('#knob-value')} | ${await list()}`, 'Assembly Station 2 | Circuit Lab, Capacity9 → 12'); await page.click('#knob-put'); await played();
+    // Phone: all of it inside the panel.
+    await type('#knob-value', 2); await pick('Circuit Lab'); await played(); const size = page.viewportSize(); await page.setViewportSize({ width: 390, height: 740 }); is('narrow', await page.evaluate(() => { const box = document.getElementById('knob'), b = box.getBoundingClientRect(), r = document.querySelector('#knob-held-list li').lastChild.getBoundingClientRect(); return box.scrollWidth <= box.clientWidth && r.right <= b.right && r.width >= 24; }), true); await page.setViewportSize(size);
+    // Another diagram, by a share link in this tab: nothing of it goes along, though the ids are the same.
+    await page.evaluate(() => { const app = window.app, j = app.diagram.toJSON(); app._clearAll(); app.diagram.loadJSON(j); app._resetHistory(); app.editor._select(window.__held.id('Assembly Station'), 'node'); document.getElementById('try-change').click(); }); await played(); is('other', `${await page.isVisible('#knob-held')} | ${await page.isDisabled('#knob-apply')}`, 'false | true');
+    await page.evaluate(() => { const app = window.app; if (app._mapOn()) document.getElementById('knob-map-on').click(); if (app._flowOn()) document.getElementById('knob-flow-on').click(); app._closeKnob(); app._clearAll(); app._resetHistory(); app._knobTwo = app._knobPut = app._knobWatch = null; document.getElementById('knob-steps').value = '50'; delete window.__held; });
+    const wrong = Object.keys(want).filter(k => got[k] !== want[k]);
+    if (!wrong.length) ok('held settings: turned ones stay turned while others are explored, leave the model alone, and go back and forth'); else fail('held settings: ' + wrong.map(k => `${k}: "${got[k]}" not "${want[k]}"`).join(' | '));
   }
 
   // Find a setting: searches, explains, applies one value as one undo step, and says

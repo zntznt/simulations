@@ -3579,14 +3579,14 @@ function moverOf(diagram, conn) {
 // What can be turned on a wire or node: its value now and a range to turn it in.
 function knobsOf(diagram, id) {
   const knob = (key, label, value, max, min = 0) => ({ id, key, label, value, min, max: Math.max(value, max) });
-  const wide = (v, least) => Math.max(least, 2 * v);
+  const wide = (v, least) => Math.max(least, 2 * v), whole = v => Math.floor(wide(v, 20));
   const n = diagram.nodes.get(id), c = diagram.connections.get(id);
   if (n) {
     const start = n._initialResources, holds = [NodeType.POOL, NodeType.SOURCE, NodeType.CONVERTER, NodeType.GATE, NodeType.DELAY, NodeType.QUEUE], out = [];
     if (holds.includes(n.type) && isFinite(start)) out.push(knob('start', 'Start', start, Math.floor(Math.min(wide(start, 20), n.capacity))));
-    if ([NodeType.POOL, NodeType.CONVERTER].includes(n.type) && isFinite(n.capacity)) out.push(knob('capacity', 'Capacity', n.capacity, wide(n.capacity, 20)));
-    if (n.type === NodeType.CONVERTER && !n.inputRecipe?.length) out.push(knob('inputAmount', 'Consumes', n.inputAmount, wide(n.inputAmount, 20), 1));
-    if (n.type === NodeType.QUEUE && !n.processFormula) out.push(knob('processTime', 'Process time', n.processTime, wide(n.processTime, 20), 1));
+    if ([NodeType.POOL, NodeType.CONVERTER].includes(n.type) && isFinite(n.capacity)) out.push(knob('capacity', 'Capacity', n.capacity, whole(n.capacity)));
+    if (n.type === NodeType.CONVERTER && !n.inputRecipe?.length) out.push(knob('inputAmount', 'Consumes', n.inputAmount, whole(n.inputAmount), 1));
+    if (n.type === NodeType.QUEUE && !n.processFormula) out.push(knob('processTime', 'Process time', n.processTime, whole(n.processTime), 1));
     return out;
   }
   if (!c || c.type !== ConnectionType.RESOURCE) return [];
@@ -3662,12 +3662,12 @@ function turnKnob(diagram, { id, key }, value) {
 // Play `base` from a reset as Run does, with a knob turned or not. Yields after each step. Returns
 // every node's value at every step, and where the dice stood, up to the last step. Asked about a
 // wire, also what it `moved` in each step: all transfers on it added up. Reset is null, no step yet.
-// `also` is a second knob with its value, turned as well.
-function* traceRun(base, knob, value, steps, wire = null, also = null) {
+// `also` lists other knobs with their values, turned as well. Each writes a field of its own, so their order is free.
+function* traceRun(base, knob, value, steps, wire = null, also = []) {
   const d = new Diagram(), seq = _idSeq;
   // Loading builds nodes with throwaway ids first. Trying things must not use ids up.
   try { d.loadJSON(structuredClone(base)); } finally { _idSeq = seq; }
-  if (also) turnKnob(d, also, also.value);
+  for (const k of also) turnKnob(d, k, k.value);
   if (knob) turnKnob(d, knob, value);
   const eng = new SimEngine(d), values = new Map([...d.nodes.keys()].map(id => [id, []])), dice = [];
   const note = () => { for (const [id, v] of values) v.push(d.nodes.get(id).chartValue); dice.push(eng._rng); };
