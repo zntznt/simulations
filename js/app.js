@@ -668,6 +668,7 @@ class App {
 
   // Begin a fresh history baseline (after the initial boot / shared-link load).
   _resetHistory() {
+    this._doc = this._docs = this._docs + 1;   // another diagram: nothing kept for the one before belongs to it
     this._undoStack = [];
     this._redoStack = [];
     this._runChanged = false;

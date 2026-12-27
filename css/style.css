@@ -345,9 +345,9 @@ body.embed #sim-status { left: 12px; }
 #knob-name { color: var(--text-bright); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: auto; }
 #knob-start, #knob-start2 { font-family: var(--mono); padding: 3px 8px; }
 #knob-apply { min-width: 96px; }
-#knob-held[hidden] { display: none; }
+#knob-held[hidden], #knob-put[hidden], #knob-bring[hidden] { display: none; }
 #knob-held-said { flex: 1; }
-#knob-put { min-height: 26px; height: 26px; padding: 0 8px; font-size: 11px; }
+#knob-put, #knob-bring { min-height: 26px; height: 26px; padding: 0 8px; font-size: 11px; }
 #knob-held-list { list-style: none; margin: 4px 0 0; padding: 0; max-height: 78px; overflow: auto; font-family: var(--mono); font-size: 11px; }
 #knob-held-list li { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 #knob-held-list .btn { min-height: 26px; height: 26px; padding: 0; border-color: transparent; background: transparent; }

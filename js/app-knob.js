@@ -66,13 +66,10 @@ class AppKnob {
     $('knob-steps').onchange = open(() => { this._mcNum('knob-steps', 1, 1000, 50); this._knob.before = null; this._playKnob(); });
     $('knob-all').onclick = () => { $('knob-all').setAttribute('aria-pressed', String($('knob-all').getAttribute('aria-pressed') !== 'true')); this._playKnob(); };
     // Everything back to the model, and again to what was tried. What is watched, the map and the steps stay.
-    $('knob-put').onclick = () => {
-      const k = this._knob, back = !!this._tried(k).length, list = back ? [] : k.put;
-      k.put = back ? [...k.tried.values()] : null;
-      k.tried = new Map(list.map(t => [this._knobRef(t), t]));
-      this._refreshKnob();
-      if ($('knob-held').hidden) $('knob-range').focus();
-    };
+    const put = (tried, kept) => { Object.assign(this._knob, { tried, put: kept }); this._refreshKnob(); };
+    $('knob-put').onclick = () => put(new Map(), [...this._knob.tried.values()]);
+    // What was turned since stays, unless it is one of those.
+    $('knob-bring').onclick = () => put(new Map([...this._knob.tried, ...this._knob.put.map(t => [this._knobRef(t), t])]), null);
     this._bindFlow();
     this._bindMap();
     $('knob-apply').onclick = () => this._applyKnob();
@@ -180,35 +177,50 @@ class AppKnob {
   }
 
   // The settings turned besides the one on the slider. A name puts it on the slider, the cross puts it back.
+  // Rows stay the same elements while their settings do: a press can end a number being typed.
   _showHeld() {
-    const k = this._knob, $ = i => document.getElementById(i), list = $('knob-held-list'), held = this._tried(k).map(t => ({ ...k.all.get(this._knobRef(t)), to: t.value }));
-    $('knob-held').hidden = !held.length && !k.put;
-    $('knob-held-said').textContent = held.length ? 'Also turned' : k.put ? `${k.put.length} put back` : '';
-    $('knob-put').textContent = held.length ? 'All back' : 'Bring back';
-    $('knob-put').title = held.length ? 'Every setting as in the model' : 'Turn to what you tried again';
-    const shape = held.map(x => [this._knobRef(x), x.name, x.value, x.to]).join('|');
-    if (list.dataset.shape === shape) return;
-    list.dataset.shape = shape;
-    list.replaceChildren(...held.map((x, i) => {
-      const li = document.createElement('li'), pick = document.createElement('button'), b = document.createElement('b'), off = document.createElement('button'), text = `${x.name}, ${x.label}`;
-      pick.className = off.className = 'btn';
-      pick.append(Object.assign(document.createElement('span'), { textContent: text }));
+    const k = this._knob, $ = i => document.getElementById(i), list = $('knob-held-list'), box = $('knob-held'), held = this._tried(k), had = box.contains(document.activeElement);
+    const old = new Map([...list.children].map(li => [li.dataset.ref, li])), rows = held.map(t => old.get(this._knobRef(t)) || this._heldRow(t));
+    if (rows.length !== list.children.length || rows.some((li, i) => li !== list.children[i])) list.replaceChildren(...rows);
+    held.forEach((t, i) => {
+      const x = k.all.get(this._knobRef(t)), text = `${x.name}, ${x.label}`, back = `Back to ${fmtStat(x.value)}`, [pick, value, off] = rows[i].children;
+      pick.firstChild.textContent = text;
       pick.title = `Turn ${text}`;
-      b.textContent = `${fmtStat(x.value)} → ${fmtStat(x.to)}`;
-      off.title = `Back to ${fmtStat(x.value)}`;
-      off.setAttribute('aria-label', `${text}: back to ${fmtStat(x.value)}`);
-      off.append(this._faIcon('xmark'));
-      pick.onclick = () => {
-        k.prev = { id: k.id, key: k.key };
-        Object.assign(k, { id: x.id, key: x.key });
-        this._refreshKnob();
-        this.editor._select(x.id, this.diagram.nodes.has(x.id) ? 'node' : 'conn');   // it is the open one already, so nothing else moves
-        $('knob-range').focus();
-      };
-      off.onclick = () => { k.tried.delete(this._knobRef(x)); this._refreshKnob(); (list.children[Math.min(i, list.children.length - 1)]?.lastChild || $('knob-range')).focus(); };
-      li.append(pick, b, off);
-      return li;
-    }));
+      value.textContent = `${fmtStat(x.value)} → ${fmtStat(t.value)}`;
+      off.title = back;
+      off.setAttribute('aria-label', `${text}: ${back}`);
+    });
+    $('knob-put').hidden = !held.length;
+    $('knob-bring').hidden = !k.put;
+    $('knob-held-said').textContent = held.length ? 'Also turned' : k.put ? `${k.put.length} put back` : '';
+    box.hidden = !held.length && !k.put;
+    // The keyboard was on something that is gone: the button that undoes it, else the slider.
+    if (had && !(box.contains(document.activeElement) && document.activeElement.getClientRects().length)) (box.querySelector('.knob-row .btn:not([hidden])') || $('knob-range')).focus();
+  }
+
+  _heldRow(t) {
+    const li = document.createElement('li'), pick = document.createElement('button'), off = document.createElement('button'), list = document.getElementById('knob-held-list');
+    li.dataset.ref = this._knobRef(t);
+    pick.className = off.className = 'btn';
+    pick.append(document.createElement('span'));
+    off.append(this._faIcon('xmark'));
+    pick.onclick = () => {
+      const k = this._knob, c = this.diagram.connections.get(t.id), hidden = (c ? [c.sourceId, c.targetId] : [t.id]).every(id => this.renderer.isHidden(id));
+      k.prev = { id: k.id, key: k.key };
+      Object.assign(k, { id: t.id, key: t.key });
+      this._refreshKnob();
+      // It is the open one already, so nothing else moves. One in a folded group is not selected: Delete would take it unseen.
+      if (hidden) this.editor._select(null, null); else this.editor._select(t.id, c ? 'conn' : 'node');
+      document.getElementById('knob-range').focus();
+    };
+    off.onclick = () => {
+      const at = [...list.children].indexOf(li);
+      this._knob.tried.delete(li.dataset.ref);
+      this._refreshKnob();
+      list.children[Math.min(at, list.children.length - 1)]?.lastChild.focus();
+    };
+    li.append(pick, document.createElement('b'), off);
+    return li;
   }
 
   // The changes made in the run on screen, and whether this value would be another.
