@@ -275,7 +275,7 @@ class Editor {
     const at = this.renderer.svgPoint(e.clientX, e.clientY), marked = this.tool === 'select' && this.renderer.markAt(at.x, at.y);
     if (marked && this.onMark) { this.onMark(marked); e.preventDefault(); return; }
     const forMenu = this._forMenu;
-    this._forMenu = false;
+    if (this.tool === 'select') this._forMenu = false;
 
     // A press on the canvas gives it focus, so the keyboard shortcuts act on
     // what was just clicked. This has to be explicit: selecting anything calls

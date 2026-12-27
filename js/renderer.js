@@ -2804,7 +2804,7 @@ class Renderer {
 
   renderMarks() {
     const m = this.marks, d = this.diagram, els = this._markEls || (this._markEls = new Map()), at = new Map();
-    if (!m && !els.size && !this.markLayer.firstChild) return;
+    if (!m && !els.size && !this.markLayer.firstChild) { if (this.onMarks) this.onMarks(null); return; }
     this._markScale = this._scale;
     this._markSpots = [];
     if (m?.gaps && !this.engine?.running && this._scrubAt == null) for (const [id, gap] of m.gaps) {

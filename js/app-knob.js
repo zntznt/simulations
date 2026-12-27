@@ -96,9 +96,12 @@ class AppKnob {
     chart.onpointerdown = e => { down = e.button === 0; this._pointKnob(this._knobSpot(e)); };
     chart.onpointerup = e => { if (down && e.button === 0) take(); down = false; };
     chart.onpointercancel = chart.onblur = () => { down = false; this._pointKnob(null); };
-    // On the way to a mark the step stays, until the mouse is on something else in the panel.
-    chart.onpointerleave = () => { if (this._knob) this._knob.held = this._knob.point?.step ?? null; chart.onpointercancel(); };
-    $('knob').addEventListener('pointerover', e => { if (this._knob?.held != null && e.target.closest('button, select, input, li, table, #knob-flow-chart')) { this._knob.held = null; this._showStep(); } });
+    // On the way to a mark the step stays, unless there is one stayed on to go back to. It is let go when the mouse rests on the rest of the panel: crossing it is quick.
+    let rest = 0;
+    const stay = () => { clearTimeout(rest); rest = 0; };
+    chart.onpointerleave = () => { if (this._knob?.point && this._knob.at == null) this._knob.held = this._knob.point.step; chart.onpointercancel(); };
+    $('knob').onpointermove = e => { if (chart.contains(e.target) || e.target.closest('.knob-corner')) stay(); else if (!rest && this._knob?.held != null) rest = setTimeout(() => { rest = 0; if (this._knob) { this._knob.held = null; this._showStep(); } }, 500); };
+    $('knob').onpointerleave = stay;
     $('knob-small').onclick = () => { const on = $('knob').classList.toggle('small'); $('knob-small').setAttribute('aria-pressed', String(on)); };
     chart.onkeydown = e => {
       // Keys stay here: the canvas would move or delete what is selected, with Ctrl or Alt held
@@ -113,7 +116,7 @@ class AppKnob {
     };
     $('knob').addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); this._closeKnob(); } });
     // The mouse can point while the keyboard is on the canvas, so the first Escape is caught anywhere.
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && (this._knob?.point || this._knob?.hover != null || this._knob?.held != null || this._knob?.cell || this._knob?.peek)) { e.stopPropagation(); this._knob.hover = this._knob.held = this._knob.cell = this._knob.peek = null; this._drawKnob(); this._pointKnob(null); this._showCell(); } }, true);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && (this._knob?.point || this._knob?.hover != null || this._knob?.cell || this._knob?.peek)) { e.stopPropagation(); this._knob.hover = this._knob.held = this._knob.cell = this._knob.peek = null; this._drawKnob(); this._pointKnob(null); this._showCell(); } }, true);
   }
 
   // What to watch at first: what was watched last time, else where the change arrives.
@@ -287,13 +290,16 @@ class AppKnob {
 
   // A mark was clicked. One for several nodes, on a folded group, goes to the next of them each time.
   _watchMark(ids) {
+    // A number typed and not yet entered counts, as with a click anywhere else.
+    const field = document.activeElement;
+    if (field.type === 'number' && field.closest('#knob')) { field.blur(); field.focus(); }
     const id = ids[(ids.indexOf(this._knob.watch) + 1) % ids.length], n = this.diagram.nodes.get(id);
     this._watch(id);
     this._announce(`Watching ${n.label || n.type}`);
   }
 
   // The right click selected the node. What is being turned is selected again.
-  _watchFromMenu(id) { this._watch(id); this._selectKnob(); document.getElementById('knob-watch').focus(); }
+  _watchFromMenu(id) { this._watch(id); this._selectKnob(); document.getElementById(document.getElementById('knob').classList.contains('small') ? 'knob-range' : 'knob-watch').focus(); }
 
   // ── Marks on the canvas ──
   _marksOn() { return document.getElementById('knob-marks').getAttribute('aria-pressed') === 'true'; }
@@ -665,6 +671,7 @@ class AppKnob {
     const chart = document.getElementById('knob-chart'), g = chart.querySelector('.knob-point'), say = document.getElementById('knob-said');
     const lines = p && k.after && this._knobLines(), hit = lines ? settingsAt(lines, k.watch, p.step, p.at, p.near ?? k.start) : null;
     k.point = hit && p; k.hit = hit;
+    if (hit) k.held = null;
     say.setAttribute('aria-live', hit || k.peek ? 'off' : 'polite');   // the chart or the meter itself says it while pointing
     let said = k.peek && k.said && k.meters.has(k.peek) ? this._peekSays() : k.said, played = '';
     if (hit) {
@@ -747,7 +754,7 @@ class AppKnob {
   }
 
   // Go to a step (null: none) by key or button. A mouse resting on a chart no longer counts until it moves.
-  _stayAt(step) { this._knob.at = step; this._knob.hover = null; this._pointKnob(null); }
+  _stayAt(step) { this._knob.at = step; this._knob.hover = this._knob.held = null; this._pointKnob(null); }
 
   // Both runs of the wire on the time axis of the chart above. They start at step 1: a reset moves nothing.
   _drawFlow() {
