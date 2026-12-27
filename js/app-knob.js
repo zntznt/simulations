@@ -3,6 +3,7 @@
 // so the model only changes on Apply, as one undo step. The other way around: the whole range
 // is played too, and pointing at a spot on the chart finds the values that lead there.
 // Compare flow puts what one wire moved, before and after, under the watched node's chart, step for step.
+// Map turns a second knob too (k.two) and plays the values around both, each pair one run.
 
 class AppKnob {
   // Open on a wire or node, or move the open knob to it. The watched node stays put.
@@ -15,7 +16,7 @@ class AppKnob {
       $('knob').classList.remove('hidden');
     }
     const k = this._knob;
-    if (k.id !== id) { k.id = id; k.key = null; k.value = null; }
+    if (k.id !== id) { if (k.id) k.prev = { id: k.id, key: k.key }; k.id = id; k.key = null; k.value = null; }
     this._refreshKnob();
     if (!k.watch) this._watchFrom(id);
     // Phone: the sheet with this item's settings would cover it.
@@ -49,18 +50,18 @@ class AppKnob {
     const $ = i => document.getElementById(i), turn = v => { this._knob.value = v; this._showKnob(); this._playKnob(); };
     // Closing takes focus from a field being typed in, which commits it to no knob at all.
     const open = f => () => { if (this._knob) f(); };
-    $('knob-key').onchange = () => { this._knob.key = $('knob-key').value; this._knob.value = null; this._refreshKnob(); };
+    $('knob-key').onchange = () => { this._knob.prev = { id: this._knob.id, key: this._knob.key }; this._knob.key = $('knob-key').value; this._knob.value = null; this._refreshKnob(); };
     $('knob-range').oninput = () => turn($('knob-range').valueAsNumber);
     $('knob-range').ondblclick = $('knob-start').onclick = () => turn(this._knob.start);
     $('knob-value').onchange = open(() => {
-      const { key, start } = this._knob, v = $('knob-value').valueAsNumber;
-      turn(!isFinite(v) ? start : key === 'chance' ? Math.max(0, Math.min(100, v)) : key === 'start' ? Math.max(0, Math.round(v)) : Math.max(0, v));
+      turn(this._typed(this._knob, $('knob-value')));
       $('knob-value').value = String(this._knob.value);
     });
     $('knob-watch').onchange = () => { this._knob.watch = $('knob-watch').value; this._drawKnob(); };
     $('knob-steps').onchange = open(() => { this._mcNum('knob-steps', 1, 1000, 50); this._knob.before = null; this._playKnob(); });
     $('knob-all').onclick = () => { $('knob-all').setAttribute('aria-pressed', String($('knob-all').getAttribute('aria-pressed') !== 'true')); this._playKnob(); };
     this._bindFlow();
+    this._bindMap();
     $('knob-apply').onclick = () => this._applyKnob();
     $('knob-run').onclick = () => this._applyToRun();
     $('knob-rerun').onclick = () => this._rerun();
@@ -85,7 +86,7 @@ class AppKnob {
     };
     $('knob').addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); this._closeKnob(); } });
     // The mouse can point while the keyboard is on the canvas, so the first Escape is caught anywhere.
-    document.addEventListener('keydown', e => { if (e.key === 'Escape' && (this._knob?.point || this._knob?.hover != null)) { e.stopPropagation(); this._knob.hover = null; this._pointKnob(null); } }, true);
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && (this._knob?.point || this._knob?.hover != null || this._knob?.cell)) { e.stopPropagation(); this._knob.hover = this._knob.cell = null; this._pointKnob(null); this._showCell(); } }, true);
   }
 
   // What to watch at first: what was watched last time, else where the change arrives.
@@ -105,13 +106,14 @@ class AppKnob {
     // Not turned: it follows an edit made elsewhere. Turned: it keeps what is being tried.
     // Another setting (its old one is gone, or another was picked): start from its own value.
     if (k.value == null || k.value === k.start || knob.key !== k.key) k.value = knob.value;
-    k.key = knob.key; k.start = knob.value; k.max = knob.max;
+    Object.assign(k, { key: knob.key, start: knob.value, min: knob.min, max: knob.max });
     const c = d.connections.get(k.id);
     $('knob-name').textContent = c ? `${name(d.nodes.get(c.sourceId))} → ${name(d.nodes.get(c.targetId))}` : name(d.nodes.get(k.id));
     $('knob-key').replaceChildren(...knobs.map(x => new Option(x.label, x.key, false, x === knob)));
     $('knob-watch').replaceChildren(...[...d.nodes.values()].filter(n => n.type !== NodeType.SOURCE || n.limited).map(n => new Option(name(n), n.id, false, n.id === k.watch)));
     if (k.watch && ![...$('knob-watch').options].some(o => o.value === k.watch)) k.watch = $('knob-watch').value;
     this._listWires();
+    this._listTwo();
     const base = structuredClone(d.toJSON());
     base.seed ||= 'try';
     const key = modelKey(base) + base.seed;
@@ -123,6 +125,7 @@ class AppKnob {
   _showKnob() {
     const k = this._knob, $ = i => document.getElementById(i), range = $('knob-range'), whole = k.key === 'start' || (Number.isInteger(k.start) && Number.isInteger(k.max));
     const max = Math.max(k.max, k.value);
+    range.min = String(k.min);
     range.max = String(max);
     range.step = String(whole ? 1 : Number((max / 100).toPrecision(1)));
     range.value = String(k.value);
@@ -130,7 +133,7 @@ class AppKnob {
     $('knob-start').textContent = fmtStat(k.start);
     $('knob-start').title = `Back to ${fmtStat(k.start)}`;
     $('knob-start').setAttribute('aria-label', $('knob-start').title);
-    $('knob-apply').disabled = k.value === k.start;
+    $('knob-apply').disabled = k.value === k.start && !this._second();
     this._showMoves();
   }
 
@@ -140,7 +143,7 @@ class AppKnob {
     if (!k) return;
     const $ = i => document.getElementById(i), { moves, step } = this.engine, d = this.diagram, name = id => d.nodes.get(id)?.label || d.nodes.get(id)?.type || '?';
     const last = moves.findLast(m => m.id === k.id && m.key === k.key);
-    $('knob-run').disabled = !step || k.key === 'start' || k.value === (last ? last.value : k.start);
+    $('knob-run').disabled = !step || !d.connections.has(k.id) || !!this._second() || k.value === (last ? last.value : k.start);
     // With nodes to click the list has its place from the start: growing at the first click, the
     // panel would cover the node under the pointer.
     const live = [...d.nodes.values()].some(n => n.activation === ActivationMode.INTERACTIVE);
@@ -225,20 +228,22 @@ class AppKnob {
   // still playing and keeps the lines already there. The chart keeps the last finished pair until then.
   async _playKnob() {
     const k = this._knob, job = ++k.job, { base, value, start } = k, knob = { id: k.id, key: k.key }, steps = this._mcNum('knob-steps', 1, 1000, 50);
-    const all = document.getElementById('knob-all').getAttribute('aria-pressed') === 'true', set = [k.modelKey, k.id, k.key, steps, all].join();
+    const all = document.getElementById('knob-all').getAttribute('aria-pressed') === 'true', two = this._second(), set = [k.modelKey, k.id, k.key, steps, all, two && [two.id, two.key, two.value]].join();
     // Which flow is asked for. Until k.flow is that one it is shown as waiting, and not read.
     const wire = this._flowOn() ? this._flowWire() : null, of = [k.modelKey, steps, wire].join();
     k.flowKey = [set, value, wire].join();
     this._showStep();
     if (set !== k.set) {
-      Object.assign(k, { set, lines: new Map(), range: all ? knobValues({ key: k.key, value: start, max: k.max }) : [start], after: null, fan: null });
+      Object.assign(k, { set, lines: new Map(), range: all ? knobValues({ key: k.key, value: start, min: k.min, max: k.max }) : [start], after: null, fan: null });
       this._pointKnob(null);
     }
+    this._setMap(steps);
     // Asked again after every wait: closing or another turn can come between.
     const over = () => this._knob !== k || k.job !== job;
     let t0 = performance.now();
-    const play = async (v, wire = null) => {
-      const run = traceRun(base, v === null ? null : knob, v, steps, wire);
+    // No value: the model as it is.
+    const play = async (v, wire = null, also = v === null ? null : two) => {
+      const run = traceRun(base, v === null ? null : knob, v, steps, wire, also);
       for (;;) {
         const r = run.next();
         if (r.done) return r.value;
@@ -251,8 +256,8 @@ class AppKnob {
     const before = k.before || await play(null);
     if (!before || over()) return;
     k.before = before;
-    k.lines.set(start, before);
-    const after = k.lines.get(value) || await play(value);
+    if (!two) k.lines.set(start, before);
+    const after = k.lines.get(value) || this._cellRun(value, two ? two.value : k.two?.start) || await play(value);
     if (!after || over()) return;
     if (k.range.includes(value)) k.lines.set(value, after);
     k.after = after; k.played = value;
@@ -261,10 +266,22 @@ class AppKnob {
     if (wire !== null && k.flow?.key !== k.flowKey) {
       const a = k.flow?.of === of ? k.flow.a : await play(null, wire);
       if (!a || over()) return;
-      const b = value === start ? a : await play(value, wire);
+      const b = value === start && !two ? a : await play(value, wire);
       if (!b || over()) return;
       k.flow = { key: k.flowKey, of, a, b, ...compareFlow(a, b) };
       this._drawFlow();
+    }
+    if (k.two) {
+      const { rows, cols, runs } = k.map;
+      runs.set([start, k.two.start].join(), before).set([value, k.two.value].join(), after);
+      for (const w of rows) for (const v of cols) {
+        if (this._cellRun(v, w)) continue;
+        const run = await play(v, null, { id: k.two.id, key: k.two.key, value: w });
+        if (!run || over()) return;
+        runs.set([v, w].join(), run);
+        this._drawKnob();
+      }
+      this._drawMap();
     }
     // The ends first: they set the scale.
     for (const v of [k.range.at(-1), ...k.range]) {
@@ -279,8 +296,8 @@ class AppKnob {
   _drawKnob() {
     const k = this._knob, { before: a, after: b, watch } = k, x = a?.values.get(watch), y = b?.values.get(watch);
     if (!x || !y) return;
-    const r = compareRuns(a, b, watch), lines = [...k.lines.values()].map(t => t.values.get(watch)), all = [y, ...lines].flat().filter(isFinite);
-    const last = Math.max(b.last, ...[...k.lines.values()].map(t => t.last));
+    const r = compareRuns(a, b, watch), lines = [...k.lines.values()].map(t => t.values.get(watch)), cells = k.two ? this._cellRuns() : [], all = [x, y, ...lines, ...cells.map(t => t.values.get(watch))].flat().filter(isFinite);
+    const last = Math.max(a.last, b.last, ...[...k.lines.values(), ...cells].map(t => t.last));
     const label = this.diagram.nodes.get(watch)?.label || this.diagram.nodes.get(watch)?.type, turned = a !== b;
     const said = [`${label} ${fmtStat(r.from)}${turned ? ` → ${fmtStat(r.to)}` : ''} at step ${turned && a.last !== b.last ? `${a.last} → ${b.last}` : a.last}`];
     if (turned) {
@@ -303,6 +320,7 @@ class AppKnob {
       + `<text class="mc-band-tick" x="${L - 5}" y="${T + 7}" text-anchor="end">${fmtStat(hi)}</text><text class="mc-band-tick" x="${L - 5}" y="${H - B}" text-anchor="end">${fmtStat(lo)}</text>`
       + `<text class="mc-band-tick" x="${L}" y="${H - 4}">step 0</text><text class="mc-band-tick" x="${W - R}" y="${H - 4}" text-anchor="end">${last}</text><line class="knob-cursor" y1="${T}" y2="${H - B}" visibility="hidden"/><g class="knob-point"></g></svg>`;
     this._drawFlow();
+    this._drawMap();
     this._pointKnob(k.point);
   }
 
@@ -350,7 +368,7 @@ class AppKnob {
       if (also.length) said.push(`Also ${also.slice(0, 5).map(fmtStat).join(', ')}${also.length > 5 ? ` +${also.length - 5}` : ''}`);
       if (count < k.range.length) played = `Lines ${count}/${k.range.length}`;
       g.innerHTML = also.map(x => `<path class="knob-also" d="${path(x)}"/>`).join('') + `<path class="knob-hit" d="${path(v)}"/><circle cx="${px(p.step)}" cy="${py(hit.reads)}" r="3.5"/>`;
-    } else g?.replaceChildren();
+    } else if (g) { const run = k.cell && this._cellRun(...k.cell); g.innerHTML = run ? `<path class="knob-hit" d="${k.view.line(run.values.get(k.watch))}"/>` : ''; }
     if (said) this._sayKnob(played ? [...said, played] : said);
     chart.setAttribute('aria-valuemax', String(k.view?.last ?? 0));
     chart.setAttribute('aria-valuenow', String(hit ? p.step : k.after?.last ?? 0));
@@ -468,15 +486,163 @@ class AppKnob {
     $('knob-back').disabled = !k.jumps.length;
   }
 
+  // ── Map ──
+  _mapOn() { return document.getElementById('knob-map-on').getAttribute('aria-pressed') === 'true'; }
+
+  // The second knob, once it is turned.
+  _second() { const t = this._knob.two; return t && t.value !== t.start ? { id: t.id, key: t.key, value: t.value } : null; }
+
+  // What a number field asks of a knob: whole units, except on a wire.
+  _typed(k, field) {
+    const v = field.valueAsNumber;
+    if (!isFinite(v)) return k.start;
+    return Math.max(k.min, k.key === 'chance' ? Math.min(100, v) : this.diagram.nodes.has(k.id) ? Math.round(v) : v);
+  }
+
+  // Everything else that can be turned. It starts on the one turned before this one, else the one
+  // used last time, else one close by.
+  _listTwo() {
+    const k = this._knob, d = this.diagram, $ = i => document.getElementById(i), name = id => d.nodes.get(id)?.label || d.nodes.get(id)?.type || '?';
+    $('knob-map').hidden = !this._mapOn();
+    if (!this._mapOn()) { k.two = null; return; }
+    const seen = new Map(), all = [...d.nodes.keys(), ...d.connections.keys()].flatMap(id => {
+      const c = d.connections.get(id), text = c ? `${name(c.sourceId)} → ${name(c.targetId)}` : name(id), knobs = knobsOf(d, id);
+      if (!knobs.length) return [];
+      const n = (seen.get(text) || 0) + 1;
+      seen.set(text, n);
+      return knobs.map(x => ({ ...x, name: n > 1 ? `${text} (${n})` : text }));
+    }).filter(x => x.id !== k.id || x.key !== k.key).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    const c = d.connections.get(k.id), is = x => all.find(y => x && y.id === x.id && y.key === x.key), at = id => all.find(x => x.id === id);
+    const old = k.two, knob = is(old) || is(k.prev) || is(this._knobTwo) || at(k.id) || at(c?.targetId) || at(c?.sourceId) || all[0];
+    // As the first knob: not turned it follows an edit, turned it keeps what is being tried.
+    k.two = knob ? { ...knob, start: knob.value, value: old && knob === is(old) && old.value !== old.start ? old.value : knob.value } : null;
+    $('knob-two').replaceChildren(...(all.length ? all.map(x => new Option(`${x.name}, ${x.label}`, `${x.id} ${x.key}`, false, x === knob)) : [new Option('Nothing else to turn', '')]));
+    this._showTwo();
+  }
+
+  _showTwo() {
+    const t = this._knob.two, $ = i => document.getElementById(i);
+    for (const i of ['knob-two', 'knob-start2', 'knob-value2']) $(i).disabled = !t;
+    $('knob-start2').textContent = t ? fmtStat(t.start) : '';
+    $('knob-start2').title = t ? `Back to ${fmtStat(t.start)}` : '';
+    $('knob-start2').setAttribute('aria-label', $('knob-start2').title);
+    if (document.activeElement !== $('knob-value2')) $('knob-value2').value = t ? String(t.value) : '';
+  }
+
+  // The values around both knobs. They stay while the turned ones are among them.
+  _setMap(steps) {
+    const k = this._knob, t = k.two;
+    if (!t) { k.map = k.cell = null; return this._drawMap(); }
+    const key = [k.modelKey, steps, k.id, k.key, t.id, t.key].join();
+    if (k.map?.key !== key) { k.map = { key, cols: [], rows: [], runs: new Map() }; k.cell = null; }
+    const m = k.map, near = (old, x, value, start) => { if (old.includes(value)) return old; const own = knobNear({ ...x, value: start }); return own.includes(value) ? own : knobNear({ ...x, value: start }, value); };
+    m.cols = near(m.cols, k, k.value, k.start); m.rows = near(m.rows, t, t.value, t.start);
+    for (const c of m.runs.keys()) { const [v, w] = c.split(',').map(Number); if (!m.cols.includes(v) || !m.rows.includes(w)) m.runs.delete(c); }
+    if (k.cell && !(m.cols.includes(k.cell[0]) && m.rows.includes(k.cell[1]))) k.cell = null;
+    this._drawMap();
+  }
+
+  _cellRun(v, w) { return this._knob.map?.runs.get([v, w].join()); }
+  _cellRuns() { const { cols, rows } = this._knob.map; return rows.flatMap(w => cols.map(v => this._cellRun(v, w))).filter(Boolean); }
+
+  _bindMap() {
+    const $ = i => document.getElementById(i), grid = $('knob-grid'), turn = () => { this._showTwo(); this._showKnob(); this._playKnob(); };
+    const cellOf = e => { const c = e.target.closest?.('td'); return c && this._knob?.map ? [this._knob.map.cols[c.cellIndex - 1], this._knob.map.rows[c.parentNode.rowIndex - 1]] : null; };
+    const look = c => { const k = this._knob; if (!k || String(k.cell) === String(c)) return; k.cell = c; this._pointKnob(null); this._showCell(); };
+    const take = c => { const k = this._knob; if (!c || !k?.two) return; k.cell = null; [k.value, k.two.value] = c; turn(); };
+    $('knob-map-on').onclick = () => {
+      $('knob-map-on').setAttribute('aria-pressed', String(!this._mapOn()));
+      this._refreshKnob();
+      if (this._mapOn()) $('knob-map').scrollIntoView({ block: 'nearest' });
+    };
+    $('knob-two').onchange = () => { const [id, key] = $('knob-two').value.split(' '); this._knobTwo = this._knob.two = { id, key }; this._refreshKnob(); };
+    $('knob-start2').onclick = () => { this._knob.two.value = this._knob.two.start; turn(); };
+    $('knob-value2').onchange = () => { const t = this._knob?.two; if (!t) return; t.value = this._typed(t, $('knob-value2')); $('knob-value2').value = String(t.value); turn(); };
+    // Pointing tries a pair, a click or Enter turns both knobs to it. Leaving puts it back.
+    grid.onpointermove = e => look(cellOf(e));
+    grid.onpointerleave = grid.onpointercancel = grid.onblur = () => look(null);
+    grid.onclick = e => take(cellOf(e));
+    grid.onkeydown = e => {
+      const k = this._knob, held = e.ctrlKey || e.metaKey || e.altKey, go = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+      // Kept from the canvas as on the charts above.
+      if (e.key === 'Escape' || e.key === 'Tab' || (held && !go && e.key !== 'Delete' && e.key !== 'Backspace')) return;
+      e.stopPropagation();
+      if (held || !k?.two || (!go && e.key !== 'Enter' && e.key !== ' ')) return;
+      e.preventDefault();
+      const [v, w] = k.cell || [k.value, k.two.value], { cols, rows } = k.map, step = (list, x, by) => list[Math.max(0, Math.min(list.length - 1, list.indexOf(x) + by))];
+      if (go) look([step(cols, v, go[0]), step(rows, w, go[1])]); else take(k.cell);
+    };
+  }
+
+  // What each pair ends at. A line between two cells: those runs differ at some step. No line: they
+  // are the same run for the watched node, so the knob did nothing to it there.
+  _drawMap() {
+    const k = this._knob, grid = document.getElementById('knob-grid'), { map: m, two: t, watch } = k;
+    if (!t || !m) { grid.replaceChildren(); return this._showCell(); }
+    const shape = [m.key, m.cols, m.rows].join('|');
+    if (grid.dataset.shape !== shape || !grid.rows.length) {
+      const row = (tag, list) => { const tr = document.createElement('tr'); tr.setAttribute('role', 'row'); tr.append(...list.map((v, i) => Object.assign(document.createElement(i ? tag : 'th'), { textContent: v }))); return tr; };
+      grid.replaceChildren(document.createElement('caption'), row('th', ['', ...m.cols.map(fmtStat)]), ...m.rows.map(w => row('td', [fmtStat(w), ...m.cols.map(() => '')])));
+      [...grid.rows].forEach((tr, y) => [...tr.cells].forEach((c, x) => { c.setAttribute('role', !y ? 'columnheader' : x ? 'gridcell' : 'rowheader'); if (y && x) c.id = `knob-cell-${x}-${y}`; }));
+      grid.dataset.shape = shape;
+    }
+    const run = (x, y) => { const r = this._cellRun(m.cols[x], m.rows[y]); return r?.values.has(watch) ? r : null; }, end = r => r.values.get(watch)[r.last];
+    const ends = this._cellRuns().filter(r => r.values.has(watch)).map(end).filter(isFinite), lo = Math.min(...ends), hi = Math.max(...ends), names = this._axes();
+    grid.caption.textContent = `→ ${names[0]}  ↓ ${names[1]}`;
+    m.rows.forEach((w, y) => m.cols.forEach((v, x) => {
+      const c = grid.rows[y + 1].cells[x + 1], r = run(x, y), right = run(x + 1, y), below = run(x, y + 1);
+      c.textContent = r ? fmtStat(end(r)) : '';
+      c.style.setProperty('--heat', r && hi > lo && isFinite(end(r)) ? `${Math.round((end(r) - lo) / (hi - lo) * 34)}%` : '0%');
+      c.classList.toggle('edge-x', !!(r && right && !samePath(r, right, watch)));
+      c.classList.toggle('edge-y', !!(r && below && !samePath(r, below, watch)));
+      c.classList.toggle('own', v === k.start && w === t.start);
+      c.setAttribute('aria-selected', String(v === k.value && w === t.value));
+      c.setAttribute('aria-label', `${names[0]} ${fmtStat(v)}, ${names[1]} ${fmtStat(w)}: ${r ? fmtStat(end(r)) : 'not played yet'}`);
+    }));
+    this._showCell();
+  }
+
+  // What the two knobs are called next to each other: the setting, or the item where both have the same.
+  _axes() {
+    const k = this._knob, one = document.getElementById('knob-key').selectedOptions[0]?.text, two = k.two.label;
+    return one === two ? [document.getElementById('knob-name').textContent, k.two.name] : [one, two];
+  }
+
+  // The pair pointed at, else the one turned to: where it ends, and whether each knob does anything there.
+  _showCell() {
+    const k = this._knob, m = k?.map, grid = document.getElementById('knob-grid');
+    for (const c of grid.querySelectorAll('.at')) c.classList.remove('at');
+    if (!m) { this._sayKnob(this._mapOn() ? ['Nothing else to turn'] : [''], 'knob-map-said'); return; }
+    const [v, w] = k.cell || [k.value, k.two.value], x = m.cols.indexOf(v), y = m.rows.indexOf(w), at = grid.rows[y + 1]?.cells[x + 1], r = this._cellRun(v, w), n = this.diagram.nodes.get(k.watch), names = this._axes();
+    if (k.cell) at?.classList.add('at');
+    if (at) grid.setAttribute('aria-activedescendant', at.id);
+    const said = [`${names[0]} ${fmtStat(v)}, ${names[1]} ${fmtStat(w)}`], done = this._cellRuns().length, all = m.cols.length * m.rows.length;
+    if (r?.values.has(k.watch) && n) said.push(`${n.label || n.type} ${fmtStat(r.values.get(k.watch)[r.last])} at step ${r.last}`);
+    const line = (name, list, runs) => {
+      if (list.length < 2 || runs.some(t => !t?.values.has(k.watch))) return;
+      const ways = runs.filter((t, i) => !runs.slice(0, i).some(u => samePath(t, u, k.watch))).length;
+      said.push(`${name} ${fmtStat(list[0])} to ${fmtStat(list.at(-1))}: ${ways === 1 ? 'no difference' : `${ways} different runs`}`);
+    };
+    line(names[0], m.cols, m.cols.map(c => this._cellRun(c, w)));
+    line(names[1], m.rows, m.rows.map(q => this._cellRun(v, q)));
+    if (done < all) said.push(`Runs ${done}/${all}`);
+    grid.setAttribute('aria-busy', String(done < all));
+    document.getElementById('knob-map-said').setAttribute('aria-live', document.activeElement === grid || k.cell || done < all ? 'off' : 'polite');   // the cell itself says it then
+    this._sayKnob(said, 'knob-map-said');
+  }
+
   // Keep it: the preview ran from a reset, so the canvas goes back to one too.
   _applyKnob() {
-    const k = this._knob, ran = this.engine.step;
-    if (k.value === k.start) return;
-    turnKnob(this.diagram, k, k.value);
+    const k = this._knob, ran = this.engine.step, two = this._second(), said = [];
+    if (k.value === k.start && !two) return;
+    // In the order they were tried.
+    if (two) turnKnob(this.diagram, two, two.value);
+    if (k.value !== k.start) { turnKnob(this.diagram, k, k.value); said.push(`${document.getElementById('knob-name').textContent}: ${document.getElementById('knob-key').selectedOptions[0].text} is now ${fmtStat(k.value)}`); }
+    if (two) said.push(`${k.two.name}: ${k.two.label} is now ${fmtStat(two.value)}`);
     document.getElementById('btn-reset').click();
     this._renderProps();
     this._commit();
-    this._toast(`${document.getElementById('knob-name').textContent}: ${document.getElementById('knob-key').selectedOptions[0].text} is now ${fmtStat(k.value)}${ran ? '. Run back at step 0' : ''}`);
+    this._toast(`${said.join('. ')}${ran ? '. Run back at step 0' : ''}`);
     document.getElementById('knob-range').focus();
   }
 }
