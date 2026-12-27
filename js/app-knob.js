@@ -201,8 +201,8 @@ class AppKnob {
     rows.forEach((li, i) => { if (list.children[i] !== li) list.insertBefore(li, list.children[i] || null); });
     mixed.forEach((x, i) => {
       const ref = this._knobRef(x), t = k.tried.get(ref), text = `${x.name}, ${x.label}`, off = t ? `Back to ${fmtStat(x.value)}` : 'Remove', [pick, cross] = rows[i].children;
-      pick.children[0].textContent = text;
-      pick.children[1].textContent = `${fmtStat(x.value)}${t ? ` → ${fmtStat(t.value)}` : ''}`;
+      this._write(pick.children[0], text);
+      this._write(pick.children[1], `${fmtStat(x.value)}${t ? ` → ${fmtStat(t.value)}` : ''}`);
       cross.title = off;
       cross.setAttribute('aria-label', `${text}: ${off}`);
       rows[i].classList.toggle('at', ref === this._knobRef(k));
@@ -235,7 +235,7 @@ class AppKnob {
     pick.append(el('span'), el('b'), meter);
     off.append(this._faIcon('xmark'));
     // Pointing shows the runs that were counted, in place of the lines of the slider.
-    const peek = at => { const k = this._knob; if (!k || k.peek === at) return; k.peek = at; this._drawKnob(); };
+    const peek = at => { const k = this._knob; if (!k || k.peek === at) return; k.peek = at; if (at) k.point = null; this._drawKnob(); };
     pick.onpointerenter = pick.onfocus = () => peek(ref);
     pick.onpointerleave = pick.onblur = () => peek(null);
     pick.onclick = () => {
