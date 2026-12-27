@@ -7327,6 +7327,14 @@ test('knobNear: five values around one, inside what the setting allows', () => {
   eq([say('rate', 3, 10), say('processTime', 3, 20, 1), say('processTime', 1, 20, 1), say('chance', 100, 100), say('start', 9, 9), say('rate', 1000, 2000), say('rate', 0.5, 1), say('rate', 3, 10, 0, 40)].join(' | '),
     '1,2,3,4,5 | 1,2,3,4,5 | 1,2,3,4,5 | 80,85,90,95,100 | 5,6,7,8,9 | 800,900,1000,1100,1200 | 0.4,0.45,0.5,0.55,0.6 | 38,39,40,41,42');
   eq(say('start', 1, 1), '0,1', 'fewer where there are no more');
+  eq(say('capacity', 2.5, 20), '1,2,2.5,4,5', 'whole units around a fraction from a file');
+});
+
+test('a fraction from a file is not rounded for turning something else', () => {
+  const d = new Diagram(); d.loadJSON(dslParse('source S\npool P cap=2.5\npool Q = 5\npool Z\nS -> P : 0.5\nQ -> Z : 0.5')); const [, P, Q] = [...d.nodes.keys()], base = { ...d.toJSON(), seed: 'x' };
+  const plain = runOut(traceRun(base, null, 0, 20)), tried = runOut(traceRun(base, { id: P, key: 'capacity' }, 2.5, 20, null, { id: Q, key: 'start', value: 6 }));
+  eq(plain.values.get(P).at(-1), 2); assert(samePath(plain, tried, P), 'Q has no link to it'); assert(!samePath(plain, tried, Q));
+  turnKnob(d, { id: P, key: 'capacity' }, 2.5); eq(d.nodes.get(P).capacity, 2.5); turnKnob(d, { id: P, key: 'capacity' }, 3.4); eq(d.nodes.get(P).capacity, 3);
 });
 
 test('traceRun with a second knob: where one setting stops mattering, and what brings it back', () => {

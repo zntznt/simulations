@@ -3608,12 +3608,15 @@ function knobValues({ key, value, min = 0, max }) {
   return [...new Set([min, ...values, value, max])].sort((a, b) => a - b);
 }
 
-function knobStep({ key, value, max }) { return key === 'start' || (Number.isInteger(value) && Number.isInteger(max)) ? Math.max(1, Math.ceil(max / 20)) : max / 20; }
+// Nodes count in whole units, a wire's settings can be fractions.
+const WIRE_KNOBS = ['rate', 'chance', 'weight'];
+function wholeKnob({ key, value, max }) { return !WIRE_KNOBS.includes(key) || (Number.isInteger(value) && Number.isInteger(max)); }
+function knobStep(knob) { return wholeKnob(knob) ? Math.max(1, Math.ceil(knob.max / 20)) : knob.max / 20; }
 
 // Five values with `at` among them, a step of the range apart. At an end they go on the other way.
 function knobNear(knob, at = knob.value) {
-  const { key, min = 0, max } = knob, step = knobStep(knob), top = key === 'chance' ? 100 : key === 'start' ? Math.max(max, at) : Infinity, near = [at];
-  const add = v => { v = Number(v.toPrecision(12)); if (v >= min && v <= top) near.push(v); };
+  const { key, min = 0, max } = knob, step = knobStep(knob), units = !WIRE_KNOBS.includes(key), top = key === 'chance' ? 100 : key === 'start' ? Math.max(max, at) : Infinity, near = [at];
+  const add = v => { v = units ? Math.round(v) : Number(v.toPrecision(12)); if (!near.includes(v) && v >= min && v <= top) near.push(v); };
   for (let i = 1; i < 5; i++) { add(at - i * step); add(at + i * step); }
   return near.slice(0, 5).sort((a, b) => a - b);
 }
@@ -3641,6 +3644,8 @@ function settingsAt(lines, id, step, at, near) {
 function turnKnob(diagram, { id, key }, value) {
   value = Math.max(0, Number(value) || 0);
   if (diagram.connections.has(id)) { diagram.connections.get(id)[key] = key === 'chance' ? Math.min(100, value) : value; return; }
+  // Its own value turns nothing: one from a file can be a fraction, and is not rounded for being looked at.
+  if (value === diagram.nodes.get(id)[key === 'start' ? '_initialResources' : key]) return;
   if (key !== 'start') { diagram.nodes.get(id)[key] = Math.max(key === 'capacity' ? 0 : 1, Math.round(value)); return; }
   // Whole units, in the mix it starts with. An empty one gets the color its panel gives it.
   const n = diagram.nodes.get(id), mix = Object.entries(n._initialColorMap || {}).filter(([, v]) => v > 0), total = mix.reduce((t, [, v]) => t + v, 0);

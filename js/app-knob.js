@@ -123,7 +123,7 @@ class AppKnob {
   }
 
   _showKnob() {
-    const k = this._knob, $ = i => document.getElementById(i), range = $('knob-range'), whole = k.key === 'start' || (Number.isInteger(k.start) && Number.isInteger(k.max));
+    const k = this._knob, $ = i => document.getElementById(i), range = $('knob-range'), whole = wholeKnob({ key: k.key, value: k.start, max: k.max });
     const max = Math.max(k.max, k.value);
     range.min = String(k.min);
     range.max = String(max);
@@ -234,7 +234,7 @@ class AppKnob {
     k.flowKey = [set, value, wire].join();
     this._showStep();
     if (set !== k.set) {
-      Object.assign(k, { set, lines: new Map(), range: all ? knobValues({ key: k.key, value: start, min: k.min, max: k.max }) : [start], after: null, fan: null });
+      Object.assign(k, { set, lines: new Map(), range: all ? knobValues({ key: k.key, value: start, min: k.min, max: k.max }) : two ? [] : [start], after: null, fan: null });
       this._pointKnob(null);
     }
     this._setMap(steps);
@@ -284,7 +284,7 @@ class AppKnob {
       this._drawMap();
     }
     // The ends first: they set the scale.
-    for (const v of [k.range.at(-1), ...k.range]) {
+    for (const v of [...k.range.slice(-1), ...k.range]) {
       if (k.lines.has(v)) continue;
       const line = await play(v);
       if (!line || over()) return;
@@ -368,7 +368,7 @@ class AppKnob {
       if (also.length) said.push(`Also ${also.slice(0, 5).map(fmtStat).join(', ')}${also.length > 5 ? ` +${also.length - 5}` : ''}`);
       if (count < k.range.length) played = `Lines ${count}/${k.range.length}`;
       g.innerHTML = also.map(x => `<path class="knob-also" d="${path(x)}"/>`).join('') + `<path class="knob-hit" d="${path(v)}"/><circle cx="${px(p.step)}" cy="${py(hit.reads)}" r="3.5"/>`;
-    } else if (g) { const run = k.cell && this._cellRun(...k.cell); g.innerHTML = run ? `<path class="knob-hit" d="${k.view.line(run.values.get(k.watch))}"/>` : ''; }
+    } else if (g) { const run = k.cell && this._cellRun(...k.cell); g.innerHTML = run?.values.has(k.watch) ? `<path class="knob-hit" d="${k.view.line(run.values.get(k.watch))}"/>` : ''; }
     if (said) this._sayKnob(played ? [...said, played] : said);
     chart.setAttribute('aria-valuemax', String(k.view?.last ?? 0));
     chart.setAttribute('aria-valuenow', String(hit ? p.step : k.after?.last ?? 0));
