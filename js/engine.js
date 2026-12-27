@@ -3616,7 +3616,7 @@ function knobStep(knob) { return wholeKnob(knob) ? Math.max(1, Math.ceil(knob.ma
 // Up to nine values evenly over a knob's range and its own: what to play to see if it does anything.
 function knobSamples({ key, value, min = 0, max }) {
   const whole = wholeKnob({ key, value, max }), n = whole ? Math.min(9, 1 + Math.floor(max - min)) : max > min ? 9 : 1;
-  const even = Array.from({ length: n }, (_, i) => min + (max - min) * i / Math.max(1, n - 1)).map(v => (whole ? Math.round(v) : Number(v.toPrecision(12))));
+  const even = Array.from({ length: n }, (_, i) => min + (max - min) * i / Math.max(1, n - 1)).map(v => (whole ? Math.min(max, Math.round(v)) : Number(v.toPrecision(12))));
   return [...new Set([...even, value])].sort((a, b) => a - b);
 }
 

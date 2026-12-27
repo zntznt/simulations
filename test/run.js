@@ -7324,8 +7324,8 @@ test('knobsOf: what a converter consumes, what it holds and how long a queue tak
 
 test('knobSamples: up to nine values over the range and its own', () => {
   const say = (key, value, max, min = 0) => knobSamples({ key, value, min, max }).join();
-  eq([say('processTime', 3, 20, 1), say('start', 1, 1), say('chance', 100, 100), say('rate', 0.5, 1), say('capacity', 2.5, 20)].join(' | '),
-    '1,3,6,8,11,13,15,18,20 | 0,1 | 0,13,25,38,50,63,75,88,100 | 0,0.125,0.25,0.375,0.5,0.625,0.75,0.875,1 | 0,2.5,3,5,8,10,13,15,18,20');
+  eq([say('processTime', 3, 20, 1), say('start', 1, 1), say('chance', 100, 100), say('rate', 0.5, 1), say('capacity', 2.5, 20), say('start', 2.5, 2.5), say('start', 0, 0)].join(' | '),
+    '1,3,6,8,11,13,15,18,20 | 0,1 | 0,13,25,38,50,63,75,88,100 | 0,0.125,0.25,0.375,0.5,0.625,0.75,0.875,1 | 0,2.5,3,5,8,10,13,15,18,20 | 0,1,2.5 | 0');
 });
 
 test('knobsOf: the range of a node setting ends on a whole unit, as it is turned', () => {

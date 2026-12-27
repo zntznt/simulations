@@ -74,7 +74,7 @@ class AppKnob {
     // What was turned since stays, unless it is one of those.
     $('knob-bring').onclick = () => put(new Map([...this._knob.tried, ...this._knob.put.map(t => [this._knobRef(t), t])]), null);
     $('knob-pin').onclick = () => { const k = this._knob, ref = this._knobRef(k); if (!k.pins.delete(ref)) k.pins.set(ref, { id: k.id, key: k.key }); this._refreshKnob(); };
-    $('knob-add').onchange = () => { const [id, key] = $('knob-add').value.split(' '); this._knob.pins.set(`${id} ${key}`, { id, key }); this._refreshKnob(); const list = $('knob-held-list'); list.scrollTop = list.scrollHeight; };
+    $('knob-add').onchange = () => { const ref = $('knob-add').value, { id, key } = this._knob.all.get(ref); this._knob.pins.set(ref, { id, key }); this._refreshKnob(); [...$('knob-held-list').children].find(li => li.dataset.ref === ref)?.scrollIntoView({ block: 'nearest' }); };
     this._bindFlow();
     this._bindMap();
     $('knob-apply').onclick = () => this._applyKnob();
@@ -150,13 +150,17 @@ class AppKnob {
     range.step = String(whole ? 1 : Number((max / 100).toPrecision(1)));
     range.value = String(k.value);
     this._fillKnob('knob-value', k);
-    $('knob-start').textContent = fmtStat(k.start);
+    this._write($('knob-start'), fmtStat(k.start));
     $('knob-start').title = `Back to ${fmtStat(k.start)}`;
     $('knob-start').setAttribute('aria-label', $('knob-start').title);
     $('knob-apply').disabled = !k.tried.size;
     this._showHeld();
     this._showMoves();
   }
+
+  // For what can be pressed while runs come in: Safari drops a click if the text under it is replaced
+  // before the button is let go, even by the same text.
+  _write(el, text) { if (el.textContent !== text) el.textContent = text; }
 
   _knobRef(x) { return `${x.id} ${x.key}`; }
 
@@ -285,7 +289,9 @@ class AppKnob {
   _meterSays(m) {
     const now = this._ways(m, m.now), was = this._ways(m, m.was);
     if (now === null) return `Runs ${m.now.size}/${m.points.length}`;
-    return `${now === 1 ? 'No difference' : `${now} different runs`}${was !== null && was !== now ? `, was ${was}` : ''}`;
+    if (m.points.length === 1) return 'Only one value';
+    // About the values played, not about the setting: one in between can still differ.
+    return `${now === 1 ? `All ${m.points.length} the same` : `${now} different runs`}${was !== null && was !== now ? `, was ${was}` : ''}`;
   }
 
   _drawMeters() {
@@ -295,7 +301,7 @@ class AppKnob {
       if (!m) continue;
       const now = this._ways(m, m.now), was = this._ways(m, m.was), said = this._meterSays(m);
       li.querySelector('.knob-meter').classList.toggle('waiting', now === null);
-      if (text.textContent !== said) text.textContent = said;
+      this._write(text, said);
       if (lights.children.length !== m.points.length - 1) lights.replaceChildren(...m.points.slice(1).map(() => document.createElement('i')));
       if (now !== null) [...lights.children].forEach((i, at) => { i.className = `${at < now - 1 ? 'on' : ''}${at < was - 1 ? ' was' : ''}`; });
     }
@@ -304,7 +310,7 @@ class AppKnob {
   // What is said while a meter is pointed at: the values played and where they left the watched node.
   _peekSays() {
     const k = this._knob, x = k.all.get(k.peek), m = k.meters.get(k.peek), n = this.diagram.nodes.get(k.watch), runs = [...m.now.values()].filter(t => t.values.has(k.watch)), ends = runs.map(t => t.values.get(k.watch)[t.last]).filter(isFinite), lasts = new Set(runs.map(t => t.last));
-    const lo = Math.min(...ends), hi = Math.max(...ends), said = [`${x.label} ${fmtStat(m.points[0])} to ${fmtStat(m.points.at(-1))}, ${m.points.length} values`];
+    const lo = Math.min(...ends), hi = Math.max(...ends), said = [`${x.label} ${m.points.length > 1 ? `${fmtStat(m.points[0])} to ${fmtStat(m.points.at(-1))}, ${m.points.length} values` : fmtStat(m.points[0])}`];
     if (ends.length) said.push(`${n.label || n.type} ${fmtStat(lo)}${sameReading(lo, hi) ? '' : ` to ${fmtStat(hi)}`} at ${lasts.size > 1 ? 'the end' : `step ${[...lasts][0]}`}`);
     return [...said, this._meterSays(m)];
   }
@@ -414,6 +420,7 @@ class AppKnob {
     for (const x of mixed) this._meter(x, steps);
     for (const ref of k.meters.keys()) if (!mixed.some(x => this._knobRef(x) === ref)) k.meters.delete(ref);
     this._drawMeters();
+    if (k.peek) this._pointKnob(k.point);   // what is said by the chart is measured again too
     // Asked again after every wait: closing or another turn can come between.
     const over = () => this._knob !== k || k.job !== job;
     let t0 = performance.now();
@@ -545,6 +552,8 @@ class AppKnob {
   _pointKnob(p) {
     const k = this._knob;
     if (!k) return;
+    // On the chart it is about the lines of the slider again, also while the keyboard is on a setting in the mixer.
+    if (p && k.peek) { k.peek = null; this._drawKnob(); }
     const chart = document.getElementById('knob-chart'), g = chart.querySelector('.knob-point'), say = document.getElementById('knob-said');
     const lines = p && k.after && this._knobLines(), hit = lines ? settingsAt(lines, k.watch, p.step, p.at, p.near ?? k.start) : null;
     k.point = hit && p; k.hit = hit;
@@ -672,7 +681,7 @@ class AppKnob {
     chart.setAttribute('aria-valuemax', String(k.view?.last ?? 0));
     chart.setAttribute('aria-valuenow', String(step ?? k.view?.last ?? 0));
     chart.setAttribute('aria-valuetext', said.join(', '));
-    $('knob-first').textContent = waiting ? 'First difference' : f.split === null ? (f.from === null ? 'First difference' : 'No difference') : `First difference: ${f.split}`;
+    this._write($('knob-first'), waiting ? 'First difference' : f.split === null ? (f.from === null ? 'First difference' : 'No difference') : `First difference: ${f.split}`);
     $('knob-first').disabled = waiting || f.split === null;
     $('knob-back').disabled = !k.jumps.length;
   }
@@ -704,7 +713,7 @@ class AppKnob {
   _showTwo() {
     const t = this._knob.two, $ = i => document.getElementById(i);
     for (const i of ['knob-two', 'knob-start2', 'knob-value2']) $(i).disabled = !t;
-    $('knob-start2').textContent = t ? fmtStat(t.start) : '';
+    this._write($('knob-start2'), t ? fmtStat(t.start) : '');
     $('knob-start2').title = t ? `Back to ${fmtStat(t.start)}` : '';
     $('knob-start2').setAttribute('aria-label', $('knob-start2').title);
     this._fillKnob('knob-value2', t);
@@ -780,9 +789,7 @@ class AppKnob {
     grid.caption.textContent = `→ ${names[0]}  ↓ ${names[1]}`;
     m.rows.forEach((w, y) => m.cols.forEach((v, x) => {
       const c = grid.rows[y + 1].cells[x + 1], r = run(x, y), right = run(x + 1, y), below = run(x, y + 1);
-      // Safari drops a click if the text under it is replaced before the button is let go, even by the same text.
-      const reads = r ? fmtStat(end(r)) : '';
-      if (c.textContent !== reads) c.textContent = reads;
+      this._write(c, r ? fmtStat(end(r)) : '');
       c.style.setProperty('--heat', r && hi > lo && isFinite(end(r)) ? `${Math.round((end(r) - lo) / (hi - lo) * 34)}%` : '0%');
       c.classList.toggle('edge-x', !!(r && right && !samePath(r, right, watch)));
       c.classList.toggle('edge-y', !!(r && below && !samePath(r, below, watch)));
