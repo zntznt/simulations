@@ -2828,7 +2828,7 @@ class Renderer {
       if (el._is !== m || el._all !== all.length || el._w !== w) {
         Object.assign(el, { _is: m, _all: all.length, _w: w });
         setAttr(el, 'class', now.length ? 'mark' : 'mark was');
-        setText(title, m.say(of.map(([id]) => id)));
+        setText(title, m.say(of.map(([id]) => id), all.length - of.length));
         setAttr(plate, 'x', -w / 2); setAttr(plate, 'width', w);
         setAttr(way, 'd', group ? '' : { 1: 'M0,-4 L4.5,4 H-4.5 Z', '-1': 'M0,4 L4.5,-4 H-4.5 Z', 0: 'M-4,-3.5 H4 V-1 H-4 Z M-4,1 H4 V3.5 H-4 Z', 2: 'M0,-4.5 L4.5,0 L0,4.5 L-4.5,0 Z' }[sign]);
         setAttr(way, 'transform', `translate(${(head - w) / 2 + 1})`);
@@ -2843,6 +2843,7 @@ class Renderer {
       this._markSpots.push({ ids: of.map(([id]) => id), l: b.x - w / 2 * z - pad, r: b.x + w / 2 * z + pad, t: y - 8 * z - pad, b: y + 8 * z });
     }
     this.markLayer.classList.toggle('waiting', !!m?.waiting);
+    if (this.onMarks) this.onMarks(m?.gaps && !this.engine?.running && this._scrubAt == null ? m : null);
 
     let corners = this.markLayer.querySelector('.watched');
     if (!m || !d.nodes.has(m.watched)) corners?.remove();

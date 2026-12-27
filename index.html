@@ -289,6 +289,8 @@
           <button class="btn" id="find-next" title="Next (Enter)" aria-label="Next match"><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button>
           <button class="btn" id="find-close" title="Close (Esc)" aria-label="Close search"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
+        <!-- What the marks on the canvas are about, and how many there are of each kind -->
+        <p id="mark-key" hidden><b></b><span></span><span></span><span></span></p>
         <!-- Turn one knob: a wire or node setting, and the node that is watched -->
         <div id="knob" class="hidden" role="group" aria-label="Try a change">
           <div class="knob-turn">
@@ -327,7 +329,7 @@
           <div class="knob-hear">
             <div class="knob-head">
               <p id="knob-what">Model from step 0</p>
-              <button class="btn" id="knob-marks" title="Marks on the canvas where a node reads differently" aria-label="Marks on the canvas" aria-pressed="true"><i class="fa-solid fa-highlighter" aria-hidden="true"></i></button>
+              <button class="btn" id="knob-marks" title="Marks on the canvas where a node reads differently" aria-label="Marks on the canvas" aria-pressed="true"><i class="fa-solid fa-arrows-up-down" aria-hidden="true"></i></button>
               <button class="btn" id="knob-flow-on" title="What one wire moves in each step, before and after" aria-pressed="false">Compare flow</button>
               <button class="btn" id="knob-map-on" title="Turn a second setting too and see both at once" aria-pressed="false">Map</button>
             </div>
@@ -354,6 +356,7 @@
           </div>
           <div class="knob-corner">
             <button class="btn" data-kb-article="try-change" title="Learn about trying a change in the guide" aria-label="Learn about trying a change in the guide"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></button>
+            <button class="btn" id="knob-small" title="Only the slider, to see the canvas" aria-label="Only the slider" aria-pressed="false"><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button>
             <button class="btn" id="knob-close" title="Close" aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
           </div>
         </div>

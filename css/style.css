@@ -331,6 +331,22 @@ body.embed #sim-status { left: 12px; }
   font-size: 12px; color: var(--text-dim);
 }
 #knob.hidden { display: none; }
+/* Only the slider: the canvas is where the change shows. */
+#knob.small { padding-right: 118px; }
+#knob.small .knob-hear, #knob.small .knob-turn > :nth-child(n+3) { display: none; }
+#knob.small .knob-corner { flex-direction: row; }
+#knob-small i { transition: transform 0.15s; }
+#knob.small #knob-small i { transform: rotate(180deg); }
+#mark-key {
+  position: absolute; right: 12px; top: 12px; z-index: 6; max-width: calc(100% - 24px); margin: 0; padding: 4px 10px; pointer-events: none;
+  background: var(--panel); border: 1px solid var(--border-soft); border-radius: 8px; font: 11px/1.6 var(--mono); color: var(--text);
+}
+#mark-key[hidden] { display: none; }
+@media (max-width: 900px) { #mark-key { top: 52px; } }   /* below the Running pill */
+#mark-key.waiting { opacity: 0.35; }
+#mark-key > :not(:empty) { display: inline-block; white-space: nowrap; margin-right: 12px; }
+#mark-key > :nth-child(4) { margin-right: 0; }
+#mark-key b { font-weight: 400; color: var(--text-bright); }
 .knob-turn, .knob-hear { flex: 1 1 250px; }   /* side by side where the canvas is wide enough */
 .knob-turn { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .knob-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
