@@ -348,14 +348,25 @@ body.embed #sim-status { left: 12px; }
 #knob-held[hidden], #knob-put[hidden], #knob-bring[hidden] { display: none; }
 #knob-held-said { flex: 1; }
 #knob-put, #knob-bring { min-height: 26px; height: 26px; padding: 0 8px; font-size: 11px; }
-#knob-held-list { list-style: none; margin: 4px 0 0; padding: 0; max-height: 78px; overflow: auto; font-family: var(--mono); font-size: 11px; }
-#knob-held-list li { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
-#knob-held-list .btn { min-height: 26px; height: 26px; padding: 0; border-color: transparent; background: transparent; }
-#knob-held-list .btn:first-child { flex: 1; min-width: 0; justify-content: flex-start; font: 12px var(--font); overflow: hidden; }
-#knob-held-list .btn:first-child span { overflow: hidden; text-overflow: ellipsis; }
-#knob-held-list .btn:last-child { width: 26px; flex-shrink: 0; }
+#knob-held-list { list-style: none; margin: 4px 0 0; padding: 0; max-height: 172px; overflow: auto; font-family: var(--mono); font-size: 11px; }
+@media (max-height: 700px) { #knob-held-list { max-height: 108px; } }   /* two and a half rows: it is seen to scroll */
+#knob-held-list li { display: flex; align-items: center; border-radius: 6px; }
+#knob-held-list li.at { background: var(--panel2); }
+#knob-held-list .btn { height: auto; min-height: 26px; padding: 0; border-color: transparent; background: transparent; }
+#knob-held-list .btn:first-child { flex: 1; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 8px; padding: 4px 6px; text-align: left; font: 11px var(--mono); }
+#knob-held-list .btn:first-child span:first-child { font: 12px var(--font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#knob-held-list .btn:last-child { width: 26px; height: 26px; flex-shrink: 0; }
 #knob-held-list b { color: var(--text-bright); font-weight: 400; }
 #knob-held-list .btn * { pointer-events: none; }   /* the button is what is clicked: Safari drops the click if a text in it changes meanwhile */
+#knob-held-list .knob-meter { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; color: var(--text-dim); }
+/* One light for each run beyond the first that is not like another. Gray: it has that light in the model, as the gray line. */
+.knob-lights { flex: 0 0 90px; display: flex; gap: 2px; }
+.knob-lights i { flex: 1; height: 7px; border-radius: 1px; background: var(--border); }
+.knob-lights i.was { background: var(--text-dim); }
+.knob-lights i.on { background: var(--accent); }
+.waiting > .knob-lights { opacity: 0.35; }   /* from before the last change */
+#knob-pin { width: 30px; height: 30px; min-height: 30px; padding: 0; flex-shrink: 0; }
+#knob-add { width: 100%; height: 26px; margin-top: 4px; padding: 2px 6px; background-color: var(--canvas); border: 1px solid var(--border); border-radius: 6px; color: var(--text); font: 11px var(--font); }
 #knob-moves.hidden, #mc-moves.hidden { display: none; }
 #mc-moves { padding: 0 16px; }
 #knob-log { list-style: none; margin: 0 0 6px; padding: 0; max-height: 84px; overflow: auto; font-family: var(--mono); font-size: 11px; }
@@ -732,7 +743,7 @@ select.wide-input option { background: var(--panel2); }
   background: color-mix(in srgb, var(--accent) 86%, #fff); border-color: #c4f266;
   color: var(--accent-ink);
 }
-.btn.active, #knob-all[aria-pressed=true], #knob-flow-on[aria-pressed=true], #knob-map-on[aria-pressed=true], #mc-tails[aria-pressed=true] { border-color: transparent; color: var(--accent); background: var(--accent-tint); }
+.btn.active, #knob-all[aria-pressed=true], #knob-flow-on[aria-pressed=true], #knob-map-on[aria-pressed=true], #knob-pin[aria-pressed=true], #mc-tails[aria-pressed=true] { border-color: transparent; color: var(--accent); background: var(--accent-tint); }
 .btn:disabled { opacity: 0.35; cursor: default; }
 .btn:disabled:hover { border-color: transparent; color: var(--text); background: transparent; }
 .btn.btn-danger { border-color: var(--red); color: var(--red); }

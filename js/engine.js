@@ -3613,6 +3613,13 @@ const WIRE_KNOBS = ['rate', 'chance', 'weight'];
 function wholeKnob({ key, value, max }) { return !WIRE_KNOBS.includes(key) || (Number.isInteger(value) && Number.isInteger(max)); }
 function knobStep(knob) { return wholeKnob(knob) ? Math.max(1, Math.ceil(knob.max / 20)) : knob.max / 20; }
 
+// Up to nine values evenly over a knob's range and its own: what to play to see if it does anything.
+function knobSamples({ key, value, min = 0, max }) {
+  const whole = wholeKnob({ key, value, max }), n = whole ? Math.min(9, 1 + Math.floor(max - min)) : max > min ? 9 : 1;
+  const even = Array.from({ length: n }, (_, i) => min + (max - min) * i / Math.max(1, n - 1)).map(v => (whole ? Math.min(max, Math.round(v)) : Number(v.toPrecision(12))));
+  return [...new Set([...even, value])].sort((a, b) => a - b);
+}
+
 // Five values with `at` among them, a step of the range apart. At an end they go on the other way.
 function knobNear(knob, at = knob.value) {
   const { key, min = 0, max } = knob, step = knobStep(knob), units = !WIRE_KNOBS.includes(key), top = key === 'chance' ? 100 : key === 'start' ? Math.max(max, at) : Infinity, near = [at];
