@@ -34,7 +34,7 @@ function loadEngine() {
     'let demos; const App = { _mixin(c) { demos = c.prototype; } };\n' +
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
-    ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, moverOf, knobsOf, knobValues, knobNear, knobSamples, sameReading, samePath, settingsAt, turnKnob, traceRun, compareRuns, flowAt, compareFlow, playLog, sameRun, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,' +
+    ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, moverOf, knobsOf, knobValues, knobNear, knobSamples, sameReading, samePath, runGap, readsSame, settingsAt, turnKnob, traceRun, compareRuns, flowAt, compareFlow, playLog, sameRun, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,' +
     ' MARK_COLUMNS, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, runsWithin, meanInterval, tailRuns, meanReadout, sameSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
@@ -44,7 +44,7 @@ const API = loadEngine();
 const { goalSummary, runsWithin, meanInterval, tailRuns, meanReadout, sameSummary, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange } = API;
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
-  MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, moverOf, knobsOf, knobValues, knobNear, knobSamples, sameReading, samePath, settingsAt, turnKnob, traceRun, compareRuns, flowAt, compareFlow, playLog, sameRun, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,
+  MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, moverOf, knobsOf, knobValues, knobNear, knobSamples, sameReading, samePath, runGap, readsSame, settingsAt, turnKnob, traceRun, compareRuns, flowAt, compareFlow, playLog, sameRun, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,
   dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF,
 } = API;
 
@@ -7408,6 +7408,23 @@ test('traceRun is what Run gives, step by step, and leaves id counting alone', (
     eq(t.values.get(X)[10], m.nodes.get(X).chartValue, src);
   }
   const d = new Diagram(); d.loadJSON(dslParse('source A\npool B\nA -> B : 1')); const at = d.toJSON()._idSeq; runOut(traceRun(d.toJSON(), null, 0, 5)); eq(d.toJSON()._idSeq, at);
+});
+
+test('runGap: which way one node reads differently, step by step, and where first and last', () => {
+  const run = (...v) => ({ last: v.length - 1, values: new Map([['x', v]]), dice: v.map(() => 1) }), gap = (a, b) => { const g = runGap(run(...a), run(...b), 'x'); return g && `${g.signs.join()} ${g.first} ${g.last}`; };
+  eq(gap([1, 2, 3], [1, 2, 3]), null); eq(gap([1, 2, 3, 3], [1, 4, 1, 3]), '0,1,-1,0 1 2', 'more, less, the same again');
+  // What is no number is the same as itself, and neither more nor less than a number. Float noise is no difference.
+  eq(gap([NaN, Infinity, -Infinity, 0], [NaN, Infinity, -Infinity, -0]), null); eq(gap([1, NaN, 1], [1, 2, Infinity]), '0,2,1 1 2'); eq(gap([0.1 + 0.2, 1e12], [0.3, 1e12 + 1e-3]), null);
+  // After one run ended there is nothing to compare: not a difference, and not the same either.
+  eq(gap([1, 1, 5], [1, 1]), null); eq(gap([1, 2], [1, 3, 9, 9]), '0,1 1 1');
+  // The chart's Splits at and a mark say the same.
+  for (const [a, b] of [[[0.1 + 0.2, 1], [0.3, 1]], [[1, 2, 3], [1, 2, 4]], [[1, NaN], [1, NaN]], [[1, 5], [2, 5]]]) eq(compareRuns(run(...a), run(...b), 'x').split, runGap(run(...a), run(...b), 'x')?.first ?? null);
+  // The factory with Lab Consumes 10: many nodes differ, some of them only on the way.
+  const d = buildDemo('_demoFactory'); d.seed = 'perf';
+  const base = { ...d.toJSON(), seed: 'perf' }, lab = [...d.nodes.values()].find(n => n.label === 'Circuit Lab').id, a = runOut(traceRun(base, null, 0, 80)), b = runOut(traceRun(base, { id: lab, key: 'inputAmount' }, 10, 80));
+  const gaps = [...d.nodes.keys()].map(id => runGap(a, b, id)).filter(Boolean), now = gaps.filter(g => g.signs[80]), before = gaps.filter(g => !g.signs[80]);
+  assert(now.length && before.length && gaps.length < d.nodes.size, 'all three kinds');
+  for (const id of d.nodes.keys()) { const g = runGap(a, b, id), x = a.values.get(id), y = b.values.get(id); for (let s = 0; s <= 80; s++) eq(!!g?.signs[s], !readsSame(x[s], y[s])); }
 });
 
 test('compareRuns: where two runs part, when they agree again and when the dice part', () => {

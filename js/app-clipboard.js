@@ -152,6 +152,7 @@ class AppClipboard {
         add('Copy', 'copy', () => this._copy(), { shortcut: 'Ctrl+C' });
         add('Save as component…', 'shapes', () => this._saveComponentPrompt());
         if (n === 1 && knobsOf(this.diagram, this._selectedId).length) add('Try a change', 'sliders', () => this._openKnob(this._selectedId));
+        if (n === 1 && this._knob && this._canWatch(this.diagram.nodes.get(ctx.id))) add('Watch', 'eye', () => this._watchFromMenu(ctx.id));
         sep();
         add(`Delete ${noun}`, 'trash-can', () => this._contextDelete(ctx), { shortcut: 'Del', danger: true });
       } else if (ctx.kind === 'element') {

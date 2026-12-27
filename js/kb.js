@@ -438,7 +438,7 @@ const KB_ARTICLES = [
   },
   {
     id: 'try-change', category: 'Running and analysis', title: 'Try a change',
-    keywords: 'try a change click knob turn range lines point target reach nearest slider rate chance start starting amount weight watch what if compare before after preview split dice differ apply run live now while running change during run this run only rerun replay again intervene compare flow wire moved amount total first difference step map grid two settings second both capacity consumes process time stops mattering no effect influence mixer meter lights observe',
+    keywords: 'try a change click knob turn range lines point target reach nearest slider rate chance start starting amount weight watch what if compare before after preview split dice differ apply run live now while running change during run this run only rerun replay again intervene compare flow wire moved amount total first difference step map grid two settings second both capacity consumes process time stops mattering no effect influence mixer meter lights observe mark marks arrow hollow bars canvas which nodes differ affected listen corners',
     body: 'Turn one setting and see what it does before you keep it. Select a wire or a node and '
       + 'choose Try a change, in its settings or with a right click. A wire turns its rate or '
       + 'chance, a wire out of a gate its weight, and a node its starting amount. A pool or converter with a limit also turns its capacity, '
@@ -469,6 +469,15 @@ const KB_ARTICLES = [
       + 'played. Click to turn the knob to the value, or move away to leave it. On the '
       + 'keyboard, the arrow keys move along a line and between lines, and Enter picks. '
       + 'Range turns the faint lines off, so the chart fits the two main ones, and the map if it is open. '
+      + 'The canvas marks every node whose value is not the same with the change, at the step you look at. That is the last step, or the one you point at '
+      + 'or stay on in a chart. An arrow up means more and an arrow down means less. A hollow mark with = means it was different before that step and is the same now. '
+      + 'A node without a mark has been the same so far. The bars run from the first step to the last and are high where most steps differ. Point at a mark to read both values. '
+      + 'Move along the chart to see the marks spread. They always compare the lime line with the gray one, also while you point at a faint line or a cell of the map. '
+      + 'Click a mark to watch its node: the setting, the step and everything you turned stay. Click the node itself to turn that one. To watch any other node, right-click it and choose Watch, or use the Watch menu, which '
+      + 'lists the nodes in the same three groups. The white corners are around the node you watch. A folded group has one mark with the number of nodes in it, and each click watches the next of them. '
+      + 'The marks are put away while a run plays or is replayed, because the canvas then shows that run. The marker button hides them. '
+      + 'A mark says that a value differs, not why. With dice, some of it can be luck. How things are connected is shown apart from that: '
+      + 'point at a setting in the mixer, or at the name of the one you turn, and its item and the resource wires in and out of it light up in pale gray. A lit wire is no sign that the change went that way. '
       + 'Compare flow shows what one wire moved in each step, before and after, on the same steps as the chart above. '
       + 'It starts with the wire you turn, and the Flow menu picks another without changing the knob or the node you watch. '
       + 'Moved 69 → 69 is the total of each run, and Step 7: 6 → 4 is one step of them. The totals can match while the steps do not, and '

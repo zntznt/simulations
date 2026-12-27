@@ -6821,6 +6821,64 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     if (!wrong.length) ok('mixer: what each setting can still do while others are turned, also one nobody touched'); else fail('mixer: ' + wrong.map(k => `${k}: "${got[k]}" not "${want[k]}"`).join(' | '));
   }
 
+  // Marks: the canvas says which nodes read differently at the step looked at, which did before it, and which never did. A mark is watched
+  // with a click, and nothing else moves. How an item is wired is drawn apart from that.
+  await page.evaluate(() => {
+    const app = window.app; app._closeKnob(); app._clearAll(); app._demoFactory(); app.diagram.seed = 'perf'; app._resetHistory(); app.engine.reset(); app.renderer.fitView(44);
+    const id = l => [...app.diagram.nodes.values()].find(n => n.label === l).id;
+    app._knobWatch = id('Shipping'); app._knobTwo = app._knobPut = app._knobPins = null;
+    window.__mk = { id, held: () => JSON.stringify([app.diagram.toJSON(), app.engine.step, app.engine._rng, app._undoStack.length]), name: i => app.diagram.nodes.get(i)?.label || i,
+      // Everything a click on a mark must leave alone: what is turned, where, the step, the map, the flow wire, the selection and the view.
+      rest: () => { const k = app._knob; return JSON.stringify([k.id, k.key, [...k.tried], [...k.pins.keys()], k.at ?? null, k.wire ?? null, k.two && [k.two.id, k.two.key, k.two.value], k.jumps.length, app._selectedId, app.renderer.root.getAttribute('transform'), document.getElementById('knob-steps').value]); },
+      // The three kinds, from two runs of their own, and as the canvas and the Watch menu have them.
+      want: (step, value) => { const k = app._knob, play = (v, also) => { const g = traceRun(k.base, null, 0, 80, null, v === null ? [] : also); let r; do r = g.next(); while (!r.done); return r.value; }, a = play(null), b = play(1, [{ id: id('Circuit Lab'), key: 'inputAmount', value }]), now = [], was = [], same = [];
+        for (const n of app.diagram.nodes.values()) { if (n.type === 'source' && !n.limited) continue; const x = a.values.get(n.id), y = b.values.get(n.id), d = s => x[s] !== y[s] && Math.abs(x[s] - y[s]) > 1e-6; if (d(step)) now.push(`${n.id}${y[step] > x[step] ? '+' : '-'}`); else if ([...Array(step).keys()].some(d)) was.push(n.id); else same.push(n.id); }
+        return [now, was, same].map(l => l.sort().join()).join(' | '); },
+      canvas: () => { const now = [], was = []; for (const [key, el] of app.renderer._markEls) { const up = el.querySelector('.mark-way').getAttribute('d'); if (el.classList.contains('was')) was.push(key + (up.startsWith('M-4') ? '' : '!')); else now.push(key + (up.startsWith('M0,-4 ') ? '+' : up.startsWith('M0,4 ') ? '-' : '!')); } return [now, was].map(l => l.sort().join()).join(' | '); },
+      menu: () => [...document.querySelectorAll('#knob-watch optgroup')].map(g => g.label).join('; '),
+      spot: key => { const r = app.renderer, m = r._markEls.get(key).querySelector('rect').getBoundingClientRect(); return { x: m.x + m.width / 2, y: m.y + m.height / 2 }; } };
+    window.__mk.before = window.__mk.held(); app.editor._select(id('Circuit Lab'), 'node'); document.getElementById('try-change').click();
+  });
+  {
+    const got = {}, want = {}, is = (name, a, b) => { got[name] = String(a); want[name] = String(b); }, js = (f, ...a) => page.evaluate(([f, a]) => window.__mk[f](...a), [f, a]);
+    const played = () => page.waitForFunction(() => { const a = window.app, k = a._knob; return k.after && k.played === k.value && k.range.every(v => k.lines.has(v)) && (!k.two || a._cellRuns().length === 25) && (!a._flowOn() || k.flow?.key === k.flowKey) && !a.renderer.marks.waiting; });
+    const type = async (field, v) => { await page.fill(field, String(v)); await page.press(field, 'Enter'); await played(); }, watched = () => page.evaluate(() => window.__mk.name(window.app._knob.watch)), id = l => page.evaluate(l => window.__mk.id(l), l), two = s => s.split(' | ').slice(0, 2).join(' | ');
+    await type('#knob-steps', 80); await page.selectOption('#knob-key', 'inputAmount'); await played();
+    is('nothing turned', `${await js('canvas')} ${await js('menu')} ${await page.locator('.watched').count()}`, ' |   1');
+    await type('#knob-value', 10); await page.mouse.move(5, 5); const end = await js('want', 80, 10); is('end', await js('canvas'), two(end)); is('all kinds', end.split(' | ').every(Boolean), true);
+    is('menu', await js('menu'), end.split(' | ').map((l, i) => `${l.split(',').length} ${['different at step 80', 'different earlier', 'the same up to step 80'][i]}`).join('; ')); is('still watched', await watched(), 'Shipping');
+    // A click watches, two clicks do not rename, and what is being explored stays. The node under it still turns.
+    const mark = async (key, press) => { const at = await js('spot', key); await page.mouse[press](at.x, at.y); await played(); }; 
+    await page.click('#knob-map-on'); await page.click('#knob-flow-on'); await played(); await page.click('#knob-first'); await page.focus('#knob-flow-chart'); for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight'); await played();
+    const at = await page.evaluate(() => window.app._knob.at); is('kept step', await js('canvas'), two(await js('want', at, 10))); is('kept menu', (await js('menu')).split('; ')[0].endsWith(`at step ${at}`), true); await page.click('#knob-map-on'); await page.evaluate(() => { document.getElementById('knob').style.visibility = 'hidden'; });
+    const rest = await js('rest'), wire = await id('Wire'); await mark(wire, 'click'); is('watch', `${await watched()} ${await page.inputValue('#knob-watch') === wire} ${await js('rest') === rest}`, 'Wire true true');
+    await mark(wire, 'dblclick'); is('twice', `${await page.locator('body > input').count()} ${await js('rest') === rest}`, '0 true'); is('model', await js('held') === await page.evaluate(() => window.__mk.before), true);
+    // Watch in the menu of a right click: also a node without a mark. The knob goes back to where it was.
+    const node = l => page.evaluate(l => { const r = window.app.renderer, n = window.app.diagram.nodes.get(window.__mk.id(l)), b = r.canvasRect(); return { x: b.left + n.x * r._scale + r._panX, y: b.top + n.y * r._scale + r._panY + 6 }; }, l); let to = await node('Copper Mine'); await page.mouse.click(to.x, to.y, { button: 'right' }); await page.locator('#ctx-menu button', { hasText: /^\s*Watch/ }).click(); await played(); is('menu watch', `${await watched()} ${await js('rest') === rest}`, 'Copper Mine true');
+    to = await node('Assembly Station'); await page.mouse.click(to.x, to.y); await played(); is('node turns', `${await page.evaluate(() => window.__mk.name(window.app._knob.id))} ${await watched()} ${await page.evaluate(() => window.app._knob.tried.size)}`, 'Assembly Station Copper Mine 1');
+    await page.evaluate(() => { document.getElementById('knob').style.visibility = ''; const a = window.app; a.editor._select(window.__mk.id('Circuit Lab'), 'node'); }); await page.selectOption('#knob-key', 'inputAmount'); await page.selectOption('#knob-watch', { label: 'Shipping' }); await page.click('#knob-flow-on'); await played();
+    // Pointing at the chart: the marks are for that step, and for the lime line whatever line is near. Leaving puts them back.
+    await page.locator('#knob-chart').hover({ position: { x: 150, y: 70 } }); const p = await page.evaluate(() => window.app._knob.point.step); is('pointed', `${p < 80} ${await js('canvas')}`, `true ${two(await js('want', p, 10))}`); await page.mouse.move(5, 5); is('left', await js('canvas'), two(end));
+    // What is not measured yet does not pass for it. A run on screen puts the marks away, a pause brings them back.
+    const other = await page.evaluate(() => { const k = window.app._knob; for (let v = 4; ; v++) if (v !== k.value && !k.lines.has(v)) return v; });
+    is('waits', await page.evaluate(v => { const r = document.getElementById('knob-range'); r.value = String(v); r.dispatchEvent(new Event('input', { bubbles: true })); return document.querySelector('.marks').classList.contains('waiting'); }, other), true); await played(); is('another', await js('canvas'), two(await js('want', 80, other))); await type('#knob-value', 10); await page.mouse.move(5, 5);
+    is('run', await page.evaluate(() => { const a = window.app, n = () => document.querySelectorAll('.mark').length, out = []; a.engine.running = true; a._syncRunButton(); out.push(n()); a.engine.running = false; a._syncRunButton(); out.push(n() > 0); a.engine.doStep(); a.engine.doStep(); a._scrubTo(1); out.push(n()); a._exitScrub(); out.push(n() > 0); a.engine.reset(); a.renderer.render(); return out.join(); }), '0,true,0,true');
+    await page.click('#knob-marks'); is('off', `${await page.locator('.mark').count()} ${await page.locator('.watched').count()}`, '0 1'); await page.click('#knob-marks'); is('on', await js('canvas'), two(end));
+    // An edit draws the canvas before there is another pair: the old marks wait, also with a node gone.
+    is('edited', await page.evaluate(() => { const a = window.app, gone = window.__mk.id('Wire'); a.diagram.removeNode(gone); a.renderer.render(); a._commit(); const r = `${document.querySelector('.marks').classList.contains('waiting')} ${a.renderer._markEls.has(gone)}`; a.undo(); return r; }), 'true false'); await played(); is('undone', await js('canvas'), two(end));
+    // Wiring: only what is connected, whatever was measured, and never one of the marks.
+    await page.hover('#knob-name'); const wired = () => page.evaluate(() => (document.querySelector('.wired path')?.getAttribute('d').match(/M/g) || []).length); is('wired', `${await wired()} ${await js('canvas') === two(end)}`, `${await page.evaluate(() => { const d = window.app.diagram, i = window.__mk.id('Circuit Lab'); return [...d.incoming(i), ...d.outgoing(i)].filter(c => c.type === 'resource').length; })} true`); await page.mouse.move(5, 5); is('unwired', await wired(), 0);
+    // A folded group has one mark for its nodes. Each click watches the next.
+    const fold = await page.evaluate(() => { const a = window.app, g = [...a.diagram.groups.values()].find(g => a.diagram.groupMembers(g).some(n => n.label === 'Circuit Lab')), inside = a.diagram.groupMembers(g).filter(n => a.renderer._markEls.get(n.id) && !a.renderer._markEls.get(n.id).classList.contains('was')).map(n => n.id); a._toggleFold(g.id); document.getElementById('knob').style.visibility = 'hidden'; return { id: g.id, inside, says: a.renderer._markEls.get(g.id).querySelector('text').textContent }; });
+    is('folded', fold.says, fold.inside.length); const seen = new Set(); for (let i = 0; i < fold.inside.length; i++) { await mark(fold.id, 'click'); seen.add(await page.evaluate(() => window.app._knob.watch)); } is('in turn', [...seen].sort().join(), [...fold.inside].sort().join()); await page.evaluate(i => window.app._toggleFold(i), fold.id);
+    // Another diagram, and closing: nothing is left behind. A picture to export never has them.
+    is('picture', await page.evaluate(() => /class="(mark|watched|wired)/.test(new XMLSerializer().serializeToString(window.app._buildExportSVG().svg))), false);
+    await page.evaluate(() => { document.getElementById('knob').style.visibility = ''; }); await page.click('#knob-close'); is('closed', `${await page.locator('.mark, .watched, .wired path').count()} ${await page.evaluate(() => window.app.renderer.markAt(0, 0))}`, '0 null');
+    await page.evaluate(() => { const app = window.app; app._clearAll(); app._resetHistory(); app._knobTwo = app._knobPut = app._knobPins = app._knobWatch = null; document.getElementById('knob-steps').value = '50'; delete window.__mk; });
+    const wrong = Object.keys(want).filter(k => got[k] !== want[k]);
+    if (!wrong.length) ok('marks: which nodes read differently, now or earlier, and a click on one watches it'); else fail('marks: ' + wrong.map(k => `${k}: "${got[k]}" not "${want[k]}"`).join(' | '));
+  }
+
   // Find a setting: searches, explains, applies one value as one undo step, and says
   // so when nothing works.
   const seek = await page.evaluate(async () => {

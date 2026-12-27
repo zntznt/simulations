@@ -8,6 +8,8 @@
 // of them, the rest are held: every run but the gray one has them all.
 // The mixer lists those, and the ones in k.pins, turned or not. Each has a meter: its own range is played with
 // all the others as they are, and as in the model, and the runs that differ for the watched node are counted.
+// Marks on the canvas say which nodes read differently, from the same two runs. Clicking one watches its node, and
+// the knob stays where it is. How something is wired is shown apart from them: that is no measurement.
 
 class AppKnob {
   // Open on a wire or node, or move the open knob to it. The watched node stays put.
@@ -49,6 +51,7 @@ class AppKnob {
     this._knob = null;
     const box = document.getElementById('knob'), had = box.contains(document.activeElement);
     box.classList.add('hidden');
+    this._showMarks();
     this._renderProps();
     if (had) document.getElementById('canvas').focus();
   }
@@ -65,7 +68,13 @@ class AppKnob {
       turn(this._typed(this._knob, $('knob-value')));
       $('knob-value').value = String(this._knob.value);
     });
-    $('knob-watch').onchange = () => { this._knob.watch = $('knob-watch').value; this._rewatch(); };
+    $('knob-watch').onchange = () => this._watch($('knob-watch').value);
+    $('knob-marks').onclick = () => { $('knob-marks').setAttribute('aria-pressed', String(!this._marksOn())); this._showMarks(); };
+    // Where the thing being turned is, also when nothing is selected.
+    $('knob-name').onpointerenter = () => { this._knob.named = true; this._showMarks(); };
+    $('knob-name').onpointerleave = () => { if (this._knob) { this._knob.named = false; this._showMarks(); } };
+    // A right click selects, and that turns what is selected. Watch, in the menu, goes back to this.
+    $('canvas').addEventListener('contextmenu', () => { const k = this._knob; this._knobFrom = k && { id: k.id, key: k.key, prev: k.prev }; }, true);
     $('knob-steps').onchange = open(() => { this._mcNum('knob-steps', 1, 1000, 50); this._knob.before = null; this._playKnob(); });
     $('knob-all').onclick = () => { $('knob-all').setAttribute('aria-pressed', String($('knob-all').getAttribute('aria-pressed') !== 'true')); this._playKnob(); };
     // Everything back to the model, and again to what was tried. What is watched, the map and the steps stay.
@@ -119,7 +128,7 @@ class AppKnob {
     if (!knobs.length) { this._closeKnob(); return; }
     // Not turned: it follows an edit made elsewhere. Turned: it keeps what is being tried, until its item or
     // setting is gone, the model has that value itself or another diagram is opened.
-    if (k.doc !== this._doc) { k.doc = this._doc; k.tried.clear(); k.pins.clear(); k.put = null; }
+    if (k.doc !== this._doc) { k.doc = this._doc; k.tried.clear(); k.pins.clear(); k.put = null; this.renderer.setMarks(null); }
     k.all = this._allKnobs();
     for (const [ref, t] of k.tried) { const x = k.all.get(ref); if (!x || x.value === t.value) k.tried.delete(ref); }
     for (const ref of k.pins.keys()) if (!k.all.has(ref)) k.pins.delete(ref);
@@ -130,7 +139,8 @@ class AppKnob {
     const c = d.connections.get(k.id);
     $('knob-name').textContent = c ? `${name(d.nodes.get(c.sourceId))} → ${name(d.nodes.get(c.targetId))}` : name(d.nodes.get(k.id));
     $('knob-key').replaceChildren(...knobs.map(x => new Option(x.label, x.key, false, x === knob)));
-    $('knob-watch').replaceChildren(...[...d.nodes.values()].filter(n => n.type !== NodeType.SOURCE || n.limited).map(n => new Option(name(n), n.id, false, n.id === k.watch)));
+    $('knob-watch').replaceChildren(...[...d.nodes.values()].filter(n => this._canWatch(n)).map(n => new Option(name(n), n.id, false, n.id === k.watch)));
+    k.listed = null;
     if (k.watch && ![...$('knob-watch').options].some(o => o.value === k.watch)) k.watch = $('knob-watch').value;
     this._listWires();
     this._listTwo();
@@ -235,17 +245,12 @@ class AppKnob {
     pick.append(el('span'), el('b'), meter);
     off.append(this._faIcon('xmark'));
     // Pointing shows the runs that were counted, in place of the lines of the slider.
-    const peek = at => { const k = this._knob; if (!k || k.peek === at) return; k.peek = at; if (at) k.point = null; this._drawKnob(); };
+    const peek = at => { const k = this._knob; if (!k || k.peek === at) return; k.peek = at; if (at) k.point = null; this._drawKnob(); this._showMarks(); };
     pick.onpointerenter = pick.onfocus = () => peek(ref);
     pick.onpointerleave = pick.onblur = () => peek(null);
     pick.onclick = () => {
-      const k = this._knob, { id, key } = k.all.get(ref), c = this.diagram.connections.get(id), hidden = (c ? [c.sourceId, c.targetId] : [id]).every(n => this.renderer.isHidden(n));
-      k.peek = null;
-      if (ref !== this._knobRef(k)) k.prev = { id: k.id, key: k.key };
-      Object.assign(k, { id, key });
-      this._refreshKnob();
-      // It is the open one already, so nothing else moves. One in a folded group is not selected: Delete would take it unseen.
-      if (hidden) this.editor._select(null, null); else this.editor._select(id, c ? 'conn' : 'node');
+      const k = this._knob, { id, key } = k.all.get(ref);
+      this._goTo({ id, key, prev: ref !== this._knobRef(k) ? { id: k.id, key: k.key } : k.prev });
       document.getElementById('knob-range').focus();
     };
     off.onclick = () => {
@@ -256,6 +261,88 @@ class AppKnob {
     };
     li.append(pick, off);
     return li;
+  }
+
+  // Put a setting on the slider and select its item. What is turned and watched stays.
+  _goTo({ id, key, prev }) {
+    const c = this.diagram.connections.get(id), hidden = (c ? [c.sourceId, c.targetId] : [id]).every(n => this.renderer.isHidden(n));
+    Object.assign(this._knob, { id, key, prev, peek: null });
+    this._refreshKnob();
+    // It is the open one already, so nothing else moves. One in a folded group is not selected: Delete would take it unseen.
+    if (hidden) this.editor._select(null, null); else this.editor._select(id, c ? 'conn' : 'node');
+  }
+
+  // ── Watching ──
+  // A source without a limit always reads the same.
+  _canWatch(n) { return n.type !== NodeType.SOURCE || n.limited; }
+
+  // Only what is looked at: the knob, the step, the map and what is turned stay.
+  _watch(id) { this._knob.watch = document.getElementById('knob-watch').value = id; this._rewatch(); }
+
+  // A mark was clicked. One for several nodes, on a folded group, goes to the next of them each time.
+  _watchMark(ids) {
+    const id = ids[(ids.indexOf(this._knob.watch) + 1) % ids.length], n = this.diagram.nodes.get(id);
+    this._watch(id);
+    this._announce(`Watching ${n.label || n.type}`);
+  }
+
+  _watchFromMenu(id) {
+    if (this._knobFrom) this._goTo(this._knobFrom);
+    this._watch(id);
+  }
+
+  // ── Marks on the canvas ──
+  _marksOn() { return document.getElementById('knob-marks').getAttribute('aria-pressed') === 'true'; }
+
+  // Every node that reads differently in this run than in the model's, worked out once per run.
+  _gapsOf(run) {
+    const k = this._knob, all = k.gaps || (k.gaps = new WeakMap()), { before } = k;
+    if (all.get(run)?.before !== before) {
+      const ids = [...this.diagram.nodes.values()].filter(n => this._canWatch(n) && before.values.has(n.id)).map(n => n.id);
+      all.set(run, { before, gaps: new Map(run === before ? [] : ids.map(id => [id, runGap(before, run, id)]).filter(([, g]) => g)) });
+    }
+    return all.get(run).gaps;
+  }
+
+  // Always the lime line against the gray one, whatever other line or cell is pointed at. The step is the one
+  // pointed at, else the one stayed on, else the last that both runs have.
+  _showMarks() {
+    const k = this._knob, R = this.renderer, old = R.marks;
+    if (!k) { if (old) R.setMarks(null); return; }
+    const { before, after: run } = k;
+    this._listWatch();
+    const next = { watched: k.watch, wired: k.peek ? k.all.get(k.peek)?.id : k.named ? k.id : null, waiting: !before || !run || k.played !== k.value, gaps: old?.gaps, step: old?.step, say: old?.say };
+    if (!this._marksOn()) next.gaps = null;
+    else if (before && run) {
+      const end = Math.min(before.last, run.last);
+      next.gaps = this._gapsOf(run);
+      next.step = Math.min(k.hover ?? k.point?.step ?? k.at ?? end, end);
+      next.say = ids => this._markSays(ids, before, run, next);
+    }
+    if (!old || ['watched', 'wired', 'waiting', 'gaps', 'step'].some(x => old[x] !== next[x])) R.setMarks(next);
+  }
+
+  // What a mark says when it is pointed at: the two readings, and where the runs differ. From the pair it was made of:
+  // after an edit the canvas is drawn before there is another.
+  _markSays(ids, before, run, { gaps, step }) {
+    const name = id => { const n = this.diagram.nodes.get(id); return n.label || n.type; }, read = (t, id) => fmtStat(t.values.get(id)[step]), [id] = ids, { signs, first, last } = gaps.get(id);
+    if (ids.length > 1) return [`${ids.length} nodes ${signs[step] ? 'differ at' : 'differed before'} step ${step}`, ids.slice(0, 5).map(name).join(', ') + (ids.length > 5 ? ` +${ids.length - 5}` : ''), 'Click to watch them in turn'].join('\n');
+    return [`${name(id)} ${signs[step] ? `${read(before, id)} → ${read(run, id)}` : `${read(before, id)} in both runs`} at step ${step}`, first === last ? `Differs at step ${first} only` : `First differs at step ${first}, last at ${last}`, 'Click to watch'].join('\n');
+  }
+
+  // The Watch menu says the same as the marks, for the lime line and the step stayed on. It is the keyboard's way
+  // to them, and has the nodes that never differ.
+  _listWatch() {
+    const k = this._knob, { before, after } = k;
+    if (!before || !after || k.played !== k.value) return;
+    const end = Math.min(before.last, after.last), step = Math.min(k.at ?? end, end), menu = document.getElementById('knob-watch'), is = k.listed;
+    if (is?.after === after && is.before === before && is.step === step) return;
+    k.listed = { before, after, step };
+    const all = [...menu.options], gap = o => this._gapsOf(after).get(o.value), now = o => !!gap(o)?.signs[step], was = o => !now(o) && gap(o)?.first < step, order = [...this.diagram.nodes.keys()];
+    all.sort((a, b) => order.indexOf(a.value) - order.indexOf(b.value));
+    const parts = after === before ? [['', all]] : [[`different at step ${step}`, all.filter(now)], ['different earlier', all.filter(was)], [`the same up to step ${step}`, all.filter(o => !now(o) && !was(o))]];
+    menu.replaceChildren(...parts.flatMap(([label, list]) => { if (!label) return list; if (!list.length) return []; const g = Object.assign(document.createElement('optgroup'), { label: `${list.length} ${label}` }); g.append(...list); return [g]; }));
+    menu.value = k.watch;
   }
 
   // ── Meters ──
@@ -614,8 +701,7 @@ class AppKnob {
     $('knob-first').onclick = () => { const k = this._knob; if (k.at !== k.flow.split) k.jumps.push({ at: k.at ?? null, watch: k.watch }); this._stayAt(k.flow.split); };
     $('knob-back').onclick = () => {
       const k = this._knob, { at, watch } = k.jumps.pop();
-      if (this.diagram.nodes.has(watch)) $('knob-watch').value = k.watch = watch;
-      this._rewatch();
+      this._watch(this.diagram.nodes.has(watch) ? watch : k.watch);
       this._stayAt(at);
       if (!k.jumps.length) chart.focus();   // the button is off now
     };
@@ -660,6 +746,7 @@ class AppKnob {
   // One cursor on both charts: the step pointed at in either, else the one stayed on.
   _showStep() {
     const k = this._knob, $ = i => document.getElementById(i), f = k?.flow, on = k && this._flowOn();
+    this._showMarks();
     const at = on && k.view ? k.hover ?? k.point?.step ?? k.at ?? null : null, step = at === null ? null : Math.min(at, k.view.last), waiting = !f || f.key !== k.flowKey;
     for (const l of document.querySelectorAll('#knob .knob-cursor')) {
       l.setAttribute('visibility', step === null ? 'hidden' : 'visible');

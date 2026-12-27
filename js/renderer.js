@@ -799,8 +799,11 @@ class Renderer {
     // travelled the line, so a running diagram hid its own rates and names.
     this.labelLayer = svgEl('g');
     this.tempLayer = svgEl('g');
-    this.root.append(this.groupLayer, this.connLayer, this.nodeLayer,
-                     this.chartLayer, this.noteLayer, this.ballLayer, this.labelLayer, this.handleLayer, this.tempLayer);
+    // Try a change: how the pointed-at item is wired goes under the wires, what was measured goes on top.
+    this.wiredLayer = svgEl('g', { class: 'wired', 'pointer-events': 'none' });
+    this.markLayer = svgEl('g', { class: 'marks' });
+    this.root.append(this.groupLayer, this.wiredLayer, this.connLayer, this.nodeLayer,
+                     this.chartLayer, this.noteLayer, this.ballLayer, this.labelLayer, this.markLayer, this.handleLayer, this.tempLayer);
     this.svg.appendChild(this.root);
 
     this._updateTransform();
@@ -829,6 +832,7 @@ class Renderer {
     const t = `translate(${this._panX},${this._panY}) scale(${this._scale})`;
     this.root.setAttribute('transform', t);
     for (const b of this._foldBtns || []) this._placeFoldButton(b);
+    if (this.marks && this._markScale !== this._scale) this.renderMarks();
     // Keep the grid in lock-step with the content so panning reads as motion.
     if (this._gridPat) this._gridPat.setAttribute('patternTransform', t);
     if (this._dotPat) this._dotPat.setAttribute('patternTransform', t);
@@ -1204,6 +1208,7 @@ class Renderer {
       this._updateConnEl(el, conn, src, tgt);
     }
     this._placeLabels(false);
+    this.renderMarks();
     if (this.onRender) this.onRender();
   }
 
@@ -1223,6 +1228,7 @@ class Renderer {
     this._placeLabels(this._nodesMoved);
     this._nodesMoved = false;
     this._applyEmphasis();
+    this.renderMarks();
 
     const d = this.diagram;
     const empty = !d.nodes.size && !d.groups.size && !d.notes.size && !d.charts.size;
@@ -2777,6 +2783,96 @@ class Renderer {
     if (T === NodeType.QUEUE && (node.servers || 1) > 4) b = (b ? b + ' ' : '') + `×${node.servers}`;
     setText($('.n-badge'), b);
   }
+
+  // ── Marks (Try a change) ───────────────────────────────────────────────────
+  // `marks` is what App._showMarks found: `gaps` (node id -> runGap) and the `step` looked at. A node that
+  // reads differently at that step wears a full mark, one that did before it and no longer does a hollow one,
+  // any other none. The bars are the run from start to end, high where most steps differ. A folded group wears
+  // one mark for the nodes in it. The corners are around the `watched` node.
+  // `wired` is how one item is connected. That is no measurement, so it looks like none and lies under the wires.
+  // While a run plays or is replayed the canvas is about that run, and the marks are put away.
+
+  // Center, half width, height above and below of a node, or of the folded group it is in.
+  _markBox(id) {
+    const g = this._hid.get(id), n = this.diagram.nodes.get(id);
+    if (g) return { x: g.x + g.w / 2, y: g.y + g.h / 2, w: g.w / 2, up: g.h / 2, down: g.h / 2 };
+    const [w, up, down] = NODE_BOX[n.type] || NODE_BOX.pool;
+    return { x: n.x, y: n.y, w, up, down };
+  }
+
+  setMarks(m) { this.marks = m; this.renderMarks(); }
+
+  renderMarks() {
+    const m = this.marks, d = this.diagram, els = this._markEls || (this._markEls = new Map()), at = new Map();
+    if (!m && !els.size && !this.markLayer.firstChild) return;
+    this._markScale = this._scale;
+    this._markSpots = [];
+    if (m?.gaps && !this.engine?.running && this._scrubAt == null) for (const [id, gap] of m.gaps) {
+      const key = this._hid.get(id)?.id || id;
+      if (d.nodes.has(id) && m.step >= gap.first) (at.get(key) || at.set(key, []).get(key)).push([id, gap]);
+    }
+    for (const [key, el] of els) if (!at.has(key)) { el.remove(); els.delete(key); }
+    // About the same size on screen, but never too wide for the space between two nodes.
+    const z = Math.max(1, Math.min(2, 0.9 / this._scale)), barred = this._scale >= 0.4;
+    for (const [key, all] of at) {
+      const group = d.groups.get(key), now = all.filter(([, g]) => g.signs[m.step]), of = now.length ? now : all, sign = all[0][1].signs[m.step];
+      let el = els.get(key);
+      if (!el) {
+        el = svgEl('g', { cursor: 'pointer' });
+        el.append(svgEl('title'), svgEl('rect', { y: '-8', height: '16', rx: '4' }), svgEl('path', { class: 'mark-way' }), svgEl('text', { y: '4', 'text-anchor': 'middle', 'font-size': '11', 'font-weight': '600', 'font-family': MONO }), svgEl('path', { class: 'mark-bars' }));
+        this.markLayer.appendChild(el); els.set(key, el);
+      }
+      const [title, plate, way, count, bars] = el.children, text = group ? String(of.length) : '', head = group ? 8 + 7 * text.length : 16, w = head + (barred ? 36 : 0);
+      setAttr(el, 'class', now.length ? 'mark' : 'mark was');
+      setText(title, m.say(of.map(([id]) => id)));
+      setAttr(plate, 'x', -w / 2); setAttr(plate, 'width', w);
+      setAttr(way, 'd', group ? '' : { 1: 'M0,-4 L4.5,4 H-4.5 Z', '-1': 'M0,4 L4.5,-4 H-4.5 Z', 0: 'M-4,-3.5 H4 V-1 H-4 Z M-4,1 H4 V3.5 H-4 Z', 2: 'M0,-4.5 L4.5,0 L0,4.5 L-4.5,0 Z' }[sign]);
+      setAttr(way, 'transform', `translate(${(head - w) / 2 + 1})`);
+      setText(count, text); setAttr(count, 'x', (head - w) / 2 + 1);
+      setAttr(bars, 'd', barred ? this._markBars(all.map(([, g]) => g.signs), w / 2 - 36) : '');
+      const b = this._markBox(all[0][0]), own = this._nodeEls.get(key), badge = own && part(own, '.n-badge').textContent;
+      // On the upper edge, clear of the sign some nodes have above it.
+      const y = group ? group.y : b.y - b.up + 8 - 8 * z - (badge ? 16 : 0);
+      setAttr(el, 'transform', `translate(${b.x},${y}) scale(${z})`);
+      const pad = 5 / this._scale;
+      this._markSpots.push({ ids: of.map(([id]) => id), l: b.x - w / 2 * z - pad, r: b.x + w / 2 * z + pad, t: y - 8 * z - pad, b: y + 8 * z });
+    }
+    this.markLayer.classList.toggle('waiting', !!m?.waiting);
+
+    let corners = this.markLayer.querySelector('.watched');
+    if (!m || !d.nodes.has(m.watched)) corners?.remove();
+    else {
+      if (!corners) this.markLayer.prepend(corners = svgEl('path', { class: 'watched', 'pointer-events': 'none' }));
+      const { x, y, w, up, down } = this._markBox(m.watched), l = x - w - 9, r = x + w + 9, t = y - up - 9, b = y + down + 9;
+      setAttr(corners, 'd', [[l, t, 1, 1], [r, t, -1, 1], [l, b, 1, -1], [r, b, -1, -1]].map(([x, y, i, j]) => `M${x + 11 * i},${y} H${x} V${y + 11 * j}`).join(' '));
+    }
+
+    const wire = d.connections.get(m?.wired), node = d.nodes.get(m?.wired);
+    if (!wire && !node) { this.wiredLayer.replaceChildren(); return; }
+    if (!this.wiredLayer.firstChild) this.wiredLayer.append(svgEl('path'), svgEl('rect', { rx: '14' }));
+    const [lines, plate] = this.wiredLayer.children, wires = wire ? [wire] : [...d.incoming(node.id), ...d.outgoing(node.id)].filter(c => c.type === ConnectionType.RESOURCE);
+    setAttr(lines, 'd', wires.map(c => this.connPolyline(c.id)).filter(Boolean).map(pts => 'M' + pts.map(p => `${p.x},${p.y}`).join(' L')).join(' '));
+    const b = node && this._markBox(node.id);
+    for (const [k, v] of Object.entries(b ? { x: b.x - b.w - 8, y: b.y - b.up - 8, width: 2 * b.w + 16, height: b.up + b.down + 16 } : { x: 0, y: 0, width: 0, height: 0 })) setAttr(plate, k, v);
+  }
+
+  // Sixteen bars from the first step to the last, each as high as the share of its steps that differ.
+  // One step alone still shows.
+  _markBars(all, x) {
+    const n = all[0].length, bins = Math.min(16, n), wide = 32 / bins;
+    let d = '';
+    for (let i = 0; i < bins; i++) {
+      const from = Math.floor(i * n / bins), to = Math.floor((i + 1) * n / bins);
+      let k = 0;
+      for (let s = from; s < to; s++) if (all.some(signs => signs[s])) k++;
+      const h = Math.max(3, 10 * k / (to - from));
+      if (k) d += `M${(x + i * wide).toFixed(2)},5 h${(wide * 0.75).toFixed(2)} v${-h.toFixed(1)} h${(-wide * 0.75).toFixed(2)} Z`;
+    }
+    return d;
+  }
+
+  // The nodes a mark at this point of the canvas is about, or null.
+  markAt(x, y) { return (this.marks && this._markSpots || []).findLast(m => x >= m.l && x <= m.r && y >= m.t && y <= m.b)?.ids || null; }
 
   // ── Temp connection line ─────────────────────────────────────────────────
 

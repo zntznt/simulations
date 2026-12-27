@@ -3631,11 +3631,22 @@ function knobNear(knob, at = knob.value) {
 // Do two runs read the same on this node at every step?
 function samePath(a, b, id) {
   const x = a.values.get(id), y = b.values.get(id);
-  return a === b || (a.last === b.last && x.every((v, i) => Object.is(v, y[i]) || sameReading(v, y[i])));
+  return a === b || (a.last === b.last && x.every((v, i) => readsSame(v, y[i])));
 }
 
-// Two readings that are one but for float noise.
-function sameReading(a, b) { return Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b)); }
+// Two readings that are one but for float noise. Nothing finite is close to infinity.
+function sameReading(a, b) { return isFinite(a - b) && Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b)); }
+// Also for what is no finite number: that is the same as itself.
+function readsSame(a, b) { return Object.is(a, b) || sameReading(a, b); }
+
+// Where run `b` reads differently from `a` on one node: for every step both have, 1 more, -1 less, 0 the
+// same, 2 different but neither. `first` and `last` are the first and last such step. Null: nowhere.
+function runGap(a, b, id) {
+  const x = a.values.get(id), y = b.values.get(id), signs = [];
+  for (let s = 0; s <= Math.min(a.last, b.last); s++) signs.push(readsSame(x[s], y[s]) ? 0 : y[s] > x[s] ? 1 : y[s] < x[s] ? -1 : 2);
+  const first = signs.findIndex(Boolean);
+  return first < 0 ? null : { signs, first, last: signs.findLastIndex(Boolean) };
+}
 
 // Which played settings read closest to `at`, seen from one node at one step. `lines` maps a
 // setting to its trace; a run that ended earlier reads nothing there. All that tie are given,
@@ -3736,7 +3747,7 @@ function sameRun(a, b) {
 // step after which they have not drawn the same number of rolls, so luck differs too.
 function compareRuns(a, b, id) {
   const x = a.values.get(id), y = b.values.get(id), end = Math.min(a.last, b.last), at = f => { for (let k = 0; k <= end; k++) if (f(k)) return k; return null; };
-  const differ = k => x[k] !== y[k] && !(Number.isNaN(x[k]) && Number.isNaN(y[k]));
+  const differ = k => !readsSame(x[k], y[k]);
   let split = at(differ), same = null;
   if (split === null && a.last !== b.last) split = end;
   else if (split !== null && a.last === b.last) { let k = end; while (!differ(k)) k--; if (end - k >= Math.max(2, end / 10)) same = k + 1; }
@@ -3752,6 +3763,6 @@ function flowAt(t, step) { return !t.moved ? 'absent' : step < 1 ? 'reset' : ste
 function compareFlow(a, b) {
   const total = t => t.moved && t.moved.reduce((sum, v) => sum + v, 0), end = a.moved && b.moved ? Math.min(a.last, b.last) : 0;
   let k = 1;
-  while (k <= end && sameReading(a.moved[k], b.moved[k])) k++;
+  while (k <= end && readsSame(a.moved[k], b.moved[k])) k++;
   return { from: total(a), to: total(b), split: k <= end ? k : null };
 }

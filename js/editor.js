@@ -279,6 +279,10 @@ class Editor {
 
     const pt = this.renderer.svgPoint(e.clientX, e.clientY);
 
+    // A mark of Try a change is about its node: it is watched, and what is selected stays.
+    const marked = this.tool === 'select' && this.renderer.markAt(pt.x, pt.y);
+    if (marked && this.onMark) { this.onMark(marked); e.preventDefault(); return; }
+
     // Check for a label-pill drag (walk up from target looking for conn-label-g).
     if (this.tool === 'select') {
       let el = e.target;
@@ -747,6 +751,7 @@ class Editor {
 
   _onDbl(e) {
     const pt = this.renderer.svgPoint(e.clientX, e.clientY);
+    if (this.tool === 'select' && this.renderer.markAt(pt.x, pt.y)) return;   // two clicks on a mark, not on the node under it
     const hit = this.renderer.hitTest(pt.x, pt.y);
     if (hit && hit.type === 'node') {
       const node = this.diagram.nodes.get(hit.id);

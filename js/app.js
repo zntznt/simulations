@@ -38,6 +38,7 @@ class App {
     this.editor.onToolChange = (tool) => this._syncToolButtons(tool);
     this.editor.onHint = (msg) => this._toast(msg);
     this.editor.onFold = (id) => this._toggleFold(id);
+    this.editor.onMark = (ids) => this._watchMark(ids);
     this.editor.onContextMenu = (ctx, x, y) => this._showContextMenu(ctx, x, y);
     // The editor's key handler is on window, so Delete would reach the canvas
     // behind an open dialog. App owns which overlays count as modal.
@@ -657,6 +658,7 @@ class App {
     b.replaceChildren(this._faIcon(on ? 'pause' : 'play'),
       document.createTextNode(on ? ' Pause' : ' Run'));
     b.classList.toggle('running', on);
+    this.renderer.renderMarks();
     // Live status readout beside the step chip. Only touch it for the plain
     // Running state so richer messages (goal reached) set elsewhere survive.
     const status = document.getElementById('sim-status');
