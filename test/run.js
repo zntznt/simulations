@@ -7322,6 +7322,11 @@ test('knobsOf: what a converter consumes, what it holds and how long a queue tak
   eq(knobValues({ key: 'processTime', value: 3, min: 1, max: 20 }).slice(0, 3).join(), '1,2,3', 'the range starts where the setting does');
 });
 
+test('knobsOf: the range of a node setting ends on a whole unit, as it is turned', () => {
+  const d = new Diagram(); d.loadJSON(dslParse('source S\npool P cap=12.25\nS -> P : 1'));
+  const k = knobsOf(d, [...d.nodes.keys()][1]).find(x => x.key === 'capacity'); eq([k.value, k.max].join(), '12.25,24');
+});
+
 test('knobNear: five values around one, inside what the setting allows', () => {
   const say = (key, value, max, min = 0, at) => knobNear({ key, value, max, min }, at).join();
   eq([say('rate', 3, 10), say('processTime', 3, 20, 1), say('processTime', 1, 20, 1), say('chance', 100, 100), say('start', 9, 9), say('rate', 1000, 2000), say('rate', 0.5, 1), say('rate', 3, 10, 0, 40)].join(' | '),
@@ -7332,19 +7337,21 @@ test('knobNear: five values around one, inside what the setting allows', () => {
 
 test('a fraction from a file is not rounded for turning something else', () => {
   const d = new Diagram(); d.loadJSON(dslParse('source S\npool P cap=2.5\npool Q = 5\npool Z\nS -> P : 0.5\nQ -> Z : 0.5')); const [, P, Q] = [...d.nodes.keys()], base = { ...d.toJSON(), seed: 'x' };
-  const plain = runOut(traceRun(base, null, 0, 20)), tried = runOut(traceRun(base, { id: P, key: 'capacity' }, 2.5, 20, null, { id: Q, key: 'start', value: 6 }));
+  const plain = runOut(traceRun(base, null, 0, 20)), tried = runOut(traceRun(base, { id: P, key: 'capacity' }, 2.5, 20, null, [{ id: Q, key: 'start', value: 6 }]));
   eq(plain.values.get(P).at(-1), 2); assert(samePath(plain, tried, P), 'Q has no link to it'); assert(!samePath(plain, tried, Q));
   turnKnob(d, { id: P, key: 'capacity' }, 2.5); eq(d.nodes.get(P).capacity, 2.5); turnKnob(d, { id: P, key: 'capacity' }, 3.4); eq(d.nodes.get(P).capacity, 3);
 });
 
 test('traceRun with a second knob: where one setting stops mattering, and what brings it back', () => {
   const d = buildDemo('_demoFactory'), base = { ...d.toJSON(), seed: 'perf' }, id = l => [...d.nodes.values()].find(n => n.label === l).id, lab = id('Circuit Lab'), out = id('Shipping'), time = { id: id('Assembly Station'), key: 'processTime' };
-  const row = (from, also) => [2, 3, 4, 5].map(v => runOut(traceRun(from, time, v, 80, null, also))), ends = runs => runs.map(t => t.values.get(out).at(-1)).join(), ways = runs => runs.filter((t, i) => !runs.slice(0, i).some(u => samePath(t, u, out))).length;
+  const row = (from, ...also) => [2, 3, 4, 5].map(v => runOut(traceRun(from, time, v, 80, null, also))), ends = runs => runs.map(t => t.values.get(out).at(-1)).join(), ways = runs => runs.filter((t, i) => !runs.slice(0, i).some(u => samePath(t, u, out))).length;
   const needs = value => ({ id: lab, key: 'inputAmount', value }), nine = row(base, needs(9)), ten = row(base, needs(10));
   eq(`${ends(nine)} ${ways(nine)} | ${ends(ten)} ${ways(ten)}`, '57,46,41,38 4 | 30,30,30,30 1');
   const m = new Diagram(); m.loadJSON(structuredClone(base)); turnKnob(m, { id: lab, key: 'inputAmount' }, 10); const room = row({ ...m.toJSON(), seed: 'perf' }, { id: lab, key: 'capacity', value: 10 });
   eq(`${ends(room)} ${ways(room)}`, '57,46,41,38 4');
-  const plain = runOut(traceRun(base, null, 0, 80)); assert(samePath(runOut(traceRun(base, time, 3, 80, null, needs(3))), plain, out), 'their own values change nothing');
+  const holds = { id: lab, key: 'capacity', value: 10 }, all = row(base, needs(10), holds), turned = row(base, holds, needs(10));
+  assert(all.every((t, i) => [...t.values.keys()].every(n => samePath(t, room[i], n) && samePath(t, turned[i], n))), 'three at once: as one of them in the model, in any order');
+  const plain = runOut(traceRun(base, null, 0, 80)); assert(samePath(runOut(traceRun(base, time, 3, 80, null, [needs(3)])), plain, out), 'their own values change nothing');
   assert(!samePath(plain, runOut(traceRun(base, null, 0, 79)), out), 'a shorter run is another one');
 });
 

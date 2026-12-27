@@ -301,6 +301,11 @@
               <input type="range" id="knob-range" min="0" aria-label="Turn">
               <input type="number" id="knob-value" min="0" step="any" aria-label="Value to try">
             </div>
+            <!-- What else is turned, or was until it was all put back -->
+            <div id="knob-held" role="group" aria-label="Other settings turned" hidden>
+              <div class="knob-row"><span id="knob-held-said"></span><button class="btn" id="knob-put"></button></div>
+              <ul id="knob-held-list"></ul>
+            </div>
             <div class="knob-row">
               <label>Watch <select id="knob-watch"></select></label>
               <label>Steps <input type="number" id="knob-steps" value="50" min="1" max="1000"></label>
