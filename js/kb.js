@@ -438,17 +438,22 @@ const KB_ARTICLES = [
   },
   {
     id: 'try-change', category: 'Running and analysis', title: 'Try a change',
-    keywords: 'try a change click knob turn range lines point target reach nearest slider rate chance start starting amount weight watch what if compare before after preview split dice differ apply run live now while running change during run this run only rerun replay again intervene compare flow wire moved amount total first difference step map grid two settings second both capacity consumes process time stops mattering no effect',
+    keywords: 'try a change click knob turn range lines point target reach nearest slider rate chance start starting amount weight watch what if compare before after preview split dice differ apply run live now while running change during run this run only rerun replay again intervene compare flow wire moved amount total first difference step map grid two settings second both capacity consumes process time stops mattering no effect influence mixer meter lights observe',
     body: 'Turn one setting and see what it does before you keep it. Select a wire or a node and '
       + 'choose Try a change, in its settings or with a right click. A wire turns its rate or '
       + 'chance, a wire out of a gate its weight, and a node its starting amount. A pool or converter with a limit also turns its capacity, '
       + 'a converter what it consumes and a queue its process time. '
       + 'Watch picks the node you care about. It stays while you '
       + 'select other wires and nodes to turn those too. '
-      + 'What you turned stays turned when you go on to another setting, and is listed under Also turned: Circuit Lab, Consumes 3 → 10. '
+      + 'What you turned stays turned when you go on to another setting, and is listed in the mixer: Circuit Lab, Consumes 3 → 10. '
       + 'The lime line, the faint lines, the map and Compare flow all have those changes, the gray line has none. Click a name in the list to turn that one again, or its cross to put it back. '
       + 'All back returns every setting to the model and keeps the node, the map and the steps you were looking at. Bring back turns to what you tried before that, and leaves what you turned since. '
-      + 'Closing the panel ends the try. If anything was listed there, Bring back is offered when you open it again, until the page is closed. '
+      + 'Each setting in the mixer has a meter, and you can put in ones you have not turned: with the button next to the setting, or with Add a setting under the list. '
+      + 'The meter plays up to ten values across the range of its setting while all the others stay as you have them, and counts the runs that are not the same for the watched node at some step. '
+      + 'No difference, was 9 means the setting does nothing there now and did in your model. The lights say the same: lime is now, gray is what your model has on top of that. '
+      + 'Point at a setting to see its runs in the chart, the values they cover and where they end. More different runs is not a bigger effect, and what happens between two played values can be missed. The map shows values close by. '
+      + 'The cross of a setting that is not turned takes it out of the mixer. '
+      + 'Closing the panel ends the try. If anything else was turned, Bring back is offered when you open it again, until the page is closed. '
       + 'The gray line is the model as it is, the lime line is with the change. Both start from a '
       + 'reset and from the same seed. (A model without a seed borrows one here, and rolls its own '
       + 'when you run it.) Splits at step 3 is where they first differ. Same from '

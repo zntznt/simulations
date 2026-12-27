@@ -34,7 +34,7 @@ function loadEngine() {
     'let demos; const App = { _mixin(c) { demos = c.prototype; } };\n' +
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
-    ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, moverOf, knobsOf, knobValues, knobNear, sameReading, samePath, settingsAt, turnKnob, traceRun, compareRuns, flowAt, compareFlow, playLog, sameRun, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,' +
+    ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, moverOf, knobsOf, knobValues, knobNear, knobSamples, sameReading, samePath, settingsAt, turnKnob, traceRun, compareRuns, flowAt, compareFlow, playLog, sameRun, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,' +
     ' MARK_COLUMNS, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, runsWithin, meanInterval, tailRuns, meanReadout, sameSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
@@ -44,7 +44,7 @@ const API = loadEngine();
 const { goalSummary, runsWithin, meanInterval, tailRuns, meanReadout, sameSummary, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange } = API;
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
-  MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, moverOf, knobsOf, knobValues, knobNear, sameReading, samePath, settingsAt, turnKnob, traceRun, compareRuns, flowAt, compareFlow, playLog, sameRun, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,
+  MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, moverOf, knobsOf, knobValues, knobNear, knobSamples, sameReading, samePath, settingsAt, turnKnob, traceRun, compareRuns, flowAt, compareFlow, playLog, sameRun, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,
   dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF,
 } = API;
 
@@ -7322,6 +7322,12 @@ test('knobsOf: what a converter consumes, what it holds and how long a queue tak
   eq(knobValues({ key: 'processTime', value: 3, min: 1, max: 20 }).slice(0, 3).join(), '1,2,3', 'the range starts where the setting does');
 });
 
+test('knobSamples: up to nine values over the range and its own', () => {
+  const say = (key, value, max, min = 0) => knobSamples({ key, value, min, max }).join();
+  eq([say('processTime', 3, 20, 1), say('start', 1, 1), say('chance', 100, 100), say('rate', 0.5, 1), say('capacity', 2.5, 20)].join(' | '),
+    '1,3,6,8,11,13,15,18,20 | 0,1 | 0,13,25,38,50,63,75,88,100 | 0,0.125,0.25,0.375,0.5,0.625,0.75,0.875,1 | 0,2.5,3,5,8,10,13,15,18,20');
+});
+
 test('knobsOf: the range of a node setting ends on a whole unit, as it is turned', () => {
   const d = new Diagram(); d.loadJSON(dslParse('source S\npool P cap=12.25\nS -> P : 1'));
   const k = knobsOf(d, [...d.nodes.keys()][1]).find(x => x.key === 'capacity'); eq([k.value, k.max].join(), '12.25,24');
@@ -7351,6 +7357,9 @@ test('traceRun with a second knob: where one setting stops mattering, and what b
   eq(`${ends(room)} ${ways(room)}`, '57,46,41,38 4');
   const holds = { id: lab, key: 'capacity', value: 10 }, all = row(base, needs(10), holds), turned = row(base, holds, needs(10));
   assert(all.every((t, i) => [...t.values.keys()].every(n => samePath(t, room[i], n) && samePath(t, turned[i], n))), 'three at once: as one of them in the model, in any order');
+  // A setting nobody touched: how many of its values still make a run of their own while others are turned.
+  const own = knobsOf(d, time.id).find(k => k.key === time.key), can = (...also) => ways(knobSamples(own).map(v => runOut(traceRun(base, null, 0, 80, null, [...also, { ...time, value: v }]))));
+  eq([can(), can(needs(9)), can(needs(10)), can(needs(10), holds)].join(), '9,9,1,9', 'it loses its effect and gets it back');
   const plain = runOut(traceRun(base, null, 0, 80)); assert(samePath(runOut(traceRun(base, time, 3, 80, null, [needs(3)])), plain, out), 'their own values change nothing');
   assert(!samePath(plain, runOut(traceRun(base, null, 0, 79)), out), 'a shorter run is another one');
 });

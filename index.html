@@ -295,16 +295,18 @@
             <div class="knob-row">
               <b id="knob-name"></b>
               <select id="knob-key" aria-label="Setting"></select>
+              <button class="btn" id="knob-pin" title="In the mixer" aria-label="In the mixer" aria-pressed="false"><i class="fa-solid fa-chart-simple" aria-hidden="true"></i></button>
             </div>
             <div class="knob-row">
               <button class="btn" id="knob-start"></button><span aria-hidden="true">→</span>
               <input type="range" id="knob-range" min="0" aria-label="Turn">
               <input type="number" id="knob-value" min="0" step="any" aria-label="Value to try">
             </div>
-            <!-- What else is turned, or was until it was all put back -->
-            <div id="knob-held" role="group" aria-label="Other settings turned" hidden>
+            <!-- The mixer: what else is turned and what was added to see what it can do -->
+            <div id="knob-held" role="group" aria-label="Mixer" hidden>
               <div class="knob-row"><span id="knob-held-said"></span><button class="btn" id="knob-put" title="Every setting as in the model">All back</button><button class="btn" id="knob-bring" title="Turn to what you tried before All back">Bring back</button></div>
               <ul id="knob-held-list"></ul>
+              <select id="knob-add" aria-label="Add a setting to the mixer"></select>
             </div>
             <div class="knob-row">
               <label>Watch <select id="knob-watch"></select></label>

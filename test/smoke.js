@@ -6693,7 +6693,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     const got = {}, want = {}, is = (name, a, b) => { got[name] = String(a); want[name] = String(b); };
     const played = () => page.waitForFunction(() => { const a = window.app, k = a._knob; return k.after && k.played === k.value && (!a._flowOn() || k.flow?.key === k.flowKey) && (!k.map || a._cellRuns().length === k.map.cols.length * k.map.rows.length); });
     const type = async (field, v) => { await page.fill(field, String(v)); await page.press(field, 'Enter'); await played(); }, words = async s => (await page.locator(s).allTextContents()).map(t => t.trim()).join('; ');
-    const list = () => words('#knob-held-list li'), said = () => words('#knob-said b, #knob-said span'), pick = l => page.evaluate(l => window.app.editor._select(window.__held.id(l), 'node'), l), same = () => page.evaluate(() => window.__held.held() === window.__held.before);
+    const list = () => page.evaluate(() => [...document.querySelectorAll('#knob-held-list li')].map(li => [...li.firstChild.children].slice(0, 2).map(e => e.textContent).join('')).join('; ')), said = () => words('#knob-said b, #knob-said span'), pick = l => page.evaluate(l => window.app.editor._select(window.__held.id(l), 'node'), l), same = () => page.evaluate(() => window.__held.held() === window.__held.before);
     const grid = () => page.evaluate(() => [...document.querySelectorAll('#knob-grid tr')].slice(1).map(r => [...r.cells].map(c => c.textContent + (c.classList.contains('edge-x') ? '|' : '') + (c.classList.contains('edge-y') ? '_' : '')).join(' ')).join(' / '));
     const view = () => page.evaluate(() => { const k = window.app._knob, $ = i => document.getElementById(i); return [k.id, k.key, k.two?.id, k.two?.key, k.watch, k.at, $('knob-steps').value, $('knob-wire').value, k.map?.cols, k.map?.rows].join(); });
     await type('#knob-steps', 80); await page.selectOption('#knob-key', 'inputAmount'); await type('#knob-value', 10);
@@ -6753,6 +6753,57 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     await page.evaluate(() => { const app = window.app; if (app._mapOn()) document.getElementById('knob-map-on').click(); if (app._flowOn()) document.getElementById('knob-flow-on').click(); app._closeKnob(); app._clearAll(); app._resetHistory(); app._knobTwo = app._knobPut = app._knobWatch = null; document.getElementById('knob-steps').value = '50'; delete window.__held; });
     const wrong = Object.keys(want).filter(k => got[k] !== want[k]);
     if (!wrong.length) ok('held settings: turned ones stay turned while others are explored, leave the model alone, and go back and forth'); else fail('held settings: ' + wrong.map(k => `${k}: "${got[k]}" not "${want[k]}"`).join(' | '));
+  }
+
+  // Mixer: a meter for each setting in it, turned or not, says how many of its values still make a run of their own.
+  await page.evaluate(() => {
+    const app = window.app; app._closeKnob(); app._clearAll(); app._demoFactory(); app.diagram.seed = 'perf'; app._resetHistory(); app.engine.reset(); app.renderer.render();
+    const id = l => [...app.diagram.nodes.values()].find(n => n.label === l).id;
+    window.__mix = { id, held: () => JSON.stringify([app.diagram.toJSON(), app.engine.step, app.engine._rng, app._undoStack.length]) };
+    // The same count from models edited by hand, one run each.
+    window.__mix.count = (label, key, turned = []) => {
+      const k = app._knob, x = k.all.get(`${id(label)} ${key}`), runs = knobSamples(x).map(v => { const seq = _idSeq, d = new Diagram(); d.loadJSON(structuredClone(k.base)); for (const [l, f, to] of turned) if (l !== label || f !== key) d.nodes.get(id(l))[f] = to; d.nodes.get(id(label))[key] = v; _idSeq = seq; const t = traceRun({ ...d.toJSON(), seed: 'perf' }, null, 0, k.before.last); let r; do r = t.next(); while (!r.done); return r.value; });
+      return runs.filter((t, i) => !runs.slice(0, i).some(u => samePath(t, u, k.watch))).length;
+    };
+    window.__mix.before = window.__mix.held(); app._knobWatch = id('Shipping'); app._knobTwo = app._knobPut = app._knobPins = null;
+    app.editor._select(id('Circuit Lab'), 'node'); document.getElementById('try-change').click();
+  });
+  {
+    const got = {}, want = {}, is = (name, a, b) => { got[name] = String(a); want[name] = String(b); };
+    const played = () => page.waitForFunction(() => { const a = window.app, k = a._knob; return k.after && k.played === k.value && a._mixed().every(x => { const m = k.meters.get(a._knobRef(x)); return m && m.now.size === m.points.length && m.was.size === m.points.length; }); });
+    const type = async (field, v) => { await page.fill(field, String(v)); await page.press(field, 'Enter'); await played(); }, words = async s => (await page.locator(s).allTextContents()).map(t => t.trim()).join('; '), pick = l => page.evaluate(l => window.app.editor._select(window.__mix.id(l), 'node'), l);
+    const rows = () => page.evaluate(() => [...document.querySelectorAll('#knob-held-list li')].map(li => { const [a, b, m] = li.firstChild.children, on = c => m.querySelectorAll(`i.${c}`).length; return `${a.textContent} ${b.textContent}: ${m.lastChild.textContent} ${on('on')}/${on('was')}`; }).join('; ')), row = n => page.locator(`#knob-held-list li:nth-child(${n})`), said = () => words('#knob-said b, #knob-said span'), count = (...a) => page.evaluate(a => window.__mix.count(...a), a), same = () => page.evaluate(() => window.__mix.held() === window.__mix.before);
+    await type('#knob-steps', 80); await page.selectOption('#knob-key', 'inputAmount'); await page.click('#knob-pin'); await page.selectOption('#knob-add', { label: 'Assembly Station, Process time' }); await page.selectOption('#knob-add', { label: 'Circuits, Capacity' }); await played();
+    const lab = await count('Circuit Lab', 'inputAmount'), cap = await count('Circuits', 'capacity');
+    is('untouched', `${await rows()} | ${await page.isDisabled('#knob-apply')} ${await page.isVisible('#knob-put')} ${await same()} ${await page.getAttribute('#knob-pin', 'aria-pressed')} ${await words('#knob-held-list li.at > button > span:first-child')}`, `Circuit Lab, Consumes 3: ${lab} different runs ${lab - 1}/${lab - 1}; Assembly Station, Process time 3: 9 different runs 8/8; Circuits, Capacity 6: ${cap} different runs ${cap - 1}/${cap - 1} | true false true true Circuit Lab, Consumes`);
+    // Turn one: the others say what they can still do, and never "no difference" before that is known. Its own meter is not measured again.
+    await page.evaluate(() => { window.__mix.own = window.app._knob.meters.get(window.app._knobRef(window.app._knob)).now; }); await type('#knob-value', 9); is('nine', (await rows()).split('; ')[1], 'Assembly Station, Process time 3: 9 different runs 8/8');
+    is('waits', await page.evaluate(() => { const r = document.getElementById('knob-range'); r.value = '10'; r.dispatchEvent(new Event('input', { bubbles: true })); const m = document.querySelector('#knob-held-list li:nth-child(2) .knob-meter'); return `${m.lastChild.textContent} ${m.classList.contains('waiting')} ${m.querySelectorAll('i.on').length}`; }), 'Runs 0/9 true 8'); await played();
+    const with10 = await count('Circuits', 'capacity', [['Circuit Lab', 'inputAmount', 10]]), reads = (n, was) => `${n === 1 ? 'No difference' : `${n} different runs`}${n === was ? '' : `, was ${was}`} ${n - 1}/${was - 1}`;
+    is('ten', await rows(), `Circuit Lab, Consumes 3 → 10: ${lab} different runs ${lab - 1}/${lab - 1}; Assembly Station, Process time 3: No difference, was 9 0/8; Circuits, Capacity 6: ${reads(with10, cap)}`); is('own', await page.evaluate(() => window.__mix.own === window.app._knob.meters.get(window.app._knobRef(window.app._knob)).now), true);
+    // Pointing at it shows its runs and where they end. Leaving and Escape put the lines back, the panel stays.
+    const fan = () => page.evaluate(() => (document.querySelector('#knob-chart .knob-also') ? 'its' : 'range')); await row(2).locator('.btn').first().hover(); is('point', `${await said()} | ${await fan()}`, 'Process time 1 to 20, 9 values; Shipping 30 at step 80; No difference, was 9 | its');
+    await page.keyboard.press('Escape'); is('escape', `${(await said()).split(';')[0]} | ${await fan()} | ${await page.isVisible('#knob')}`, 'Shipping 46 → 30 at step 80 | range | true'); await page.mouse.move(5, 5);
+    // What brings it back: a second one turned. The first is held, the slider has another.
+    await page.selectOption('#knob-key', 'capacity'); await type('#knob-value', 10); is('again', (await rows()).split('; ')[1], 'Assembly Station, Process time 3: 9 different runs 8/8'); is('model', await same(), true);
+    // Another watched node: counted from the same runs, or played again where only the watched one was kept.
+    const at = [['Circuit Lab', 'inputAmount', 10], ['Circuit Lab', 'capacity', 10]]; for (const slim of [false, true]) {
+      await page.evaluate(slim => { const app = window.app; if (slim) app._slim = () => true; app._refreshKnob(); }, slim); await page.selectOption('#knob-watch', { label: slim ? 'Shipping' : 'Wire Drawer' }); await played();
+      is(`watch ${slim}`, (await rows()).split('; ').map(r => r.split(': ')[1].split(' different')[0]).join(), [await count('Circuit Lab', 'inputAmount', at), await count('Assembly Station', 'processTime', at), await count('Circuits', 'capacity', at)].map(n => (n === 1 ? 'No difference' : n)).join());
+    }
+    is('slim', await page.evaluate(() => { const app = window.app, one = app._knob.meters.values().next().value.now.values().next().value; delete app._slim; app._refreshKnob(); return one.values.size; }), 1); await played();
+    // A name puts it on the slider. The cross puts back, then takes away. All back leaves what was added.
+    await row(2).locator('.btn').first().click(); await played(); is('pick', `${await words('#knob-name')} ${await page.inputValue('#knob-key')} ${await page.getAttribute('#knob-pin', 'aria-pressed')}`, 'Assembly Station processTime true'); await type('#knob-value', 5);
+    const cross = n => row(n).locator('.btn').last(), name = () => page.evaluate(() => document.activeElement.getAttribute('aria-label')); await cross(2).click(); await played(); is('cross', `${(await rows()).split('; ')[1].split(':')[0]} | ${await page.inputValue('#knob-value')} | ${await name()}`, 'Assembly Station, Process time 3 | 3 | Assembly Station, Process time: Remove');
+    await cross(2).click(); await played(); is('remove', `${(await rows()).split('; ').map(r => r.split(':')[0]).join('; ')} | ${await page.getAttribute('#knob-pin', 'aria-pressed')} | ${await page.evaluate(() => [...document.getElementById('knob-add').options].some(o => o.text === 'Assembly Station, Process time'))}`, 'Circuit Lab, Consumes 3 → 10; Circuits, Capacity 6; Circuit Lab, Capacity 9 → 10 | false | true');
+    await page.click('#knob-put'); await played(); is('all back', `${(await rows()).split('; ').map(r => r.split(':')[0]).join('; ')} | ${await page.isVisible('#knob-put')} ${await page.isVisible('#knob-bring')}`, 'Circuit Lab, Consumes 3; Circuits, Capacity 6 | false true');
+    // Closing keeps what was added for this diagram, and deleting its item takes it out.
+    await page.click('#knob-close'); is('end', await same(), true); await pick('Assembly Station'); await page.click('#try-change'); await played(); is('open', (await rows()).split('; ').length, 2);
+    await page.evaluate(() => { const app = window.app; app.diagram.removeNode(window.__mix.id('Circuits')); app._commit(); }); await played(); is('deleted', (await rows()).split(':')[0] + (await rows()).split('; ').length, 'Circuit Lab, Consumes 31'); await page.evaluate(() => window.app.undo()); await played();
+    const size = page.viewportSize(); await page.setViewportSize({ width: 390, height: 740 }); is('narrow', await page.evaluate(() => { const box = document.getElementById('knob'), b = box.getBoundingClientRect(); return box.scrollWidth <= box.clientWidth && [...box.querySelectorAll('#knob-pin, #knob-add, #knob-held-list .btn')].every(e => { const r = e.getBoundingClientRect(); return r.left >= b.left && r.right <= b.right; }); }), true); await page.setViewportSize(size);
+    await page.evaluate(() => { const app = window.app; app._closeKnob(); app._clearAll(); app._resetHistory(); app._knobTwo = app._knobPut = app._knobPins = app._knobWatch = null; document.getElementById('knob-steps').value = '50'; delete window.__mix; });
+    const wrong = Object.keys(want).filter(k => got[k] !== want[k]);
+    if (!wrong.length) ok('mixer: what each setting can still do while others are turned, also one nobody touched'); else fail('mixer: ' + wrong.map(k => `${k}: "${got[k]}" not "${want[k]}"`).join(' | '));
   }
 
   // Find a setting: searches, explains, applies one value as one undo step, and says
