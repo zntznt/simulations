@@ -181,7 +181,8 @@ class AppKnob {
   _showHeld() {
     const k = this._knob, $ = i => document.getElementById(i), list = $('knob-held-list'), box = $('knob-held'), held = this._tried(k), had = box.contains(document.activeElement);
     const old = new Map([...list.children].map(li => [li.dataset.ref, li])), rows = held.map(t => old.get(this._knobRef(t)) || this._heldRow(t));
-    if (rows.length !== list.children.length || rows.some((li, i) => li !== list.children[i])) list.replaceChildren(...rows);
+    for (const li of old.values()) if (!rows.includes(li)) li.remove();
+    rows.forEach((li, i) => { if (list.children[i] !== li) list.insertBefore(li, list.children[i] || null); });
     held.forEach((t, i) => {
       const x = k.all.get(this._knobRef(t)), text = `${x.name}, ${x.label}`, back = `Back to ${fmtStat(x.value)}`, [pick, value, off] = rows[i].children;
       pick.firstChild.textContent = text;
@@ -217,7 +218,7 @@ class AppKnob {
       const at = [...list.children].indexOf(li);
       this._knob.tried.delete(li.dataset.ref);
       this._refreshKnob();
-      list.children[Math.min(at, list.children.length - 1)]?.lastChild.focus();
+      (list.children[Math.min(at, list.children.length - 1)]?.lastChild || document.getElementById('knob-range')).focus();   // Safari leaves a pressed button without the focus
     };
     li.append(pick, document.createElement('b'), off);
     return li;
