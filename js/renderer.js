@@ -2817,20 +2817,25 @@ class Renderer {
     for (const [key, all] of at) {
       const group = d.groups.get(key), now = all.filter(([, g]) => g.signs[m.step]), of = now.length ? now : all, sign = all[0][1].signs[m.step];
       let el = els.get(key);
+      const b = this._markBox(all[0][0]), own = this._nodeEls.get(key), badge = own && part(own, '.n-badge').textContent;
       if (!el) {
         el = svgEl('g', { cursor: 'pointer' });
         el.append(svgEl('title'), svgEl('rect', { y: '-8', height: '16', rx: '4' }), svgEl('path', { class: 'mark-way' }), svgEl('text', { y: '4', 'text-anchor': 'middle', 'font-size': '11', 'font-weight': '600', 'font-family': MONO }), svgEl('path', { class: 'mark-bars' }));
         this.markLayer.appendChild(el); els.set(key, el);
       }
       const [title, plate, way, count, bars] = el.children, text = group ? String(of.length) : '', head = group ? 8 + 7 * text.length : 16, w = head + (barred ? 36 : 0);
-      setAttr(el, 'class', now.length ? 'mark' : 'mark was');
-      setText(title, m.say(of.map(([id]) => id)));
-      setAttr(plate, 'x', -w / 2); setAttr(plate, 'width', w);
-      setAttr(way, 'd', group ? '' : { 1: 'M0,-4 L4.5,4 H-4.5 Z', '-1': 'M0,4 L4.5,-4 H-4.5 Z', 0: 'M-4,-3.5 H4 V-1 H-4 Z M-4,1 H4 V3.5 H-4 Z', 2: 'M0,-4.5 L4.5,0 L0,4.5 L-4.5,0 Z' }[sign]);
-      setAttr(way, 'transform', `translate(${(head - w) / 2 + 1})`);
-      setText(count, text); setAttr(count, 'x', (head - w) / 2 + 1);
-      setAttr(bars, 'd', barred ? this._markBars(all.map(([, g]) => g.signs), w / 2 - 36) : '');
-      const b = this._markBox(all[0][0]), own = this._nodeEls.get(key), badge = own && part(own, '.n-badge').textContent;
+      // Dragging and zooming only move it.
+      if (el._is !== m || el._all !== all.length || el._w !== w) {
+        Object.assign(el, { _is: m, _all: all.length, _w: w });
+        setAttr(el, 'class', now.length ? 'mark' : 'mark was');
+        setText(title, m.say(of.map(([id]) => id)));
+        setAttr(plate, 'x', -w / 2); setAttr(plate, 'width', w);
+        setAttr(way, 'd', group ? '' : { 1: 'M0,-4 L4.5,4 H-4.5 Z', '-1': 'M0,4 L4.5,-4 H-4.5 Z', 0: 'M-4,-3.5 H4 V-1 H-4 Z M-4,1 H4 V3.5 H-4 Z', 2: 'M0,-4.5 L4.5,0 L0,4.5 L-4.5,0 Z' }[sign]);
+        setAttr(way, 'transform', `translate(${(head - w) / 2 + 1})`);
+        setText(count, text); setAttr(count, 'x', (head - w) / 2 + 1);
+        setAttr(bars, 'd', !barred ? '' : group ? this._markBars(all.map(([, g]) => g.signs)) : all[0][1].bars || (all[0][1].bars = this._markBars([all[0][1].signs])));
+        setAttr(bars, 'transform', `translate(${w / 2 - 36})`);
+      }
       // On the upper edge, clear of the sign some nodes have above it.
       const y = group ? group.y : b.y - b.up + 8 - 8 * z - (badge ? 16 : 0);
       setAttr(el, 'transform', `translate(${b.x},${y}) scale(${z})`);
@@ -2858,7 +2863,7 @@ class Renderer {
 
   // Sixteen bars from the first step to the last, each as high as the share of its steps that differ.
   // One step alone still shows.
-  _markBars(all, x) {
+  _markBars(all) {
     const n = all[0].length, bins = Math.min(16, n), wide = 32 / bins;
     let d = '';
     for (let i = 0; i < bins; i++) {
@@ -2866,7 +2871,7 @@ class Renderer {
       let k = 0;
       for (let s = from; s < to; s++) if (all.some(signs => signs[s])) k++;
       const h = Math.max(3, 10 * k / (to - from));
-      if (k) d += `M${(x + i * wide).toFixed(2)},5 h${(wide * 0.75).toFixed(2)} v${-h.toFixed(1)} h${(-wide * 0.75).toFixed(2)} Z`;
+      if (k) d += `M${(i * wide).toFixed(2)},5 h${(wide * 0.75).toFixed(2)} v${-h.toFixed(1)} h${(-wide * 0.75).toFixed(2)} Z`;
     }
     return d;
   }

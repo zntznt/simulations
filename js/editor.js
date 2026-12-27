@@ -1,3 +1,5 @@
+const IS_MAC = typeof navigator !== 'undefined' && /mac/i.test(navigator.platform);
+
 class Editor {
   constructor(svg, diagram, renderer, engine, onSelect, onChange) {
     this.svg = svg;
@@ -266,7 +268,14 @@ class Editor {
       e.preventDefault();
       return;
     }
-    if (e.button !== 0) return;
+    if (e.button !== 0 || (e.ctrlKey && IS_MAC)) return;   // Ctrl and a click is a Mac's right click: the menu comes next
+
+    // A mark of Try a change is about its node: it is watched, and what is selected stays. So does the keyboard:
+    // on the canvas, Delete would take the selected item and not the node just clicked.
+    const at = this.renderer.svgPoint(e.clientX, e.clientY), marked = this.tool === 'select' && this.renderer.markAt(at.x, at.y);
+    if (marked && this.onMark) { this.onMark(marked); e.preventDefault(); return; }
+    const forMenu = this._forMenu;
+    this._forMenu = false;
 
     // A press on the canvas gives it focus, so the keyboard shortcuts act on
     // what was just clicked. This has to be explicit: selecting anything calls
@@ -278,10 +287,6 @@ class Editor {
     if (document.activeElement !== this.svg) this.svg.focus({ preventScroll: true });
 
     const pt = this.renderer.svgPoint(e.clientX, e.clientY);
-
-    // A mark of Try a change is about its node: it is watched, and what is selected stays.
-    const marked = this.tool === 'select' && this.renderer.markAt(pt.x, pt.y);
-    if (marked && this.onMark) { this.onMark(marked); e.preventDefault(); return; }
 
     // Check for a label-pill drag (walk up from target looking for conn-label-g).
     if (this.tool === 'select') {
@@ -380,7 +385,8 @@ class Editor {
         }
         // Clicking an unselected node selects just it; clicking one already in
         // the selection keeps the group (so you can drag them all).
-        if (!this.selection.has(hit.id)) this._setSelection([hit.id], hit.id, 'node');
+        // One that was only selected for its menu is clicked now.
+        if (!this.selection.has(hit.id) || (forMenu && this.selection.size === 1)) this._setSelection([hit.id], hit.id, 'node');
         this._dragSourceNodeId = hit.id;
         this._startGroupDrag(e);
       } else if (hit && hit.type === 'conn') {
@@ -841,6 +847,7 @@ class Editor {
     const pt = this.renderer.svgPoint(e.clientX, e.clientY);
     const hit = this.renderer.hitTest(pt.x, pt.y);
     let ctx;
+    this._byMenu = this._forMenu = true;   // App: this selects, and turns nothing
     if (hit && hit.type === 'node') {
       // Right-clicking a node outside the current multi-selection selects just
       // it; clicking inside an existing selection keeps the whole group.
@@ -853,6 +860,7 @@ class Editor {
     } else {
       ctx = { kind: 'canvas', pt };
     }
+    this._byMenu = false;
     if (this.onContextMenu) this.onContextMenu(ctx, e.clientX, e.clientY);
   }
 

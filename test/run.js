@@ -7414,7 +7414,7 @@ test('runGap: which way one node reads differently, step by step, and where firs
   const run = (...v) => ({ last: v.length - 1, values: new Map([['x', v]]), dice: v.map(() => 1) }), gap = (a, b) => { const g = runGap(run(...a), run(...b), 'x'); return g && `${g.signs.join()} ${g.first} ${g.last}`; };
   eq(gap([1, 2, 3], [1, 2, 3]), null); eq(gap([1, 2, 3, 3], [1, 4, 1, 3]), '0,1,-1,0 1 2', 'more, less, the same again');
   // What is no number is the same as itself, and neither more nor less than a number. Float noise is no difference.
-  eq(gap([NaN, Infinity, -Infinity, 0], [NaN, Infinity, -Infinity, -0]), null); eq(gap([1, NaN, 1], [1, 2, Infinity]), '0,2,1 1 2'); eq(gap([0.1 + 0.2, 1e12], [0.3, 1e12 + 1e-3]), null);
+  eq(gap([NaN, Infinity, -Infinity, 0], [NaN, Infinity, -Infinity, -0]), null); eq(gap([1, NaN, 1], [1, 2, Infinity]), '0,2,1 1 2'); eq(gap([0.1 + 0.2, 1e12], [0.3, 1e12 + 1e-3]), null); eq(gap([5000000003], [5000000006]), '1 0 0', 'whole numbers are exact at any size');
   // After one run ended there is nothing to compare: not a difference, and not the same either.
   eq(gap([1, 1, 5], [1, 1]), null); eq(gap([1, 2], [1, 3, 9, 9]), '0,1 1 1');
   // The chart's Splits at and a mark say the same.

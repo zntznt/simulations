@@ -73,8 +73,6 @@ class AppKnob {
     // Where the thing being turned is, also when nothing is selected.
     $('knob-name').onpointerenter = () => { this._knob.named = true; this._showMarks(); };
     $('knob-name').onpointerleave = () => { if (this._knob) { this._knob.named = false; this._showMarks(); } };
-    // A right click selects, and that turns what is selected. Watch, in the menu, goes back to this.
-    $('canvas').addEventListener('contextmenu', () => { const k = this._knob; this._knobFrom = k && { id: k.id, key: k.key, prev: k.prev }; }, true);
     $('knob-steps').onchange = open(() => { this._mcNum('knob-steps', 1, 1000, 50); this._knob.before = null; this._playKnob(); });
     $('knob-all').onclick = () => { $('knob-all').setAttribute('aria-pressed', String($('knob-all').getAttribute('aria-pressed') !== 'true')); this._playKnob(); };
     // Everything back to the model, and again to what was tried. What is watched, the map and the steps stay.
@@ -250,7 +248,11 @@ class AppKnob {
     pick.onpointerleave = pick.onblur = () => peek(null);
     pick.onclick = () => {
       const k = this._knob, { id, key } = k.all.get(ref);
-      this._goTo({ id, key, prev: ref !== this._knobRef(k) ? { id: k.id, key: k.key } : k.prev });
+      k.peek = null;
+      if (ref !== this._knobRef(k)) k.prev = { id: k.id, key: k.key };
+      Object.assign(k, { id, key });
+      this._refreshKnob();
+      this._selectKnob();
       document.getElementById('knob-range').focus();
     };
     off.onclick = () => {
@@ -263,12 +265,10 @@ class AppKnob {
     return li;
   }
 
-  // Put a setting on the slider and select its item. What is turned and watched stays.
-  _goTo({ id, key, prev }) {
-    const c = this.diagram.connections.get(id), hidden = (c ? [c.sourceId, c.targetId] : [id]).every(n => this.renderer.isHidden(n));
-    Object.assign(this._knob, { id, key, prev, peek: null });
-    this._refreshKnob();
-    // It is the open one already, so nothing else moves. One in a folded group is not selected: Delete would take it unseen.
+  // Select the item on the slider. It is the open one already, so nothing else moves. One in a folded group is not
+  // selected: Delete would take it unseen.
+  _selectKnob() {
+    const { id } = this._knob, c = this.diagram.connections.get(id), hidden = (c ? [c.sourceId, c.targetId] : [id]).every(n => this.renderer.isHidden(n));
     if (hidden) this.editor._select(null, null); else this.editor._select(id, c ? 'conn' : 'node');
   }
 
@@ -286,10 +286,8 @@ class AppKnob {
     this._announce(`Watching ${n.label || n.type}`);
   }
 
-  _watchFromMenu(id) {
-    if (this._knobFrom) this._goTo(this._knobFrom);
-    this._watch(id);
-  }
+  // The right click selected the node. What is being turned is selected again.
+  _watchFromMenu(id) { this._watch(id); this._selectKnob(); }
 
   // ── Marks on the canvas ──
   _marksOn() { return document.getElementById('knob-marks').getAttribute('aria-pressed') === 'true'; }
@@ -359,7 +357,7 @@ class AppKnob {
   // Long runs of large models keep only what is watched, and are played again when that changes.
   _slim(steps) { return this.diagram.nodes.size * (steps + 1) > 20000; }
 
-  _rewatch() { this._drawKnob(); if (this._mixed().length && this._slim(this._mcNum('knob-steps', 1, 1000, 50))) this._playKnob(); }
+  _rewatch() { this._showMarks(); this._drawKnob(); if (this._mixed().length && this._slim(this._mcNum('knob-steps', 1, 1000, 50))) this._playKnob(); }
 
   // How many of its runs are not the same for the watched node, or null until all are played.
   _ways(m, runs) {

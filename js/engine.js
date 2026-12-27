@@ -3634,8 +3634,8 @@ function samePath(a, b, id) {
   return a === b || (a.last === b.last && x.every((v, i) => readsSame(v, y[i])));
 }
 
-// Two readings that are one but for float noise. Nothing finite is close to infinity.
-function sameReading(a, b) { return isFinite(a - b) && Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b)); }
+// Two readings that are one but for float noise. Whole numbers have none, and nothing finite is close to infinity.
+function sameReading(a, b) { return Number.isSafeInteger(a) && Number.isSafeInteger(b) ? a === b : isFinite(a - b) && Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b)); }
 // Also for what is no finite number: that is the same as itself.
 function readsSame(a, b) { return Object.is(a, b) || sameReading(a, b); }
 
