@@ -739,7 +739,7 @@ class AppKnob {
     let down = false;
     chart.onpointermove = e => hover(spot(e));
     chart.onpointerdown = e => { down = e.button === 0; hover(spot(e)); };
-    chart.onpointerup = e => { if (down && e.button === 0 && this._knob) { this._knob.at = spot(e) ?? this._knob.at; this._showStep(); } down = false; };
+    chart.onpointerup = e => { if (down && e.button === 0 && this._knob) { this._knob.at = spot(e) ?? this._knob.at; this._knob.held = null; this._showStep(); } down = false; };
     chart.onpointerleave = chart.onpointercancel = () => { down = false; hover(null); };
     chart.onkeydown = e => {
       const k = this._knob, held = e.ctrlKey || e.metaKey || e.altKey, end = k?.view?.last ?? 0, at = Math.min(k?.at ?? end, end);
