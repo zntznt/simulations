@@ -306,7 +306,7 @@
               <label>Steps <input type="number" id="knob-steps" value="50" min="1" max="1000"></label>
             </div>
             <div class="knob-row">
-              <button class="btn btn-primary" id="knob-apply" title="Keep this value. The run goes back to step 0." disabled>Apply to model</button>
+              <button class="btn btn-primary" id="knob-apply" title="Keep what you turned. The run goes back to step 0." disabled>Apply to model</button>
               <button class="btn" id="knob-run" title="Use this value from the next step on, in this run only. The model stays as it is." disabled>Apply to run</button>
               <button class="btn" id="knob-all" title="Lines for the whole range" aria-pressed="true">Range</button>
             </div>
@@ -321,6 +321,7 @@
             <div class="knob-head">
               <p id="knob-what">Model from step 0</p>
               <button class="btn" id="knob-flow-on" title="What one wire moves in each step, before and after" aria-pressed="false">Compare flow</button>
+              <button class="btn" id="knob-map-on" title="Turn a second setting too and see both at once" aria-pressed="false">Map</button>
             </div>
             <div id="knob-chart" tabindex="0" role="slider" aria-label="Point at a line" aria-describedby="knob-what" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"></div>
             <p id="knob-said" role="status"></p>
@@ -332,6 +333,15 @@
                 <button class="btn" id="knob-first">First difference</button>
                 <button class="btn" id="knob-back" title="Back to the step and node from before the jump">Back</button>
               </div>
+            </div>
+            <div id="knob-map" hidden>
+              <div class="knob-row">
+                <select id="knob-two" aria-label="Second setting"></select>
+                <button class="btn" id="knob-start2"></button><span aria-hidden="true">→</span>
+                <input type="number" id="knob-value2" min="0" step="any" aria-label="Second value to try">
+              </div>
+              <table id="knob-grid" role="grid" tabindex="0" aria-label="Both settings"></table>
+              <p id="knob-map-said" role="status"></p>
             </div>
           </div>
           <div class="knob-corner">

@@ -438,10 +438,11 @@ const KB_ARTICLES = [
   },
   {
     id: 'try-change', category: 'Running and analysis', title: 'Try a change',
-    keywords: 'try a change click knob turn range lines point target reach nearest slider rate chance start starting amount weight watch what if compare before after preview split dice differ apply run live now while running change during run this run only rerun replay again intervene compare flow wire moved amount total first difference step',
+    keywords: 'try a change click knob turn range lines point target reach nearest slider rate chance start starting amount weight watch what if compare before after preview split dice differ apply run live now while running change during run this run only rerun replay again intervene compare flow wire moved amount total first difference step map grid two settings second both capacity consumes process time stops mattering no effect',
     body: 'Turn one setting and see what it does before you keep it. Select a wire or a node and '
       + 'choose Try a change, in its settings or with a right click. A wire turns its rate or '
-      + 'chance, a wire out of a gate its weight, and a node its starting amount. '
+      + 'chance, a wire out of a gate its weight, and a node its starting amount. A pool or converter with a limit also turns its capacity, '
+      + 'a converter what it consumes and a queue its process time. '
       + 'Watch picks the node you care about. It stays while you '
       + 'select other wires and nodes to turn those instead. '
       + 'The gray line is the model as it is, the lime line is with the change. Both start from a '
@@ -458,7 +459,7 @@ const KB_ARTICLES = [
       + 'value played comes close, and Nearest is the closest one. A value between two lines was not '
       + 'played. Click to turn the knob to the value, or move away to leave it. On the '
       + 'keyboard, the arrow keys move along a line and between lines, and Enter picks. '
-      + 'Range turns the faint lines off, so the chart fits the two main ones. '
+      + 'Range turns the faint lines off, so the chart fits the two main ones, and the map if it is open. '
       + 'Compare flow shows what one wire moved in each step, before and after, on the same steps as the chart above. '
       + 'It starts with the wire you turn, and the Flow menu picks another without changing the knob or the node you watch. '
       + 'Moved 69 → 69 is the total of each run, and Step 7: 6 → 4 is one step of them. The totals can match while the steps do not, and '
@@ -466,10 +467,17 @@ const KB_ARTICLES = [
       + 'stay on it. First difference goes to the first step where the wire moved another amount, and Back returns to the step and the '
       + 'node you had before. 0 means nothing moved in that step. At reset is before the first step, ended means that run had stopped, and '
       + 'no wire means there is no such wire. These are amounts, not reasons. To see why a wire moved nothing, open one run of a batch. '
-      + 'Your model does not change while you turn. Apply to model keeps the value as one undo step and '
+      + 'Map turns a second setting too. It starts with the one you turned before this one, and the menu has the others. Each cell is one run '
+      + 'with both values, and shows what the watched node ends at. The first setting goes across, the second down. A line between two '
+      + 'cells means their runs differ at some step, even if they end the same. No line means the watched node did the same at every '
+      + 'step, so a plain patch is where a setting stops mattering to it. Move through the second setting to see what brings its effect back. '
+      + 'That goes for these values and this seed, not for every value in between. Point at a cell, or use the arrow keys, to see its line in the chart above. '
+      + 'Click it or press Enter to turn both settings to it. The underlined cell is your model as it is. Type a value further away and the map moves there. For many '
+      + 'runs per cell, use a sweep with two parameters. '
+      + 'Your model does not change while you turn. Apply to model keeps what you turned as one undo step and '
       + 'takes the run back to step 0. Click the old value, or double-click the slider, to go back. '
       + 'Apply to run uses the value in the run on screen instead, from the next step on. It works for a '
-      + 'wire: its fixed rate, its chance, or its weight out of a gate. The chart still shows the model '
+      + 'wire: its fixed rate, its chance, or its weight out of a gate. It takes one setting, so it is off while a second one is turned. The chart still shows the model '
       + 'from step 0, not this run, as the line above it says. The wire reads 3→6: 3 in the model, 6 in this run. Each change is listed '
       + 'with its step, and so are your clicks on nodes that wait for one, and amounts changed by hand while it runs: Step 5 Box Clicked 3×, '
       + 'Step 6 Shop Amount 12 → 50. An amount you type is set to that number again, and the plus and minus buttons add or take that many. The newest 100 are shown. Undo takes the changes to wires back and returns the run to step 0, and Redo brings that run back until you play another. Reset drops them. They are not saved, and a batch leaves them out. '

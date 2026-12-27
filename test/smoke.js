@@ -6489,7 +6489,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     const wire = () => app.diagram.connections.get(w2.id); wire().rate = 7; app._commit(); await rest(); const follows = $('knob-value').value === '7'; turn('knob-value', 1); wire().rate = 6; app._commit(); await rest();
     out.edits = follows && $('knob-value').value === '1' && $('knob-start').textContent === '6'; app.undo(); app.undo(); await rest();
     // A node turns its start, up to its capacity. A drain has nothing to turn, so nothing moves.
-    app.editor._select(shop.id, 'node'); await rest(); out.node = $('knob-key').textContent === 'Start' && $('knob-range').max === '24' && $('knob-start').textContent === '12'; app.editor._select(sold.id, 'node'); await rest(); out.stays = $('knob-name').textContent === 'Shop' && !$('try-change');
+    app.editor._select(shop.id, 'node'); await rest(); out.node = $('knob-key').textContent === 'StartCapacity' && $('knob-key').value === 'start' && $('knob-range').max === '24' && $('knob-start').textContent === '12'; app.editor._select(sold.id, 'node'); await rest(); out.stays = $('knob-name').textContent === 'Shop' && !$('try-change');
     // Dice: a chance adds rolls.
     app.diagram.connections.get(w2.id).rateMode = 'dice'; app._commit(); app.editor._select(w1.id, 'conn'); turn('knob-key', 'chance'); turn('knob-value', 250); const capped = $('knob-value').value; turn('knob-value', 40); await rest(); out.dice = capped === '100' && /Dice differ from step 1$/.test(said());
     // Only the last of many turns is shown, and Escape or deleting what is turned closes it.
@@ -6622,6 +6622,61 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     await page.setViewportSize(size); await page.click('#knob-flow-on'); await page.evaluate(() => { const app = window.app; app._closeKnob(); app._clearAll(); app._resetHistory(); document.getElementById('knob-steps').value = '50'; delete window.__flow; });
     const wrong = Object.keys(want).filter(k => got[k] !== want[k]);
     if (!wrong.length) ok('compare flow: one wire before and after, on the steps of the watched node, and back again'); else fail('compare flow: ' + wrong.map(k => `${k}: "${got[k]}" not "${want[k]}"`).join(' | '));
+  }
+
+  // Map: two settings at once. Each cell is one run, a line stands where two of them differ.
+  await page.evaluate(() => {
+    const app = window.app; app._closeKnob(); app._clearAll(); app._demoFactory(); app.diagram.seed = 'perf'; app._resetHistory(); app.engine.reset(); app.renderer.render();
+    const id = l => [...app.diagram.nodes.values()].find(n => n.label === l).id;
+    window.__map = { id, held: () => JSON.stringify([app.diagram.toJSON(), app.engine.step, app.engine._rng, app._undoStack.length]) };
+    window.__map.before = window.__map.held(); app._knobWatch = id('Shipping'); app._knobTwo = null;
+    app.editor._select(id('Circuit Lab'), 'node'); document.getElementById('try-change').click();
+  });
+  {
+    const got = {}, want = {}, is = (name, a, b) => { got[name] = String(a); want[name] = String(b); };
+    const played = () => page.waitForFunction(() => { const a = window.app, k = a._knob; return k.after && k.played === k.value && (!a._flowOn() || k.flow?.key === k.flowKey) && (!k.map || a._cellRuns().length === k.map.cols.length * k.map.rows.length); });
+    const grid = () => page.evaluate(() => [...document.querySelectorAll('#knob-grid tr')].map(r => [...r.cells].map(c => c.textContent + (c.classList.contains('edge-x') ? '|' : '') + (c.classList.contains('edge-y') ? '_' : '')).join(' ').trim()).join(' / '));
+    const said = () => page.evaluate(() => [...document.querySelectorAll('#knob-map-said b, #knob-map-said span')].map(e => e.textContent).join('; ')), cell = (x, y) => page.locator(`#knob-cell-${x}-${y}`), held = () => page.evaluate(() => window.__map.held() === window.__map.before);
+    const both = () => page.evaluate(() => { const k = window.app._knob; return [k.value, k.two?.value, document.getElementById('knob-value').value, document.getElementById('knob-value2').value].join(); }), type = async (field, v) => { await page.fill(field, String(v)); await page.press(field, 'Enter'); await played(); };
+    is('settings', await page.evaluate(() => [...document.getElementById('knob-key').options].map(o => o.text)), 'Start,Capacity,Consumes');
+    // The setting turned before this one is the second to begin with.
+    await page.selectOption('#knob-key', 'inputAmount'); await page.evaluate(() => { const { id } = window.__map; window.app.editor._select(id('Assembly Station'), 'node'); }); await page.selectOption('#knob-key', 'processTime'); await page.fill('#knob-steps', '80'); await page.press('#knob-steps', 'Enter'); await played();
+    is('off', await page.isVisible('#knob-map') || await page.evaluate(() => !!window.app._knob.two), false); await page.click('#knob-map-on'); await played(); is('own first', await page.evaluate(() => document.getElementById('knob-two').selectedOptions[0].text), 'Assembly Station, Start');
+    await page.selectOption('#knob-two', { label: 'Circuit Lab, Consumes' }); await played(); is('own', await page.evaluate(() => [...document.querySelectorAll('#knob-grid .own, #knob-grid [aria-selected=true]')].map(c => c.id)), 'knob-cell-3-3');
+    // Too much to ask of a Lab that holds 9: from there on the time does nothing.
+    await type('#knob-value2', 10); is('table', await grid(), '1 2 3 4 5 / 8 67| 57| 46| 41| 38 / 9 67|_ 57|_ 46|_ 41|_ 38_ / 10 30 30 30 30 30 / 11 30 30 30 30 30 / 12 30 30 30 30 30');
+    is('axes', await page.evaluate(() => document.getElementById('knob-grid').caption.textContent.replace(/\s+/g, ' ')), '→ Process time ↓ Consumes');
+    is('flat', await said(), 'Process time 3, Consumes 10; Shipping 30 at step 80; Process time 1 to 5: no difference; Consumes 8 to 12: 2 different runs');
+    // Pointing draws the run of that pair above and turns nothing. Leaving and Escape put it back.
+    const line = () => page.evaluate(() => { const k = window.app._knob, p = document.querySelector('#knob-chart .knob-hit'); return p ? k.map.cols.flatMap(v => k.map.rows.map(w => [v, w])).find(c => p.getAttribute('d') === k.view.line(window.app._cellRun(...c).values.get(k.watch))) : 'none'; });
+    await cell(2, 1).hover(); is('point', `${(await said()).split('; ').slice(0, 3).join('; ')} | ${await line()} | ${await both()}`, 'Process time 2, Consumes 8; Shipping 57 at step 80; Process time 1 to 5: 5 different runs | 2,8 | 3,10,3,10');
+    await page.keyboard.press('Escape'); is('escape', `${(await said()).split('; ')[0]} | ${await line()} | ${await page.isVisible('#knob')}`, 'Process time 3, Consumes 10 | none | true'); await cell(4, 1).hover(); await page.mouse.move(5, 5); is('leave', await line(), 'none');
+    // The keyboard moves from the pair turned to, stops at the edge and Enter picks. Its keys stay out of the canvas.
+    const nodes = () => page.evaluate(() => window.app.diagram.nodes.size), all = await nodes(); await page.focus('#knob-grid'); for (const key of ['ArrowUp', 'ArrowUp', 'ArrowUp', 'ArrowRight', 'Delete']) await page.keyboard.press(key);
+    is('keys', `${(await said()).split('; ')[0]} | ${await page.getAttribute('#knob-grid', 'aria-activedescendant')} | ${await page.getAttribute('#knob-cell-4-1', 'aria-label')} | ${await nodes() === all}`, 'Process time 4, Consumes 8 | knob-cell-4-1 | Process time 4, Consumes 8: 41 | true');
+    await page.keyboard.press('Enter'); await played(); is('enter', await both(), '4,8,4,8'); await cell(2, 2).click(); await played(); is('click', `${await both()} | ${(await page.textContent('#knob-said')).split(',')[0]}`, '2,9,2,9 | Shipping 46 → 57 at step 80');
+    // A run of its own has one change at a time. The flow is that of both changes.
+    await page.evaluate(() => window.app.engine.doStep()); await page.evaluate(() => window.app._showMoves()); is('run', await page.isDisabled('#knob-run'), true); await page.evaluate(() => window.app.engine.reset());
+    await page.click('#knob-flow-on'); await played(); is('flow', await page.evaluate(() => { const k = window.app._knob, t = traceRun(k.base, { id: k.id, key: k.key }, 2, 80, k.flow.key.split(',').at(-1), { ...k.two, value: 9 }); let r; do r = t.next(); while (!r.done); return JSON.stringify(r.value.moved) === JSON.stringify(k.flow.b.moved) && k.flow.a !== k.flow.b; }), true); await page.click('#knob-flow-on'); await played();
+    is('untouched', await held(), true);
+    // Without the range the chart has the two main lines and no third.
+    await page.click('#knob-all'); await played(); is('two lines', await page.evaluate(() => window.app._knob.lines.size), 0); await page.click('#knob-all'); await played();
+    // Both are kept, and undone, as one.
+    const kept = () => page.evaluate(() => { const { id } = window.__map, d = window.app.diagram.nodes; return [d.get(id('Assembly Station')).processTime, d.get(id('Circuit Lab')).inputAmount].join(); });
+    await page.click('#knob-apply'); await played(); is('apply', `${await kept()} | ${await page.isDisabled('#knob-apply')} | ${await both()}`, '2,9 | true | 2,9,2,9'); await page.evaluate(() => window.app.undo()); await played(); is('undo', `${await kept()} | ${await both()}`, '3,3 | 3,3,3,3');
+    // Only the second one turned is a change too. Its old value goes back to it.
+    await type('#knob-value2', 4); is('second only', `${await page.isDisabled('#knob-apply')} | ${await page.evaluate(() => window.app._knob.after !== window.app._knob.before)}`, 'false | true'); await page.click('#knob-start2'); await played(); is('back', `${await both()} | ${await page.isDisabled('#knob-apply')}`, '3,3,3,3 | true');
+    // Turning the item that was second makes the other one second.
+    await page.evaluate(() => window.app.editor._select(window.__map.id('Circuit Lab'), 'node')); await page.selectOption('#knob-key', 'inputAmount'); await played(); is('swap', await page.evaluate(() => { const k = window.app._knob; return !(k.two.id === k.id && k.two.key === k.key); }), true);
+    // The second item is deleted: another takes its place, and a map with nothing to turn says so.
+    await page.selectOption('#knob-two', { label: 'Assembly Station, Process time' }); await type('#knob-value2', 5); await page.evaluate(() => { const app = window.app; app.diagram.removeNode(window.__map.id('Assembly Station')); app._commit(); }); await played(); is('deleted', await page.evaluate(() => { const k = window.app._knob, d = window.app.diagram; return (d.nodes.has(k.two.id) || d.connections.has(k.two.id)) && k.two.value === k.two.start && document.getElementById('knob-apply').disabled; }), true);
+    // The model is replaced while a cell is pointed at, and the watched node is gone.
+    await cell(2, 2).hover(); await page.evaluate(() => { const app = window.app, j = app.diagram.toJSON(), out = window.__map.id('Shipping'); j.nodes = [{ ...j.nodes.find(n => n.id === out), id: 'new', label: 'New' }, ...j.nodes.filter(n => n.id !== out)]; j.connections = j.connections.filter(c => c.sourceId !== out && c.targetId !== out); app._knob.watch = out; app.diagram.loadJSON(j); app._commit(); }); await played(); is('replaced', await page.evaluate(() => document.getElementById('knob-watch').selectedOptions[0].text), 'New'); await page.mouse.move(5, 5);
+    const size = page.viewportSize(); await page.setViewportSize({ width: 390, height: 740 }); await page.locator('#knob-map-said').scrollIntoViewIfNeeded(); is('narrow', await page.evaluate(() => { const box = document.getElementById('knob'), b = box.getBoundingClientRect(); return box.scrollWidth <= box.clientWidth && ['knob-map-on', 'knob-two', 'knob-value2', 'knob-grid'].every(i => { const r = document.getElementById(i).getBoundingClientRect(); return r.left >= b.left && r.right <= b.right; }); }), true); await page.setViewportSize(size);
+    await page.evaluate(() => { const app = window.app; app._closeKnob(); app._clearAll(); app.diagram.loadJSON(dslParse('economy v1\npool Only @ 200,200 = 5')); app._resetHistory(); app.engine.reset(); app.renderer.render(); app.editor._select([...app.diagram.nodes.keys()][0], 'node'); document.getElementById('try-change').click(); }); await played(); is('alone', `${await said()} | ${await page.isDisabled('#knob-two')}`, 'Nothing else to turn | true');
+    await page.click('#knob-map-on'); is('closed', await page.isVisible('#knob-map'), false); await page.evaluate(() => { const app = window.app; app._closeKnob(); app._clearAll(); app._resetHistory(); app._knobTwo = null; document.getElementById('knob-steps').value = '50'; delete window.__map; });
+    const wrong = Object.keys(want).filter(k => got[k] !== want[k]);
+    if (!wrong.length) ok('map: two settings at once, where one stops mattering, and both kept as one change'); else fail('map: ' + wrong.map(k => `${k}: "${got[k]}" not "${want[k]}"`).join(' | '));
   }
 
   // Find a setting: searches, explains, applies one value as one undo step, and says

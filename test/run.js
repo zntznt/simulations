@@ -34,7 +34,7 @@ function loadEngine() {
     'let demos; const App = { _mixin(c) { demos = c.prototype; } };\n' +
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
-    ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, moverOf, knobsOf, knobValues, sameReading, settingsAt, turnKnob, traceRun, compareRuns, flowAt, compareFlow, playLog, sameRun, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,' +
+    ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, moverOf, knobsOf, knobValues, knobNear, sameReading, samePath, settingsAt, turnKnob, traceRun, compareRuns, flowAt, compareFlow, playLog, sameRun, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,' +
     ' MARK_COLUMNS, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, runsWithin, meanInterval, tailRuns, meanReadout, sameSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
@@ -44,7 +44,7 @@ const API = loadEngine();
 const { goalSummary, runsWithin, meanInterval, tailRuns, meanReadout, sameSummary, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange } = API;
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
-  MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, moverOf, knobsOf, knobValues, sameReading, settingsAt, turnKnob, traceRun, compareRuns, flowAt, compareFlow, playLog, sameRun, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,
+  MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, moverOf, knobsOf, knobValues, knobNear, sameReading, samePath, settingsAt, turnKnob, traceRun, compareRuns, flowAt, compareFlow, playLog, sameRun, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,
   dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF,
 } = API;
 
@@ -7297,7 +7297,7 @@ test('knobsOf offers what a wire or node can be turned to, within a range', () =
   const id = l => [...d.nodes.values()].find(n => n.label === l).id, [w1, w2, w3, w4] = [...d.connections.values()];
   const say = x => knobsOf(d, x).map(k => `${k.label} ${k.value} of ${k.max}`).join(', ');
   eq([w1.id, w2.id, w3.id, w4.id].map(say).join(' | '), 'Rate 3 of 10, Chance % 100 of 100 | Chance % 100 of 100 | Rate 12 of 24, Chance % 100 of 100 | Weight 1 of 10');
-  eq([id('A'), id('B'), id('In'), id('Out'), id('R'), 'gone'].map(say).join(' | '), 'Start 4 of 20 | Start 30 of 40 |  |  |  | ');
+  eq([id('A'), id('B'), id('In'), id('Out'), id('R'), 'gone'].map(say).join(' | '), 'Start 4 of 20 | Start 30 of 40, Capacity 40 of 80 |  |  |  | ');
   w4.weightFormula = 'step'; eq(say(w4.id), '', 'a formula is not a knob');
   // Mid-run it is the starting amount that turns, not the count on the canvas.
   const e = new SimEngine(d); e.reset(); e.doStep(); d.nodes.get(id('A')).resources = 17; eq(say(id('A')), 'Start 4 of 20');
@@ -7310,6 +7310,42 @@ test('knobValues spans the range in about twenty values, its own among them', ()
   eq(say('rate', 0.25, 10).slice(0, 20), '0,0.25,0.5,1,1.5,2,2', 'fractions where the rate has one');
   eq(say('start', 0, 0), '0');
   for (const max of [1, 19, 20, 21, 100, 399, 12345, 0.7]) { const v = knobValues({ key: 'rate', value: max / 2, max }); assert(v.length <= 22 && v[0] === 0 && v.at(-1) === max && v.includes(max / 2) && v.every((x, i) => !i || x > v[i - 1]), `${max}: ${v}`); }
+});
+
+test('knobsOf: what a converter consumes, what it holds and how long a queue takes', () => {
+  const d = new Diagram(); d.loadJSON(dslParse('pool A = 9\nconverter C\nqueue Q\npool B\nA -> C : 1\nC -> Q : 1\nQ -> B'));
+  const [, C, Q] = [...d.nodes.values()], say = n => knobsOf(d, n.id).map(k => `${k.key} ${k.value} ${k.min}-${k.max}`).join();
+  C.inputAmount = 12; Q.processTime = 3;
+  eq(`${say(C)} | ${say(Q)}`, 'start 0 0-20,inputAmount 12 1-24 | start 0 0-20,processTime 3 1-20'); C.capacity = 15; eq(say(C), 'start 0 0-15,capacity 15 0-30,inputAmount 12 1-24');
+  C.inputRecipe = [{ color: '#fff', amount: 1 }]; Q.processFormula = 'step'; eq(`${say(C)} | ${say(Q)}`, 'start 0 0-15,capacity 15 0-30 | start 0 0-20', 'a recipe and a formula are not a number to turn');
+  turnKnob(d, { id: C.id, key: 'capacity' }, 0); turnKnob(d, { id: C.id, key: 'inputAmount' }, 0); turnKnob(d, { id: Q.id, key: 'processTime' }, 4.4); eq([C.capacity, C.inputAmount, Q.processTime].join(), '0,1,4', 'as their panel allows');
+  eq(knobValues({ key: 'processTime', value: 3, min: 1, max: 20 }).slice(0, 3).join(), '1,2,3', 'the range starts where the setting does');
+});
+
+test('knobNear: five values around one, inside what the setting allows', () => {
+  const say = (key, value, max, min = 0, at) => knobNear({ key, value, max, min }, at).join();
+  eq([say('rate', 3, 10), say('processTime', 3, 20, 1), say('processTime', 1, 20, 1), say('chance', 100, 100), say('start', 9, 9), say('rate', 1000, 2000), say('rate', 0.5, 1), say('rate', 3, 10, 0, 40)].join(' | '),
+    '1,2,3,4,5 | 1,2,3,4,5 | 1,2,3,4,5 | 80,85,90,95,100 | 5,6,7,8,9 | 800,900,1000,1100,1200 | 0.4,0.45,0.5,0.55,0.6 | 38,39,40,41,42');
+  eq(say('start', 1, 1), '0,1', 'fewer where there are no more');
+  eq(say('capacity', 2.5, 20), '1,2,2.5,4,5', 'whole units around a fraction from a file');
+});
+
+test('a fraction from a file is not rounded for turning something else', () => {
+  const d = new Diagram(); d.loadJSON(dslParse('source S\npool P cap=2.5\npool Q = 5\npool Z\nS -> P : 0.5\nQ -> Z : 0.5')); const [, P, Q] = [...d.nodes.keys()], base = { ...d.toJSON(), seed: 'x' };
+  const plain = runOut(traceRun(base, null, 0, 20)), tried = runOut(traceRun(base, { id: P, key: 'capacity' }, 2.5, 20, null, { id: Q, key: 'start', value: 6 }));
+  eq(plain.values.get(P).at(-1), 2); assert(samePath(plain, tried, P), 'Q has no link to it'); assert(!samePath(plain, tried, Q));
+  turnKnob(d, { id: P, key: 'capacity' }, 2.5); eq(d.nodes.get(P).capacity, 2.5); turnKnob(d, { id: P, key: 'capacity' }, 3.4); eq(d.nodes.get(P).capacity, 3);
+});
+
+test('traceRun with a second knob: where one setting stops mattering, and what brings it back', () => {
+  const d = buildDemo('_demoFactory'), base = { ...d.toJSON(), seed: 'perf' }, id = l => [...d.nodes.values()].find(n => n.label === l).id, lab = id('Circuit Lab'), out = id('Shipping'), time = { id: id('Assembly Station'), key: 'processTime' };
+  const row = (from, also) => [2, 3, 4, 5].map(v => runOut(traceRun(from, time, v, 80, null, also))), ends = runs => runs.map(t => t.values.get(out).at(-1)).join(), ways = runs => runs.filter((t, i) => !runs.slice(0, i).some(u => samePath(t, u, out))).length;
+  const needs = value => ({ id: lab, key: 'inputAmount', value }), nine = row(base, needs(9)), ten = row(base, needs(10));
+  eq(`${ends(nine)} ${ways(nine)} | ${ends(ten)} ${ways(ten)}`, '57,46,41,38 4 | 30,30,30,30 1');
+  const m = new Diagram(); m.loadJSON(structuredClone(base)); turnKnob(m, { id: lab, key: 'inputAmount' }, 10); const room = row({ ...m.toJSON(), seed: 'perf' }, { id: lab, key: 'capacity', value: 10 });
+  eq(`${ends(room)} ${ways(room)}`, '57,46,41,38 4');
+  const plain = runOut(traceRun(base, null, 0, 80)); assert(samePath(runOut(traceRun(base, time, 3, 80, null, needs(3))), plain, out), 'their own values change nothing');
+  assert(!samePath(plain, runOut(traceRun(base, null, 0, 79)), out), 'a shorter run is another one');
 });
 
 test('settingsAt: the played settings closest to a spot, ties included', () => {
