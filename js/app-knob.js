@@ -677,7 +677,9 @@ class AppKnob {
     grid.caption.textContent = `→ ${names[0]}  ↓ ${names[1]}`;
     m.rows.forEach((w, y) => m.cols.forEach((v, x) => {
       const c = grid.rows[y + 1].cells[x + 1], r = run(x, y), right = run(x + 1, y), below = run(x, y + 1);
-      c.textContent = r ? fmtStat(end(r)) : '';
+      // Safari drops a click if the text under it is replaced before the button is let go, even by the same text.
+      const reads = r ? fmtStat(end(r)) : '';
+      if (c.textContent !== reads) c.textContent = reads;
       c.style.setProperty('--heat', r && hi > lo && isFinite(end(r)) ? `${Math.round((end(r) - lo) / (hi - lo) * 34)}%` : '0%');
       c.classList.toggle('edge-x', !!(r && right && !samePath(r, right, watch)));
       c.classList.toggle('edge-y', !!(r && below && !samePath(r, below, watch)));

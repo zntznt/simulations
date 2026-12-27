@@ -355,6 +355,7 @@ body.embed #sim-status { left: 12px; }
 #knob-held-list .btn:first-child span { overflow: hidden; text-overflow: ellipsis; }
 #knob-held-list .btn:last-child { width: 26px; flex-shrink: 0; }
 #knob-held-list b { color: var(--text-bright); font-weight: 400; }
+#knob-held-list .btn * { pointer-events: none; }   /* the button is what is clicked: Safari drops the click if a text in it changes meanwhile */
 #knob-moves.hidden, #mc-moves.hidden { display: none; }
 #mc-moves { padding: 0 16px; }
 #knob-log { list-style: none; margin: 0 0 6px; padding: 0; max-height: 84px; overflow: auto; font-family: var(--mono); font-size: 11px; }
@@ -375,6 +376,7 @@ body.embed #sim-status { left: 12px; }
 .knob-hit { fill: none; stroke: var(--text-bright); stroke-width: 2; }
 .knob-point circle { fill: var(--text-bright); }
 #knob-chart { cursor: crosshair; touch-action: none; border-radius: 6px; }
+#knob-chart svg, #knob-flow-chart svg { pointer-events: none; }   /* drawn again while runs come in: Safari would not tell that the pointer left */
 .knob-split { stroke: var(--text-faint); stroke-dasharray: 2 3; }
 .knob-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 4px; }
 #knob-what { margin: 0 auto 0 0; font-size: 11px; color: var(--text); }

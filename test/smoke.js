@@ -6588,7 +6588,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     // The mouse: pointing reads, leaving returns, a click stays. The chart above moves the same cursor and still picks a setting.
     const spot = async (chart, step) => { const q = await page.evaluate(([c, s]) => { const v = window.app._knob.view, b = document.querySelector(`#${c} svg`).getBoundingClientRect(); return { x: b.left + v.px(s) / v.W * b.width, y: b.top + b.height / 2 }; }, [chart, step]); await page.mouse.move(q.x, q.y); };
     const at = async () => (await said()).split('; ')[1].split(':')[0];
-    await spot('knob-flow-chart', 30); const seen = [await at()]; await page.keyboard.press('Escape'); seen.push(await at()); await spot('knob-flow-chart', 31); await page.mouse.move(5, 5); seen.push(await at()); await spot('knob-flow-chart', 20); await page.mouse.down(); await page.mouse.up(); await page.mouse.move(5, 5); seen.push(await at());
+    await spot('knob-flow-chart', 30); const seen = [await at()]; await page.keyboard.press('Escape'); seen.push(await at()); await spot('knob-flow-chart', 31); await page.evaluate(() => window.app._drawKnob()); await page.mouse.move(5, 5); seen.push(await at()); await spot('knob-flow-chart', 20); await page.mouse.down(); await page.mouse.up(); await page.mouse.move(5, 5); seen.push(await at());
     await spot('knob-chart', 50); seen.push(await at(), await page.evaluate(() => !!window.app._knob.hit)); await page.mouse.move(5, 5); seen.push(await at()); is('mouse', seen.join(), 'Step 30,Step 4,Step 4,Step 20,Step 50,true,Step 20');
     // Keys and buttons count while the mouse rests on either chart, and the canvas shortcuts stay out of it.
     const rests = []; await spot('knob-flow-chart', 20); await page.mouse.down(); await page.mouse.up(); await page.keyboard.press('ArrowRight'); rests.push(await at()); await page.focus('#knob-first'); await page.keyboard.press('Enter'); rests.push(await at());
@@ -6658,6 +6658,8 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     // A run of its own has one change at a time. The flow is that of both changes.
     await page.evaluate(() => window.app.engine.doStep()); await page.evaluate(() => window.app._showMoves()); is('run', await page.isDisabled('#knob-run'), true); await page.evaluate(() => window.app.engine.reset());
     await page.click('#knob-flow-on'); await played(); is('flow', await page.evaluate(() => { const k = window.app._knob, t = traceRun(k.base, { id: k.id, key: k.key }, 2, 80, k.flow.key.split(',').at(-1), [{ ...k.two, value: 9 }]); let r; do r = t.next(); while (!r.done); return JSON.stringify(r.value.moved) === JSON.stringify(k.flow.b.moved) && k.flow.a !== k.flow.b; }), true); await page.click('#knob-flow-on'); await played();
+    // A cell pressed while runs come in: drawing the map again does not lose the click.
+    await cell(4, 2).hover(); await page.mouse.down(); await page.evaluate(() => window.app._drawMap()); await page.mouse.up(); await played(); is('pressed', await both(), '4,9,4,9'); await cell(2, 2).click(); await played();
     is('untouched', await held(), true);
     // Without the range the chart has the two main lines and no third.
     await page.click('#knob-all'); await played(); is('two lines', await page.evaluate(() => window.app._knob.lines.size), 0); await page.click('#knob-all'); await played();
