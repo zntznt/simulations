@@ -459,7 +459,7 @@ body.embed #sim-status { left: 12px; }
 /* A wide window has a dock: canvas, dock and bar over each other, tools and rail beside all three. */
 #dock-bar, #knob-size, #mc-scope, #mc-note, #tl-clock, #tl-cover, #tl-empty { display: none; }
 .mc-controls { display: contents; }
-.docked #main { display: grid; grid-template: "tools canvas side rail" minmax(0, 1fr) "tools dock side rail" var(--dock, 0px) "tools bar side rail" auto / auto minmax(0, 1fr) auto auto; }
+.docked #main { display: grid; grid-template: "tools canvas side rail" minmax(0, 1fr) "tools hint side rail" auto "tools dock side rail" var(--dock, 0px) "tools bar side rail" auto / auto minmax(0, 1fr) auto auto; }
 .docked #stage { display: contents; }
 .docked #palette { grid-area: tools; }
 .docked #canvas-wrap { grid-area: canvas; min-width: 0; min-height: 0; }
@@ -486,8 +486,8 @@ body:not([data-dock=mixer]) .wide #knob-held { display: none; }
 #dock-bar #dock-source [aria-pressed=true] { color: var(--accent); background: var(--panel2); }
 @media (max-width: 1240px) { #dock-bar .btn { padding: 0 7px; } .dock-tabs .btn i { display: none; } #dock-bar #dock-source .btn { min-width: 66px; } }
 /* Focus: one panel in the whole window. The canvas keeps its place meanwhile. */
-.dock-focus #main { grid-template-rows: 0 minmax(0, 1fr) auto; }
-.dock-focus :is(#palette, #props-panel, #diagram-rail, .knob-side) { display: none !important; }
+.dock-focus #main { grid-template-rows: 0 0 minmax(0, 1fr) auto; }
+.dock-focus :is(#palette, #props-panel, #diagram-rail, .knob-side, #field-hint) { display: none !important; }
 
 /* The timeline in the dock says whose steps they are. */
 .docked #timeline { height: auto !important; overflow: hidden auto; }
@@ -529,7 +529,8 @@ body:not([data-dock=mixer]) .wide #knob-held { display: none; }
 /* The side of the workspace, in the order of Fieldwork 08: what is compared, Tune, the marks, Listen. */
 .workspace { --more: #63dfe9; --less: #ffb45c; }
 .field-head, .field-title, #field-any, .field-strip, .field-marks, .field-read, .knob-next b { display: none; }
-#field-hint[hidden] { display: none; }
+body:not(.workspace) #field-hint { display: none; }
+.workspace #field-hint[hidden] { display: block; visibility: hidden; }   /* Live: the row stays, so the canvas keeps its size */
 .wide :is(.knob-turn, .knob-hear) { display: contents; }
 .wide .knob-side > *, .wide .knob-turn > *, .wide .knob-hear > * { flex: none; }
 .wide .knob-turn > .knob-row:first-child { display: none; }
@@ -563,7 +564,7 @@ body:not([data-dock=mixer]) .wide #knob-held { display: none; }
 #field-step { flex: 1; min-width: 0; accent-color: var(--more); }
 #field-tick { min-width: 58px; text-align: right; font: 11px var(--mono); color: var(--more); }
 .wide .knob-next { order: 11; margin: 0 -14px; padding: 8px 14px 0; border-top: 1px solid var(--border); }
-.wide .knob-next b { margin-right: auto; }
+.wide .knob-next b { flex: none; margin-right: auto; white-space: nowrap; }
 .wide .knob-next .btn { min-height: 26px; height: 26px; padding: 0 8px; font-size: 11px; }
 .wide .knob-turn > .knob-row:has(#knob-watch) { order: 12; }
 .wide #knob-watch { max-width: none; flex: 1; font-weight: 600; }
@@ -592,7 +593,13 @@ body:not([data-dock=mixer]) .wide #knob-held { display: none; }
 .field-wires .wire.primary { stroke-width: 8; opacity: 0.4; }
 .field-wires .tab { stroke-width: 2; opacity: 0.75; }
 .field-wires .tab.primary { stroke-width: 4; opacity: 1; }
-#field-hint { position: absolute; left: 50%; bottom: 12px; z-index: 6; transform: translateX(-50%); max-width: calc(100% - 40px); margin: 0; padding: 6px 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; background: #13171df2; border: 1px solid #42494d; border-radius: 22px; color: #dee4eb; font-size: 12px; }
+:is(.field-tuned, .field-mark) rect { fill: var(--accent); }
+.field-tuned rect { stroke: #0d0e11; stroke-width: 2; }
+:is(.field-tuned, .field-mark) path { fill: none; stroke: var(--accent-ink); stroke-width: 2; stroke-linecap: round; }
+:is(.field-tuned, .field-mark) circle { fill: var(--accent-ink); }
+.field-mark { height: 11px; width: auto; margin-right: 6px; vertical-align: -1.5px; }
+.field-mark .watched { stroke: #fff; stroke-width: 2; stroke-linecap: butt; }
+#field-hint { grid-area: hint; height: 26px; margin: 0; padding: 0 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--canvas); border-top: 1px solid var(--border-soft); color: var(--text); font-size: 12px; line-height: 25px; }
 .workspace #mark-key { display: none; }
 .wide .knob-side { grid-area: side; position: relative; width: 340px; min-width: 0; display: flex; flex-direction: column; gap: 7px; padding: 8px 14px 12px; overflow: auto; background: var(--panel); border-left: 1px solid var(--border); font-size: 12px; color: var(--text-dim); }
 .wide .knob-corner { top: 6px; right: 8px; flex-direction: row; }
@@ -600,15 +607,15 @@ body:not([data-dock=mixer]) .wide #knob-held { display: none; }
 .wide .knob-next { display: flex; gap: 5px; }
 .wide #knob-trace[aria-pressed=true] { color: var(--accent); background: var(--accent-tint); }
 .wide #knob-trace { flex: none; }
+#knob.wide #knob-take { display: block; line-height: 24px; }   /* cut at the end, not at both */
 .wide :is(#knob-take, #knob-trace) { display: inline-flex; min-height: 26px; height: 26px; padding: 0 8px; font-size: 11px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wide #knob-trail { flex: none; margin: 0; padding-bottom: 0; }
 .wide #knob-held > #knob-trail { position: static; }
 .wide .knob-side > #knob-trail { order: 20; position: sticky; bottom: -12px; padding-bottom: 12px; margin-bottom: -12px; background: var(--panel); }
-.wide #knob-held { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 8px; overflow: hidden auto; background: var(--panel); font-size: 12px; color: var(--text-dim); }
+.wide #knob-held { position: relative; display: flex; flex-direction: column; gap: 5px; padding: 9px 14px 5px; overflow: hidden auto; background: var(--panel); font-size: 12px; color: var(--text-dim); }
 .wide #knob-held > .knob-row { padding-right: 172px; }
 .wide #knob-held-said { flex: none; color: var(--text-bright); font-size: 13px; }
-.wide #knob-heard { margin-right: auto; }
-.wide #knob-add { position: absolute; top: 12px; right: 14px; width: 160px; margin: 0; }
+.wide #knob-add { position: absolute; top: 9px; right: 14px; width: 160px; margin: 0; }
 .wide #knob-held-list { flex: 1 0 88px; min-height: 88px; max-height: none; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); grid-auto-rows: max-content; gap: 6px; align-content: start; }
 .wide #knob-held-list li { position: relative; flex-direction: column; align-items: stretch; padding: 2px 2px 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel2); }
 .wide #knob-held-list li.at { border-color: var(--accent); }
@@ -625,7 +632,9 @@ body:not([data-dock=mixer]) .wide #knob-held { display: none; }
 #knob-held-list .knob-hand .btn { display: inline-flex; flex: none; width: auto; min-width: 28px; height: 26px; min-height: 26px; padding: 0 6px; justify-content: center; font: 12px var(--mono); color: var(--text-dim); border-color: var(--border); }
 .knob-hand input[type=number] { width: 68px; height: 28px; padding: 2px 6px; background: var(--canvas); border: 1px solid var(--border); border-radius: 6px; color: var(--text-bright); font: 14px var(--mono); }
 .turned .knob-hand input[type=number] { color: var(--accent); }
-.wide #knob-heard { display: block; flex: 0 1 auto; min-width: 0; min-height: 26px; height: 26px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11px var(--mono); }
+.wide #knob-heard { display: flex; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-start; gap: 1px 10px; min-width: 0; height: auto; min-height: 26px; margin-right: auto; padding: 4px 8px; text-align: left; font: 11px/1.35 var(--mono); }
+#knob-heard b { flex: 1 1 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 12px/1.3 var(--font); color: var(--text-bright); }
+#knob-heard span { flex: none; white-space: nowrap; }
 .wide #knob-counts { display: flex; flex: none; }
 @media (max-height: 480px) { #knob-chart { touch-action: pan-y; } }   /* the tray scrolls there */
 #minimap-canvas { width: 100%; height: 100%; display: block; cursor: pointer; }

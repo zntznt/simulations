@@ -290,14 +290,13 @@
           <button class="btn" id="find-close" title="Close (Esc)" aria-label="Close search"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
         <!-- What the marks on the canvas are about, and how many there are of each kind -->
-        <p id="field-hint" hidden></p>
         <p id="mark-key" hidden><b></b><span></span><span></span><span></span></p>
         <!-- Turn one knob: a wire or node setting, and the node that is watched -->
         <div id="knob" class="hidden" role="group" aria-label="Try a change">
           <div class="knob-side">
           <!-- Only in the workspace: what it is about, the samples, the readings of the marks, and the difference -->
           <div class="field-head"><h2>Fieldwork</h2><p>Against the model from step 0</p><p id="field-status" role="status"></p></div>
-          <div class="field-title field-tune"><b>Tune</b><span>Click a node to listen</span></div>
+          <div class="field-title field-tune"><b><svg class="field-mark" viewBox="0 0 26 18" aria-hidden="true"><rect width="26" height="18" rx="5"/><path d="M5 9h16"/><circle cx="16" cy="9" r="4"/></svg>Tune</b><span>Click a node to listen</span></div>
           <select id="field-any" aria-label="Setting to turn"></select>
           <div class="field-strip"><div><span id="field-min"></span><span id="field-caption"></span><span id="field-max"></span></div><div id="field-samples" role="group" aria-label="Values played. Arrows to compare, Enter to turn"></div></div>
           <div class="field-marks">
@@ -319,7 +318,7 @@
             </div>
             <!-- The mixer: what else is turned and what was added to see what it can do -->
             <div id="knob-held" role="group" aria-label="Mixer" hidden>
-              <div class="knob-row"><span id="knob-held-said"></span><button class="btn" id="knob-heard" title="Go to the first step that differs"></button><label id="knob-counts">Count <select id="knob-count"><option value="path">Whole runs</option><option value="end">Last values</option><option value="step">Values at the step</option></select></label><button class="btn" id="knob-put" title="Every setting as in the model">All back</button><button class="btn" id="knob-bring" title="Turn to what you tried before All back">Bring back</button></div>
+              <div class="knob-row"><span id="knob-held-said"></span><button class="btn" id="knob-heard"><b></b><span></span><span></span></button><label id="knob-counts">Count <select id="knob-count"><option value="path">Whole runs</option><option value="end">Last values</option><option value="step">Values at the step</option></select></label><button class="btn" id="knob-put" title="Every setting as in the model">All back</button><button class="btn" id="knob-bring" title="Turn to what you tried before All back">Bring back</button></div>
               <ul id="knob-held-list"></ul>
               <select id="knob-add" aria-label="Add a setting to the mixer"></select>
             </div>
@@ -328,7 +327,7 @@
               <label>Steps <input type="number" id="knob-steps" value="50" min="1" max="1000"></label>
             </div>
             <div class="knob-row knob-next">
-              <b>Listen</b>
+              <b><svg class="field-mark" viewBox="0 0 18 18" aria-hidden="true"><path class="watched" d="M1 6V1h5M12 1h5v5M17 12v5h-5M6 17H1v-5"/></svg>Listen</b>
               <button class="btn" id="knob-take" title="Put the node you watch on the slider"></button>
               <button class="btn" id="field-first" title="The first step where the watched node differs">First Δ</button>
               <button class="btn" id="knob-trace" title="Only the watched node in the timeline of the run on screen" aria-pressed="false"><i class="fa-solid fa-chart-line" aria-hidden="true"></i> Live trace</button>
@@ -426,6 +425,8 @@
           <button class="btn hidden" id="tl-live" title="Return to the live state" disabled>Back to live</button>
         </div>
       </div>
+      <!-- The workspace: what the marks say now, in a row of its own so no node is under it -->
+      <p id="field-hint" hidden></p>
       <!-- A wide window: the dock has the mixer, the timeline or an analysis, and this bar goes from one to another -->
       <div id="knob-size" role="separator" aria-orientation="horizontal" aria-label="Height of the dock" tabindex="0" title="Drag, or use the arrow keys. Enter goes back to the usual height."></div>
       <nav id="dock-bar" aria-label="Dock">

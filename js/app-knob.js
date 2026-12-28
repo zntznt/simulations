@@ -651,7 +651,7 @@ class AppKnob {
     const r = compareRuns(a, b, watch), fanned = (k.peek ? [...k.meters.get(k.peek)?.now.values() || []].filter(t => t.values.has(watch)) : [...k.lines.values()]), lines = fanned.map(t => t.values.get(watch)), cells = k.two ? this._cellRuns() : [], all = [x, y, ...lines, ...cells.map(t => t.values.get(watch))].flat().filter(isFinite);
     const last = Math.max(a.last, b.last, ...[...fanned, ...cells].map(t => t.last));
     const label = this.diagram.nodes.get(watch)?.label || this.diagram.nodes.get(watch)?.type, turned = a !== b;
-    const said = [`${label} ${fmtStat(r.from)}${turned ? ` → ${fmtStat(r.to)}` : ''} at step ${turned && a.last !== b.last ? `${a.last} → ${b.last}` : a.last}`];
+    const ends = `${fmtStat(r.from)}${turned ? ` → ${fmtStat(r.to)}` : ''} at step ${turned && a.last !== b.last ? `${a.last} → ${b.last}` : a.last}`, said = [`${label} ${ends}`];
     if (turned) {
       if (r.split === null) said.push('No difference');
       else said.push(`Splits at step ${r.split}`);
@@ -663,7 +663,7 @@ class AppKnob {
     const line = v => v.map((q, s) => `${s ? 'L' : 'M'}${px(s)},${py(isFinite(q) ? q : hi)}`).join(' '), text = this._esc(said.join('. '));
     const fan = [watch, lo, hi, last, fanned.length, k.peek, k.peek && k.meters.get(k.peek)?.key].join();
     if (k.fan?.key !== fan) k.fan = { key: fan, path: lines.map(line).join(' ') };
-    Object.assign(k, { said, split: turned ? r.split : null, view: { W, H, L, R, T, B, lo, hi, last, px, py, line } });
+    Object.assign(k, { said, ends, split: turned ? r.split : null, view: { W, H, L, R, T, B, lo, hi, last, px, py, line } });
     document.getElementById('knob-chart').innerHTML = `<svg class="mc-bands-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${text}">`
       + `<line class="mc-band-axis" x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}"/>`
       + (turned && r.split !== null ? `<line class="knob-split" x1="${px(r.split)}" y1="${T}" x2="${px(r.split)}" y2="${H - B}"/>` : '')

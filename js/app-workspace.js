@@ -167,10 +167,13 @@ class AppWorkspace {
     return { by, step: by === 'step' ? Math.min(this._lookedAt() ?? end, end) : 0 };
   }
 
-  // The watched node beside the strips. Pressed, it goes to where the two runs part.
+  // The watched node beside the strips: its name, which may be cut off, and its numbers, which may not. Pressed, it goes to where the two runs part.
   _showHeard() {
-    const { said, split } = this._knob, b = document.getElementById('knob-heard');
-    this._write(b, said.join('. '));
+    const { said, ends, split, after, before, watch } = this._knob, b = document.getElementById('knob-heard'), [name, last, first] = b.children, n = this.diagram.nodes.get(watch);
+    this._write(name, n?.label || n?.type || '');
+    this._write(last, ends);
+    this._write(first, after === before ? '' : split === null ? 'No difference' : `Differs from ${split}`);
+    b.title = [...said, ...(split === null ? [] : ['Go to the first step that differs'])].join('. ');
     b.disabled = split === null;
   }
 

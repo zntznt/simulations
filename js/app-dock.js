@@ -212,7 +212,7 @@ class AppDock {
   _sizeDock(h) {
     const $ = i => document.getElementById(i), kind = this._dockKind(), sizes = this._dockSizes ||= {}, bar = $('knob-size'), main = $('main');
     if (!kind) { main.style.setProperty('--dock', '0px'); this.renderer._rect = null; this._minimap?.update(); return; }
-    const max = Math.max(DOCK.min, main.clientHeight - $('dock-bar').offsetHeight - DOCK.canvas);
+    const max = Math.max(DOCK.min, main.clientHeight - $('dock-bar').offsetHeight - $('field-hint').offsetHeight - DOCK.canvas);
     h = Math.round(Math.max(DOCK.min, Math.min(max, h ?? sizes[kind] ?? DOCK.start[kind])));
     main.style.setProperty('--dock', `${h}px`);
     for (const [a, v] of [['now', h], ['min', DOCK.min], ['max', max], ['text', `${h} pixels`]]) bar.setAttribute(`aria-value${a}`, String(v));

@@ -37,6 +37,7 @@ class AppField {
     const k = this._knob, R = this.renderer, $ = i => document.getElementById(i);
     if (!this._wide || this._runShown || !k) { this._overlay?.clear(); $('field-hint').hidden = true; return; }
     this._overlay ||= new FieldOverlay(R);
+    this._overlay.tune(k.id);
     const [a, b] = this._fieldPair(), mode = this._fieldMode || 'reach';
     R.svg.classList.toggle('field-pending', !a || !b || (k.sample == null && k.played !== k.value));
     if (!a || !b) return;

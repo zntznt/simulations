@@ -1,6 +1,6 @@
 // How two runs differ, drawn on the canvas of the workspace, as in Fieldwork 08: halos that are stronger where more
 // changed, cyan for more and amber for less, a dashed ring where it differed only earlier, white corners around the
-// node that is watched. Color is never alone: the plates have a sign, a step or bars.
+// node that is watched, a small slider on what is turned. Color is never alone: the plates have a sign, a step or bars.
 // Never replaces a label, count or value in the model. The layers have the canvas's coordinates and take no input.
 class FieldOverlay {
   constructor(r) {
@@ -13,6 +13,10 @@ class FieldOverlay {
     r.root.insertBefore(this.field, r.connLayer);
     r.root.insertBefore(this.wires, r.connLayer);
     r.root.insertBefore(this.badges, r.chartLayer);
+    // Above a node, so the white corners and the plate of the same node stay as they are. On a wire, beside its label.
+    this.tuned = svgEl('g', { ...layer, class: 'field-tuned', visibility: 'hidden' });
+    this.tuned.append(svgEl('rect', { x: -13, y: -18, width: 26, height: 18, rx: 5 }), svgEl('path', { d: 'M-8 -9h16' }), svgEl('circle', { cx: 3, cy: -9, r: 4 }));
+    r.root.insertBefore(this.tuned, r.chartLayer);
 
     // The stock renderer continues updating behind the comparison. Scope
     // styling to this SVG; exports clone the original content layers only.
@@ -33,6 +37,7 @@ class FieldOverlay {
         if (!node || m.type !== node.type || r.isHidden(id)) this._remove(id, m);
         else this._position(m, node);
       }
+      this.tune(this.tunedId);
     };
     r.onViewChange = scale => {
       if (moved) moved.call(r, scale);
@@ -50,6 +55,7 @@ class FieldOverlay {
     size('size', 10, 12, 15);
     size('value', 13, 16, 24);
     size('sign', 11, 14, 21);
+    this.tune(this.tunedId);
   }
 
   clear() {
@@ -59,6 +65,16 @@ class FieldOverlay {
     this.marks.clear();
     this.wires.replaceChildren();
     this.wired = null;
+    this.tune(null);
+  }
+
+  // What is on the slider, a node or a wire. Stays while it is there, also with the hand elsewhere.
+  tune(id) {
+    this.tunedId = id;
+    const R = this.renderer, node = R.diagram.nodes.get(id), wire = R.diagram.connections.get(id), k = Math.min(1.6, Math.max(1, 0.8 / this.scale)), pts = wire && R.connPolyline(id);
+    const at = node && !R.isHidden(id) ? { x: node.x, y: node.y - (NODE_R[node.type] || 32) - 15 } : pts ? polyPointAt(pts, polyLength(pts) * (Math.abs((wire.labelT ?? 0.5) - 0.25) < 0.2 ? 0.75 : 0.25)) : null;
+    setAttr(this.tuned, 'visibility', at ? 'visible' : 'hidden');
+    if (at) setAttr(this.tuned, 'transform', `translate(${at.x} ${at.y + (node ? 0 : 9 * k)}) scale(${k})`);
   }
 
   // Which item the hand is on and the resource wires in and out of it, in lavender: a locator, not a measurement.
