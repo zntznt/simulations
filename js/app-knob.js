@@ -104,14 +104,16 @@ class AppKnob {
     chart.onpointerdown = e => { down = e.button === 0; this._pointKnob(this._knobSpot(e)); };
     chart.onpointerup = e => { if (down && e.button === 0) take(); down = false; };
     chart.onpointercancel = () => { down = false; this._pointKnob(null); };
-    chart.onblur = e => { if (!$('knob').contains(e.relatedTarget) || e.relatedTarget.closest('#knob-trail')) off(); chart.onpointercancel(); };
+    chart.onblur = e => { if (!e.relatedTarget?.closest('.knob-turn')) off(); chart.onpointercancel(); };
+    // By keyboard it is let go where the settings are, as those begin something else.
+    $('knob').addEventListener('focusout', e => { const k = this._knob; if (k?.held != null && e.relatedTarget?.closest('.knob-turn')) { k.held = null; this._showStep(); } });
     // On the way to a mark or to Capture the step stays, unless there is one stayed on to go back to. It is let go when the mouse rests on the rest of the panel.
     let rest = 0;
     const stay = () => { clearTimeout(rest); rest = 0; };
     chart.onpointerleave = () => { off(); chart.onpointercancel(); };
     $('knob').onpointermove = e => { stay(); if (!chart.contains(e.target) && !e.target.closest('.knob-corner, #knob-trail') && this._knob?.held != null) rest = setTimeout(() => { rest = 0; if (this._knob) { this._knob.held = null; this._showStep(); } }, 500); };
     $('knob').onpointerleave = stay;
-    $('knob-small').onclick = () => { const on = $('knob').classList.toggle('small'); $('knob-small').setAttribute('aria-pressed', String(on)); };
+    $('knob-small').onclick = () => { const on = $('knob').classList.toggle('small'); $('knob-small').setAttribute('aria-pressed', String(on)); this._knob.inSight = null; this._showTrail(); };
     chart.onkeydown = e => {
       // Keys stay here: the canvas would move or delete what is selected, with Ctrl or Alt held
       // too. Undo and the other shortcuts go through.
@@ -164,7 +166,7 @@ class AppKnob {
     const base = structuredClone(d.toJSON());
     base.seed ||= 'try';
     const key = modelKey(base) + base.seed;
-    if (key !== k.modelKey) { k.base = base; k.modelKey = key; k.before = null; }
+    if (key !== k.modelKey) { k.base = base; k.modelKey = key; k.before = null; this._sayTrail(''); }
     this._showKnob();
     this._playKnob();
   }

@@ -903,7 +903,7 @@ class App {
     if (doc !== this._doc && said === 'Undone' && had) this._toast(`Closed "${name}". Redo opens it again`);
     else if (doc !== this._doc) this._toast(this.diagram.nodes.size + this.diagram.notes.size ? `Opened "${title()}"` : `Closed "${name}"`);
     else if (ran) this._toast(`${said}. Run back at step 0`);
-    else if (this._knob?.past.length) this._toast(`${said} in the model. Undo turn is in the panel`);
+    else if (this._knob?.past.length) this._toast(`${said} in the model. ${this._knob.past.at(-1).whole ? 'Undo recall' : 'Undo turn'} is in the panel`);
     else { document.getElementById('app-toast')?.classList.remove('show'); this._announce(said); }   // what it said is past
   }
 

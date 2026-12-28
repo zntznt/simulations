@@ -168,7 +168,7 @@ class AppTrail {
     });
     // Where it is now is in sight, without moving the panel.
     const at = rows.find(li => li.firstChild.getAttribute('aria-current') === 'true') || rows.findLast(li => li.firstChild.classList.contains('like'));
-    if (at && k.inSight !== at) { k.inSight = at; if (at.offsetLeft < list.scrollLeft || at.offsetLeft + at.offsetWidth > list.scrollLeft + list.clientWidth) list.scrollLeft = at.offsetLeft - list.clientWidth / 2; }
+    if (at && k.inSight !== at && list.clientWidth) { k.inSight = at; if (at.offsetLeft < list.scrollLeft || at.offsetLeft + at.offsetWidth > list.scrollLeft + list.clientWidth) list.scrollLeft = at.offsetLeft - list.clientWidth / 2; }
     $('knob-capture').disabled = !this._played();
     $('knob-undo').disabled = !last;
     this._write($('knob-undo'), last?.whole ? 'Undo recall' : 'Undo turn');
@@ -218,8 +218,6 @@ class AppTrail {
     for (const type of ['keyup', 'blur']) range.addEventListener(type, () => { if (held('key')) this._letGo(); });
     // The keyboard can be anywhere: Safari does not focus a slider that is dragged.
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && held('pointer')) { e.preventDefault(); e.stopImmediatePropagation(); if (!this._knob.drag.off) this._dropDrag(); } }, true);
-    // The step brought along from the chart by keyboard is let go where the strip is left.
-    $('knob-trail').addEventListener('focusout', e => { const to = e.relatedTarget, k = this._knob; if (k?.held != null && to && !to.closest('#knob-trail, .knob-corner')) { k.held = null; this._showStep(); } });
     $('knob-undo').onclick = () => this._undoTurn();
     $('knob-capture').onclick = () => this._capture();
     $('knob-unstay').onclick = () => { this._stayAt(null); $('knob-capture').focus(); };
