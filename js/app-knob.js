@@ -30,6 +30,7 @@ class AppKnob {
     if (k.id !== id) { if (k.id) k.prev = { id: k.id, key: k.key }; k.id = id; k.key = null; }
     this._refreshKnob();
     if (!k.watch) this._watchFrom(id);
+    this._syncWide();
     // Phone: the sheet with this item's settings would cover it.
     if (!this._activeFeature) document.body.classList.remove('props-open');
     this._syncPropsInert();
@@ -55,6 +56,7 @@ class AppKnob {
     this._knob = null;
     const box = document.getElementById('knob'), had = box.contains(document.activeElement);
     box.classList.add('hidden');
+    this._syncWide();
     this._showMarks();
     this._renderProps();
     if (had) document.getElementById('canvas').focus();
@@ -126,7 +128,9 @@ class AppKnob {
       e.preventDefault();
       if (!go) take(); else if (k?.after) { k.hover = null; this._pointKnob(this._knobStep(...go)); }
     };
-    $('knob').addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); this._closeKnob(); } });
+    $('knob').addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); if (this._wide) this._setWide(false); else this._closeKnob(); } });
+    $('knob-wide').onclick = () => this._setWide(!this._wide);
+    $('knob-take').onclick = () => { const { watch } = this._knob; this._openKnob(watch); this._selectKnob(); };
     // The mouse can point while the keyboard is on the canvas, so the first Escape is caught anywhere.
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && (this._knob?.point || this._knob?.hover != null || this._knob?.cell || this._knob?.peek)) { e.stopPropagation(); this._knob.hover = this._knob.held = this._knob.cell = this._knob.peek = null; this._drawKnob(); this._pointKnob(null); this._showCell(); } }, true);
   }
@@ -186,6 +190,7 @@ class AppKnob {
     $('knob-apply').disabled = !k.tried.size;
     this._showHeld();
     this._showMoves();
+    this._showTake();
   }
 
   // For what can be pressed while runs come in: Safari drops a click if the text under it is replaced
@@ -241,12 +246,12 @@ class AppKnob {
     $('knob-pin').setAttribute('aria-pressed', String(k.pins.has(this._knobRef(k))));
     $('knob-put').hidden = !mixed.length || !k.tried.size;
     $('knob-bring').hidden = !k.put;
-    $('knob-held-said').textContent = mixed.length ? 'Mixer' : k.put ? `${k.put.length} put back` : '';
-    $('knob-add').hidden = !mixed.length;
-    box.hidden = !mixed.length && !k.put;
+    $('knob-held-said').textContent = mixed.length || this._wide ? 'Mixer' : k.put ? `${k.put.length} put back` : '';
+    $('knob-add').hidden = !mixed.length && !this._wide;
+    box.hidden = !mixed.length && !k.put && !this._wide;
     // The menu has the rest. Not while turning: a large model has thousands.
     const rest = mixed.map(x => this._knobRef(x)).sort().join();
-    if (mixed.length && (k.rest !== rest || k.restOf !== k.all)) {
+    if ((mixed.length || this._wide) && (k.rest !== rest || k.restOf !== k.all)) {
       Object.assign(k, { rest, restOf: k.all });
       $('knob-add').replaceChildren(new Option('Add a setting', '', true, true), ...this._sorted([...k.all.values()].filter(x => !mixed.includes(x))).map(x => new Option(`${x.name}, ${x.label}`, this._knobRef(x))));
       $('knob-add').options[0].disabled = true;
@@ -290,8 +295,10 @@ class AppKnob {
   // Select the item on the slider. It is the open one already, so nothing else moves. One in a folded group is not
   // selected: Delete would take it unseen.
   _selectKnob() {
+    this._byKnob = true;   // App: this is no click, and nobody else is listened to
     const { id } = this._knob, c = this.diagram.connections.get(id), hidden = (c ? [c.sourceId, c.targetId] : [id]).every(n => this.renderer.isHidden(n));
     if (hidden) this.editor._select(null, null); else this.editor._select(id, c ? 'conn' : 'node');
+    this._byKnob = false;
   }
 
   // ── Watching ──
@@ -299,7 +306,7 @@ class AppKnob {
   _canWatch(n) { return n.type !== NodeType.SOURCE || n.limited; }
 
   // Only what is looked at: the knob, the step, the map and what is turned stay.
-  _watch(id) { this._knob.watch = document.getElementById('knob-watch').value = id; this._rewatch(); }
+  _watch(id) { this._knob.watch = document.getElementById('knob-watch').value = id; this._rewatch(); this._showTake(); }
 
   // A mark was clicked. One for several nodes, on a folded group, goes to the next of them each time.
   _watchMark(ids) {
@@ -633,7 +640,7 @@ class AppKnob {
       if (r.same !== null) said.push(`Same from step ${r.same}`);
       if (r.dice !== null) said.push(`Dice differ from step ${r.dice}`);
     }
-    const W = 320, H = 110, L = 40, R = 8, T = 8, B = 18, lo = all.reduce((m, v) => Math.min(m, v), Infinity), hi = all.reduce((m, v) => Math.max(m, v), -Infinity), span = hi - lo || 1;
+    const W = 320, H = this._wide ? 170 : 110, L = 40, R = 8, T = 8, B = 18, lo = all.reduce((m, v) => Math.min(m, v), Infinity), hi = all.reduce((m, v) => Math.max(m, v), -Infinity), span = hi - lo || 1;
     const px = s => (L + s / (last || 1) * (W - L - R)).toFixed(1), py = v => (T + (1 - (v - lo) / span) * (H - T - B)).toFixed(1);
     const line = v => v.map((q, s) => `${s ? 'L' : 'M'}${px(s)},${py(isFinite(q) ? q : hi)}`).join(' '), text = this._esc(said.join('. '));
     const fan = [watch, lo, hi, last, fanned.length, k.peek, k.peek && k.meters.get(k.peek)?.key].join();
@@ -738,7 +745,8 @@ class AppKnob {
       $('knob-flow-on').setAttribute('aria-pressed', String(on));
       if (!on) Object.assign(k, { flow: null, at: null, hover: null, jumps: [] });
       this._listWires(); this._playKnob();
-      $('knob').scrollTop = $('knob').scrollHeight;   // where the panel scrolls, what was asked for is below
+      const box = this._wide ? $('knob').firstElementChild : $('knob');
+      box.scrollTop = box.scrollHeight;   // where the panel scrolls, what was asked for is below
     };
     $('knob-wire').onchange = () => { this._knob.wire = $('knob-wire').value; this._playKnob(); };
     // Jumping keeps the step and the node to come back to, also when another node is watched there.

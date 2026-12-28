@@ -293,7 +293,8 @@
         <p id="mark-key" hidden><b></b><span></span><span></span><span></span></p>
         <!-- Turn one knob: a wire or node setting, and the node that is watched -->
         <div id="knob" class="hidden" role="group" aria-label="Try a change">
-          <div class="knob-turn">
+          <div class="knob-side">
+          <div class="knob-turn" id="knob-turn">
             <div class="knob-row">
               <b id="knob-name"></b>
               <select id="knob-key" aria-label="Setting"></select>
@@ -306,6 +307,8 @@
             </div>
             <!-- The mixer: what else is turned and what was added to see what it can do -->
             <div id="knob-held" role="group" aria-label="Mixer" hidden>
+              <!-- Only in the workspace, where the mixer is a dock -->
+              <div id="knob-size" role="separator" aria-orientation="horizontal" aria-label="Height of the mixer" tabindex="0" title="Drag, or use the arrow keys. Enter goes back to the usual height."></div>
               <div class="knob-row"><span id="knob-held-said"></span><button class="btn" id="knob-put" title="Every setting as in the model">All back</button><button class="btn" id="knob-bring" title="Turn to what you tried before All back">Bring back</button></div>
               <ul id="knob-held-list"></ul>
               <select id="knob-add" aria-label="Add a setting to the mixer"></select>
@@ -314,6 +317,7 @@
               <label>Watch <select id="knob-watch"></select></label>
               <label>Steps <input type="number" id="knob-steps" value="50" min="1" max="1000"></label>
             </div>
+            <button class="btn" id="knob-take" title="Put the node you watch on the slider"></button>
             <div class="knob-row">
               <button class="btn btn-primary" id="knob-apply" title="Keep what you turned. The run goes back to step 0." disabled>Apply to model</button>
               <button class="btn" id="knob-run" title="Use this value from the next step on, in this run only. The model stays as it is." disabled>Apply to run</button>
@@ -366,8 +370,10 @@
           </div>
           <div class="knob-corner">
             <button class="btn" data-kb-article="try-change" title="Learn about trying a change in the guide" aria-label="Learn about trying a change in the guide"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></button>
+            <button class="btn" id="knob-wide" aria-label="Workspace"><i class="fa-solid fa-expand" aria-hidden="true"></i></button>
             <button class="btn" id="knob-small" title="Only the slider, to see the canvas" aria-label="Only the slider" aria-pressed="false"><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button>
             <button class="btn" id="knob-close" title="Close" aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+          </div>
           </div>
         </div>
         <div id="minimap" class="hidden" aria-hidden="true">
@@ -829,6 +835,7 @@
 <script src="js/app-replay.js"></script>
 <script src="js/app-knob.js"></script>
 <script src="js/app-trail.js"></script>
+<script src="js/app-workspace.js"></script>
 <script src="js/app-find.js"></script>
 <script src="js/app-demos.js"></script>
 <script src="js/app-analysis.js"></script>

@@ -387,6 +387,7 @@ class Editor {
         // the selection keeps the group (so you can drag them all).
         // One that was only selected for its menu is clicked now.
         if (!this.selection.has(hit.id) || (forMenu && this.selection.size === 1)) this._setSelection([hit.id], hit.id, 'node');
+        if (this.selection.size === 1) this.onPick?.(hit.id);   // also one that was selected already
         this._dragSourceNodeId = hit.id;
         this._startGroupDrag(e);
       } else if (hit && hit.type === 'conn') {

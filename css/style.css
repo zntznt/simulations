@@ -456,6 +456,33 @@ body.embed #sim-status { left: 12px; }
 #knob-undo { min-width: 86px; justify-content: center; }
 #knob-trail-said { height: 1.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 2px 0 0; font: 11px/1.5 var(--mono); }
 @media (max-width: 768px) { #knob { bottom: 8px; } #knob-trail-said { height: 3em; white-space: normal; } #knob-trail .knob-row { flex-wrap: wrap; } #knob-trail .knob-row > span:first-child { margin-right: auto; } #knob-stops { order: 1; flex-basis: 100%; } #knob-said { height: 6em; } #knob-map-said { height: 7.5em; } #knob-flow-said { height: 4.5em; } }
+/* The workspace: the canvas, what is turned and watched beside it, the mixer below. The panel has no box of its own here. */
+.knob-side { display: contents; }
+#knob-size, #knob-take { display: none; }
+#knob-wide[hidden] { display: none; }
+.workspace #main { display: grid; grid-template: "tools canvas side rail" minmax(0, 1fr) "tools mixer side rail" var(--dock, 176px) / auto minmax(0, 1fr) 340px auto; }
+.workspace #palette { grid-area: tools; }
+.workspace #stage { grid-area: canvas; min-height: 0; }
+.workspace #diagram-rail { grid-area: rail; }
+.workspace #props-panel { grid-area: side; width: auto; }
+/* A feature of the diagram takes the side for as long as it is open. */
+.workspace:not(.props-open) #props-panel, .workspace.props-open .knob-side { display: none; }
+#knob.wide:not(.hidden) { display: contents; }
+.wide .knob-side { grid-area: side; min-width: 0; display: flex; flex-direction: column; gap: 14px; padding: 8px 14px 12px; overflow: auto; background: var(--panel); border-left: 1px solid var(--border); font-size: 12px; color: var(--text-dim); }
+.wide :is(.knob-turn, .knob-hear, #knob-trail) { flex: none; }
+.wide .knob-corner { position: static; order: -1; flex-direction: row; justify-content: flex-end; margin-bottom: -8px; }
+.wide #knob-small { display: none; }
+.wide #knob-take { display: inline-flex; align-self: flex-start; min-height: 26px; height: 26px; padding: 0 8px; font-size: 11px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wide #knob-trail { position: static; margin: 0; padding-bottom: 0; }
+.wide #knob-held { grid-area: mixer; min-width: 0; min-height: 0; position: relative; display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 8px; overflow: hidden; background: var(--panel); border-top: 1px solid var(--border); font-size: 12px; color: var(--text-dim); }
+.wide #knob-held > .knob-row { padding-right: 236px; }
+.wide #knob-held-said { color: var(--text-bright); font-size: 13px; }
+.wide #knob-add { position: absolute; top: 12px; right: 14px; width: 220px; margin: 0; }
+.wide #knob-held-list { flex: 1; min-height: 0; max-height: none; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); grid-auto-rows: max-content; gap: 6px; align-content: start; }
+.wide #knob-held-list li { border: 1px solid var(--border); }
+.wide #knob-size { display: block; position: absolute; inset: 0 0 auto; height: 9px; cursor: ns-resize; touch-action: none; }
+.wide #knob-size::before { content: ''; position: absolute; left: calc(50% - 20px); top: 3px; width: 40px; height: 3px; border-radius: 2px; background: var(--border); }
+.wide #knob-size:is(:hover, :focus-visible, .on)::before { background: var(--accent); }
 @media (max-height: 480px) { #knob-chart { touch-action: pan-y; } }   /* the tray scrolls there */
 #minimap-canvas { width: 100%; height: 100%; display: block; cursor: pointer; }
 

@@ -39,6 +39,7 @@ class App {
     this.editor.onHint = (msg) => this._toast(msg);
     this.editor.onFold = (id) => this._toggleFold(id);
     this.editor.onMark = (ids) => this._watchMark(ids);
+    this.editor.onPick = (id) => this._listenTo(id);
     this.renderer.onMarks = (m) => this._keyMarks(m);
     this.editor.onContextMenu = (ctx, x, y) => this._showContextMenu(ctx, x, y);
     // The editor's key handler is on window, so Delete would reach the canvas

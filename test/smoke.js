@@ -23,6 +23,8 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   // Run as a returning user: suppress the first-run welcome overlay (covered by
   // its own dedicated check below). Must be set before the app boots.
   await page.addInitScript(() => { try { localStorage.setItem('sim_seen_welcome', '1'); } catch (e) {} });
+  // The checks of Try a change are about the small panel. The workspace has its own.
+  await page.addInitScript(() => { try { localStorage.setItem('sim_try_compact', '1'); } catch (e) {} });
   const errors = [];
   // One check loads a worker that is not there, and WebKit logs that as an error.
   page.on('console', m => { if (m.type() === 'error' && !/workers\/missing\.js/.test(m.location().url)) errors.push(m.text()); });
@@ -6991,6 +6993,57 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     await page.focus('#knob-chart'); await page.keyboard.press('Control+z'); is('undo', await page.evaluate(() => [...window.app.diagram.nodes.values()][0].label === 'Edited'), false);
     await page.evaluate(() => { const a = window.app; for (const on of ['knob-flow-on', 'knob-map-on']) if (document.getElementById(on).getAttribute('aria-pressed') === 'true') document.getElementById(on).click(); a._closeKnob(); a._clearAll(); a._resetHistory(); a._knobTwo = a._knobPut = a._knobPins = a._knobWatch = null; });
     if (!wrong.length) ok('backspace: stays on the charts and the map of Try a change, and still edits a field'); else fail('backspace: ' + wrong.join(' | '));
+  }
+
+  // Workspace: the same experiment with the canvas beside it. Turning, listening and the meters are all in sight, and going to the small panel and back changes nothing.
+  {
+    const wrong = [], is = (name, a, b) => { if (String(a) !== String(b)) wrong.push(`${name}: "${String(a).slice(0, 400)}" not "${String(b).slice(0, 400)}"`); }, size = page.viewportSize();
+    await page.setViewportSize({ width: 1280, height: 720 });
+    const start = await page.evaluate(() => {
+      const app = window.app, $ = i => document.getElementById(i); if (app._knob) app._closeKnob(); app._clearAll(); app._demoFactory(); app.diagram.seed = 'perf'; app._resetHistory(); app.engine.reset(); app.renderer.render(); app.renderer.fitView(44);
+      const id = l => [...app.diagram.nodes.values()].find(n => n.label === l).id; localStorage.removeItem('sim_try_compact'); app._compact = false; app._knobWatch = id('Shipping'); app._knobTwo = app._knobPut = app._knobPins = null;
+      if (!app._timelineVisible) $('btn-timeline').click();
+      // Is this point of the element on top, and all of the element inside the window?
+      const seen = i => { const e = $(i), r = e.getBoundingClientRect(), at = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return r.width > 0 && r.top >= 0 && r.bottom <= innerHeight && r.right <= innerWidth && (e === at || e.contains(at)); };
+      window.__ws = { id, seen, spot: l => { const n = app.diagram.nodes.get(id(l)), R = app.renderer, c = R.svg.getBoundingClientRect(); return { x: c.left + n.x * R._scale + R._panX, y: c.top + n.y * R._scale + R._panY }; },
+        free: l => { const p = window.__ws.spot(l), e = document.elementFromPoint(p.x, p.y); return !!e?.closest('#canvas'); },
+        model: () => JSON.stringify([app.diagram.toJSON(), app.engine.step, app.engine._rng, app._undoStack.length]),
+        view: () => [app.renderer._panX, app.renderer._panY, app.renderer._scale].join(),
+        all: () => { const k = app._knob; return JSON.stringify([k.id, k.key, k.value, k.watch, k.steps, k.at ?? null, [...k.tried.values()], [...k.pins.keys()], k.trail.stops.map(s => [s.n, s.kept]), k.past.length, $('knob-flow-on').getAttribute('aria-pressed'), $('knob-map-on').getAttribute('aria-pressed'), [...k.after.values.get(k.watch)]]); } };
+      const was = window.__ws.view(); app.editor._select(id('Circuit Lab'), 'node'); $('try-change').click(); return { model: window.__ws.model(), was };
+    });
+    const js = (f, ...a) => page.evaluate(([f, a]) => window.__ws[f](...a), [f, a]), played = () => page.waitForFunction(() => { const a = window.app, k = a._knob; return k.after && k.played === k.value && k.range.every(v => k.lines.has(v)) && a._mixed().every(x => { const m = k.meters.get(a._knobRef(x)); return m && m.now.size === m.points.length && m.was.size === m.points.length; }); });
+    const type = async (f, v) => { await page.fill(f, String(v)); await page.press(f, 'Enter'); await played(); }, meter = () => page.evaluate(() => document.querySelector('#knob-held-list li .knob-meter').lastChild.textContent), sees = async (...ids) => { const out = []; for (const i of ids) if (!await js('seen', i)) out.push(i); return out.join(); };
+    const wide = () => page.evaluate(() => document.body.classList.contains('workspace')), at = () => page.evaluate(() => [window.app._knob.id, window.app._knob.watch].map(i => window.app.diagram.nodes.get(i)?.label).join()), dock = () => page.evaluate(() => Math.round(document.getElementById('knob-held').getBoundingClientRect().height));
+    await played(); is('opens', `${await wide()} ${await page.evaluate(() => window.app._timelineVisible)}`, 'true false');
+    await type('#knob-steps', 80); await page.selectOption('#knob-key', 'inputAmount'); await page.selectOption('#knob-add', { label: 'Assembly Station, Process time' }); await played();
+    is('in sight', await sees('knob-range', 'knob-value', 'knob-watch', 'knob-chart', 'knob-held-list', 'knob-trail', 'knob-wide'), ''); is('nodes free', `${await js('free', 'Circuit Lab')} ${await js('free', 'Shipping')}`, 'true true');
+    if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/workspace.png' });
+    // Lab 9, 10, 9 on the slider: what Assembly can still do is there, gone and there again, with chart and meter in sight all along.
+    await type('#knob-value', 9); is('nine', await meter(), '9 different runs'); await page.focus('#knob-range'); await page.keyboard.press('ArrowRight'); await played(); is('ten', `${await page.inputValue('#knob-value')} ${await meter()} ${await sees('knob-range', 'knob-chart', 'knob-held-list')}`, '10 All 9 the same, was 9 ');
+    if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/ten.png' });
+    await page.keyboard.press('ArrowLeft'); await played(); is('back', await meter(), '9 different runs');
+    // A click on a node listens, and the setting stays on the slider. Also on the one that is turned, and with Tab.
+    const click = async l => { const p = await js('spot', l); if (!await js('free', l)) throw new Error(`${l} is covered`); await page.mouse.click(p.x, p.y); };
+    await click('Circuits'); is('listens', await at(), 'Circuit Lab,Circuits'); is('take', await page.textContent('#knob-take'), 'Turn Circuits'); await click('Circuit Lab'); is('listens to itself', `${await at()} ${await page.isDisabled('#knob-take')}`, 'Circuit Lab,Circuit Lab true'); await click('Shipping'); await click('Shipping'); is('listens again', `${await at()} ${await page.inputValue('#knob-value')}`, 'Circuit Lab,Shipping 9');
+    await page.focus('#canvas'); await page.keyboard.press('Tab'); is('by Tab', `${(await at()).split(',')[0]} ${await at() !== 'Circuit Lab,Shipping'}`, 'Circuit Lab true'); await click('Shipping');
+    // The dock by keyboard and by hand. Escape in a drag takes it back.
+    const h = await dock(); await page.focus('#knob-size'); await page.keyboard.press('ArrowUp'); await page.keyboard.press('ArrowUp'); is('dock keys', `${await dock() - h} ${await page.getAttribute('#knob-size', 'aria-valuenow')}`, `32 ${h + 32}`); await page.keyboard.press('Home'); is('dock least', await dock(), 96); await page.keyboard.press('Enter'); is('dock usual', await dock(), h);
+    const bar = await page.locator('#knob-size').boundingBox(), bx = bar.x + bar.width / 2, by = bar.y + 4; await page.mouse.move(bx, by); await page.mouse.down(); await page.mouse.move(bx, by - 50, { steps: 4 }); is('dock drag', await dock() - h, 50); await page.keyboard.press('Escape'); is('dock cancel', `${await dock() - h} ${await wide()}`, '0 true'); await page.mouse.up();
+    await page.mouse.move(bx, by); await page.mouse.down(); await page.mouse.move(bx, by - 40, { steps: 4 }); await page.mouse.up(); is('dock stays', await dock() - h, 40);
+    // Turned, held, captured, a step, Map and flow: all there after the small panel and back, by button and by Escape. The canvas goes back to where it was.
+    await page.waitForTimeout(500); await page.click('#knob-capture'); await page.click('#knob-map-on'); await page.click('#knob-flow-on'); await page.waitForFunction(() => { const a = window.app, k = a._knob; return k.two && a._cellRuns().length === k.map.cols.length * k.map.rows.length && k.flow?.key === k.flowKey; }); await page.focus('#knob-flow-chart'); for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowLeft'); await played();
+    const all = await js('all'), view = await js('view'); await page.click('#knob-wide'); is('small', `${await wide()} ${await js('all') === all} ${await page.isVisible('#timeline')} ${await page.evaluate(() => !!document.querySelector('#canvas-wrap #knob #knob-turn #knob-held'))} ${await js('view') === start.was}`, 'false true true true true');
+    await page.click('#knob-wide'); is('wide again', `${await wide()} ${await js('all') === all} ${await js('view') === view} ${await dock() - h}`, 'true true true 40'); await page.focus('#knob-range'); await page.keyboard.press('Escape'); is('escape', `${await wide()} ${await js('all') === all} ${await page.evaluate(() => document.activeElement.id)}`, 'false true knob-range'); await page.click('#knob-wide');
+    // Moved by hand it stays there. A small window has the small panel, and more room brings the workspace back.
+    await page.evaluate(() => { const R = window.app.renderer; R.setPan(R._panX + 30, R._panY); }); const moved = await js('view'); await page.setViewportSize({ width: 900, height: 720 }); await page.waitForFunction(() => !document.body.classList.contains('workspace')); is('no room', `${await js('all') === all} ${await js('view') === moved} ${await page.isHidden('#knob-wide')}`, 'true true true'); await page.setViewportSize({ width: 1280, height: 720 }); await page.waitForFunction(() => document.body.classList.contains('workspace')); is('room', await js('all') === all, true);
+    // Going back to the captured stop, and a feature of the diagram beside the canvas for a moment.
+    await type('#knob-value', 5); await page.locator('#knob-stops .kept').first().click(); await played(); is('recall', `${await page.inputValue('#knob-value')} ${await at()} ${await wide()}`, '9 Circuit Lab,Shipping true');
+    await page.evaluate(() => window.app._toggleFeature('resources')); is('feature', `${await page.isVisible('#props-content')} ${await page.isVisible('#knob-range')}`, 'true false'); await page.evaluate(() => window.app._toggleFeature('resources')); is('feature closed', `${await page.isVisible('#props-content')} ${await page.isVisible('#knob-range')}`, 'false true');
+    await page.selectOption('#knob-watch', { label: 'Circuits' }); await page.click('#knob-take'); await played(); is('taken', `${await at()} ${await page.evaluate(() => window.app._knob.tried.size)}`, 'Circuits,Circuits 1');
+    is('model', await js('model') === start.model, true); await page.click('#knob-close'); is('closed', `${await wide()} ${await page.isVisible('#props-content')} ${await page.evaluate(() => document.activeElement.id)}`, 'false true canvas');
+    await page.evaluate(() => { const app = window.app; if (app._timelineVisible) document.getElementById('btn-timeline').click(); localStorage.setItem('sim_try_compact', '1'); app._compact = true; app._dock = null; app._clearAll(); app._resetHistory(); app._knobTwo = app._knobPut = app._knobPins = app._knobWatch = null; for (const on of ['knob-flow-on', 'knob-map-on']) document.getElementById(on).setAttribute('aria-pressed', 'false'); document.getElementById('knob-steps').value = '50'; delete window.__ws; }); await page.setViewportSize(size);
+    if (!wrong.length) ok('workspace: canvas, chart and mixer at once, a click listens, and the small panel and back changes nothing'); else fail('workspace: ' + wrong.join(' | '));
   }
 
   // Find a setting: searches, explains, applies one value as one undo step, and says

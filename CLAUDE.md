@@ -119,6 +119,7 @@ methods are copied onto `App.prototype`:
 | `js/app-export.js` | SVG/PNG/CSV export + shareable-URL encoding |
 | `js/app-knob.js` | Try a change: one setting turned, one node watched, before and after, and pointing at the chart to find a value |
 | `js/app-trail.js` | Try a change: undo of a turn, and the trail of experiments to go back to |
+| `js/app-workspace.js` | Try a change as a workspace: the same controls beside the canvas, the mixer in a dock |
 | `js/app-find.js` | Find on the canvas by name |
 | `js/app-replay.js` | One run of a batch on a canvas of its own (`TrialReplay`) |
 
