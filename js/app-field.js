@@ -47,7 +47,7 @@ class AppField {
     const n = mode === 'time' ? now.length : differ.length, what = k.sample != null ? `Peek ${fmtStat(k.sample)} against ${fmtStat(k.value)}` : 'Preview';
     for (const x of $('field-modes').children) x.setAttribute('aria-pressed', String(x.dataset.mode === mode));
     this._write($('field-count'), `${n} / ${total}`);
-    this._write($('field-key'), mode === 'time' ? `+ ${more}  − ${now.length - more}  only earlier ${was.length}` : mode === 'onset' ? 'the step it first differs' : 'at some step');
+    this._write($('field-key'), mode === 'time' ? `+${more}, −${now.length - more}, ${was.length} only earlier` : mode === 'onset' ? 'the step it first differs' : 'at some step');
     this._write($('field-status'), k.after === k.before ? 'Nothing is turned' : `${differ.length} of ${total} nodes differ, steps 0 to ${end}`);
     const range = $('field-step');
     range.max = String(end);

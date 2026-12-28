@@ -32,8 +32,8 @@ class AppWorkspace {
     box.classList.toggle('wide', on);
     box.classList.remove('small');
     $('knob-small').setAttribute('aria-pressed', 'false');
-    if (on) { $('stage').after(box); box.append(held); }
-    else { $('minimap').before(box); $('knob-turn').children[1].after(held); }
+    if (on) { $('stage').after(box); box.append(held); held.append($('knob-trail')); }
+    else { $('minimap').before(box); $('knob-turn').children[1].after(held); box.querySelector('.knob-corner').before($('knob-trail')); }
     b.title = on ? 'Small panel on the canvas' : 'Workspace: canvas, chart and mixer side by side';
     b.setAttribute('aria-label', on ? 'Small panel' : 'Workspace');
     b.replaceChildren(this._faIcon(on ? 'compress' : 'expand'));

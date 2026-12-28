@@ -116,7 +116,7 @@ class AppKnob {
     // On the way to a mark or to Capture the step stays, unless there is one stayed on to go back to. It is let go when the mouse rests on the rest of the panel.
     let rest = 0, mouse = '';
     // A browser also says it moved when the panel scrolls under a mouse that rests, as with Tab. Nobody pointed at anything then.
-    $('knob').addEventListener('pointermove', e => { const to = `${e.screenX} ${e.screenY}`; if (to === mouse) e.stopImmediatePropagation(); mouse = to; }, true);
+    $('knob').addEventListener('pointermove', e => { const to = `${e.clientX} ${e.clientY}`; if (to === mouse) e.stopImmediatePropagation(); mouse = to; }, true);
     const stay = () => { clearTimeout(rest); rest = 0; };
     chart.onpointerleave = () => { off(); chart.onpointercancel(); };
     $('knob').onpointermove = e => { stay(); if (!chart.contains(e.target) && !e.target.closest('.knob-corner, #knob-trail') && this._knob?.held != null) rest = setTimeout(() => { rest = 0; if (this._knob) { this._knob.held = null; this._showStep(); } }, 500); };

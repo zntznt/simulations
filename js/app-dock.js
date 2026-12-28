@@ -5,7 +5,7 @@
 // The canvas has two sources: the run on screen (Live, or Replay while the timeline is scrubbed) and what is tried
 // (Preview). The two buttons at the end of the bar say which, and at what step.
 
-const DOCK = { min: 96, step: 16, canvas: 150, start: { mixer: 176, timeline: 290, analysis: 320 } };
+const DOCK = { min: 96, step: 16, canvas: 150, start: { mixer: 208, timeline: 290, analysis: 320 } };
 const ANALYSES = {
   batch: { name: 'Monte Carlo', label: 'Running…', head: 0 },
   sweep: { name: 'Sweep', label: 'Sweeping…', head: 1 },
