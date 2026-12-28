@@ -207,15 +207,23 @@ class AppTrail {
     this._refreshKnob();
   }
 
+  _isHeld(by) { return this._knob?.drag?.by === by; }
+
+  _release() { const { drag } = this._knob; if (drag.off) setTimeout(() => { if (this._knob?.drag === drag) this._letGo(); }); else this._letGo(); }   // one more input can follow the release
+
+  // A slider whose drag or held key is one edit: the one of the panel, and one in each strip of the mixer. `first` runs before it.
+  _holdable(range, first = () => {}) {
+    range.addEventListener('pointerdown', e => { if (e.button) return; this._letGo(); first(); this._knob.drag = { by: 'pointer', id: e.pointerId }; });
+    range.addEventListener('change', () => { if (this._isHeld('pointer')) this._release(); });
+    range.addEventListener('keydown', e => { if (/^(Arrow|Page|Home|End)/.test(e.key) && !this._knob.drag) { first(); this._knob.drag = { by: 'key' }; } });
+    for (const type of ['keyup', 'blur']) range.addEventListener(type, () => { if (this._isHeld('key')) this._letGo(); });
+  }
+
   _bindTrail() {
-    const $ = i => document.getElementById(i), range = $('knob-range'), held = by => this._knob?.drag?.by === by, ours = e => held('pointer') && this._knob.drag.id === e.pointerId;   // not another finger
-    const up = () => { const { drag } = this._knob; if (drag.off) setTimeout(() => { if (this._knob?.drag === drag) this._letGo(); }); else this._letGo(); };   // one more input can follow the release
-    range.addEventListener('pointerdown', e => { if (e.button) return; this._letGo(); this._knob.drag = { by: 'pointer', id: e.pointerId }; });
+    const $ = i => document.getElementById(i), range = $('knob-range'), held = by => this._isHeld(by), up = () => this._release(), ours = e => held('pointer') && this._knob.drag.id === e.pointerId;   // not another finger
+    this._holdable(range);
     document.addEventListener('pointerup', e => { if (ours(e)) up(); }, true);
     document.addEventListener('pointercancel', e => { if (ours(e)) { this._dropDrag(); up(); } }, true);
-    range.addEventListener('change', () => { if (held('pointer')) up(); });
-    range.addEventListener('keydown', e => { if (/^(Arrow|Page|Home|End)/.test(e.key) && !this._knob.drag) this._knob.drag = { by: 'key' }; });
-    for (const type of ['keyup', 'blur']) range.addEventListener(type, () => { if (held('key')) this._letGo(); });
     // The keyboard can be anywhere: Safari does not focus a slider that is dragged.
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && held('pointer')) { e.preventDefault(); e.stopImmediatePropagation(); if (!this._knob.drag.off) this._dropDrag(); } }, true);
     $('knob-undo').onclick = () => this._undoTurn();

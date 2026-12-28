@@ -44,7 +44,10 @@ class AppWorkspace {
     this.renderer._rect = null;
     this._swapView(on, view);
     this._minimap.update();
-    if (this._knob) { this._showHeld(); this._showTake(); this._drawKnob(); }
+    // Rows are made for one or the other.
+    $('knob-held-list').replaceChildren();
+    if (on) this._startStrips();
+    if (this._knob) { this._showHeld(); this._showTake(); this._drawKnob(); this._playKnob(); }
     if (had?.getClientRects().length) had.focus({ preventScroll: true }); else if (had && this._knob) (on ? $('knob-range') : b).focus();
   }
 
@@ -87,6 +90,81 @@ class AppWorkspace {
     this._write(b, can ? `Turn ${n.label || n.type}` : 'On the slider');
   }
 
+  // ── The strips of the mixer ──
+  // The one on the slider has a strip too. A strip keeps its place while it is there: a slider that is moved in the
+  // page loses the drag.
+  _strips(refs) {
+    const k = this._knob, own = this._knobRef(k), all = refs.includes(own) ? refs : [own, ...refs];
+    let old = k.strips || [];
+    // Another setting on the slider takes the place of the one before, unless that one stays.
+    if (!all.includes(k.own) && !old.includes(own)) old = old.map(ref => ref === k.own ? own : ref);
+    k.own = own;
+    old = old.filter(ref => all.includes(ref));
+    return k.strips = [...old, ...all.filter(ref => !old.includes(ref))];
+  }
+
+  // What comes next along the wires, up to two, so there is something to play against. Only the first time in a diagram.
+  _startStrips() {
+    const k = this._knob, d = this.diagram;
+    if (this._stripsOf === this._doc || k.pins.size || k.tried.size || this._slim(this._mcNum('knob-steps', 1, 1000, 50))) return;
+    this._stripsOf = this._doc;
+    const wires = [...d.connections.values()].filter(c => c.type === ConnectionType.RESOURCE), seen = new Set([k.id]), next = [d.connections.get(k.id)?.targetId ?? k.id];
+    for (const at of next) {
+      const x = at !== k.id && ['processTime', 'capacity', 'inputAmount'].map(key => k.all.get(`${at} ${key}`)).find(Boolean);
+      if (x) k.pins.set(this._knobRef(x), { id: x.id, key: x.key });
+      if (k.pins.size === 2) return;
+      for (const c of wires) if (c.sourceId === at && !seen.has(c.targetId)) { seen.add(c.targetId); next.push(c.targetId); }
+    }
+  }
+
+  // Taking hold of a strip puts it on the slider. The watched node stays, and so does the strip that was played before.
+  _grab(ref) {
+    const k = this._knob, own = this._knobRef(k);
+    if (ref === own) return;
+    for (const [r, x] of [[own, k], [ref, k.all.get(ref)]]) if (!k.pins.has(r)) k.pins.set(r, { id: x.id, key: x.key });
+    const { id, key } = k.all.get(ref);
+    Object.assign(k, { prev: { id: k.id, key: k.key }, id, key, peek: null });
+    this._refreshKnob();
+    this._selectKnob();
+  }
+
+  _strip(ref) {
+    const el = (tag, props) => Object.assign(document.createElement(tag), props), back = el('button', { className: 'btn' }), range = el('input', { type: 'range' }), field = el('input', { type: 'number', step: 'any' }), hand = el('div', { className: 'knob-hand' });
+    const turn = v => { const k = this._knob; k.held = null; this._turnTo(k, v); this._showKnob(); this._playKnob(); };
+    this._holdable(range, () => this._grab(ref));
+    range.oninput = () => { this._grab(ref); if (this._knob.drag?.off) range.value = String(this._knob.value); else turn(range.valueAsNumber); };
+    field.onchange = () => { if (!this._knob?.all.has(ref)) return; this._grab(ref); turn(this._typed(this._knob, field)); field.value = String(this._knob.value); };
+    back.onclick = () => { this._grab(ref); turn(this._knob.start); range.focus(); };
+    hand.append(back, range, field);
+    return hand;
+  }
+
+  _showStrip(li, x, value) {
+    const [back, range, field] = li.querySelector('.knob-hand').children, name = `${x.name}, ${x.label}`;
+    this._scaleTo(range, x, x.value, value);
+    this._fillKnob(field, { ...x, value });
+    this._write(back, fmtStat(x.value));
+    back.disabled = value === x.value;
+    back.title = `Back to ${fmtStat(x.value)}`;
+    for (const [e, says] of [[back, `${name}: ${back.title}`], [range, `Turn ${name}`], [field, `${name}, value`]]) e.setAttribute('aria-label', says);
+    field.min = String(x.min);
+    li.classList.toggle('turned', value !== x.value);
+    li.lastChild.disabled = li.classList.contains('at') && value === x.value;   // the one on the slider stays
+  }
+
+  // What a meter counts: whole runs, where they end, or what they read at the step looked at.
+  _counted() {
+    const by = this._wide ? document.getElementById('knob-count').value : 'path', k = this._knob, end = k?.view?.last ?? 0;
+    return { by, step: by === 'step' ? Math.min(this._lookedAt() ?? end, end) : 0 };
+  }
+
+  // The watched node beside the strips. Pressed, it goes to where the two runs part.
+  _showHeard() {
+    const { said, split } = this._knob, b = document.getElementById('knob-heard');
+    this._write(b, said.join('. '));
+    b.disabled = split === null;
+  }
+
   // ── The dock ──
   _sizeDock(h) {
     const max = Math.max(DOCK.min, Math.round(document.getElementById('main').clientHeight / 2)), bar = document.getElementById('knob-size');
@@ -114,6 +192,8 @@ class AppWorkspace {
       e.preventDefault(); e.stopPropagation();
       this._sizeDock(to);
     };
+    $('knob-count').onchange = () => this._drawKnob();
+    $('knob-heard').onclick = () => this._stayAt(this._knob.split);
     window.addEventListener('resize', () => { if (this._wide) this._sizeDock(this._dock); });
   }
 }

@@ -178,12 +178,8 @@ class AppKnob {
   }
 
   _showKnob() {
-    const k = this._knob, $ = i => document.getElementById(i), range = $('knob-range'), whole = wholeKnob({ key: k.key, value: k.start, max: k.max });
-    const max = Math.max(k.max, k.value);
-    range.min = String(k.min);
-    range.max = String(max);
-    range.step = String(whole ? 1 : Number((max / 100).toPrecision(1)));
-    range.value = String(k.value);
+    const k = this._knob, $ = i => document.getElementById(i), range = $('knob-range');
+    this._scaleTo(range, k, k.start, k.value);
     this._fillKnob('knob-value', k);
     this._write($('knob-start'), fmtStat(k.start));
     $('knob-start').title = `Back to ${fmtStat(k.start)}`;
@@ -192,6 +188,12 @@ class AppKnob {
     this._showHeld();
     this._showMoves();
     this._showTake();
+  }
+
+  _scaleTo(range, x, start, value) {
+    const max = Math.max(x.max, value), whole = wholeKnob({ key: x.key, value: start, max: x.max });
+    Object.assign(range, { min: String(x.min), max: String(max), step: String(whole ? 1 : Number((max / 100).toPrecision(1))) });
+    range.value = String(value);
   }
 
   // For what can be pressed while runs come in: Safari drops a click if the text under it is replaced
@@ -225,7 +227,7 @@ class AppKnob {
   // What the mixer lists: what was added to it, then what else is turned. The one on the slider is there only if added.
   _mixed() {
     const k = this._knob, turned = this._tried(k).map(t => this._knobRef(t)).filter(ref => !k.pins.has(ref));
-    return [...k.pins.keys(), ...turned].map(ref => k.all.get(ref));
+    return (this._wide ? this._strips([...k.pins.keys(), ...turned]) : [...k.pins.keys(), ...turned]).map(ref => k.all.get(ref));
   }
 
   // A name puts it on the slider. The cross puts a turned one back, and takes away one that is not turned.
@@ -236,12 +238,13 @@ class AppKnob {
     for (const li of old.values()) if (!rows.includes(li)) li.remove();
     rows.forEach((li, i) => { if (list.children[i] !== li) list.insertBefore(li, list.children[i] || null); });
     mixed.forEach((x, i) => {
-      const ref = this._knobRef(x), t = k.tried.get(ref), text = `${x.name}, ${x.label}`, off = t ? `Back to ${fmtStat(x.value)}` : 'Remove', [pick, cross] = rows[i].children;
+      const ref = this._knobRef(x), t = k.tried.get(ref), text = `${x.name}, ${x.label}`, off = t ? `Back to ${fmtStat(x.value)}` : 'Remove', pick = rows[i].firstChild, cross = rows[i].lastChild;
       this._write(pick.children[0], text);
       this._write(pick.children[1], `${fmtStat(x.value)}${t ? ` → ${fmtStat(t.value)}` : ''}`);
       cross.title = off;
       cross.setAttribute('aria-label', `${text}: ${off}`);
       rows[i].classList.toggle('at', ref === this._knobRef(k));
+      if (this._wide) this._showStrip(rows[i], x, t?.value ?? x.value);
     });
     if (!mixed.some(x => this._knobRef(x) === k.peek)) k.peek = null;
     $('knob-pin').setAttribute('aria-pressed', String(k.pins.has(this._knobRef(k))));
@@ -287,9 +290,9 @@ class AppKnob {
       const k = this._knob, at = [...list.children].indexOf(li);
       if (!k.tried.delete(ref)) k.pins.delete(ref);
       this._refreshKnob();
-      (li.isConnected ? off : list.children[Math.min(at, list.children.length - 1)]?.lastChild || document.getElementById('knob-range')).focus();   // Safari leaves a pressed button without the focus
+      (li.isConnected ? (off.disabled ? li.querySelector('input') : off) : list.children[Math.min(at, list.children.length - 1)]?.lastChild || document.getElementById('knob-range')).focus();   // Safari leaves a pressed button without the focus
     };
-    li.append(pick, off);
+    li.append(pick, ...(this._wide ? [this._strip(ref)] : []), off);
     return li;
   }
 
@@ -413,10 +416,13 @@ class AppKnob {
   _ways(m, runs) {
     const { watch } = this._knob;
     if (runs.size < m.points.length) return null;
-    if (runs.watch !== watch) {
+    const { by, step } = this._counted(), of = [watch, by, step].join();
+    if (runs.of !== of) {
       const all = [...runs.values()];
       if (!all.every(t => t.values.has(watch))) return null;
-      Object.assign(runs, { watch, ways: all.filter((t, i) => !all.slice(0, i).some(u => samePath(t, u, watch))).length });
+      // A run that ended before the step has no reading there.
+      const read = t => by === 'step' && step > t.last ? 'ended' : t.values.get(watch)[by === 'step' ? step : t.last], same = by === 'path' ? (t, u) => samePath(t, u, watch) : (t, u) => read(t) === read(u) || (t.last >= step && u.last >= step && readsSame(read(t), read(u)));
+      Object.assign(runs, { of, ways: all.filter((t, i) => !all.slice(0, i).some(u => same(t, u))).length });
     }
     return runs.ways;
   }
@@ -426,7 +432,8 @@ class AppKnob {
     if (now === null) return `Runs ${m.now.size}/${m.points.length}`;
     if (m.points.length === 1) return 'Only one value';
     // About the values played, not about the setting: one in between can still differ.
-    return `${now === 1 ? `All ${m.points.length} the same` : `${now} different runs`}${was !== null && was !== now ? `, was ${was}` : ''}`;
+    const { by, step } = this._counted(), what = by === 'path' ? 'different runs' : by === 'end' ? 'last values' : `values at step ${step}`;
+    return `${now === 1 ? `All ${m.points.length} the same${by === 'step' ? ` at step ${step}` : by === 'end' ? ' at the end' : ''}` : `${now} ${what}`}${was !== null && was !== now ? `, was ${was}` : ''}`;
   }
 
   _drawMeters() {
@@ -646,7 +653,7 @@ class AppKnob {
     const line = v => v.map((q, s) => `${s ? 'L' : 'M'}${px(s)},${py(isFinite(q) ? q : hi)}`).join(' '), text = this._esc(said.join('. '));
     const fan = [watch, lo, hi, last, fanned.length, k.peek, k.peek && k.meters.get(k.peek)?.key].join();
     if (k.fan?.key !== fan) k.fan = { key: fan, path: lines.map(line).join(' ') };
-    Object.assign(k, { said, view: { W, H, L, R, T, B, lo, hi, last, px, py, line } });
+    Object.assign(k, { said, split: turned ? r.split : null, view: { W, H, L, R, T, B, lo, hi, last, px, py, line } });
     document.getElementById('knob-chart').innerHTML = `<svg class="mc-bands-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${text}">`
       + `<line class="mc-band-axis" x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}"/>`
       + (turned && r.split !== null ? `<line class="knob-split" x1="${px(r.split)}" y1="${T}" x2="${px(r.split)}" y2="${H - B}"/>` : '')
@@ -657,6 +664,7 @@ class AppKnob {
     this._drawFlow();
     this._drawMap();
     this._drawMeters();
+    this._showHeard();
     this._pointKnob(k.point);
   }
 
@@ -802,6 +810,7 @@ class AppKnob {
     const k = this._knob, $ = i => document.getElementById(i), f = k?.flow, on = k && this._flowOn();
     this._showMarks();
     if (k) this._showTrail();
+    if (k && this._counted().by === 'step') this._drawMeters();
     const at = !k?.view ? null : on ? this._lookedAt() : k.held ?? (k.point ? null : k.at ?? null), step = at === null ? null : Math.min(at, k.view.last), waiting = !f || f.key !== k.flowKey;
     for (const l of document.querySelectorAll('#knob .knob-cursor')) {
       l.setAttribute('visibility', step === null ? 'hidden' : 'visible');
@@ -863,7 +872,7 @@ class AppKnob {
 
   // A number being typed is left alone, unless the field is now for another setting or value.
   _fillKnob(id, x) {
-    const field = document.getElementById(id), of = x ? `${this._knobRef(x)} ${x.value}` : '';
+    const field = id.nodeType ? id : document.getElementById(id), of = x ? `${this._knobRef(x)} ${x.value}` : '';
     if (document.activeElement !== field || field.dataset.of !== of) field.value = x ? String(x.value) : '';
     field.dataset.of = of;
   }
