@@ -110,10 +110,11 @@ class AppKnob {
     // By keyboard it is let go where the settings are, as those begin something else.
     $('knob').addEventListener('focusout', e => { const k = this._knob; if (k?.held != null && e.relatedTarget?.closest('.knob-turn')) { k.held = null; this._showStep(); } });
     // On the way to a mark or to Capture the step stays, unless there is one stayed on to go back to. It is let go when the mouse rests on the rest of the panel.
-    let rest = 0;
+    let rest = 0, mouse = '';
     const stay = () => { clearTimeout(rest); rest = 0; };
     chart.onpointerleave = () => { off(); chart.onpointercancel(); };
-    $('knob').onpointermove = e => { stay(); if (!chart.contains(e.target) && !e.target.closest('.knob-corner, #knob-trail') && this._knob?.held != null) rest = setTimeout(() => { rest = 0; if (this._knob) { this._knob.held = null; this._showStep(); } }, 500); };
+    // A browser also says it moved when the panel scrolls under a mouse that rests, as with Tab.
+    $('knob').onpointermove = e => { const to = `${e.screenX} ${e.screenY}`; if (to === mouse) return; mouse = to; stay(); if (!chart.contains(e.target) && !e.target.closest('.knob-corner, #knob-trail') && this._knob?.held != null) rest = setTimeout(() => { rest = 0; if (this._knob) { this._knob.held = null; this._showStep(); } }, 500); };
     $('knob').onpointerleave = stay;
     $('knob-small').onclick = () => { const on = $('knob').classList.toggle('small'); $('knob-small').setAttribute('aria-pressed', String(on)); this._knob.inSight = null; this._showTrail(); };
     chart.onkeydown = e => {

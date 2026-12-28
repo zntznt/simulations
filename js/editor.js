@@ -1004,7 +1004,9 @@ class Editor {
   _keyboardGoTo(entry, order = this._itemsInReadingOrder()) {
     if (!entry) return;
     this._announceSelection(entry, order.findIndex(e => e.item.id === entry.item.id), order.length);
+    this._byKeys = true;   // App: looked at, not picked
     this._select(entry.item.id, entry.kind);
+    this._byKeys = false;
     const r = this.renderer.canvasRect();
     const sx = entry.x * this.renderer._scale + this.renderer._panX;
     const sy = entry.y * this.renderer._scale + this.renderer._panY;

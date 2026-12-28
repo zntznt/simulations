@@ -42,29 +42,30 @@ class AppWorkspace {
     if (on) { this._wideTimeline = this._timelineVisible; if (this._timelineVisible) $('btn-timeline').click(); this._sizeDock(this._dock || DOCK.start); }
     else if (this._wideTimeline && !this._timelineVisible) $('btn-timeline').click();
     this.renderer._rect = null;
-    if (on) this._showWorked(view); else this._backTo();
+    this._swapView(on, view);
     this._minimap.update();
     if (this._knob) { this._showHeld(); this._showTake(); this._drawKnob(); }
     if (had?.getClientRects().length) had.focus({ preventScroll: true }); else if (had && this._knob) (on ? $('knob-range') : b).focus();
   }
 
   // ── The canvas ──
-  _viewOf() { const R = this.renderer; return { x: R._panX, y: R._panY, scale: R._scale }; }
+  _viewOf() { const R = this.renderer; return [R._panX, R._panY, R._scale].join(); }
+
+  // Each of the two has its view, and going there and back moves nothing. One that was moved by hand is kept, and
+  // so is one for something else that is turned or watched now.
+  _swapView(on, now) {
+    const v = this._views, k = this._knob, of = k ? `${k.id} ${k.watch}` : v?.of, [from, to] = on ? ['small', 'wide'] : ['wide', 'small'];
+    if (v?.[from] === now && (!on || v.of === of)) this.renderer.setPan(...v[to].split(',').slice(0, 2).map(Number));
+    else if (on) this._showWorked();
+    this._views = { of, [from]: now, [to]: this._viewOf() };
+  }
 
   // What is turned and what is watched are in sight. The canvas is moved only if they are not, and as little as that takes.
-  _showWorked(was) {
+  _showWorked() {
     const R = this.renderer, k = this._knob, d = this.diagram, c = d.connections.get(k.id), r = R.canvasRect(), edge = 56;
     const at = [c?.sourceId, c?.targetId, k.id, k.watch].map(id => d.nodes.get(id)).filter(Boolean).map(n => ({ x: n.x * R._scale + R._panX, y: n.y * R._scale + R._panY }));
     const by = (list, size) => { const lo = Math.min(...list), hi = Math.max(...list); return lo < edge ? edge - lo : hi > size - edge ? Math.max(edge - lo, size - edge - hi) : 0; };
     if (at.length) R.setPan(R._panX + by(at.map(p => p.x), r.width), R._panY + by(at.map(p => p.y), r.height));
-    this._wideView = { was, now: this._viewOf() };
-  }
-
-  // Back in the small panel the canvas is where it was, unless it was moved by hand.
-  _backTo() {
-    const v = this._wideView, now = this._viewOf();
-    this._wideView = null;
-    if (v && ['x', 'y', 'scale'].every(i => v.now[i] === now[i])) this.renderer.setPan(v.was.x, v.was.y);
   }
 
   // ── Listening ──
@@ -82,7 +83,8 @@ class AppWorkspace {
   _showTake() {
     const k = this._knob, b = document.getElementById('knob-take'), n = this.diagram.nodes.get(k?.watch), can = !!n && n.id !== k.id && knobsOf(this.diagram, n.id).length > 0;
     b.disabled = !can;
-    this._write(b, can ? `Turn ${n.label || n.type}` : n?.id === k?.id ? 'On the slider' : 'Nothing to turn here');
+    b.style.visibility = can || n?.id === k?.id ? '' : 'hidden';   // its place stays
+    this._write(b, can ? `Turn ${n.label || n.type}` : 'On the slider');
   }
 
   // ── The dock ──

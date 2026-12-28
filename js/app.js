@@ -1822,6 +1822,8 @@ _scrollRails() {
   // The first usable control in the properties panel, focused. The keyboard's
   // way from a canvas selection to its fields (Enter, F6, Tab past the last item).
   _focusProps() {
+    // The workspace has its controls where these would be. A wire goes on the slider, a node is watched already.
+    if (this._wide && !document.body.classList.contains('props-open')) { if (this._selectedType === 'conn') this._openKnob(this._selectedId, true); document.getElementById('knob-range').focus(); return true; }
     // A field first; the title's help button only when there is no field.
     const usable = sel => [...document.querySelectorAll(sel)].find(e => !e.disabled && e.getClientRects().length);
     const el = usable('#props-content input, #props-content select, #props-content textarea')

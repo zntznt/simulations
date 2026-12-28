@@ -496,7 +496,7 @@ const KB_ARTICLES = [
       + 'runs per cell, use a sweep with two parameters. '
       + 'The trail under the chart keeps what you tried, and Undo turn takes one turn back. See Trail and undo in Try a change. '
       + 'In a wide window all of this opens as a workspace: the canvas in the middle, the slider and the chart beside it, and the mixer below. There a click on a node watches it and your setting stays on the slider. The button that says Turn and the name puts the watched node on the slider instead. '
-      + 'Drag the top edge of the mixer to resize it, or use the arrow keys on it. The button with the arrows, or Escape, goes to the small panel on the canvas and back, with everything you tried. '
+      + 'Drag the top edge of the mixer to resize it, or use the arrow keys on it. Escape goes to the small panel on the canvas, and the button beside its question mark goes there and back, with everything you tried. '
       + 'Your model does not change while you turn. Apply to model keeps everything you turned as one undo step and '
       + 'takes the run back to step 0. Click the old value, or double-click the slider, to go back. '
       + 'Apply to run uses the value in the run on screen instead, from the next step on. It works for a '

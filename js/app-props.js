@@ -22,7 +22,9 @@ class AppProps {
     // With the knob open, picking a wire or node turns that one instead.
     // Not by a right click: its menu can be opened to watch that node, and has a way to turn it.
     // In the workspace a node is listened to: a press on it comes by onPick, this is Tab on the canvas.
+    // Tab passes wires too, and Enter there turns one.
     if (this._wide && type === 'node') { if (id !== was && count <= 1 && !this.editor._byMenu && !this._byKnob) this._listenTo(id); }
+    else if (this._wide && this.editor._byKeys) { /* only looked at */ }
     else if (this._knob && id && count <= 1 && id !== this._knob.id && !this.editor._byMenu) this._openKnob(id, true);
     // A tour step can spotlight a field inside this panel. Rebuilding it can
     // remove that element (deselecting during the Rate step, say), and nothing

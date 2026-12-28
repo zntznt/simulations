@@ -478,7 +478,7 @@ body.embed #sim-status { left: 12px; }
 .wide #knob-held > .knob-row { padding-right: 236px; }
 .wide #knob-held-said { color: var(--text-bright); font-size: 13px; }
 .wide #knob-add { position: absolute; top: 12px; right: 14px; width: 220px; margin: 0; }
-.wide #knob-held-list { flex: 1; min-height: 0; max-height: none; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); grid-auto-rows: max-content; gap: 6px; align-content: start; }
+.wide #knob-held-list { flex: 1; min-height: 0; max-height: none; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); grid-auto-rows: max-content; gap: 6px; align-content: start; }
 .wide #knob-held-list li { border: 1px solid var(--border); }
 .wide #knob-size { display: block; position: absolute; inset: 0 0 auto; height: 9px; cursor: ns-resize; touch-action: none; }
 .wide #knob-size::before { content: ''; position: absolute; left: calc(50% - 20px); top: 3px; width: 40px; height: 3px; border-radius: 2px; background: var(--border); }
