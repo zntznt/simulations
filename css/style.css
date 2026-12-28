@@ -526,13 +526,80 @@ body:not([data-dock=mixer]) .wide #knob-held { display: none; }
 /* A feature of the diagram takes the side for as long as it is open. */
 .workspace:not(.props-open) #props-panel, .workspace.props-open .knob-side { display: none; }
 #knob.wide:not(.hidden) { display: contents; }
-.wide .knob-side { grid-area: side; width: 340px; min-width: 0; display: flex; flex-direction: column; gap: 14px; padding: 8px 14px 12px; overflow: auto; background: var(--panel); border-left: 1px solid var(--border); font-size: 12px; color: var(--text-dim); }
-.wide :is(.knob-turn, .knob-hear, #knob-trail) { flex: none; }
-.wide .knob-corner { position: static; order: -1; flex-direction: row; justify-content: flex-end; margin-bottom: -8px; }
+/* The side of the workspace, in the order of Fieldwork 08: what is compared, Tune, the marks, Listen. */
+.workspace { --more: #63dfe9; --less: #ffb45c; }
+:is(.field-head, .field-title, #field-any, .field-strip, .field-marks, .field-read, .knob-next b) { display: none; }
+#field-hint[hidden] { display: none; }
+.wide :is(.knob-turn, .knob-hear) { display: contents; }
+.wide .knob-side > *, .wide .knob-turn > *, .wide .knob-hear > * { flex: none; }
+.wide .knob-turn > .knob-row:first-child { display: none; }
+.wide .field-head { display: block; order: 1; padding-right: 110px; }
+.wide .field-head h2 { margin: 0; font: 600 19px var(--font); letter-spacing: -0.03em; color: var(--text-bright); }
+.wide .field-head p { margin: 2px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.wide .field-head #field-status { margin-right: -110px; color: var(--text); }
+.wide .field-title { display: flex; order: 2; justify-content: space-between; align-items: baseline; margin: 0 -14px; padding: 8px 14px 0; border-top: 1px solid var(--border); font: 11px var(--mono); }
+.wide :is(.field-title, .knob-next) b { display: block; font: 600 10px var(--mono); letter-spacing: 0.13em; text-transform: uppercase; color: var(--accent); }
+.wide #field-any { display: block; order: 3; width: 100%; height: 32px; padding: 3px 8px; background-color: var(--canvas); border: 1px solid var(--border); border-radius: 6px; color: var(--text-bright); font: 600 14px var(--font); }
+.wide .knob-turn > .knob-row:nth-child(2) { order: 4; }
+.wide .field-strip { display: block; order: 5; }
+.wide .field-strip > div:first-child { display: flex; justify-content: space-between; gap: 8px; font: 11px var(--mono); }
+#field-samples { display: flex; gap: 3px; height: 26px; margin-top: 3px; touch-action: none; }
+#field-samples button { position: relative; flex: 1; min-width: 0; padding: 0; overflow: hidden; border: 0; border-radius: 3px; background: #252932; cursor: pointer; }
+#field-samples span { position: absolute; inset: auto 0 0; background: #72963b; pointer-events: none; }
+#field-samples button:is(:hover, .near, :focus-visible) { outline: 1px solid var(--accent); }
+#field-samples button[aria-pressed=true] span { background: var(--accent); }
+#field-samples button[data-pending] { background: repeating-linear-gradient(130deg, #20242a 0 4px, #333a42 4px 6px); }
+.wide .knob-turn > .knob-row:has(#knob-apply) { order: 6; }
+.wide #knob-moves { order: 7; }
+.wide #knob-same { order: 8; }
+.wide .field-marks { display: flex; flex-direction: column; gap: 6px; order: 10; margin: 0 -14px; padding: 8px 14px 0; border-top: 1px solid var(--border); }
+#field-modes { display: flex; padding: 3px; border-radius: 7px; background: var(--canvas); }
+#field-modes button { flex: 1; min-height: 26px; border: 1px solid transparent; border-radius: 5px; background: none; color: var(--text-dim); font: 600 12px var(--font); cursor: pointer; }
+#field-modes button[aria-pressed=true] { background: var(--panel2); border-color: var(--border); color: var(--text-bright); }
+#field-count { font: 600 20px/1 var(--mono); color: var(--accent); }
+#field-key { margin-left: auto; font: 11px var(--mono); }
+#field-play { width: 28px; height: 26px; min-height: 26px; padding: 0; justify-content: center; }
+#field-step { flex: 1; min-width: 0; accent-color: var(--more); }
+#field-tick { min-width: 58px; text-align: right; font: 11px var(--mono); color: var(--more); }
+.wide .knob-next { order: 11; margin: 0 -14px; padding: 8px 14px 0; border-top: 1px solid var(--border); }
+.wide .knob-next b { margin-right: auto; }
+.wide .knob-next .btn { min-height: 26px; height: 26px; padding: 0 8px; font-size: 11px; }
+.wide .knob-turn > .knob-row:has(#knob-watch) { order: 12; }
+.wide #knob-watch { max-width: none; flex: 1; font-weight: 600; }
+.wide .knob-row label:has(#knob-watch) { flex: 1; }
+.wide .field-read { display: flex; order: 13; justify-content: space-between; font: 12px var(--mono); }
+.wide :is(#field-trial, #field-delta.more) { color: var(--more); }
+.wide #field-delta.less { color: var(--less); }
+.wide #knob-chart { order: 14; background: var(--canvas); }
+.wide #knob-said { order: 15; height: 3em; }
+.wide .knob-head { order: 16; margin: 0; }
+.wide #knob-flow { order: 17; }
+.wide #knob-map { order: 18; }
+.wide #knob-trail { order: 20; }
+/* The two runs: what is tried in cyan, the model as a dashed gray line, the difference under them. */
+.wide :is(#knob-chart, #knob-flow-chart) .mc-band-median { stroke: var(--more); }
+.wide :is(#knob-chart, #knob-flow-chart) .knob-before { stroke: #b9bcc8; stroke-dasharray: 4 3; }
+.wide .knob-fan { stroke: #455962; stroke-opacity: 1; }
+.wide .knob-hit { stroke: var(--accent); stroke-width: 2.5; }
+.field-more { fill: var(--more); }
+.field-less { fill: var(--less); }
+.wide .knob-lights i.on { background: #66dae5; }
+.wide #knob-heard:not(:disabled) { color: var(--more); }
+/* The canvas while it shows what is tried. */
+#canvas.field-pending { opacity: 0.55; }
+.field-wires path { fill: none; stroke: #c3acff; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.field-wires .wire { stroke-width: 6; opacity: 0.22; }
+.field-wires .wire.primary { stroke-width: 8; opacity: 0.4; }
+.field-wires .tab { stroke-width: 2; opacity: 0.75; }
+.field-wires .tab.primary { stroke-width: 4; opacity: 1; }
+#field-hint { position: absolute; left: 50%; bottom: 12px; z-index: 6; transform: translateX(-50%); max-width: calc(100% - 40px); margin: 0; padding: 6px 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; background: #13171df2; border: 1px solid #42494d; border-radius: 22px; color: #dee4eb; font-size: 12px; }
+.workspace #mark-key { display: none; }
+.wide .knob-side { grid-area: side; position: relative; width: 340px; min-width: 0; display: flex; flex-direction: column; gap: 7px; padding: 8px 14px 12px; overflow: auto; background: var(--panel); border-left: 1px solid var(--border); font-size: 12px; color: var(--text-dim); }
+.wide .knob-corner { top: 6px; right: 8px; flex-direction: row; }
 .wide #knob-small { display: none; }
-.wide .knob-next { display: flex; }
+.wide .knob-next { display: flex; gap: 5px; }
 .wide #knob-trace[aria-pressed=true] { color: var(--accent); background: var(--accent-tint); }
-.wide #knob-trace { margin-left: auto; flex: none; }
+.wide #knob-trace { flex: none; }
 .wide :is(#knob-take, #knob-trace) { display: inline-flex; min-height: 26px; height: 26px; padding: 0 8px; font-size: 11px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wide #knob-trail { position: static; margin: 0; padding-bottom: 0; }
 .wide #knob-held { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 8px; overflow: hidden; background: var(--panel); font-size: 12px; color: var(--text-dim); }

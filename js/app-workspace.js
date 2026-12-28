@@ -27,6 +27,7 @@ class AppWorkspace {
     const had = box.contains(document.activeElement) ? document.activeElement : null, view = this._viewOf();
     had?.blur();
     this._wide = on;
+    if (this._knob) this._knob.sample = null;
     document.body.classList.toggle('workspace', on);
     box.classList.toggle('wide', on);
     box.classList.remove('small');
@@ -167,6 +168,7 @@ class AppWorkspace {
     this._wideBound = true;
     const $ = i => document.getElementById(i);
     $('knob-count').onchange = () => this._drawKnob();
+    this._bindField();
     $('knob-heard').onclick = () => this._stayAt(this._knob.split);
   }
 }

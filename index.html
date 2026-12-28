@@ -290,10 +290,22 @@
           <button class="btn" id="find-close" title="Close (Esc)" aria-label="Close search"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
         <!-- What the marks on the canvas are about, and how many there are of each kind -->
+        <p id="field-hint" hidden></p>
         <p id="mark-key" hidden><b></b><span></span><span></span><span></span></p>
         <!-- Turn one knob: a wire or node setting, and the node that is watched -->
         <div id="knob" class="hidden" role="group" aria-label="Try a change">
           <div class="knob-side">
+          <!-- Only in the workspace: what it is about, the samples, the readings of the marks, and the difference -->
+          <div class="field-head"><h2>Fieldwork</h2><p>Against the model from step 0</p><p id="field-status" role="status"></p></div>
+          <div class="field-title field-tune"><b>Tune</b><span>Click a node to listen</span></div>
+          <select id="field-any" aria-label="Setting to turn"></select>
+          <div class="field-strip"><div><span id="field-min"></span><span id="field-caption"></span><span id="field-max"></span></div><div id="field-samples" role="group" aria-label="Values played. Arrows to compare, Enter to turn"></div></div>
+          <div class="field-marks">
+            <div id="field-modes" role="group" aria-label="What the marks on the canvas say"><button data-mode="reach">Reach</button><button data-mode="onset">First change</button><button data-mode="time">At step</button></div>
+            <div class="knob-row"><strong id="field-count"></strong><span id="field-key"></span></div>
+            <div class="knob-row"><button class="btn" id="field-play" aria-label="Play the comparison"><i class="fa-solid fa-play" aria-hidden="true"></i></button><input type="range" id="field-step" min="0" max="80" value="0" aria-label="Step looked at"><span id="field-tick"></span></div>
+          </div>
+          <div class="field-read"><span id="field-ref"></span><span id="field-trial"></span><span id="field-delta"></span></div>
           <div class="knob-turn" id="knob-turn">
             <div class="knob-row">
               <b id="knob-name"></b>
@@ -316,7 +328,9 @@
               <label>Steps <input type="number" id="knob-steps" value="50" min="1" max="1000"></label>
             </div>
             <div class="knob-row knob-next">
+              <b>Listen</b>
               <button class="btn" id="knob-take" title="Put the node you watch on the slider"></button>
+              <button class="btn" id="field-first" title="The first step where the watched node differs">First Δ</button>
               <button class="btn" id="knob-trace" title="Only the watched node in the timeline of the run on screen" aria-pressed="false"><i class="fa-solid fa-chart-line" aria-hidden="true"></i> Live trace</button>
             </div>
             <div class="knob-row">
@@ -866,6 +880,8 @@
 <script src="js/app-trail.js"></script>
 <script src="js/app-workspace.js"></script>
 <script src="js/app-dock.js"></script>
+<script src="js/field-overlay.js"></script>
+<script src="js/app-field.js"></script>
 <script src="js/app-find.js"></script>
 <script src="js/app-demos.js"></script>
 <script src="js/app-analysis.js"></script>

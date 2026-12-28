@@ -192,6 +192,7 @@ class AppKnob {
     this._showHeld();
     this._showMoves();
     this._showTake();
+    this._listAny();
   }
 
   _scaleTo(range, x, start, value) {
@@ -349,6 +350,7 @@ class AppKnob {
   // it is the last that both runs have.
   _showMarks() {
     const k = this._knob, R = this.renderer, old = R.marks;
+    this._showField();
     if (!k) { if (old) R.setMarks(null); return; }
     if (this._runShown) { this._listWatch(); if (old) R.setMarks(null); return; }   // the canvas shows the run
     const { before, after: run } = k;
@@ -362,6 +364,8 @@ class AppKnob {
       next.turned = run !== before;
       next.say = (ids, earlier) => this._markSays(ids, earlier, before, run, next);
     }
+    // In the workspace the field is drawn instead (field-overlay.js). Only a folded group still wears a mark, for the nodes in it.
+    if (this._wide) Object.assign(next, { watched: null, wired: null, turned: false, gaps: next.gaps && (k.folded?.of === next.gaps ? k.folded.gaps : (k.folded = { of: next.gaps, gaps: new Map([...next.gaps].filter(([id]) => R.isHidden(id))) }).gaps) });
     if (!old || ['watched', 'wired', 'waiting', 'gaps', 'step'].some(x => old[x] !== next[x])) R.setMarks(next);
   }
 
@@ -561,7 +565,7 @@ class AppKnob {
     k.steps = steps;
     this._showStep();
     if (set !== k.set) {
-      Object.assign(k, { set, lines: new Map(), range: all ? knobValues({ key: k.key, value: start, min: k.min, max: k.max }) : others.length ? [] : [start], after: null, fan: null });
+      Object.assign(k, { set, sample: null, lines: new Map(), range: all ? knobValues({ key: k.key, value: start, min: k.min, max: k.max }) : others.length ? [] : [start], after: null, fan: null });
       this._pointKnob(null);
     }
     this._setMap(steps);
@@ -653,7 +657,7 @@ class AppKnob {
       if (r.same !== null) said.push(`Same from step ${r.same}`);
       if (r.dice !== null) said.push(`Dice differ from step ${r.dice}`);
     }
-    const W = 320, H = this._wide ? 170 : 110, L = 40, R = 8, T = 8, B = 18, lo = all.reduce((m, v) => Math.min(m, v), Infinity), hi = all.reduce((m, v) => Math.max(m, v), -Infinity), span = hi - lo || 1;
+    const wide = this._wide, W = 320, H = wide ? (innerHeight < 800 ? 140 : 176) : 110, L = 40, R = 8, T = 8, B = wide ? 66 : 18, lo = all.reduce((m, v) => Math.min(m, v), Infinity), hi = all.reduce((m, v) => Math.max(m, v), -Infinity), span = hi - lo || 1;
     const px = s => (L + s / (last || 1) * (W - L - R)).toFixed(1), py = v => (T + (1 - (v - lo) / span) * (H - T - B)).toFixed(1);
     const line = v => v.map((q, s) => `${s ? 'L' : 'M'}${px(s)},${py(isFinite(q) ? q : hi)}`).join(' '), text = this._esc(said.join('. '));
     const fan = [watch, lo, hi, last, fanned.length, k.peek, k.peek && k.meters.get(k.peek)?.key].join();
@@ -662,6 +666,7 @@ class AppKnob {
     document.getElementById('knob-chart').innerHTML = `<svg class="mc-bands-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${text}">`
       + `<line class="mc-band-axis" x1="${L}" y1="${H - B}" x2="${W - R}" y2="${H - B}"/>`
       + (turned && r.split !== null ? `<line class="knob-split" x1="${px(r.split)}" y1="${T}" x2="${px(r.split)}" y2="${H - B}"/>` : '')
+      + (wide ? this._deltaBars(px, H - 38) : '')
       + `<path class="${k.peek ? 'knob-also' : 'knob-fan'}" d="${k.fan.path}"/><path class="knob-before" d="${line(x)}"/><path class="mc-band-median" d="${line(y)}"/>`
       + `<circle cx="${px(a.last)}" cy="${py(r.from)}" r="2.5" fill="var(--text-dim)"/><circle cx="${px(b.last)}" cy="${py(r.to)}" r="3" fill="var(--accent)"/>`
       + `<text class="mc-band-tick" x="${L - 5}" y="${T + 7}" text-anchor="end">${fmtStat(hi)}</text><text class="mc-band-tick" x="${L - 5}" y="${H - B}" text-anchor="end">${fmtStat(lo)}</text>`
@@ -670,6 +675,8 @@ class AppKnob {
     this._drawMap();
     this._drawMeters();
     this._showHeard();
+    this._showSamples();
+    this._showField();
     this._pointKnob(k.point);
   }
 
@@ -720,7 +727,7 @@ class AppKnob {
       if (also.length) said.push(`Also ${also.slice(0, 5).map(fmtStat).join(', ')}${also.length > 5 ? ` +${also.length - 5}` : ''}`);
       if (count < k.range.length) played = `Lines ${count}/${k.range.length}`;
       g.innerHTML = also.map(x => `<path class="knob-also" d="${path(x)}"/>`).join('') + `<path class="knob-hit" d="${path(v)}"/><circle cx="${px(p.step)}" cy="${py(hit.reads)}" r="3.5"/>`;
-    } else if (g) { const run = k.cell && this._cellRun(...k.cell); g.innerHTML = run?.values.has(k.watch) ? `<path class="knob-hit" d="${k.view.line(run.values.get(k.watch))}"/>` : ''; }
+    } else if (g) { const run = k.cell ? this._cellRun(...k.cell) : k.sample != null ? k.lines.get(k.sample) : null; g.innerHTML = run?.values.has(k.watch) ? `<path class="knob-hit" d="${k.view.line(run.values.get(k.watch))}"/>` : ''; }
     if (said) this._sayKnob(played ? [...said, played] : said);
     chart.setAttribute('aria-valuemax', String(k.view?.last ?? 0));
     chart.setAttribute('aria-valuenow', String(hit ? p.step : k.after?.last ?? 0));
