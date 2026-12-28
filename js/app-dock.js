@@ -28,7 +28,7 @@ class AppDock {
     this._docked = on;
     document.body.classList.toggle('docked', on);
     if (on) { $('mc-overlay').classList.add('hidden'); $('dock-bar').before(modal); modal.setAttribute('role', 'region'); modal.removeAttribute('aria-modal'); modal.hidden = true; }
-    else { $('mc-overlay').append(modal); modal.setAttribute('role', 'dialog'); modal.setAttribute('aria-modal', 'true'); modal.hidden = false; for (const s of modal.querySelectorAll('.mc-section')) s.hidden = false; $('mc-title').replaceChildren(this._faIcon('dice'), ' Monte Carlo batch runs'); this._fillKey = null; if (shown === 'timeline') this._showTimeline(true); this._live = false; }
+    else { $('mc-overlay').append(modal); modal.setAttribute('role', 'dialog'); modal.setAttribute('aria-modal', 'true'); modal.hidden = false; for (const s of modal.querySelectorAll('.mc-section')) s.hidden = false; $('mc-title').replaceChildren(this._faIcon('dice'), ' Monte Carlo batch runs'); this._fillKey = null; if (shown === 'timeline') this._showTimeline(true); this._runShown = false; }
     this.renderer._rect = null;
     if (open) this._dockTab(open);
     this._showDock();
@@ -64,8 +64,8 @@ class AppDock {
     }
     this._write($('dock-live'), entry ? `Replay ${entry.step}` : `Live ${step}`);
     this._write($('dock-preview'), k ? `Preview ${Math.min(this._lookedAt() ?? k.view?.last ?? 0, k.view?.last ?? 0)}` : 'Preview');
-    $('dock-live').setAttribute('aria-pressed', String(!k || !!this._live));
-    $('dock-preview').setAttribute('aria-pressed', String(!!k && !this._live));
+    $('dock-live').setAttribute('aria-pressed', String(!k || !!this._runShown));
+    $('dock-preview').setAttribute('aria-pressed', String(!!k && !this._runShown));
     $('dock-focus').hidden = !this._tab || this._tab === 'mixer';
     $('knob-size').hidden = !this._tab || !!this._focused;
     if (this._tab === 'timeline') this._showClock(entry);
@@ -80,8 +80,8 @@ class AppDock {
     if (!this._docked) return;
     if (preview && !this._knob) return this._startTry();
     const live = !preview;
-    if (live === !!this._live) return this._showDock();
-    this._live = live;
+    if (live === !!this._runShown) return this._showDock();
+    this._runShown = live;
     if (preview && this._scrubIndex != null) { const at = this._scrubIndex; this._exitScrub(); this._replayAt = at; }
     else if (live && this._replayAt != null) { const at = this._replayAt; this._replayAt = null; this._scrubTo(at); }
     this._showMarks();
@@ -92,7 +92,7 @@ class AppDock {
   _endPreview() {
     const at = this._replayAt;
     this._replayAt = null;
-    this._live = false;
+    this._runShown = false;
     if (at != null) this._scrubTo(at);
     this._showDock();
   }
@@ -238,14 +238,14 @@ class AppDock {
     this._dockBound = true;
     const $ = i => document.getElementById(i), bar = $('knob-size'), modal = $('mc-modal');
     for (const b of $('dock-bar').querySelectorAll('[data-tab]')) { b.dataset.title = b.title; b.onclick = e => this._dockTab(b.dataset.tab === this._tab ? null : b.dataset.tab, { pointer: e.detail > 0 }); }
-    $('dock-live').onclick = () => { if ((this._live || !this._knob) && this._scrubIndex != null) this._exitScrub(); else this._showSource(false); };
+    $('dock-live').onclick = () => { if ((this._runShown || !this._knob) && this._scrubIndex != null) this._exitScrub(); else this._showSource(false); };
     $('dock-preview').onclick = () => this._showSource(true);
     $('dock-focus').onclick = () => this._focusDock(!this._focused);
     $('knob-trace').onclick = () => this._traceLive();
     $('tl-first').onclick = () => { this._jumpSteps(20); $('tl-range').focus({ preventScroll: true }); };
     // Anything done to the run shows the run, and anything done to what is tried shows that.
     for (const id of ['btn-run', 'btn-step', 'btn-reset']) $(id).addEventListener('click', () => { this._replayAt = null; if (this._knob) this._showSource(false); });
-    for (const type of ['pointerdown', 'input']) document.addEventListener(type, e => { if (this._live && this._knob && e.target.closest?.('.knob-side, #knob-held') && !e.target.closest('#knob-trace, .knob-corner')) this._showSource(true); }, true);
+    for (const type of ['pointerdown', 'input']) document.addEventListener(type, e => { if (this._runShown && this._knob && e.target.closest?.('.knob-side, #knob-held') && !e.target.closest('#knob-trace, .knob-corner')) this._showSource(true); }, true);
     // A dialog kept its keys from the canvas, a panel beside it has to do that itself. Undo and the like go through.
     modal.addEventListener('keydown', e => {
       if (!this._docked || e.ctrlKey || e.metaKey) return;

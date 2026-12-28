@@ -350,7 +350,7 @@ class AppKnob {
   _showMarks() {
     const k = this._knob, R = this.renderer, old = R.marks;
     if (!k) { if (old) R.setMarks(null); return; }
-    if (this._live) { this._listWatch(); if (old) R.setMarks(null); return; }   // the canvas shows the run
+    if (this._runShown) { this._listWatch(); if (old) R.setMarks(null); return; }   // the canvas shows the run
     const { before, after: run } = k;
     this._listWatch();
     const next = { watched: k.watch, wired: k.peek ? k.all.get(k.peek)?.id : k.named ? k.id : null, waiting: !before || !run || k.played !== k.value, gaps: old?.gaps, step: old?.step, say: old?.say, turned: old?.turned };
