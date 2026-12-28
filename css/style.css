@@ -450,7 +450,7 @@ body.embed #sim-status { left: 12px; }
 #knob-unstay * { pointer-events: none; }
 #knob-undo { min-width: 86px; justify-content: center; }
 #knob-trail-said { height: 1.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 4px 0 0; font: 11px/1.5 var(--mono); }
-@media (max-width: 768px) { #knob { bottom: 8px; } #knob-said { height: 6em; } #knob-map-said { height: 7.5em; } #knob-flow-said { height: 4.5em; } }
+@media (max-width: 768px) { #knob { bottom: 8px; } #knob-trail-said { height: 3em; white-space: normal; } #knob-said { height: 6em; } #knob-map-said { height: 7.5em; } #knob-flow-said { height: 4.5em; } }
 @media (max-height: 480px) { #knob-chart { touch-action: pan-y; } }   /* the tray scrolls there */
 #minimap-canvas { width: 100%; height: 100%; display: block; cursor: pointer; }
 

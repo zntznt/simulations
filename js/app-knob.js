@@ -97,14 +97,16 @@ class AppKnob {
     // Pointing shows, letting go inside the chart (or Enter) turns the knob to it. Leaving puts it back.
     const chart = $('knob-chart'), take = () => { const v = this._knob?.hit?.values[0]; this._pointKnob(null); if (v !== undefined) turn(v); };
     let down = false;
-    chart.onpointermove = e => this._pointKnob(this._knobSpot(e));
+    // The step pointed at stays when the mouse goes off the lines, over the numbers below them too.
+    const off = () => { const k = this._knob; if (k?.point && k.at == null) k.held = k.point.step; };
+    chart.onpointermove = e => { const spot = this._knobSpot(e); if (!spot) off(); this._pointKnob(spot); };
     chart.onpointerdown = e => { down = e.button === 0; this._pointKnob(this._knobSpot(e)); };
     chart.onpointerup = e => { if (down && e.button === 0) take(); down = false; };
     chart.onpointercancel = chart.onblur = () => { down = false; this._pointKnob(null); };
     // On the way to a mark or to Capture the step stays, unless there is one stayed on to go back to. It is let go when the mouse rests on the rest of the panel.
     let rest = 0;
     const stay = () => { clearTimeout(rest); rest = 0; };
-    chart.onpointerleave = () => { if (this._knob?.point && this._knob.at == null) this._knob.held = this._knob.point.step; chart.onpointercancel(); };
+    chart.onpointerleave = () => { off(); chart.onpointercancel(); };
     $('knob').onpointermove = e => { stay(); if (!chart.contains(e.target) && !e.target.closest('.knob-corner, #knob-trail') && this._knob?.held != null) rest = setTimeout(() => { rest = 0; if (this._knob) { this._knob.held = null; this._showStep(); } }, 500); };
     $('knob').onpointerleave = stay;
     $('knob-small').onclick = () => { const on = $('knob').classList.toggle('small'); $('knob-small').setAttribute('aria-pressed', String(on)); };
