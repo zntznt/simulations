@@ -77,6 +77,8 @@ class AppKnob {
       $('knob-value').value = String(this._knob.value);
     });
     $('knob-watch').onchange = () => this._watch($('knob-watch').value);
+    // Picked by name it can be anywhere: the workspace shows it.
+    $('knob-watch').addEventListener('change', () => { if (this._wide) this._showWorked(); });
     $('knob-marks').onclick = () => { $('knob-marks').setAttribute('aria-pressed', String(!this._marksOn())); this._showMarks(); };
     // Where the thing being turned is, also when nothing is selected.
     $('knob-name').onpointerenter = () => { this._knob.named = true; this._showMarks(); };
