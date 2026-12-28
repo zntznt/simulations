@@ -354,6 +354,16 @@
               <p id="knob-map-said" role="status"></p>
             </div>
           </div>
+          <!-- The way back: a stop for each set of changes that was played -->
+          <div id="knob-trail" role="group" aria-label="Trail">
+            <div class="knob-row">
+              <span>Trail</span><ol id="knob-stops"></ol>
+              <button class="btn" id="knob-unstay" title="Back to the last step" hidden><span></span> <i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+              <button class="btn" id="knob-undo" disabled>Undo turn</button>
+              <button class="btn" id="knob-capture" title="Keep this experiment as a stop, with the node and the step you look at" disabled>Capture</button>
+            </div>
+            <p id="knob-trail-said" role="status"></p>
+          </div>
           <div class="knob-corner">
             <button class="btn" data-kb-article="try-change" title="Learn about trying a change in the guide" aria-label="Learn about trying a change in the guide"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></button>
             <button class="btn" id="knob-small" title="Only the slider, to see the canvas" aria-label="Only the slider" aria-pressed="false"><i class="fa-solid fa-chevron-down" aria-hidden="true"></i></button>
@@ -818,6 +828,7 @@
 <script src="js/app-export.js"></script>
 <script src="js/app-replay.js"></script>
 <script src="js/app-knob.js"></script>
+<script src="js/app-trail.js"></script>
 <script src="js/app-find.js"></script>
 <script src="js/app-demos.js"></script>
 <script src="js/app-analysis.js"></script>

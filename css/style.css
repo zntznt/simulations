@@ -333,7 +333,7 @@ body.embed #sim-status { left: 12px; }
 #knob.hidden { display: none; }
 /* Only the slider: the canvas is where the change shows. */
 #knob.small { padding-right: 118px; }
-#knob.small .knob-hear, #knob.small .knob-turn > :nth-child(n+3) { display: none; }
+#knob.small .knob-hear, #knob.small #knob-trail, #knob.small .knob-turn > :nth-child(n+3) { display: none; }
 #knob.small .knob-corner { flex-direction: row; }
 #knob-small i { transition: transform 0.15s; }
 #knob.small #knob-small i { transform: rotate(180deg); }
@@ -436,6 +436,20 @@ body.embed #sim-status { left: 12px; }
 #knob-map-said { height: 6em; overflow: auto; margin: 6px 0; font-family: var(--mono); font-size: 11px; line-height: 1.5; }
 #knob-map-said b, #knob-map-said span { display: inline-block; margin-right: 12px; }
 #knob-map-said b { color: var(--text-bright); }
+/* The trail, under both columns: numbers, and one line about the one pointed at. */
+#knob-trail { flex: 1 1 100%; min-width: 0; padding-top: 8px; border-top: 1px solid var(--border-soft); }
+#knob-stops { flex: 1; min-width: 0; display: flex; gap: 2px; margin: 0; padding: 2px; overflow-x: auto; list-style: none; scrollbar-width: thin; }
+#knob-stops .btn { min-width: 26px; height: 26px; min-height: 26px; padding: 0 6px; justify-content: center; font: 11px var(--mono); border-color: transparent; background: transparent; color: var(--text-dim); }
+#knob-stops .kept { border-color: var(--text-dim); color: var(--text-bright); }
+#knob-stops .like { background: var(--panel2); color: var(--text-bright); }
+#knob-stops [aria-current=true] { background: var(--accent); border-color: transparent; color: var(--accent-ink); }
+#knob-stops [aria-disabled=true] { text-decoration: line-through; opacity: 0.6; }
+#knob-unstay, #knob-undo, #knob-capture { height: 26px; min-height: 26px; padding: 0 8px; font-size: 11px; flex-shrink: 0; white-space: nowrap; }
+#knob-unstay { font-family: var(--mono); }
+#knob-unstay[hidden] { display: none; }
+#knob-unstay * { pointer-events: none; }
+#knob-undo { min-width: 86px; justify-content: center; }
+#knob-trail-said { height: 1.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 4px 0 0; font: 11px/1.5 var(--mono); }
 @media (max-width: 768px) { #knob { bottom: 8px; } #knob-said { height: 6em; } #knob-map-said { height: 7.5em; } #knob-flow-said { height: 4.5em; } }
 @media (max-height: 480px) { #knob-chart { touch-action: pan-y; } }   /* the tray scrolls there */
 #minimap-canvas { width: 100%; height: 100%; display: block; cursor: pointer; }
