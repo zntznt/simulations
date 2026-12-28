@@ -32,8 +32,9 @@ class AppWorkspace {
     box.classList.toggle('wide', on);
     box.classList.remove('small');
     $('knob-small').setAttribute('aria-pressed', 'false');
-    if (on) { $('stage').after(box); box.append(held); held.append($('knob-trail')); }
-    else { $('minimap').before(box); $('knob-turn').children[1].after(held); box.querySelector('.knob-corner').before($('knob-trail')); }
+    if (on) { $('stage').after(box); box.append(held); }
+    else { $('minimap').before(box); $('knob-turn').children[1].after(held); }
+    this._placeTrail();
     b.title = on ? 'Small panel on the canvas' : 'Workspace: canvas, chart and mixer side by side';
     b.setAttribute('aria-label', on ? 'Small panel' : 'Workspace');
     b.replaceChildren(this._faIcon(on ? 'compress' : 'expand'));
@@ -48,6 +49,15 @@ class AppWorkspace {
     if (on) this._startStrips();
     if (this._knob) { this._showHeld(); this._showTake(); this._listAny(); this._drawKnob(); this._playKnob(); }
     if (had?.getClientRects().length) had.focus({ preventScroll: true }); else if (had && this._knob) (on ? $('knob-range') : b).focus();
+  }
+
+  // The trail is under the strips while the mixer is looked at. Otherwise it is at the foot of the side, or in the small panel.
+  _placeTrail() {
+    const $ = i => document.getElementById(i), trail = $('knob-trail'), to = this._wide && this._tab === 'mixer' ? $('knob-held') : $('knob').querySelector('.knob-side');
+    if (trail.parentNode === to) return;
+    const had = trail.contains(document.activeElement) ? document.activeElement : null;
+    if (to.id) to.append(trail); else to.querySelector('.knob-corner').before(trail);
+    had?.focus({ preventScroll: true });
   }
 
   // ── The canvas ──

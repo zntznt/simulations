@@ -43,6 +43,7 @@ class AppDock {
     if (tab === 'mixer' && was) this._tabBefore = was;   // what comes back after it
     this._tab = tab;
     document.body.dataset.dock = tab || '';
+    this._placeTrail();
     if (was === 'timeline') this._showTimeline(false, false, keep);
     $('mc-modal').hidden = !ANALYSES[tab];
     if (ANALYSES[tab]) this._showAnalysis(tab);

@@ -601,13 +601,15 @@ body:not([data-dock=mixer]) .wide #knob-held { display: none; }
 .wide #knob-trace[aria-pressed=true] { color: var(--accent); background: var(--accent-tint); }
 .wide #knob-trace { flex: none; }
 .wide :is(#knob-take, #knob-trace) { display: inline-flex; min-height: 26px; height: 26px; padding: 0 8px; font-size: 11px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wide #knob-trail { position: static; flex: none; margin: 0; padding-bottom: 0; }
-.wide #knob-held { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 8px; overflow: hidden; background: var(--panel); font-size: 12px; color: var(--text-dim); }
+.wide #knob-trail { flex: none; margin: 0; padding-bottom: 0; }
+.wide #knob-held > #knob-trail { position: static; }
+.wide .knob-side > #knob-trail { order: 20; position: sticky; bottom: -12px; padding-bottom: 12px; margin-bottom: -12px; background: var(--panel); }
+.wide #knob-held { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 12px 14px 8px; overflow: hidden auto; background: var(--panel); font-size: 12px; color: var(--text-dim); }
 .wide #knob-held > .knob-row { padding-right: 172px; }
 .wide #knob-held-said { flex: none; color: var(--text-bright); font-size: 13px; }
 .wide #knob-heard { margin-right: auto; }
 .wide #knob-add { position: absolute; top: 12px; right: 14px; width: 160px; margin: 0; }
-.wide #knob-held-list { flex: 1; min-height: 0; max-height: none; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); grid-auto-rows: max-content; gap: 6px; align-content: start; }
+.wide #knob-held-list { flex: 1 0 88px; min-height: 88px; max-height: none; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); grid-auto-rows: max-content; gap: 6px; align-content: start; }
 .wide #knob-held-list li { position: relative; flex-direction: column; align-items: stretch; padding: 2px 2px 6px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel2); }
 .wide #knob-held-list li.at { border-color: var(--accent); }
 /* Name, meter and hand under each other: what the hand does is read right above it. */
