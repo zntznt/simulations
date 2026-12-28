@@ -325,6 +325,13 @@ class TimelineChart {
     this._refreshLegend();
   }
 
+  // One series alone. What was shown and hidden is kept, and is back when this is taken away.
+  soloNode(id) {
+    this._soloNode = id;
+    this._cachedNodeIds = null;
+    this.update();
+  }
+
   // Show or hide every node series at once, so you don't have to click each
   // chip. Hides all when any series is currently visible; shows all when every
   // series is already hidden. Branch (ghost) overlays are left untouched.
@@ -342,7 +349,19 @@ class TimelineChart {
   _refreshLegend() {
     const el = this.legendEl;
     if (!el) return;
+    const had = [...el.children].indexOf(document.activeElement);
     el.innerHTML = '';
+    if (this._soloNode) {
+      const node = this.diagram.nodes.get(this._soloNode), back = document.createElement('button');
+      back.className = 'tl-chip tl-chip-all';
+      back.textContent = `Only ${node?.label || node?.type || 'this node'} ×`;
+      back.title = 'Show the lines that were there before';
+      back.addEventListener('click', () => { this.soloNode(null); el.querySelector('button')?.focus(); });
+      el.appendChild(back);
+      return;
+    }
+    // The chips are made again: the keyboard stays on the one it was on.
+    if (had >= 0) queueMicrotask(() => { if (document.activeElement === document.body) (el.children[had] || el.lastElementChild)?.focus({ preventScroll: true }); });
     // Bulk toggle: one control to show/hide every node series at once. It
     // reflects the current state — "Hide all" while anything is visible,
     // "Show all" once every series is hidden — and only appears when there
@@ -444,7 +463,7 @@ class TimelineChart {
       this._refreshLegend();
     }
 
-    const nodes = allNodes.filter(n => !this._hidden.has(n.id));
+    const nodes = allNodes.filter(n => (this._soloNode ? n.id === this._soloNode : !this._hidden.has(n.id)));
 
     if ((hist.length < 2 && !branches.length) || !nodes.length) {
       ctx.fillStyle = '#8a90a0';

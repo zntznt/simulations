@@ -307,8 +307,6 @@
             </div>
             <!-- The mixer: what else is turned and what was added to see what it can do -->
             <div id="knob-held" role="group" aria-label="Mixer" hidden>
-              <!-- Only in the workspace, where the mixer is a dock -->
-              <div id="knob-size" role="separator" aria-orientation="horizontal" aria-label="Height of the mixer" tabindex="0" title="Drag, or use the arrow keys. Enter goes back to the usual height."></div>
               <div class="knob-row"><span id="knob-held-said"></span><button class="btn" id="knob-heard" title="Go to the first step that differs"></button><label id="knob-counts">Count <select id="knob-count"><option value="path">Whole runs</option><option value="end">Last values</option><option value="step">Values at the step</option></select></label><button class="btn" id="knob-put" title="Every setting as in the model">All back</button><button class="btn" id="knob-bring" title="Turn to what you tried before All back">Bring back</button></div>
               <ul id="knob-held-list"></ul>
               <select id="knob-add" aria-label="Add a setting to the mixer"></select>
@@ -317,7 +315,10 @@
               <label>Watch <select id="knob-watch"></select></label>
               <label>Steps <input type="number" id="knob-steps" value="50" min="1" max="1000"></label>
             </div>
-            <button class="btn" id="knob-take" title="Put the node you watch on the slider"></button>
+            <div class="knob-row knob-next">
+              <button class="btn" id="knob-take" title="Put the node you watch on the slider"></button>
+              <button class="btn" id="knob-trace" title="Only the watched node in the timeline of the run on screen" aria-pressed="false"><i class="fa-solid fa-chart-line" aria-hidden="true"></i> Live trace</button>
+            </div>
             <div class="knob-row">
               <button class="btn btn-primary" id="knob-apply" title="Keep what you turned. The run goes back to step 0." disabled>Apply to model</button>
               <button class="btn" id="knob-run" title="Use this value from the next step on, in this run only. The model stays as it is." disabled>Apply to run</button>
@@ -386,6 +387,7 @@
         <div id="tl-resize" title="Drag to resize"></div>
         <div class="timeline-head">
           <span class="timeline-title">Timeline</span>
+          <span id="tl-clock"></span><span id="tl-cover"></span>
           <div id="tl-legend" class="tl-legend"></div>
           <select id="tl-scale" class="tl-scale" title="Y-axis scale" aria-label="Y-axis scale">
             <option value="linear">Linear</option>
@@ -398,6 +400,11 @@
           <button class="btn" id="tl-close" title="Hide timeline" aria-label="Hide timeline"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
         <canvas id="timeline-canvas" role="img" aria-label="Timeline chart of node values over the run. Use the slider below to step through it."></canvas>
+        <div id="tl-empty">
+          <strong>No run yet</strong>
+          <span id="tl-why"></span>
+          <button class="btn btn-primary" id="tl-first">Run 20 steps</button>
+        </div>
         <div id="tl-scrub">
           <button class="btn" id="tl-play" title="Replay the run" aria-label="Replay the run" disabled><i class="fa-solid fa-play" aria-hidden="true"></i></button>
           <input type="range" id="tl-range" min="0" max="0" value="0" step="1" aria-label="Scrub through run history" disabled>
@@ -405,6 +412,23 @@
           <button class="btn hidden" id="tl-live" title="Return to the live state" disabled>Back to live</button>
         </div>
       </div>
+      <!-- A wide window: the dock has the mixer, the timeline or an analysis, and this bar goes from one to another -->
+      <div id="knob-size" role="separator" aria-orientation="horizontal" aria-label="Height of the dock" tabindex="0" title="Drag, or use the arrow keys. Enter goes back to the usual height."></div>
+      <nav id="dock-bar" aria-label="Dock">
+        <div class="dock-tabs">
+          <button class="btn" data-tab="mixer" title="Play several settings together" aria-controls="knob-held"><i class="fa-solid fa-sliders" aria-hidden="true"></i> Mixer</button>
+          <button class="btn" data-tab="timeline" title="The run on screen, step by step" aria-controls="timeline"><i class="fa-solid fa-chart-line" aria-hidden="true"></i> Timeline</button>
+          <button class="btn" data-tab="batch" title="Many runs of the model from step 0" aria-controls="mc-modal"><i class="fa-solid fa-dice" aria-hidden="true"></i> Monte Carlo</button>
+          <button class="btn" data-tab="sweep" title="A range of values for a parameter" aria-controls="mc-modal"><i class="fa-solid fa-chart-column" aria-hidden="true"></i> Sweep</button>
+          <button class="btn" data-tab="sensitivity" title="Which parameters move which nodes" aria-controls="mc-modal"><i class="fa-solid fa-table-cells" aria-hidden="true"></i> Sensitivity</button>
+          <button class="btn" data-tab="seek" title="The value of a parameter that meets a target" aria-controls="mc-modal"><i class="fa-solid fa-crosshairs" aria-hidden="true"></i> Find</button>
+        </div>
+        <button class="btn" id="dock-focus" title="Give this the whole window" aria-pressed="false" hidden>Focus</button>
+        <div id="dock-source" role="group" aria-label="Shown on the canvas">
+          <button class="btn" id="dock-live" title="The run on screen">Live</button>
+          <button class="btn" id="dock-preview" title="What you try, against the model">Preview</button>
+        </div>
+      </nav>
     </div>
 
     <!-- Properties panel -->
@@ -512,11 +536,14 @@
   <div id="mc-modal" role="dialog" aria-modal="true" aria-labelledby="mc-title">
     <div class="mc-head">
       <span id="mc-title"><i class="fa-solid fa-dice" aria-hidden="true"></i> Monte Carlo batch runs</span>
+      <span id="mc-scope">From step 0. Leaves out the run on screen and what you try</span>
       <div style="display:flex;align-items:center;gap:4px">
         <button class="btn" data-kb-article="monte-carlo" title="Learn about Monte Carlo in the guide" aria-label="Learn about Monte Carlo in the guide"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></button>
         <button class="btn" id="mc-close" aria-label="Close Monte Carlo"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
       </div>
     </div>
+    <p id="mc-note" role="status"></p>
+    <div class="mc-controls">
     <!-- Shared settings — every analysis below uses these. -->
     <div class="mc-settings">
       <label>Runs <input type="number" id="mc-runs" value="100" min="1" max="5000"></label>
@@ -589,6 +616,8 @@
       <div class="mc-section-row">
         <label title="Perturb every diagram parameter by ±this percent and measure each node's response">Perturb each parameter ±<input type="number" id="mc-sens-pct" value="10" min="1" max="50">%</label>
       </div>
+    </div>
+
     </div>
 
     <!-- Inside the dialog: aria-modal hides the page's other live regions. -->
@@ -836,6 +865,7 @@
 <script src="js/app-knob.js"></script>
 <script src="js/app-trail.js"></script>
 <script src="js/app-workspace.js"></script>
+<script src="js/app-dock.js"></script>
 <script src="js/app-find.js"></script>
 <script src="js/app-demos.js"></script>
 <script src="js/app-analysis.js"></script>

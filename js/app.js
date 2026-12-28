@@ -67,6 +67,9 @@ class App {
     // entry being previewed (non-destructively) on the canvas and chart.
     this._scrubIndex = null;
     this._scrubPlayTimer = null;
+    // Results of the analyses, each with its own panel in the dock (app-dock.js).
+    this._pane = 'batch';
+    this._panes = {};
 
     this._activeFeature = null; // which diagram-rail feature occupies the props panel
     try { this._flowDots = localStorage.getItem('sim_flow_dots') !== '0'; } catch { this._flowDots = true; }
@@ -106,6 +109,7 @@ class App {
 
     this.engine.onStep = (step, fired, transfers) => {
       document.getElementById('step-counter').textContent = `Step ${step}`;
+      this._showDock();
 
       const stepMs = this.engine.running ? 1000 / this.engine.speed : 500;
       this._sendFlows(this.renderer, this.diagram, transfers, stepMs);
@@ -141,6 +145,7 @@ class App {
 
     // Read before _initDiagram, which adopts a shared diagram and drops its hash.
     const viaShareLink = this._hashHasDiagram();
+    this._syncDock();   // first: the diagram is fitted to the canvas that is left
     this._initDiagram();
     if (!viaShareLink) this._maybeWelcome();
     // A link pasted into the address bar of a tab that already has the app
@@ -660,6 +665,7 @@ class App {
     b.replaceChildren(this._faIcon(on ? 'pause' : 'play'),
       document.createTextNode(on ? ' Pause' : ' Run'));
     b.classList.toggle('running', on);
+    if (on && this._knob) { this._replayAt = null; this._showSource(false); }
     this.renderer.renderMarks();
     // Live status readout beside the step chip. Only touch it for the plain
     // Running state so richer messages (goal reached) set elsewhere survive.
@@ -792,7 +798,7 @@ class App {
     this._refreshKnob();
     // Only Find a setting edits the model with its result on screen. Any other edit is
     // checked when the window opens again.
-    if (!document.getElementById('mc-overlay').classList.contains('hidden')) this._markMCStale();
+    if (this._docked ? ANALYSES[this._tab] : !document.getElementById('mc-overlay').classList.contains('hidden')) { if (this._docked) this._fillAnalysis(); this._markMCStale(); }
     // Any edit may change what a register's formula reads (a parameter, a
     // variable, a connection into it), so show its new value at rest.
     if (this._refreshRegistersAtRest()) this.renderer.render();
@@ -1014,6 +1020,7 @@ class App {
     // The slider's value is a history index, which a screen reader read out as
     // a bare number. Say the step it stands for.
     range.setAttribute('aria-valuetext', scrubbing ? label.textContent : `Step ${this.engine.step}, live`);
+    this._showDock();
   }
 
   // Preview history entry i on the canvas, chart, and properties panel.
@@ -1555,6 +1562,7 @@ _scrollRails() {
   }
 
   _hideModal(overlayId) {
+    if (overlayId === 'mc-overlay' && this._docked) { if (ANALYSES[this._tab]) this._leaveDock(); return; }   // what runs there goes on
     document.getElementById(overlayId).classList.add('hidden');
     if (overlayId === 'run-overlay') this._closeRun();
     // Closing the analysis dialog by any route (button, backdrop, Escape)
@@ -2091,7 +2099,7 @@ _scrollRails() {
     const tlBtn = document.getElementById('btn-timeline');
     // pointer: opened with a mouse or touch. The drag-to-compare tip means
     // nothing to someone on the keyboard, so only a pointer open shows it.
-    const toggleTimeline = (show, pointer = false) => {
+    this._showTimeline = (show, pointer = false, keep = false) => {
       this._timelineVisible = show;
       document.getElementById('timeline').classList.toggle('hidden', !show);
       tlBtn.classList.toggle('active', show);
@@ -2107,8 +2115,9 @@ _scrollRails() {
           this._toast('Tip: drag across the chart to compare two points in time.');
           try { localStorage.setItem('sim_seen_tl_compare', '1'); } catch { /* ignore */ }
         }
-      } else { this._exitScrub(); this.timeline.clearSelection(); }
+      } else if (!keep) { this._exitScrub(); this.timeline.clearSelection(); }
     };
+    const toggleTimeline = (show, pointer) => (this._docked ? this._dockTab(show ? 'timeline' : null, { pointer }) : this._showTimeline(show, pointer));
     // A keyboard click has detail 0.
     tlBtn.addEventListener('click', (e) => toggleTimeline(!this._timelineVisible, e.detail > 0));
     // Close hides the drawer it sits in. Hand focus to the control that opens
@@ -2116,7 +2125,7 @@ _scrollRails() {
     document.getElementById('tl-close').addEventListener('click', () => {
       const owned = document.getElementById('timeline').contains(document.activeElement);
       toggleTimeline(false);
-      if (owned) document.getElementById('btn-analysis-menu').focus();
+      if (owned) (this._docked ? document.querySelector('#dock-bar [data-tab=timeline]') : document.getElementById('btn-analysis-menu')).focus();
     });
     window.addEventListener('resize', () => {
       if (this._timelineVisible) this.timeline.update();

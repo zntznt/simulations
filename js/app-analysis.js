@@ -13,15 +13,26 @@ class AppAnalysis {
   // ── Monte Carlo ─────────────────────────────────────────────────────────────
 
   _openMonteCarlo() {
+    if (this._docked) { this._dockTab('batch'); document.getElementById('mc-runs').focus({ preventScroll: true }); return; }
     this.engine.stop();
     this._syncRunButton();
+    this._fillAnalysis();
+    this._markMCStale();
+    this._showModal('mc-overlay');
+  }
+
+  // What there is to choose from in the diagram, and what a batch leaves out of the run on screen.
+  _fillAnalysis() {
     // The last result is still there, selection and all, until another replaces it.
     if (!this._mcKept) document.getElementById('mc-results').innerHTML = '<p class="mc-empty">Choose runs &amp; steps, then press Run.</p>';
-    this._markMCStale();
     const n = this.engine.moves.length, left = document.getElementById('mc-moves');
     left.classList.toggle('hidden', !n);
     const count = (n, what) => (n ? [`${n} ${what}${n === 1 ? '' : 's'}`] : []), { moves } = this.engine;
     left.textContent = `Leaves out ${[...count(moves.filter(m => !m.clicks).length, 'change'), ...count(moves.reduce((t, m) => t + (m.clicks || 0), 0), 'click')].join(' and ')} made in this run`;
+    if (this._docked) this._refillAnalysis(() => this._fillMenus()); else this._fillMenus();
+  }
+
+  _fillMenus() {
     // Sweep needs a named parameter to vary — offer whatever the diagram defines.
     const sel = document.getElementById('mc-sweep-param');
     sel.innerHTML = '';
@@ -65,7 +76,6 @@ class AppAnalysis {
     sensBtn.title = hasNonZero
       ? 'Perturb each parameter ±10% and heatmap which parameters move which nodes the most'
       : 'Define a non-zero parameter in the Params rail panel to run a sensitivity analysis';
-    this._showModal('mc-overlay');
   }
 
   // Seed the sweep's from/to around a parameter's current value. This ran once,
@@ -133,11 +143,13 @@ class AppAnalysis {
       const b = document.getElementById('mc-cancel');
       if (b) { b.disabled = true; b.textContent = 'Cancelling…'; }
     });
+    this._runStarts(label);
     this._mcSetRunning(true);
   }
 
   // Back to the result that was there before the cancelled run, if any.
   _mcCancelled(out, text) {
+    this._runFront();
     const { kept = null, last = null, shown = [], read } = this._mcBefore || {};
     this._mcKept = kept; this._mcLast = last; Object.assign(this, read);
     out.replaceChildren(...shown);
@@ -195,7 +207,7 @@ class AppAnalysis {
       this._mcBefore = null;
       // Finished: say so, and hand focus to the results if it was on the run
       // controls (now gone or re-enabled) rather than somewhere the user chose.
-      if (document.getElementById('mc-overlay').classList.contains('hidden')) return;
+      if (!this._runEnds()) return;
       const first = out.querySelector('p:not(#mc-outdated)');
       // Not when there is no new result: _mcSay has said why.
       if (status && !document.getElementById('mc-say')) status.textContent = `Results ready. ${first ? first.textContent.trim() : ''}`.trim();
@@ -242,6 +254,7 @@ class AppAnalysis {
         onProgress: (done, total) => this._mcSetProgress(out, `Running… ${done} / ${total}`, done, total),
       });
       if (!res) { this._mcCancelled(out); return; }
+      this._runFront();
       if (!res.nodes.length) {
         this._mcKept = null;
         this._mcSay(out, 'This diagram has no nodes that hold a value, so there is nothing to measure. Add a pool, then run the batch again.');
@@ -780,6 +793,7 @@ class AppAnalysis {
         results.push(res);
       }
 
+      this._runFront();
       let html = `<p class="mc-summary">Sweep <b>${this._esc(name)}</b> ∈ [${values[0]} … ${values[values.length - 1]}]`
         + `, ${runs} runs × ${steps} steps per value`
         + (seed ? `, seed <b>${this._esc(seed)}</b>` : '') + '<br>'
@@ -932,6 +946,7 @@ class AppAnalysis {
     }
     const metrics = sensitivityRows(grid[0][0], steps);
     const goalAt = metrics.findIndex(m => m.label === 'Goal reached (%)');
+    this._runFront();
     this._gridLast = { name, values, name2, values2, grid, metrics, runs, steps, seed };
     this._renderSweepGrid(out, goalAt >= 0 ? goalAt : 0);
   }
@@ -1029,6 +1044,7 @@ class AppAnalysis {
         if (!res) { this._mcCancelled(out); return; }
         s = search.next(metric.stat(res));
       }
+      this._runFront();
       this._renderSeek(out, { name, metric: metric.label, op, target, current, runs, steps, seed, ...s.value });
     } catch (e) {
       this._mcCancelled(out, this._failedText(e, this._mcBefore));
@@ -1166,6 +1182,7 @@ class AppAnalysis {
         matrix.push(rows.map(r => elasticity(r.of(baseRes), r.of(lowRes), r.of(highRes), delta)));
       }
 
+      this._runFront();
       this._sensLast = {
         params: params.map(([k]) => k), rows: rows.map(r => r.label), baseline, matrix,
         pct, runs, steps, seed, skipped,

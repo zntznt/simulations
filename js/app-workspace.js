@@ -1,13 +1,11 @@
 // The workspace of Try a change: the canvas stays in the middle, what is turned and what is watched are beside it, and
-// the mixer is below in a dock that can be resized. These are the same controls as in the small panel, moved, not
+// the mixer is below in the dock (app-dock.js). These are the same controls as in the small panel, moved, not
 // copied: everything that is being tried is in this._knob and is not touched by going from one to the other.
 // Here a click on a node listens to it, and the setting on the slider stays. Where the window is too small for all
 // of it the small panel is used, and the workspace comes back with the room.
 
-const DOCK = { min: 96, start: 176, step: 16 };
-
 class AppWorkspace {
-  _wideFits() { return this._wideRoom || (this._wideRoom = Object.assign(matchMedia('(min-width: 1000px) and (min-height: 560px)'), { onchange: () => this._syncWide() })); }
+  _wideFits() { return this._wideRoom || (this._wideRoom = Object.assign(matchMedia('(min-width: 1000px) and (min-height: 560px)'), { onchange: () => { this._syncDock(); this._syncWide(); } })); }
 
   _wantsWide() { try { return localStorage.getItem('sim_try_compact') !== '1'; } catch (e) { return !this._compact; } }
 
@@ -21,7 +19,7 @@ class AppWorkspace {
 
   // The one place that goes from one to the other: on opening, closing, the button, Escape and a resized window.
   _syncWide() {
-    const $ = i => document.getElementById(i), box = $('knob'), held = $('knob-held'), fits = this._wideFits().matches, on = !!this._knob && fits && this._wantsWide(), b = $('knob-wide');
+    const $ = i => document.getElementById(i), box = $('knob'), held = $('knob-held'), fits = !!this._docked, on = !!this._knob && fits && this._wantsWide(), b = $('knob-wide');
     b.hidden = !fits;
     if (on === !!this._wide) return;
     if (!this._wideBound) this._bindWide();
@@ -38,9 +36,9 @@ class AppWorkspace {
     b.title = on ? 'Small panel on the canvas' : 'Workspace: canvas, chart and mixer side by side';
     b.setAttribute('aria-label', on ? 'Small panel' : 'Workspace');
     b.replaceChildren(this._faIcon(on ? 'compress' : 'expand'));
-    // The timeline is below the canvas too. It comes back, unless it was opened meanwhile.
-    if (on) { this._wideTimeline = this._timelineVisible; if (this._timelineVisible) $('btn-timeline').click(); this._sizeDock(this._dock || DOCK.start); }
-    else if (this._wideTimeline && !this._timelineVisible) $('btn-timeline').click();
+    // The mixer goes in the dock. What was there comes back after it.
+    if (on) { if (this._tab !== 'mixer') this._tabBefore = this._tab; this._dockTab('mixer'); } else if (this._tab === 'mixer') this._dockTab(this._tabBefore || null);
+    else if (!this._docked) this._tabBefore = null;
     this.renderer._rect = null;
     this._swapView(on, view);
     this._minimap.update();
@@ -165,36 +163,11 @@ class AppWorkspace {
     b.disabled = split === null;
   }
 
-  // ── The dock ──
-  _sizeDock(h) {
-    const max = Math.max(DOCK.min, Math.round(document.getElementById('main').clientHeight / 2)), bar = document.getElementById('knob-size');
-    h = Math.round(Math.max(DOCK.min, Math.min(max, h)));
-    document.getElementById('main').style.setProperty('--dock', `${h}px`);
-    for (const [a, v] of [['now', h], ['min', DOCK.min], ['max', max], ['text', `${h} pixels`]]) bar.setAttribute(`aria-value${a}`, String(v));
-    this.renderer._rect = null;
-    return this._dock = h;
-  }
-
   _bindWide() {
     this._wideBound = true;
-    const $ = i => document.getElementById(i), bar = $('knob-size');
-    let drag = null;
-    const end = back => { if (!drag) return; if (back) this._sizeDock(drag.h); drag = null; bar.classList.remove('on'); };
-    bar.onpointerdown = e => { if (e.button !== 0) return; e.preventDefault(); bar.focus(); bar.setPointerCapture(e.pointerId); drag = { id: e.pointerId, y: e.clientY, h: this._dock }; bar.classList.add('on'); };
-    bar.onpointermove = e => { if (drag?.id === e.pointerId) this._sizeDock(drag.h + drag.y - e.clientY); };
-    bar.onpointerup = () => end(false);
-    bar.onpointercancel = () => end(true);
-    bar.ondblclick = () => this._sizeDock(DOCK.start);
-    bar.onkeydown = e => {
-      if (e.key === 'Escape' && drag) { e.stopPropagation(); return end(true); }
-      const to = { ArrowUp: this._dock + DOCK.step, ArrowDown: this._dock - DOCK.step, Home: DOCK.min, End: Infinity, Enter: DOCK.start }[e.key];
-      if (to === undefined || e.ctrlKey || e.metaKey || e.altKey) return;
-      e.preventDefault(); e.stopPropagation();
-      this._sizeDock(to);
-    };
+    const $ = i => document.getElementById(i);
     $('knob-count').onchange = () => this._drawKnob();
     $('knob-heard').onclick = () => this._stayAt(this._knob.split);
-    window.addEventListener('resize', () => { if (this._wide) this._sizeDock(this._dock); });
   }
 }
 App._mixin(AppWorkspace);

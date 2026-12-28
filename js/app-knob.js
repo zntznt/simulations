@@ -53,10 +53,12 @@ class AppKnob {
     this._knobWatch = k.watch;
     this._knobPut = { doc: k.doc, list: this._tried(k).length ? [...k.tried.values()] : k.put };
     this._knobPins = { doc: k.doc, pins: k.pins };
+    this._lastTry = k.id;
     this._knob = null;
     const box = document.getElementById('knob'), had = box.contains(document.activeElement);
     box.classList.add('hidden');
     this._syncWide();
+    this._endPreview();
     this._showMarks();
     this._renderProps();
     if (had) document.getElementById('canvas').focus();
@@ -348,6 +350,7 @@ class AppKnob {
   _showMarks() {
     const k = this._knob, R = this.renderer, old = R.marks;
     if (!k) { if (old) R.setMarks(null); return; }
+    if (this._live) { this._listWatch(); if (old) R.setMarks(null); return; }   // the canvas shows the run
     const { before, after: run } = k;
     this._listWatch();
     const next = { watched: k.watch, wired: k.peek ? k.all.get(k.peek)?.id : k.named ? k.id : null, waiting: !before || !run || k.played !== k.value, gaps: old?.gaps, step: old?.step, say: old?.say, turned: old?.turned };
@@ -812,6 +815,7 @@ class AppKnob {
     const k = this._knob, $ = i => document.getElementById(i), f = k?.flow, on = k && this._flowOn();
     this._showMarks();
     if (k) this._showTrail();
+    this._showDock();
     if (k && this._counted().by === 'step') this._drawMeters();
     const at = !k?.view ? null : on ? this._lookedAt() : k.held ?? (k.point ? null : k.at ?? null), step = at === null ? null : Math.min(at, k.view.last), waiting = !f || f.key !== k.flowKey;
     for (const l of document.querySelectorAll('#knob .knob-cursor')) {
