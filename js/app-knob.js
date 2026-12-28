@@ -22,6 +22,7 @@ class AppKnob {
       // What was put back, or was turned when the panel closed, can be brought back in the same diagram.
       this._knob = { id: null, key: null, before: null, job: 0, jumps: [], used: {}, meters: new Map(), pins: this._knobPins?.doc === this._doc ? this._knobPins.pins : new Map(), tried: new Map(), put: this._knobPut?.doc === this._doc ? this._knobPut.list : null, doc: this._doc, past: [], trail: this._trailOf() };
       this._noteAs();
+      this._sayTrail('');
       $('knob').classList.remove('hidden', 'small');
       $('knob-small').setAttribute('aria-pressed', 'false');
     }
@@ -102,7 +103,8 @@ class AppKnob {
     chart.onpointermove = e => { const spot = this._knobSpot(e); if (!spot) off(); this._pointKnob(spot); };
     chart.onpointerdown = e => { down = e.button === 0; this._pointKnob(this._knobSpot(e)); };
     chart.onpointerup = e => { if (down && e.button === 0) take(); down = false; };
-    chart.onpointercancel = chart.onblur = () => { down = false; this._pointKnob(null); };
+    chart.onpointercancel = () => { down = false; this._pointKnob(null); };
+    chart.onblur = e => { if (!$('knob').contains(e.relatedTarget) || e.relatedTarget.closest('#knob-trail')) off(); chart.onpointercancel(); };
     // On the way to a mark or to Capture the step stays, unless there is one stayed on to go back to. It is let go when the mouse rests on the rest of the panel.
     let rest = 0;
     const stay = () => { clearTimeout(rest); rest = 0; };
@@ -857,7 +859,7 @@ class AppKnob {
   _setMap(steps) {
     const k = this._knob, t = k.two;
     if (!t) { k.map = k.cell = null; return this._drawMap(); }
-    const axes = [k.modelKey, steps, k.id, k.key, t.id, t.key].join(), key = [axes, ...this._tried(k, t).map(x => [x.id, x.key, x.value])].join(), same = k.map?.axes === axes;
+    const axes = this._mapAxes(steps, k, t), key = [axes, ...this._tried(k, t).map(x => [x.id, x.key, x.value])].join(), same = k.map?.axes === axes;
     // Other held values give other runs, at the same places.
     if (k.map?.key !== key) { k.map = { key, axes, cols: same ? k.map.cols : [], rows: same ? k.map.rows : [], runs: new Map() }; k.cell = null; }
     const m = k.map, near = (old, x, value, start) => { if (old.includes(value)) return old; const own = knobNear({ ...x, value: start }); return own.includes(value) ? own : knobNear({ ...x, value: start }, value); };
@@ -866,6 +868,8 @@ class AppKnob {
     if (k.cell && !(m.cols.includes(k.cell[0]) && m.rows.includes(k.cell[1]))) k.cell = null;
     this._drawMap();
   }
+
+  _mapAxes(steps, a, b) { return [this._knob.modelKey, steps, a.id, a.key, b.id, b.key].join(); }
 
   _cellRun(v, w) { return this._knob.map?.runs.get([v, w].join()); }
   _cellRuns() { const { cols, rows } = this._knob.map; return rows.flatMap(w => cols.map(v => this._cellRun(v, w))).filter(Boolean); }
@@ -968,6 +972,7 @@ class AppKnob {
     this._renderProps();
     this._commit();
     this._toast(`${said.join('. ')}${ran ? '. Run back at step 0' : ''}`);
+    if (k.trail.stops.length) this._sayTrail('Undo in the toolbar makes the earlier stops work again');
     document.getElementById('knob-range').focus();
   }
 }

@@ -438,7 +438,7 @@ const KB_ARTICLES = [
   },
   {
     id: 'try-change', category: 'Running and analysis', title: 'Try a change',
-    keywords: 'try a change click knob turn range lines point target reach nearest slider rate chance start starting amount weight watch what if compare before after preview split dice differ apply run live now while running change during run this run only rerun replay again intervene compare flow wire moved amount total first difference step map grid two settings second both capacity consumes process time stops mattering no effect influence mixer meter lights observe mark marks arrow hollow bars canvas which nodes differ affected listen corners trail stop capture recall history undo turn go back experiment snapshot',
+    keywords: 'try a change click knob turn range lines point target reach nearest slider rate chance start starting amount weight watch what if compare before after preview split dice differ apply run live now while running change during run this run only rerun replay again intervene compare flow wire moved amount total first difference step map grid two settings second both capacity consumes process time stops mattering no effect influence mixer meter lights observe mark marks arrow hollow bars canvas which nodes differ affected listen corners',
     body: 'Turn one setting and see what it does before you keep it. Select a wire or a node and '
       + 'choose Try a change, in its settings or with a right click. A wire turns its rate or '
       + 'chance, a wire out of a gate its weight, and a node its starting amount. A pool or converter with a limit also turns its capacity, '
@@ -494,13 +494,7 @@ const KB_ARTICLES = [
       + 'That goes for these values and this seed, not for every value in between. Point at a cell, or use the arrow keys, to see its line in the chart above. '
       + 'Click it or press Enter to turn both settings to it. The underlined cell is your model as it is. With other settings held there is none, because every cell has those too. Pick another second setting and the one before it is held. Type a value further away and the map moves there. For many '
       + 'runs per cell, use a sweep with two parameters. '
-      + 'Each time you pause after a turn, the trail under the chart gets a numbered stop. Point at a number to read what was turned and what the watched node did, and click it to go back there. '
-      + 'That brings back the whole experiment: every setting, the mixer, the node you watched, the number of steps, the step you stayed on, the map and Compare flow. The lime number is where you are now. A gray one has the same changes, with something else in view. '
-      + 'Capture keeps the experiment as it is on screen, also the step you were just pointing at in the chart. The trail makes the last 20 stops by itself. Captured ones have an outline and all stay. '
-      + 'Step 18 with a cross, next to the numbers, is a step you stay on. The cross goes back to the last step. '
-      + 'Undo turn takes back the last thing you turned, and leaves the node you watch and everything else in view. A drag of the slider is one turn, from press to release, and Escape while you drag takes it back. '
-      + 'After you went to a stop the same button says Undo recall, and brings back everything as it was before that. This is apart from the undo of your model, in the toolbar or with Ctrl+Z. '
-      + 'A crossed out number was made before or after a change to your model, so it cannot be gone back to until the model is the same again. The trail belongs to the open diagram and is gone when you close the page. '
+      + 'The trail under the chart keeps what you tried, and Undo turn takes one turn back. See Trail and undo in Try a change. '
       + 'Your model does not change while you turn. Apply to model keeps everything you turned as one undo step and '
       + 'takes the run back to step 0. Click the old value, or double-click the slider, to go back. '
       + 'Apply to run uses the value in the run on screen instead, from the next step on. It works for a '
@@ -513,6 +507,21 @@ const KB_ARTICLES = [
       + 'An edit to the model counts from step 0 in the rerun, so it can show much earlier than you made it. The cross plays the run again without that line and keeps the other run as a branch. If the rerun differs, nothing is removed. '
       + 'While a change is on, editing the same setting changes the model and not this run. '
       + 'Later changes stay, and the dice can fall differently, so the gap between two single runs is not all due to the change.',
+  },
+  {
+    id: 'try-trail', category: 'Running and analysis', title: 'Trail and undo in Try a change',
+    keywords: 'trail stop number capture captured recall history undo turn go back return experiment snapshot compare earlier crossed out lime underline step cross',
+    body: 'When you pause after a turn in Try a change, the trail at the bottom of the panel gets a numbered stop. Point at a number to read what the watched node did and what was turned. Click it to go back there. '
+      + 'That brings back the whole experiment: every setting you turned, the mixer, the node you watched, the number of steps, the step you stayed on, the map and Compare flow. '
+      + 'The number filled with lime is where you are now. A number with a lime line under it has the same changes, with something else in view. '
+      + 'Of the stops it makes by itself, the trail keeps the last 20. Captured stops have an outline and all stay. '
+      + 'Capture keeps the experiment as it is on screen. That includes the step you stay on or, if there is none, the one you just pointed at with the mouse or the arrow keys. On a touch screen, open Compare flow and tap a step first. '
+      + 'Step 18 with a cross, next to the numbers, is the step you stay on. The cross goes back to the last step. '
+      + 'Undo turn takes back the last thing you turned, and leaves the node you watch and everything else in view. A drag of the slider is one turn, from press to release. Escape while you drag takes it back. '
+      + 'After you went to a stop, the same button says Undo recall and brings back everything as it was before that. '
+      + 'None of this is the undo of your model. That one is in the toolbar and on Ctrl+Z, also while the panel is open. '
+      + 'A crossed out number belongs to another version of the model, from before or after an edit. It works again when the model is the same again, for example when you undo Apply to model. '
+      + 'The trail belongs to the open diagram and is gone when you close the page.',
   },
   {
     id: 'custom-vars', category: 'Values and formulas', title: 'Custom variables',

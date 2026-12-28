@@ -24,11 +24,13 @@ class AppTrail {
     k.past.push({ tried, put, says: this._turnSays(tried, k.tried), at: performance.now() });
     if (k.past.length > 60) k.past.shift();
     this._noteAs();
+    this._sayTrail('');   // what it said was about what was there before
   }
 
   _turnSays(from, to) {
     const { all } = this._knob, refs = [...new Set([...from.keys(), ...to.keys()])].filter(ref => all.has(ref) && from.get(ref)?.value !== to.get(ref)?.value), read = (tried, ref) => fmtStat(tried.get(ref)?.value ?? all.get(ref).value);
-    return refs.length === 1 ? `${all.get(refs[0]).name}, ${all.get(refs[0]).label} ${read(from, refs[0])} → ${read(to, refs[0])}` : `${refs.length} settings`;
+    if (refs.length > 1) return to.size ? `${refs.length} settings` : 'All back';
+    return refs.length ? `${all.get(refs[0]).name}, ${all.get(refs[0]).label} ${read(from, refs[0])} → ${read(to, refs[0])}` : '';
   }
 
   // A turn: only what was turned goes back. A recall: everything does, as it was before it.
@@ -57,7 +59,7 @@ class AppTrail {
       id: k.id, key: k.key, tried: [...k.tried.values()], pins: [...k.pins.values()], put: k.put, watch: k.watch,
       steps: k.steps, at: k.at ?? null, jumps: [...k.jumps],
       flow: this._flowOn(), wire: k.wire ?? null, map: this._mapOn(), two: k.two && { id: k.two.id, key: k.two.key },
-      grid: k.map && { axes: k.map.axes, cols: k.map.cols, rows: k.map.rows },
+      grid: k.map && { cols: k.map.cols, rows: k.map.rows },
     };
   }
 
@@ -67,7 +69,7 @@ class AppTrail {
     if (knobsOf(this.diagram, e.id).length) Object.assign(k, { id: e.id, key: e.key });
     if (this.diagram.nodes.has(e.watch)) k.watch = e.watch;
     Object.assign(k, { tried: byRef(e.tried), pins: byRef(e.pins), put: e.put, at: e.at, jumps: [...e.jumps], wire: e.wire, two: e.two, flow: null, point: null, hover: null, held: null, cell: null, peek: null });
-    if (e.grid) k.map = { ...e.grid, key: null, runs: new Map() };   // the same cells
+    if (e.grid) k.map = { ...e.grid, key: null, axes: this._mapAxes(e.steps, e, e.two), runs: new Map() };   // the same cells
     if (k.steps !== e.steps) { $('knob-steps').value = String(e.steps); k.before = null; }
     $('knob-flow-on').setAttribute('aria-pressed', String(e.flow));
     $('knob-map-on').setAttribute('aria-pressed', String(e.map));
@@ -78,15 +80,25 @@ class AppTrail {
   }
 
   // ── The trail ──
-  // Two keys: what was played, and everything that is looked at. A stop with the first is not added again.
-  _playedKey(e) { return JSON.stringify([this._knob.modelKey, e.steps, e.tried.map(t => [t.id, t.key, t.value]).sort()]); }
-  _wholeKey(e) { return JSON.stringify([this._playedKey(e), e.id, e.key, e.pins.map(p => this._knobRef(p)).sort(), e.watch, e.at, e.flow && (e.wire ?? this._flowWire()), e.map && e.two]); }
+  // Two keys: what was played, and everything that is looked at. A stop with the first is not added again. The model
+  // is not in them but compared first: it can be long, and these are made on every move of the mouse.
+  _playedKey(e) { return JSON.stringify([e.steps, e.tried.map(t => [t.id, t.key, t.value]).sort()]); }
+  _wholeKey(e) { return JSON.stringify([this._playedKey(e), e.id, e.key, e.pins.map(p => this._knobRef(p)).sort(), e.watch, e.at, e.flow && (e.wire ?? this._flowWire()), e.map && [e.two, e.grid?.cols, e.grid?.rows]]); }
+
+  // The stops of the model as it is now with this key.
+  _stopsWith(key, value) { const { trail, modelKey } = this._knob; return trail.stops.filter(s => s.model === modelKey && s[key] === value); }
 
   // A pause after a turn that has been played makes a stop. Going on turning puts it off.
   _settle() {
     const k = this._knob;
-    clearTimeout(k.rest);
-    k.rest = setTimeout(() => { if (this._knob === k && !k.drag && k.tried.size && this._played() && !k.trail.stops.some(s => s.played === this._playedKey(this._experiment()))) this._addStop(this._experiment()); }, 400);
+    clearTimeout(k.settling);
+    k.settling = setTimeout(() => {
+      if (this._knob !== k || k.drag || !k.tried.size || !this._played()) return;
+      const e = this._experiment();
+      if (this._stopsWith('played', this._playedKey(e)).length) return;
+      const stop = this._addStop(e);
+      this._sayTrail(`${stop.n}. ${stop.says}`, 'quietly');
+    }, 400);
   }
 
   _played() { const k = this._knob; return !!(k.before && k.after && k.played === k.value); }
@@ -98,7 +110,6 @@ class AppTrail {
     const own = trail.stops.filter(s => !s.kept);
     if (own.length > 20) trail.stops.splice(trail.stops.indexOf(own[0]), 1);
     this._showTrail();
-    document.getElementById('knob-stops').scrollLeft = 1e6;
     return stop;
   }
 
@@ -111,7 +122,7 @@ class AppTrail {
 
   // The step pointed at on the way to the button is part of it.
   _capture() {
-    const k = this._knob, e = { ...this._experiment(), at: k.at ?? k.held ?? null }, whole = this._wholeKey(e), same = k.trail.stops.filter(s => s.whole === whole), kept = same.find(s => s.kept), stop = kept || same[0] || this._addStop(e, true);
+    const k = this._knob, e = { ...this._experiment(), at: k.at ?? k.held ?? null }, whole = this._wholeKey(e), same = this._stopsWith('whole', whole), kept = same.find(s => s.kept), stop = kept || same[0] || this._addStop(e, true);
     stop.kept = true;
     this._showTrail();
     this._sayTrail(`${kept ? 'Already captured' : 'Captured'} as ${stop.n}. ${stop.says}`);
@@ -127,14 +138,16 @@ class AppTrail {
       this._restore({ ...stop.e, put: k.put });
     }
     this._showTrail();
-    this._sayTrail(`${stop.n}. ${stop.says}`);
+    this._sayTrail(`Recalled ${stop.n}. ${stop.says}`);
   }
 
-  // What is said stays until something else is. Pointing at a stop says that one meanwhile.
-  _sayTrail(text, passing = false) {
-    const p = document.getElementById('knob-trail-said');
-    if (!passing) this._knob.trailSaid = text;
-    p.setAttribute('aria-live', passing ? 'off' : 'polite');   // the stop itself says it then
+  // What is said stays until something else is. Pointing at a stop says that one meanwhile ('passing'): the stop itself
+  // is read out then. A stop made by itself is not read out either ('quietly'): the chart just was.
+  _sayTrail(text, how = '') {
+    const k = this._knob, p = document.getElementById('knob-trail-said');
+    text ||= k.trail.stops.length ? '' : 'No stops yet';
+    if (how !== 'passing') k.trailSaid = text;
+    p.setAttribute('aria-live', how ? 'off' : 'polite');
     this._write(p, text);
     p.title = text;
   }
@@ -145,14 +158,17 @@ class AppTrail {
     for (const [s, li] of old) if (!stops.includes(s)) li.remove();
     rows.forEach((li, i) => {
       if (list.children[i] !== li) list.insertBefore(li, list.children[i] || null);
-      const s = li.stop, b = li.firstChild, other = s.model !== k.modelKey, here = s.whole === whole, like = !here && s.played === played;
+      const s = li.stop, b = li.firstChild, other = s.model !== k.modelKey, here = !other && s.whole === whole, like = !other && !here && s.played === played;
       b.classList.toggle('kept', s.kept);
       b.classList.toggle('like', like);
       b.setAttribute('aria-current', String(here));
       b.setAttribute('aria-disabled', String(other));
-      const label = `${s.kept ? 'Captured ' : ''}${s.n}. ${s.says}${other ? '. From another version of the model' : like ? '. Same changes as now' : ''}`;
+      const label = `${s.kept ? 'Captured ' : ''}${s.n}${other ? ', other version of the model' : like ? ', same changes as now' : ''}. ${s.says}`;
       if (b.getAttribute('aria-label') !== label) b.setAttribute('aria-label', label);
     });
+    // Where it is now is in sight, without moving the panel.
+    const at = rows.find(li => li.firstChild.getAttribute('aria-current') === 'true') || rows.findLast(li => li.firstChild.classList.contains('like'));
+    if (at && k.inSight !== at) { k.inSight = at; if (at.offsetLeft < list.scrollLeft || at.offsetLeft + at.offsetWidth > list.scrollLeft + list.clientWidth) list.scrollLeft = at.offsetLeft - list.clientWidth / 2; }
     $('knob-capture').disabled = !this._played();
     $('knob-undo').disabled = !last;
     this._write($('knob-undo'), last?.whole ? 'Undo recall' : 'Undo turn');
@@ -165,8 +181,8 @@ class AppTrail {
     const li = document.createElement('li'), b = Object.assign(document.createElement('button'), { className: 'btn', textContent: stop.n });
     li.stop = stop;
     b.onclick = () => this._goToStop(stop);
-    b.onpointerenter = b.onfocus = () => this._sayTrail(b.getAttribute('aria-label'), true);
-    b.onpointerleave = b.onblur = () => { if (this._knob) this._sayTrail(this._knob.trailSaid || '', true); };
+    b.onpointerenter = b.onfocus = () => this._sayTrail(b.getAttribute('aria-label'), 'passing');
+    b.onpointerleave = b.onblur = () => { if (this._knob) this._sayTrail(this._knob.trailSaid, 'passing'); };
     li.append(b);
     return li;
   }
@@ -192,16 +208,18 @@ class AppTrail {
   }
 
   _bindTrail() {
-    const $ = i => document.getElementById(i), range = $('knob-range'), held = by => this._knob?.drag?.by === by;
+    const $ = i => document.getElementById(i), range = $('knob-range'), held = by => this._knob?.drag?.by === by, ours = e => held('pointer') && this._knob.drag.id === e.pointerId;   // not another finger
     const up = () => { const { drag } = this._knob; if (drag.off) setTimeout(() => { if (this._knob?.drag === drag) this._letGo(); }); else this._letGo(); };   // one more input can follow the release
-    range.addEventListener('pointerdown', e => { if (e.button) return; this._letGo(); this._knob.drag = { by: 'pointer' }; });
-    document.addEventListener('pointerup', () => { if (held('pointer')) up(); }, true);
-    document.addEventListener('pointercancel', () => { if (held('pointer')) { this._dropDrag(); up(); } }, true);
+    range.addEventListener('pointerdown', e => { if (e.button) return; this._letGo(); this._knob.drag = { by: 'pointer', id: e.pointerId }; });
+    document.addEventListener('pointerup', e => { if (ours(e)) up(); }, true);
+    document.addEventListener('pointercancel', e => { if (ours(e)) { this._dropDrag(); up(); } }, true);
     range.addEventListener('change', () => { if (held('pointer')) up(); });
     range.addEventListener('keydown', e => { if (/^(Arrow|Page|Home|End)/.test(e.key) && !this._knob.drag) this._knob.drag = { by: 'key' }; });
     for (const type of ['keyup', 'blur']) range.addEventListener(type, () => { if (held('key')) this._letGo(); });
     // The keyboard can be anywhere: Safari does not focus a slider that is dragged.
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && held('pointer')) { e.preventDefault(); e.stopImmediatePropagation(); if (!this._knob.drag.off) this._dropDrag(); } }, true);
+    // The step brought along from the chart by keyboard is let go where the strip is left.
+    $('knob-trail').addEventListener('focusout', e => { const to = e.relatedTarget, k = this._knob; if (k?.held != null && to && !to.closest('#knob-trail, .knob-corner')) { k.held = null; this._showStep(); } });
     $('knob-undo').onclick = () => this._undoTurn();
     $('knob-capture').onclick = () => this._capture();
     $('knob-unstay').onclick = () => { this._stayAt(null); $('knob-capture').focus(); };
