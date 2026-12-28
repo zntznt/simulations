@@ -449,6 +449,8 @@ class TimelineChart {
     for (const b of branches) collect(b.history);
     const allNodes = ids.map(id => this.diagram.nodes.get(id)).filter(Boolean);
 
+    if (this._soloNode && !this.diagram.nodes.has(this._soloNode)) { this._soloNode = null; this._cachedNodeIds = null; }
+
     // Refresh legend only when the node list (ids or labels) or branch set changes
     const newKey = allNodes.map(n => n.id + ':' + n.label).join(',') + '|'
       + allBranches.map(b => b.id + (b.visible ? '+' : '-') + b.name).join(',');

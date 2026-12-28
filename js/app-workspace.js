@@ -46,7 +46,7 @@ class AppWorkspace {
     // Rows are made for one or the other.
     $('knob-held-list').replaceChildren();
     if (on) this._startStrips();
-    if (this._knob) { this._showHeld(); this._showTake(); this._drawKnob(); this._playKnob(); }
+    if (this._knob) { this._showHeld(); this._showTake(); this._listAny(); this._drawKnob(); this._playKnob(); }
     if (had?.getClientRects().length) had.focus({ preventScroll: true }); else if (had && this._knob) (on ? $('knob-range') : b).focus();
   }
 

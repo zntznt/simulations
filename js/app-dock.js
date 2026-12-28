@@ -40,6 +40,7 @@ class AppDock {
     if (!this._docked) return;
     if (tab === 'mixer' && !this._wide) return this._startTry();
     if (tab === was) return this._showDock();
+    if (tab === 'mixer' && was) this._tabBefore = was;   // what comes back after it
     this._tab = tab;
     document.body.dataset.dock = tab || '';
     if (was === 'timeline') this._showTimeline(false, false, keep);

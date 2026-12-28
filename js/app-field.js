@@ -11,7 +11,8 @@ class AppField {
     const end = Math.min(a.last, b.last), rows = [];
     for (const [id, base] of a.values) {
       const trial = b.values.get(id), row = { id, delta: [], first: null, last: null, count: 0, peak: 0, scale: 0 };
-      if (!trial) continue;
+      const node = this.diagram.nodes.get(id);
+      if (!trial || !node || !this._canWatch(node)) continue;   // a source without a limit is no reading
       for (let t = 0; t <= end; t++) {
         const d = readsSame(base[t], trial[t]) ? 0 : trial[t] - base[t] || 0;
         row.delta.push(d);
