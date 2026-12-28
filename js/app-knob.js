@@ -120,6 +120,7 @@ class AppKnob {
       const k = this._knob, go = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowDown: [0, -1], ArrowUp: [0, 1] }[e.key], held = e.ctrlKey || e.metaKey || e.altKey;
       if (e.key === 'Escape' || e.key === 'Tab' || (held && !go && e.key !== 'Delete' && e.key !== 'Backspace')) return;
       e.stopPropagation();
+      if (e.key === 'Backspace') e.preventDefault();   // the browser can go back a page with it, as WebKit does on Windows
       if (held) return;
       if (!go && e.key !== 'Enter' && e.key !== ' ') return;
       e.preventDefault();
@@ -762,6 +763,7 @@ class AppKnob {
       // Kept from the canvas as on the chart above: Undo and the other shortcuts go through.
       if (e.key === 'Escape' || e.key === 'Tab' || (held && to === undefined && e.key !== 'Delete' && e.key !== 'Backspace')) return;
       e.stopPropagation();
+      if (e.key === 'Backspace') e.preventDefault();
       if (held || to === undefined || !k?.view) return;
       e.preventDefault();
       this._stayAt(Math.max(0, Math.min(end, to)));
@@ -898,6 +900,7 @@ class AppKnob {
       // Kept from the canvas as on the charts above.
       if (e.key === 'Escape' || e.key === 'Tab' || (held && !go && e.key !== 'Delete' && e.key !== 'Backspace')) return;
       e.stopPropagation();
+      if (e.key === 'Backspace') e.preventDefault();
       if (held || !k?.two || (!go && e.key !== 'Enter' && e.key !== ' ')) return;
       e.preventDefault();
       const [v, w] = k.cell || [k.value, k.two.value], { cols, rows } = k.map, step = (list, x, by) => list[Math.max(0, Math.min(list.length - 1, list.indexOf(x) + by))];

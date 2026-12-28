@@ -6962,6 +6962,32 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     if (!wrong.length) ok('trail: a drag is one undo, a stop brings the whole experiment back, and the model is left alone'); else fail('trail: ' + wrong.map(k => `${k}: "${got[k].slice(0, 700)}" not "${want[k].slice(0, 700)}"`).join(' | '));
   }
 
+  // Backspace on the charts and the map of Try a change is theirs: a browser can go back a page with it. Everything else the browser does stays.
+  {
+    const wrong = [], is = (name, a, b) => { if (String(a) !== String(b)) wrong.push(`${name}: "${a}" not "${b}"`); };
+    await page.evaluate(() => {
+      const a = window.app; if (a._knob) a._closeKnob(); a._clearAll(); a.diagram.loadJSON(dslParse('source A @ 100,200\npool B @ 300,200 = 4\npool C @ 500,200 = 4\nA -> B : 2\nB -> C : 1\n')); a._resetHistory(); a.engine.reset(); a.renderer.render();
+      a.diagram.nodes.values().next().value.label = 'Edited'; a._commit();
+      a.editor._select([...a.diagram.connections.keys()][0], 'conn'); document.getElementById('try-change').click();
+      for (const on of ['knob-flow-on', 'knob-map-on']) if (document.getElementById(on).getAttribute('aria-pressed') !== 'true') document.getElementById(on).click();
+    });
+    await page.waitForFunction(() => { const a = window.app, k = a._knob; return k.after && k.view && k.flow?.key === k.flowKey && k.two && a._cellRuns().length === k.map.cols.length * k.map.rows.length; });
+    const now = () => page.evaluate(() => { const a = window.app; return a && JSON.stringify([a.diagram.nodes.size, a.diagram.connections.size, a._selectedId, !!a._knob, a._undoStack.length]); }), url = page.url(), was = await now();
+    for (const id of ['knob-chart', 'knob-flow-chart', 'knob-grid']) {
+      await page.focus('#' + id);
+      // Alt with an arrow goes back a page too, and is left to the browser like Delete, Ctrl+Z and Tab.
+      is(id, await page.evaluate(id => [['Backspace'], ['Backspace', 'ctrlKey'], ['Backspace', 'metaKey'], ['Backspace', 'altKey'], ['Backspace', 'shiftKey'], ['Delete'], ['ArrowLeft', 'altKey'], ['Tab']].map(([key, held]) => {
+        const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...(held && { [held]: true }) }); document.getElementById(id).dispatchEvent(e); return +e.defaultPrevented;
+      }).join(''), id), '11111000');
+      for (const key of ['Backspace', 'Control+Backspace', 'Shift+Backspace']) await page.keyboard.press(key);
+      is(id + ' after', `${page.url() === url} ${await now()}`, `true ${was}`);
+    }
+    await page.focus('#knob-value'); await page.fill('#knob-value', '12'); await page.press('#knob-value', 'End'); await page.keyboard.press('Backspace'); is('typing', await page.inputValue('#knob-value'), '1');
+    await page.focus('#knob-chart'); await page.keyboard.press('Control+z'); is('undo', await page.evaluate(() => [...window.app.diagram.nodes.values()][0].label === 'Edited'), false);
+    await page.evaluate(() => { const a = window.app; for (const on of ['knob-flow-on', 'knob-map-on']) if (document.getElementById(on).getAttribute('aria-pressed') === 'true') document.getElementById(on).click(); a._closeKnob(); a._clearAll(); a._resetHistory(); a._knobTwo = a._knobPut = a._knobPins = a._knobWatch = null; });
+    if (!wrong.length) ok('backspace: stays on the charts and the map of Try a change, and still edits a field'); else fail('backspace: ' + wrong.join(' | '));
+  }
+
   // Find a setting: searches, explains, applies one value as one undo step, and says
   // so when nothing works.
   const seek = await page.evaluate(async () => {
