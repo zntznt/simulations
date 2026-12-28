@@ -436,9 +436,9 @@ body.embed #sim-status { left: 12px; }
 #knob-map-said { height: 6em; overflow: auto; margin: 6px 0; font-family: var(--mono); font-size: 11px; line-height: 1.5; }
 #knob-map-said b, #knob-map-said span { display: inline-block; margin-right: 12px; }
 #knob-map-said b { color: var(--text-bright); }
-/* The trail, under both columns: numbers, and one line about the one pointed at. */
-#knob-trail { flex: 1 1 100%; min-width: 0; padding-top: 8px; border-top: 1px solid var(--border-soft); }
-#knob-stops { position: relative; flex: 1; min-width: 0; display: flex; gap: 2px; margin: 0; padding: 2px; overflow-x: auto; list-style: none; scrollbar-width: thin; }
+/* The trail, under both columns: numbers, and one line about the one pointed at. No taller than that: what is under the panel cannot be clicked. */
+#knob-trail { flex: 1 1 100%; min-width: 0; padding-top: 4px; border-top: 1px solid var(--border-soft); }
+#knob-stops { position: relative; flex: 1; min-width: 0; display: flex; gap: 2px; margin: -2px 0; padding: 2px; overflow-x: auto; list-style: none; scrollbar-width: thin; }
 #knob-stops .btn { min-width: 26px; height: 26px; min-height: 26px; padding: 0 6px; justify-content: center; font: 11px var(--mono); border-color: transparent; background: transparent; color: var(--text-dim); }
 #knob-stops .kept { border-color: var(--text-dim); color: var(--text-bright); }
 #knob-stops .like { box-shadow: inset 0 -2px var(--accent); }
@@ -452,7 +452,7 @@ body.embed #sim-status { left: 12px; }
 #knob-unstay[hidden] { display: none; }
 #knob-unstay * { pointer-events: none; }
 #knob-undo { min-width: 86px; justify-content: center; }
-#knob-trail-said { height: 1.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 4px 0 0; font: 11px/1.5 var(--mono); }
+#knob-trail-said { height: 1.5em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 2px 0 0; font: 11px/1.5 var(--mono); }
 @media (max-width: 768px) { #knob { bottom: 8px; } #knob-trail-said { height: 3em; white-space: normal; } #knob-trail .knob-row { flex-wrap: wrap; } #knob-trail .knob-row > span:first-child { margin-right: auto; } #knob-stops { order: 1; flex-basis: 100%; } #knob-said { height: 6em; } #knob-map-said { height: 7.5em; } #knob-flow-said { height: 4.5em; } }
 @media (max-height: 480px) { #knob-chart { touch-action: pan-y; } }   /* the tray scrolls there */
 #minimap-canvas { width: 100%; height: 100%; display: block; cursor: pointer; }
