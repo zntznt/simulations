@@ -2599,8 +2599,14 @@ textarea.wide-input { height: auto; min-height: 60px; }
 #lens-what-if b { color: var(--text); }
 #lens-if-value { box-sizing: border-box; width: 100%; min-width: 0; height: 26px; background: var(--canvas); color: var(--text); font: inherit; border: 1px dashed var(--text-dim); border-radius: 4px; padding: 0 4px; }
 #lens-if-value:focus-visible { outline: 2px solid var(--accent); }
-#lens-if-result { grid-column: 1 / -1; overflow-wrap: anywhere; color: var(--text); min-height: 16px; }
+.lens-if-row:not([hidden]) { grid-column: 1 / -1; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 2px 6px; }
+#lens-if-pin { margin-left: auto; color: var(--accent); }
+#lens-if-joint { padding-left: 6px; border-left: 2px solid var(--accent); overflow-wrap: anywhere; }
+#lens-if-both { color: var(--text-bright); font-weight: bold; }
+#lens-if-result { flex: 1; overflow-wrap: anywhere; color: var(--text); min-height: 16px; }
 #knob-grid.nudged td[data-fit=yes] { background-image: linear-gradient(225deg, var(--accent) 6px, transparent 6.5px); }
+#knob-grid.nudged td.if-pinned { background-image: linear-gradient(135deg, var(--accent) 6px, transparent 6.5px); }
+#knob-grid.nudged td.if-pinned[data-fit=yes] { background-image: linear-gradient(135deg, var(--accent) 6px, transparent 6.5px), linear-gradient(225deg, var(--accent) 6px, transparent 6.5px); }
 #lens-response { color: var(--text); }
 #lens-response:not(:empty) { margin: 6px 0; }
 /* From the first nudge to Reset the buttons and the map keep their places. The summary has four lines, under the buttons,

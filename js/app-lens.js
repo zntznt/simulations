@@ -141,6 +141,13 @@ class AppLens {
         $('lens-if-clear').click();
       }
     };
+    $('lens-if-pin').onclick = () => {
+      const k = this._knob;
+      if (!this._activeLens() || $('lens-what-if').hidden) return;
+      k.prediction = k.prediction ? null : k.pinCandidate;
+      this._drawMap();
+      this._showTrail();
+    };
     $('lens-grow').onclick = () => this._growLens();
     for (const id of ['further','retreat','follow-group','extend']) $('lens-'+id).onclick = () => {
       const k = this._knob;
@@ -497,7 +504,9 @@ class AppLens {
     const check = document.getElementById('lens-what-if');
     check.hidden = true;
     for (const cell of grid.querySelectorAll('[data-fit]')) delete cell.dataset.fit;
-    if (!lens || !k.lensShift || k.lensHold || k.byPath || k.lensB != null) k.whatIf = null;
+    for (const cell of grid.querySelectorAll('.if-pinned')) cell.classList.remove('if-pinned');
+    k.pinCandidate = null;
+    if (!lens || !k.lensShift || k.lensHold || k.byPath || k.lensB != null) k.whatIf = k.prediction = null;
     if (!lens) { m.edge = null; return; }
     const done = this._cellRuns().length === m.rows.length * m.cols.length;
     if (k.family && k.family.key !== this._familyKey()) k.family = null;
@@ -595,7 +604,13 @@ class AppLens {
     if (!held && k.byPath) for (const run of this._cellRuns()) if (reached(run)) mark(run);
     const checking = !held && !two && !k.byPath && !waiting;
     const expected = checking ? k.whatIf : null;
-    let fits = 0;
+    // Follow groups by the entire response sequence. A conditional check
+    // instead retains every matching origin, even across different paths.
+    const scope = checking ? JSON.stringify([m.key,m.cols,m.rows,lens.id,lens.step,k.matches]) : null;
+    if (checking && k.prediction?.scope !== scope) k.prediction = null;
+    const pin = checking && k.prediction;
+    const fitIds = [];
+    let jointFits = 0, unresolved = 0, blocked = 0;
     let further = false;
     let kept = 0, outside = 0, limits = 0, missing = 0, complete = 0;
     for (const pair of k.matches) {
@@ -659,9 +674,19 @@ class AppLens {
         }
       }
       if (choices.sequence) desc += ' · ' + choices.sequence;
+      const pinned = pin && pin.ids.includes(String(pair));
+      if (pinned) {
+        cell.classList.add('if-pinned');
+        desc += ', fits pinned ' + pin.label + ' → ' + pin.value;
+      }
       if (expected != null) {
         const fit = choices.group && sameReading(value,expected);
-        if (fit) fits++;
+        if (fit) fitIds.push(String(pair));
+        if (pinned && fit) jointFits++;
+        if (pinned && !choices.group) {
+          if (!run && !inBounds(valueAt(pair,distance))) blocked++;
+          else unresolved++;
+        }
         cell.dataset.fit = !choices.group ? 'unknown' : fit ? 'yes' : 'no';
         desc += !choices.group ? ', unknown' : (fit ? ', fits ' : ', differs from ') + expected;
       }
@@ -704,7 +729,31 @@ class AppLens {
       if (expected != null ? input.valueAsNumber !== expected : input.value !== '')
         input.value = expected ?? '';
       this._write(document.getElementById('lens-if-step'), 'step ' + lens.step);
+      const fits = fitIds.length;
       const complete = measured === k.matches.length;
+      if (complete && expected != null && fits)
+        k.pinCandidate = {scope, move, distance, label:label(move,distance), value:expected, ids:fitIds};
+      const toggle = document.getElementById('lens-if-pin');
+      toggle.disabled = !pin && !k.pinCandidate;
+      toggle.setAttribute('aria-pressed',String(!!pin));
+      toggle.title = pin ? 'Remove pinned check' : !complete ? 'Measure every starting pair before pinning' :
+        'Pin a value with at least one matching starting pair';
+      this._write(toggle,pin ? 'Unpin' : 'Pin');
+      document.getElementById('lens-if-joint').hidden = !pin;
+      if (pin) {
+        this._write(document.getElementById('lens-if-pinned'),'Pinned: ' + pin.label + ' → ' + pin.value + ' · ' +
+          pin.ids.length + (pin.ids.length === 1 ? ' fits' : ' fit'));
+        let joint;
+        if (pin.move === move && pin.distance === distance) joint = 'Try another nudge';
+        else if (expected == null) joint = 'Enter a value';
+        else if (!jointFits && !unresolved && !blocked) joint = 'None fit both';
+        else {
+          joint = jointFits + (jointFits === 1 ? ' fits both' : ' fit both');
+          if (unresolved) joint += ' · ' + unresolved + ' unknown';
+          if (blocked) joint += ' · ' + blocked + ' beyond limit';
+        }
+        this._write(document.getElementById('lens-if-both'),joint);
+      }
       let answer;
       if (input.validity.badInput) answer = 'Enter a number';
       else if (expected == null) {
@@ -713,7 +762,8 @@ class AppLens {
           'Check a value without changing the trial';
       } else if (complete && fits === measured) answer = 'All ' + fits + ' fit';
       else {
-        answer = (complete && !fits ? 'None fit' : fits + ' fit') + ' · ' + (measured-fits) + ' differ';
+        answer = (complete && !fits ? 'None fit' : fits + (fits === 1 ? ' fits' : ' fit')) +
+          ' · ' + (measured-fits) + (measured-fits === 1 ? ' differs' : ' differ');
         if (outside + missing) answer += ' · ' + (outside + missing) + ' unknown';
         if (limits) answer += ' · ' + limits + ' beyond limit';
       }

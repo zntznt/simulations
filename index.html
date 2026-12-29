@@ -452,7 +452,14 @@
                   <label for="lens-if-value">What if <b id="lens-if-step"></b> reads</label>
                   <input type="number" step="any" id="lens-if-value" placeholder="Value" aria-describedby="lens-if-result">
                   <button class="btn" id="lens-if-clear" aria-label="Clear hypothetical reading">×</button>
-                  <output for="lens-if-value" id="lens-if-result"></output>
+                  <div class="lens-if-row">
+                    <output for="lens-if-value" id="lens-if-result"></output>
+                    <button class="btn" id="lens-if-pin" aria-pressed="false">Pin</button>
+                  </div>
+                  <div class="lens-if-row" id="lens-if-joint" hidden>
+                    <div id="lens-if-pinned"></div>
+                    <output for="lens-if-value" id="lens-if-both"></output>
+                  </div>
                 </div>
                 <div id="lens-response" role="status"></div>
                 <div id="lens-play" role="group" aria-label="Inspect the selected match" hidden>
