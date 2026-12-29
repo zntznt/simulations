@@ -8,6 +8,7 @@ class ComparisonView {
   }
 
   stopChoosing() {
+    this.releaseHold();
     this.candidate?.close();
     this.candidate = null;
     this.el('chooser-progress').hidden = true;
@@ -108,6 +109,7 @@ class ComparisonView {
   }
 
   close() {
+    this.releaseHold();
     this.pass = null;
     this.session?.close();
     this.session = null;
@@ -137,6 +139,7 @@ class ComparisonView {
       if (!this.session || this.root.dataset.view === 'choose') this.library();
       else this.title();
     };
+    this.bindLink();
     get('library').onclick = () => {
       // The empty-state button disappears on save. Return focus to the
       // search field instead, even if the Library closes before the save.
@@ -154,7 +157,8 @@ class ComparisonView {
         const n = this.stops.push(pair), li = this.clone('pair'), button = li.firstElementChild;
         button.dataset.pair = n;
         const name = this.session.source(1).name;
-        button.querySelector('b').textContent = '#' + n + ' ' + name;
+        const linked = pair.link ? 'Linked ' + pair.link.map(x => x.value).join(' | ') + ' · ' : '';
+        button.querySelector('b').textContent = '#' + n + ' ' + (pair.link ? '↔ ' : '') + name;
         const reading = (v, at) => at >= v.length ? 'Ended' : fmtStat(v[at]);
         const details = pair.map(({control, listener, value, at, baseline, trial}, i) => {
           const model = reading(baseline, at), tried = reading(trial, at);
@@ -162,7 +166,7 @@ class ComparisonView {
           return control.owner + ' ' + control.label + ' ' + value + ' · ' + listener.label +
             ' at step ' + at + ': ' + model + ' → ' + tried;
         });
-        button.title = name + ': ' + details.join(' / ');
+        button.title = linked + name + ': ' + details.join(' / ');
         button.setAttribute('aria-label', 'Recall ' + n + ': ' + button.title);
         button.onclick = () => this.restore(this.session.recall(pair));
         get('pairs').append(li);
@@ -174,6 +178,7 @@ class ComparisonView {
     this.root.onkeydown = e => {
       if (e.key !== 'Escape') return;
       e.stopPropagation();
+      if (this.holding) { e.preventDefault(); return this.releaseHold(); }
       if (this.drag) {
         e.preventDefault();
         return this.drag.cancel();
@@ -186,7 +191,61 @@ class ComparisonView {
     };
   }
 
+  bindLink() {
+    const hold = this.el('hold');
+    const toggle = on => {
+      if (this.session.busy || this.holding || this.drag) return;
+      this.restore(this.session.linkValues(on));
+      this.el(on ? 'hold' : 'link').focus();
+    };
+    this.el('link').onclick = () => toggle(true);
+    this.el('unlink').onclick = () => toggle(false);
+    const start = id => {
+      if (this.holding || this.drag) return;
+      const picker = this.root.querySelector('[data-picking] [aria-expanded=true]');
+      if (picker) picker.click();
+      const pair = this.session?.linkedPreview();
+      if (!pair) return;
+      hold.focus({ preventScroll: true });
+      this.holding = { id };
+      hold.setAttribute('aria-pressed', 'true');
+      this.el('sides').inert = this.root.querySelector('.dia-kept').inert = true;
+      this.paint(pair);
+      this.app._announce(pair.map(x => x.listener.label + ' at step ' + x.at + ': ' +
+        (x.trial[x.at] == null ? 'ended' : fmtStat(x.trial[x.at]))).join('. '));
+    };
+    hold.onpointerdown = e => {
+      if (e.button !== 0 || !e.isPrimary) return;
+      e.preventDefault();
+      hold.setPointerCapture(e.pointerId);
+      start(e.pointerId);
+    };
+    hold.onpointerup = hold.onpointercancel = hold.onlostpointercapture = e => {
+      if (this.holding?.id === e.pointerId) this.releaseHold();
+    };
+    hold.onkeydown = e => {
+      if (e.key !== ' ' && e.key !== 'Enter') return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) start(e.key);
+    };
+    hold.onkeyup = e => { if (this.holding?.id === e.key) this.releaseHold(); };
+    hold.onblur = () => this.releaseHold();
+    window.addEventListener('blur', () => this.releaseHold());
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.releaseHold(); });
+  }
+
+  releaseHold() {
+    if (!this.holding) return;
+    this.holding = null;
+    this.el('hold').setAttribute('aria-pressed', 'false');
+    this.el('sides').inert = this.root.querySelector('.dia-kept').inert = false;
+    this.paint(this.session.current);
+    this.app._announce('Returned to the previous readings');
+  }
+
   place() {
+    this.releaseHold();
     const target = document.querySelector(this.app._wide ? '.dock-tabs' : '.knob-turn');
     if (this.open.parentElement !== target) {
       if (this.app._wide) target.querySelector('[data-tab=mixer]').after(this.open);
@@ -379,6 +438,8 @@ class ComparisonView {
     // Disabling the focused jump button would drop keyboard focus on every step.
     for (const b of this.root.querySelectorAll('[data-dia=first]')) b.setAttribute('aria-disabled', String(on));
     for (const b of this.root.querySelectorAll('[data-dia=change], [data-dia=trial]')) b.disabled = on;
+    for (const key of ['link', 'hold', 'unlink']) this.el(key).disabled = on;
+    if (!on && this.session.current) this.updateLink(this.session.current);
     if (on) this.status('Measuring…');
   }
 
@@ -388,7 +449,22 @@ class ComparisonView {
     out.textContent = message;
   }
 
+  updateLink(pair) {
+    const link = this.el('link'), hold = this.el('hold');
+    link.hidden = !!pair.link;
+    link.disabled = this.session.busy || pair.some(x => x.value === x.control.value);
+    hold.hidden = this.el('unlink').hidden = !pair.link;
+    if (!pair.link) return;
+    const models = this.session.atLinkedValues();
+    const values = pair.link.map(x => x.value).join(' | ');
+    const label = models ? 'Hold models' : 'Hold ' + values;
+    this.el('hold-label').textContent = label;
+    hold.title = label + ' · Linked values: ' + values + '. Release to return';
+    hold.setAttribute('aria-label', hold.title);
+  }
+
   show(pair, cursorSide = null) {
+    this.updateLink(pair);
     this.status('');
     this.draft = pair.map(x => ({...x}));
     const list = this.el('pairs');
@@ -401,6 +477,12 @@ class ComparisonView {
       if (rect.left < bounds.left || rect.width > bounds.width) list.scrollLeft += rect.left - bounds.left;
       else if (rect.right > bounds.right) list.scrollLeft += rect.right - bounds.right;
     });
+    this.paint(pair, cursorSide);
+  }
+
+  // Held readings affect only presentation. Keep, recall and the editable draft
+  // always refer to the last completed independent comparison.
+  paint(pair, cursorSide = null) {
     pair.forEach(({control:c, listener, value, steps, at, baseline, trial, first, events},i) => {
       if (cursorSide !== null && cursorSide !== i) return;
       const side = this.el('sides').children[i], get = k => this.el(k,side);
@@ -453,7 +535,10 @@ class ComparisonView {
         get('plot').querySelector('path').setAttribute('d', 'M' + x + ' 0V100');
         return;
       }
-      const lo = Math.min(...baseline,...trial), hi = Math.max(...baseline,...trial);
+      // Keep each model's own scale steady across press and release.
+      const current = this.session.current;
+      const extent = current.link ? [...current[i].trial, ...current.link[i].trial] : trial;
+      const lo = Math.min(...baseline,...extent), hi = Math.max(...baseline,...extent);
       const points = values => values.map((v,t) => (300*t/steps) + ',' + (hi === lo ? 50 : 94-88*(v-lo)/(hi-lo))).join(' ');
       get('plot').innerHTML = '<svg viewBox="0 0 300 100" preserveAspectRatio="none" aria-hidden="true" fill="none">' +
         '<polyline class="mc-band-median" vector-effect="non-scaling-stroke" stroke-width="2" points="' + points(trial) + '"/>' +

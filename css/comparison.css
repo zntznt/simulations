@@ -40,6 +40,21 @@ body:not([data-dock=diagrams]) .wide #diagrams { display: none; }
 .dia-busy { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 6px; width: 142px; height: 26px; font: 11px var(--mono); color: var(--more); }
 #diagrams :is(.dia-help, .dia-close) { flex: none; width: 28px; padding: 0; background: transparent; }
 
+/* A hold auditions both settings without moving either local step. */
+.dia-link { display: flex; flex: none; gap: 3px; max-width: min(100%, 260px); }
+.dia-link .btn { white-space: nowrap; }
+.dia-hold { touch-action: none; user-select: none; -webkit-touch-callout: none; min-width: 0; }
+.dia-hold span { overflow: hidden; text-overflow: ellipsis; }
+#diagrams .dia-hold[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--panel); }
+.dia-hold[aria-pressed=true] i::before { content: '\f023'; }
+#diagrams:has(.dia-hold[aria-pressed=true]) .dia-plot { outline: 1px solid var(--accent); }
+@container diagrams (max-width: 950px) {
+  .dia-head { flex-wrap: wrap; gap: 4px 6px; }
+  [aria-busy=false] .dia-busy:has([data-dia=status]:empty) { display: none; }
+  .dia-kept { flex-basis: 0; }
+  .dia-kept ol:not(:empty) { min-width: 72px; }
+}
+
 /* Library */
 .dia-chooser { flex: 1; display: flex; flex-direction: column; gap: 8px; min-height: 0; padding: 4px 14px 14px; }
 .dia-search { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--text); }
@@ -155,6 +170,7 @@ div.dia-empty:not([hidden]) { display: flex; flex-direction: column; align-items
   .dia-head { flex-wrap: wrap; }
   .dia-kept ol { order: 6; flex: 1 0 100%; margin-right: 0; }
   .dia-kept ol:empty { display: none; }
+  .dia-link { order: 4; }
   .dia-kept .btn { order: 5; }
   .dia-head::after { content: ''; order: 3; flex: 1 0 100%; margin-bottom: -6px; }
   .dia-busy, [aria-busy=true] .dia-busy { flex: none; width: 142px; }

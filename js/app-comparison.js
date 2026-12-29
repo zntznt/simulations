@@ -94,14 +94,22 @@ class ComparisonSession {
 
   // Scrubbing back should light the original stop, not create a duplicate.
   // Equal display values are insufficient: two histories can meet for one tick.
-  #knownPair(a, b) {
+  #knownPair(a, b, link = this.#current?.link) {
+    // Linked readings belong to these exact controls, listeners and horizons.
+    if (link && ![a, b].every((x,i) => x.control === link[i].control &&
+        x.listener === link[i].listener && x.steps === link[i].steps)) link = null;
     const sameSide = (x, y) => x.control === y.control && x.listener === y.listener &&
       x.at === y.at && x.steps === y.steps && x.value === y.value &&
       this.#sameTrace(x.baseline, y.baseline) && this.#sameTrace(x.trial, y.trial);
     for (const [pair, sources] of this.#kept) {
-      if (sources === this.#sources && sameSide(a, pair[0]) && sameSide(b, pair[1])) return pair;
+      if (sources !== this.#sources || !sameSide(a, pair[0]) || !sameSide(b, pair[1])) continue;
+      if ((pair.link ?? null) === (link ?? null)) return pair;
+      if (link && pair.link && link.every((x,i) => x.value === pair.link[i].value &&
+          this.#sameTrace(x.trial, pair.link[i].trial))) return pair;
     }
-    return Object.freeze([a, b]);
+    const pair = [a, b];
+    if (link) Object.defineProperty(pair, 'link', { value: link });
+    return Object.freeze(pair);
   }
 
   // Always submit both desired selections together, including any in-flight
@@ -135,6 +143,27 @@ class ComparisonSession {
     const pair = [...this.#current];
     pair[side] = Object.freeze({ ...reading, at });
     return this.#current = this.#knownPair(...pair);
+  }
+
+  // Cache completed local readings, not a conversion between unrelated settings.
+  linkValues(on) {
+    const pair = this.#current;
+    if (!pair || this.busy || (on && pair.some(x => x.value === x.control.value))) return pair;
+    return this.#current = this.#knownPair(...pair, on ? Object.freeze([...pair]) : null);
+  }
+
+  // A hold never changes the current pair, undo history, or either local cursor.
+  atLinkedValues() {
+    return !!this.#current?.link && this.#current.every((x,i) => x.value === this.#current.link[i].value);
+  }
+
+  linkedPreview() {
+    const pair = this.#current;
+    if (this.busy || !pair?.link) return null;
+    const models = this.atLinkedValues();
+    return pair.map((x,i) => models
+      ? { ...x, value: x.control.value, trial: x.baseline, first: null, events: [] }
+      : { ...pair.link[i], at: x.at });
   }
 
   cancel() { this.#pending = null; }
