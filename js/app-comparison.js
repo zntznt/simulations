@@ -27,6 +27,10 @@ function traceInterval(series, at) {
   return { prev, next, label: at + ' · ' + text };
 }
 
+// A kept queue trace retains just its sibling readings from that run.
+// Key by the frozen samples, not by node id (which can recur in another diagram).
+const queueReadings = new WeakMap();
+
 // A session owns exactly two snapshots. A node id has meaning only inside its
 // snapshot. The trial on each side is compared with its own reset, never
 // subtracted from the other diagram's (possibly unrelated) readings.
@@ -53,7 +57,9 @@ class ComparisonSession {
       const d = Diagram.analysisCopy(data);
       const label = n => n.label || n.type;
       const listeners = [...d.nodes.values()].filter(n => n.type !== NodeType.SOURCE || n.limited)
-        .map(n => Object.freeze({ id: n.id, label: label(n) }));
+        .flatMap(n => n.type !== NodeType.QUEUE ? [Object.freeze({ id: n.id, label: label(n) })] :
+          [['', 'In system'], ['balked', 'Turned away'], ['reneged', 'Gave up']].map(([measure, title]) =>
+            Object.freeze({ id: n.id, measure, label: title + ' · ' + label(n) })));
       const controls = [];
       for (const item of [...d.nodes.values(), ...d.connections.values()]) {
         for (const knob of knobsOf(d, item.id)) {
@@ -89,13 +95,28 @@ class ComparisonSession {
   async #measure(side, selection, job) {
     const { control, listener, value, steps } = selection;
     const previous = this.#current?.[side] ?? (side === 0 ? this.#anchor : null);
-    const same = previous?.listener === listener && previous.steps === steps;
+    const reuse = samples => {
+      if (!previous || previous.steps !== steps || previous.listener.id !== listener.id) return;
+      if (previous.listener === listener) return samples;
+      return queueReadings.get(samples)?.[listener.measure];
+    };
     const run = async knob => {
-      const trace = traceRun(this.#sources[side].data, knob, value, steps);
+      const trace = traceRun(this.#sources[side].data, knob, value, steps, null, [], null, listener.measure !== undefined);
       let start = performance.now();
       while (job === this.#pending) {
         const next = trace.next();
         if (next.done) {
+          if (listener.measure !== undefined) {
+            const readings = {};
+            for (const key of ['', 'balked', 'reneged']) {
+              const series = traceSeries(next.value, listener.id, key);
+              if (!series || !series.every(Number.isFinite)) throw Error('Queue reading unavailable');
+              readings[key] = Object.freeze(series);
+            }
+            Object.freeze(readings);
+            for (const series of Object.values(readings)) queueReadings.set(series, readings);
+            return readings[listener.measure];
+          }
           const values = next.value.values.get(listener.id);
           if (!values || !values.every(Number.isFinite)) throw Error('Reading unavailable');
           return Object.freeze(values);
@@ -107,10 +128,11 @@ class ComparisonSession {
       }
       return null;
     };
-    const baseline = same ? previous.baseline : await run(null);
+    const baseline = reuse(previous?.baseline) ?? await run(null);
     if (job !== this.#pending) return null;
-    const trial = value === control.value ? baseline
-      : same && previous.control === control && previous.value === value ? previous.trial : await run(control);
+    const unchanged = previous?.control === control && previous.value === value;
+    const trial = value === control.value ? baseline :
+      (unchanged ? reuse(previous.trial) : null) ?? await run(control);
     if (job !== this.#pending) return null;
     const events = baseline === previous?.baseline && trial === previous.trial ? previous.events
       : Object.freeze(readingTransitions(baseline, trial).map(Object.freeze));

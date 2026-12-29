@@ -20,7 +20,7 @@ class ComparisonView {
   // Undefined: nothing staged. Null: preserve the trial in Fieldwork only.
   fieldworkTrial(k, left) {
     const { control, listener } = left;
-    if (k.routes?.length || k.measure || k.sample != null || k.response?.peek != null || k.inspect || k.blending) return null;
+    if (k.routes?.length || (listener.measure || '') !== (k.measure || '') || k.sample != null || k.response?.peek != null || k.inspect || k.blending) return null;
     if (!k.tried.size) return;
     const turn = k.tried.get(this.app._knobRef(k));
     if (k.tried.size !== 1 || turn?.value !== k.value || !k.before || !k.after || k.played !== k.value ||
@@ -28,7 +28,8 @@ class ComparisonView {
         listener.id !== k.watch || left.steps !== k.steps) return null;
     const data = this.app.diagram.toJSON();
     if (modelKey(data) + (data.seed || 'try') !== k.modelKey) return null;
-    const baseline = k.before.values.get(k.watch), trial = k.after.values.get(k.watch);
+    const baseline = traceSeries(k.before, k.watch, k.measure);
+    const trial = traceSeries(k.after, k.watch, k.measure);
     if (!baseline || !trial) return null;
     return Object.freeze({ ...left, value: k.value, baseline: Object.freeze([...baseline]), trial: Object.freeze([...trial]) });
   }
@@ -51,7 +52,7 @@ class ComparisonView {
       if (!side && anchor) return anchor;
       const { controls, listeners } = session.source(side);
       const control = (!side && controls.find(c => c.id === k.id && c.key === k.key)) || controls[0];
-      const listener = (!side && listeners.find(n => n.id === k.watch)) ||
+      const listener = (!side && listeners.find(n => n.id === k.watch && (n.measure || '') === (k.measure || ''))) ||
         listeners.find(n => n.id === control.id) || listeners[0];
       const steps = anchor?.steps ?? (k.steps || 50);
       return { control, listener, value: control.value, steps, at: Math.min(k.at ?? steps, steps) };
@@ -643,6 +644,7 @@ class ComparisonView {
         get('setting-owner').textContent = c.owner;
         get('setting-label').textContent = c.label;
         get('listener-label').textContent = listener.label;
+        get('listener-label').title = listener.label;
         get('base').textContent = c.value;
         for (const input of [get('range'),get('value')]) {
           input.min = c.min;

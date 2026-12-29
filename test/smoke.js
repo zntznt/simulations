@@ -41,6 +41,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   for (const [label, check, welcome] of [
     ['tour: explore the economy in Fieldwork', require('./check-encounter.cjs'), true],
     ['workspace: carry a single Fieldwork trial into Compare', require('./check-trial-entry.cjs')],
+    ['workspace: keep queue measurements across Fieldwork and Compare', require('./check-queue-compare.cjs')],
     ['workspace: first library save from Compare and back', require('./check-compare-entry.cjs')],
     ['workspace: compare diagrams, scrub, keep and undo', require('./check-comparison-ui.cjs')],
     ['workspace: distinguish kept readings at the same step', require('./check-evidence.cjs')],
