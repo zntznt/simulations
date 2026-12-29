@@ -121,6 +121,26 @@ class AppLens {
       this._showField();
       this._showTrail();
     };
+    const hypothetical = $('lens-if-value');
+    hypothetical.oninput = () => {
+      const k = this._knob;
+      if (!this._activeLens() || $('lens-what-if').hidden) return;
+      k.whatIf = Number.isFinite(hypothetical.valueAsNumber) ? hypothetical.valueAsNumber : null;
+      this._drawMap();
+      this._showTrail();
+    };
+    $('lens-if-clear').onclick = () => {
+      hypothetical.value = '';
+      hypothetical.oninput();
+      hypothetical.focus({preventScroll:true});
+    };
+    hypothetical.onkeydown = e => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        $('lens-if-clear').click();
+      }
+    };
     $('lens-grow').onclick = () => this._growLens();
     for (const id of ['further','retreat','follow-group','extend']) $('lens-'+id).onclick = () => {
       const k = this._knob;
@@ -474,6 +494,10 @@ class AppLens {
     k.lensChoices = new Map();
     panel.hidden = !lens;
     grid.classList.toggle('nudged', !!(lens && k.lensShift));
+    const check = document.getElementById('lens-what-if');
+    check.hidden = true;
+    for (const cell of grid.querySelectorAll('[data-fit]')) delete cell.dataset.fit;
+    if (!lens || !k.lensShift || k.lensHold || k.byPath || k.lensB != null) k.whatIf = null;
     if (!lens) { m.edge = null; return; }
     const done = this._cellRuns().length === m.rows.length * m.cols.length;
     if (k.family && k.family.key !== this._familyKey()) k.family = null;
@@ -569,6 +593,9 @@ class AppLens {
       (this._reading(run).length === lens.trial.length && Array.from(this._reading(run)).every(Number.isFinite)));
     // A trace keeps its letter as the selection narrows or extends.
     if (!held && k.byPath) for (const run of this._cellRuns()) if (reached(run)) mark(run);
+    const checking = !held && !two && !k.byPath && !waiting;
+    const expected = checking ? k.whatIf : null;
+    let fits = 0;
     let further = false;
     let kept = 0, outside = 0, limits = 0, missing = 0, complete = 0;
     for (const pair of k.matches) {
@@ -632,6 +659,12 @@ class AppLens {
         }
       }
       if (choices.sequence) desc += ' · ' + choices.sequence;
+      if (expected != null) {
+        const fit = choices.group && sameReading(value,expected);
+        if (fit) fits++;
+        cell.dataset.fit = !choices.group ? 'unknown' : fit ? 'yes' : 'no';
+        desc += !choices.group ? ', unknown' : (fit ? ', fits ' : ', differs from ') + expected;
+      }
       cell.dataset.response = kind;
       cell.title = pair.join(' × ') + ' → ' + desc;
       cell.setAttribute('aria-label', cell.getAttribute('aria-label') + '. ' + cell.title);
@@ -665,6 +698,27 @@ class AppLens {
         ' to Map · ' + (pairs.length ? pairs.length + ' new run' + (pairs.length === 1 ? '' : 's') : 'reuse readings'));
     }
     const measured = k.matches.length - outside - limits - missing;
+    if (checking) {
+      check.hidden = false;
+      const input = document.getElementById('lens-if-value');
+      if (expected != null ? input.valueAsNumber !== expected : input.value !== '')
+        input.value = expected ?? '';
+      this._write(document.getElementById('lens-if-step'), 'step ' + lens.step);
+      const complete = measured === k.matches.length;
+      let answer;
+      if (input.validity.badInput) answer = 'Enter a number';
+      else if (expected == null) {
+        // A rounded chart label need not pass the numeric comparison.
+        answer = complete && destinations.length === 1 ? 'All predict ' + this._reading(destinations[0])[lens.step] :
+          'Check a value without changing the trial';
+      } else if (complete && fits === measured) answer = 'All ' + fits + ' fit';
+      else {
+        answer = (complete && !fits ? 'None fit' : fits + ' fit') + ' · ' + (measured-fits) + ' differ';
+        if (outside + missing) answer += ' · ' + (outside + missing) + ' unknown';
+        if (limits) answer += ' · ' + limits + ' beyond limit';
+      }
+      this._write(document.getElementById('lens-if-result'), answer);
+    }
     this._write(summary, (held ? 'Held ' : 'After ') + label(move,distance) + ' · ' + measured + '/' + k.matches.length + ' measured · ' +
       destinations.length + (k.byPath ? ' trace' : two ? ' reading pair' : ' value') + (destinations.length === 1 ? '' : 's') + ' · ' + kept + (distance > 1 ? ' match origin' : ' unchanged') +
       (subset ? ' · group ' + subset.length + '/' + origins : '') +

@@ -53,6 +53,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ['workspace: Patch and Flow keep independent wire readings and shared navigation', require('./check-patch-flow.cjs')],
     ['workspace: Patch routes, batch selection, recall and unequal histories', require('./check-patch.cjs')],
     ['workspace: listen to queue losses without changing trials', require('./check-listen.cjs')],
+    ['workspace: check a hypothetical reading across Lens matches', require('./check-what-if.cjs')],
     ['workspace: promote measured destinations into Lens origins', require('./check-grow.cjs')],
     ['workspace: follow response histories across Lens nudges', require('./check-family.cjs')],
     ['workspace: Lens joint observations and recovery', require('./check-moments.cjs')],
