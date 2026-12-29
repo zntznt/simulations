@@ -2587,6 +2587,10 @@ textarea.wide-input { height: auto; min-height: 60px; }
 #lens-shift [aria-pressed=true] { background: var(--accent); color: var(--accent-ink); }
 #lens-grow { margin-top: 4px; color: var(--accent); }
 #lens-grow[hidden], #lens-family[hidden], #lens-extend[hidden], #lens-sequence[hidden] { display: none; }
+#knob-grid td[data-preview] { position: relative; }
+#knob-grid td[data-preview]::after { content: ''; position: absolute; inset: 3px; pointer-events: none; }
+#knob-grid td[data-preview=change]::after { background: color-mix(in srgb, var(--accent) 19%, transparent); border-bottom: 2px solid var(--accent); }
+#knob-grid td[data-preview=unknown]::after { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--text-dim) 35%, transparent) 0 1px, transparent 1px 5px); }
 #lens-outlook { color: var(--text); margin-top: 3px; height: 2.9em; overflow: auto; overflow-wrap: anywhere; }
 #lens-shift.has-outlook > .knob-row:first-child > span { display: none; }
 #lens-shift.has-outlook [data-move]:not([data-move=""]) { flex: 1 1 0; min-width: 0; padding: 0 1px; }

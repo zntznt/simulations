@@ -112,8 +112,8 @@ module.exports = async function checkJoint(p, assert) {
   assert.ok(await $('what-if').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   assert.ok(await direction('left').evaluate(el=>el.parentElement.scrollWidth<=el.parentElement.clientWidth+1));
   await pin.click();
-  assert.equal(await outlook(direction('down')),null);
-  assert.ok(await $('outlook').isHidden());
+  assert.equal(await outlook(direction('down')),'Agree');
+  assert.match(await direction('up').getAttribute('aria-label'),/12\/15 measured/);
   await $('retreat').click();
   assert.ok(await pin.isDisabled());
   await left();await pin.click();

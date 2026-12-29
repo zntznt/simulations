@@ -122,10 +122,7 @@ class AppLens {
       this._showTrail();
     };
     const shift = $('lens-shift');
-    const showOutlook = button => {
-      const line = $('lens-outlook');
-      if (!line.hidden) this._write(line,button?.dataset.forecast || line.dataset.summary);
-    };
+    const showOutlook = button => this._showOutlook(button);
     for (const button of shift.querySelectorAll('[data-move], #lens-further, #lens-retreat')) {
       button.onpointerenter = button.onfocus = () => showOutlook(button);
       button.onpointerleave = () => showOutlook(document.activeElement);
@@ -544,27 +541,37 @@ class AppLens {
     while (list.children.length > distinct.length) list.lastElementChild.remove();
   }
 
+  _showOutlook(button) {
+    const line = document.getElementById('lens-outlook');
+    for (const cell of document.querySelectorAll('#knob-grid td[data-preview]')) delete cell.dataset.preview;
+    if (line.hidden) return;
+    this._write(line,button?.dataset.forecast || line.dataset.summary);
+    for (const [cell, kind] of this._knob?.outlook?.get(button) || []) cell.dataset.preview = kind;
+  }
+
   // Preview the action of each control, not a ranking. A different arrow
   // restarts at distance one and cannot borrow the current strip.
-  _lensOutlook(panel, pin, moves, label, targetOf, inBounds) {
+  _lensOutlook(panel, pin, moves, label, targetOf, inBounds, same, reached) {
     const k = this._knob, family = k.family, line = document.getElementById('lens-outlook');
-    const origins = k.matches.filter(pair => pin.ids.includes(String(pair)));
+    const origins = pin ? k.matches.filter(pair => pin.ids.includes(String(pair))) : k.matches;
+    const grid = document.getElementById('knob-grid');
+    const scope = pin ? 'Pinned' : family?.filters.length ? 'Following' : 'Matches';
     const distance = family?.distance || 1, move = k.lensShift;
     const filters = family?.filters || [], strip = family?.strip;
     const dropStrip = strip?.distance === distance && strip.level === filters.length;
     panel.classList.add('has-outlook');
     line.hidden = false;
-    line.dataset.summary = 'Pinned · ' + origins.length + (origins.length === 1 ? ' starting pair' : ' starting pairs') +
+    line.dataset.summary = scope + ' · ' + origins.length + (origins.length === 1 ? ' starting pair' : ' starting pairs') +
       ' · Hover or focus for readings';
     for (const b of panel.querySelectorAll('[data-move]:not([data-move=""]), #lens-further, #lens-retreat')) {
-      if (b.disabled) continue;
+      if (b.disabled || (!move && !b.dataset.move)) continue;
       const dir = b.dataset.move || move, back = b.id === 'lens-retreat';
       const reset = dir !== move && filters.length;
       const release = back && !dropStrip && filters.at(-1)?.distance === distance;
       const action = b.dataset.move ? '' : b.textContent + ': ';
       if (reset || release) {
         b.dataset.outlook = reset ? 'All' : 'Wider';
-        b.dataset.forecast = 'Changes the starting group and clears the pin';
+        b.dataset.forecast = 'Changes the starting group' + (pin ? ' and clears the pin' : '');
         b.title = action + label(dir) + '. ' + b.dataset.forecast;
         b.setAttribute('aria-label',b.title);
         continue;
@@ -572,38 +579,50 @@ class AppLens {
       const steps = dir !== move ? 1 : back ? distance - (dropStrip ? 0 : 1) :
         distance + (b.id === 'lens-further' ? 1 : 0);
       const [axis,sign] = moves[dir], knob = axis ? k.two : k;
-      const values = [];
-      let blocked = 0, missing = 0;
+      const runs = [], marks = [];
+      k.outlook.set(b,marks);
+      let blocked = 0, missing = 0, changed = 0;
       for (const pair of origins) {
-        let value;
+        const cell = grid.rows[k.map.rows.indexOf(pair[1])+1].cells[k.map.cols.indexOf(pair[0])+1];
+        let run;
         for (let d = 1; d <= steps; d++) {
           const target = targetOf(pair,dir,d,false,back && dropStrip);
-          const run = target && this._lensRun(target);
-          value = run ? this._reading(run)?.[k.lens.step] : undefined;
-          if (!Number.isFinite(value)) {
+          run = target && this._lensRun(target);
+          if (!reached(run)) {
+            marks.push([cell,'unknown']);
+            run = null;
             const v = Number((pair[axis]+sign*steps*knobStep(knob)).toPrecision(12));
             if (!inBounds(v,knob)) blocked++;
             else missing++;
             break;
           }
         }
-        if (Number.isFinite(value)) values.push(value);
+        if (!run) continue;
+        runs.push(run);
+        if (!same(this._cellRun(...pair),run)) {
+          changed++;
+          marks.push([cell,'change']);
+        }
       }
       const distinct = [];
-      for (const v of values.sort((a,b)=>a-b)) if (!distinct.some(x=>sameReading(x,v))) distinct.push(v);
-      const coverage = values.length + '/' + origins.length;
+      for (const run of runs) if (!distinct.some(r=>same(r,run))) distinct.push(run);
+      const coverage = runs.length + '/' + origins.length;
+      const outcomes = k.byPath ? distinct.length + (distinct.length === 1 ? ' trace' : ' traces') :
+        k.lensB != null ? distinct.length + (distinct.length === 1 ? ' reading pair' : ' reading pairs') :
+        distinct.map(r=>this._reading(r)[k.lens.step]).sort((a,b)=>a-b).join(', ');
       const partial = missing + blocked > 0;
       b.dataset.outlook = blocked === origins.length ? 'Limit' : partial ? coverage :
         origins.length === 1 ? '1/1' : distinct.length === 1 ? 'Agree' : 'Split';
       b.toggleAttribute('data-partial',partial);
       b.dataset.forecast = label(dir,steps) + ' · ' + coverage + ' measured' +
-        (distinct.length ? ' → ' + distinct.join(', ') : '') +
-        (missing ? ' · ' + missing + ' unknown' : '') + (blocked ? ' · ' + blocked + ' beyond limit' : '');
-      b.title = action + 'Pinned: ' + b.dataset.forecast;
+        ' · ' + changed + ' would change' +
+        (missing ? ' · ' + missing + ' unknown' : '') + (blocked ? ' · ' + blocked + ' beyond limit' : '') +
+        (distinct.length ? ' → ' + outcomes : '');
+      b.title = action + scope + ': ' + b.dataset.forecast;
       b.setAttribute('aria-label',b.title);
     }
     const active = panel.querySelector('[data-forecast]:hover') || panel.querySelector('[data-forecast]:focus');
-    this._write(line,active?.dataset.forecast || line.dataset.summary);
+    this._showOutlook(active);
   }
 
   _familyKey() {
@@ -621,7 +640,9 @@ class AppLens {
   _matchResponses(grid, lens, names) {
     const k = this._knob, m = k.map, panel = document.getElementById('lens-shift');
     panel.classList.remove('has-outlook');
+    k.outlook = new Map();
     document.getElementById('lens-outlook').hidden = true;
+    this._showOutlook(null);
     for (const b of panel.querySelectorAll('[data-outlook]')) {
       delete b.dataset.outlook;
       delete b.dataset.forecast;
@@ -689,8 +710,8 @@ class AppLens {
     family.hidden = !!held || !move || !done || !k.matches.length;
     document.getElementById('lens-retreat').disabled = !k.family;
     document.getElementById('lens-sequence').hidden = true;
-    if (!move || !done || !k.matches.length) return this._write(summary,'');
-    const [axisIndex, sign] = moves[move], axisKnob = axisIndex ? k.two : k;
+    if (!done || !k.matches.length) return this._write(summary,'');
+    const [axisIndex, sign] = moves[move] || [0,0], axisKnob = axisIndex ? k.two : k;
     const ticks = axisIndex ? m.rows : m.cols;
     const edgeValue = Number(((sign < 0 ? ticks[0] : ticks.at(-1)) + sign * knobStep(axisKnob)).toPrecision(12));
     const inBounds = (v,knob = axisKnob) => Number.isFinite(v) && v >= knob.min &&
@@ -733,6 +754,10 @@ class AppLens {
     const groups = [];
     const reached = run => this._lensReached(run) && (!k.byPath ||
       (this._reading(run).length === lens.trial.length && Array.from(this._reading(run)).every(Number.isFinite)));
+    if (!move) {
+      this._lensOutlook(panel,null,moves,label,targetOf,inBounds,same,reached);
+      return this._write(summary,'');
+    }
     // A trace keeps its letter as the selection narrows or extends.
     if (!held && k.byPath) for (const run of this._cellRuns()) if (reached(run)) mark(run);
     const checking = !held && !two && !k.byPath && !waiting;
@@ -859,6 +884,7 @@ class AppLens {
       this._write(grow, edge.pending ? 'Measuring…' : (edge.retry ? 'Retry · ' : '') + action + fmtStat(edgeValue) +
         ' to Map · ' + (pairs.length ? pairs.length + ' new run' + (pairs.length === 1 ? '' : 's') : 'reuse readings'));
     }
+    if (!held) this._lensOutlook(panel,pin,moves,label,targetOf,inBounds,same,reached);
     const measured = k.matches.length - outside - limits - missing;
     if (checking) {
       check.hidden = false;
@@ -878,7 +904,6 @@ class AppLens {
       this._write(toggle,pin ? 'Unpin' : 'Pin');
       document.getElementById('lens-if-joint').hidden = !pin;
       if (pin) {
-        this._lensOutlook(panel, pin, moves, label, targetOf, inBounds);
         this._write(document.getElementById('lens-if-pinned'),'Pinned: ' + pin.label + ' → ' + pin.value + ' · ' +
           pin.ids.length + (pin.ids.length === 1 ? ' fits' : ' fit'));
         let joint;
