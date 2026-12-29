@@ -121,6 +121,7 @@ class AppLens {
       this._showField();
       this._showTrail();
     };
+    $('lens-grow').onclick = () => this._growLens();
     for (const id of ['further','retreat','follow-group','extend']) $('lens-'+id).onclick = () => {
       const k = this._knob;
       if (!this._activeLens() || !k.lensShift || k.lensHold) return;
@@ -409,6 +410,48 @@ class AppLens {
     this._showTrail();
   }
 
+  // A destination is not an origin until the user asks to enlarge the Map.
+  // Complete the rectangle privately, then swap axes without mutating captures.
+  async _growLens() {
+    const k = this._knob, m = k?.map, edge = m?.edge, family = k?.family;
+    if (!this._activeLens() || !edge?.growth || edge.pending || edge.owner !== family || family.filters.length) return;
+    const {axis,value,pairs} = edge.growth, {playPair} = m;
+    const pending = edge.pending = {};
+    const current = () => this._knob === k && k.map === m && m.edge === edge &&
+      edge.pending === pending && k.family === family && m.playPair === playPair && this._activeLens();
+    const runs = new Map(edge.runs);
+    this._drawMap();
+    try {
+      for (const pair of pairs) {
+        const run = await playPair(...pair);
+        if (!current()) return;
+        if (!run) throw Error('Map changed');
+        runs.set(String(pair),run);
+      }
+    } catch {
+      if (!current()) return;
+      edge.pending = null;
+      edge.retry = true;
+      this._drawMap();
+      return;
+    }
+    if (!current()) return;
+    const whole = this._experiment();
+    if (!whole.blend) whole.bank = { pair:k.blend, first:k.directA };
+    k.past.push({ whole, model:k.modelKey, says:'expanding the Map' });
+    if (k.past.length > 60) k.past.shift();
+    for (const [key,run] of runs) m.runs.set(key,run);
+    m[axis] = [...m[axis],value].sort((a,b)=>a-b);
+    this._clearLoop();
+    k.lensProbe = k.lensReturn = k.family = m.edge = null;
+    k.lensSide = k.lensShift = '';
+    k.cell = k.inspect;
+    this._drawKnob();
+    this._showField();
+    this._showTrail();
+    document.getElementById('knob-grid').focus({preventScroll:true});
+  }
+
   _lensRun(pair) {
     const k = this._knob, edge = k.map?.edge;
     return this._cellRun(...pair) || (edge && edge.strip === k.family?.strip && edge.runs?.get(String(pair)));
@@ -438,7 +481,10 @@ class AppLens {
     const strip = k.family?.strip;
     const extend = document.getElementById('lens-extend');
     extend.hidden = true;
+    const grow = document.getElementById('lens-grow');
+    grow.hidden = true;
     k.edgePairs = [];
+    if (m.edge && m.edge.owner !== k.family) m.edge.pending = null;
     if (!strip) m.edge = null;
     else if (done && m.playPair && (m.edge?.strip !== strip || m.edge.playPair !== m.playPair))
       this._measureStrip(k, m, strip);
@@ -513,7 +559,8 @@ class AppLens {
       if (!k.byPath && !two) return fmtStat(value);
       let i = histories.findIndex(r => same(r,run));
       if (i < 0) i = histories.push(run) - 1;
-      return two ? String(i+1) : String.fromCharCode(65+i);
+      // A six-by-six grid can have more than 26 distinct traces.
+      return two ? String(i+1) : (i >= 26 ? 'A' : '') + String.fromCharCode(65+i%26);
     };
     // Histories compare observations, not rounded display labels. An incomplete
     // path remains inspectable but cannot join a measured group.
@@ -605,6 +652,18 @@ class AppLens {
     document.getElementById('lens-further').disabled = !further || !!waiting;
     if (waiting) return this._write(summary, m.edge?.failed ? 'Measurement failed · Back to retry' :
       'Measuring ' + strip.pairs.length + ' outside map…');
+    if (strip && !subset && ticks.length < 6) {
+      const edge = m.edge, axis = axisIndex ? 'rows' : 'cols';
+      const pairs = (axisIndex ? m.cols : m.rows).map(v => axisIndex ? [v,edgeValue] : [edgeValue,v])
+        .filter(pair => !edge.runs.has(String(pair)) && !this._cellRun(...pair));
+      edge.owner = k.family;
+      edge.growth = { axis, value:edgeValue, pairs };
+      grow.hidden = false;
+      grow.disabled = !!edge.pending;
+      const action = axisIndex ? 'Add row ' : 'Add column ';
+      this._write(grow, edge.pending ? 'Measuring…' : (edge.retry ? 'Retry · ' : '') + action + fmtStat(edgeValue) +
+        ' to Map · ' + (pairs.length ? pairs.length + ' new run' + (pairs.length === 1 ? '' : 's') : 'reuse readings'));
+    }
     const measured = k.matches.length - outside - limits - missing;
     this._write(summary, (held ? 'Held ' : 'After ') + label(move,distance) + ' · ' + measured + '/' + k.matches.length + ' measured · ' +
       destinations.length + (k.byPath ? ' trace' : two ? ' reading pair' : ' value') + (destinations.length === 1 ? '' : 's') + ' · ' + kept + (distance > 1 ? ' match origin' : ' unchanged') +

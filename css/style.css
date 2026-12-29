@@ -2585,7 +2585,8 @@ textarea.wide-input { height: auto; min-height: 60px; }
 #lens-shift #lens-hold { min-width: 56px; }   /* Hold or Release */
 #lens-shift .btn { height: 26px; min-height: 26px; min-width: 26px; padding: 0 6px; font-size: 11px; }
 #lens-shift [aria-pressed=true] { background: var(--accent); color: var(--accent-ink); }
-#lens-family[hidden], #lens-extend[hidden], #lens-sequence[hidden] { display: none; }
+#lens-grow { margin-top: 4px; color: var(--accent); }
+#lens-grow[hidden], #lens-family[hidden], #lens-extend[hidden], #lens-sequence[hidden] { display: none; }
 #lens-family { margin-top: 4px; }
 #lens-family .btn { flex: 1; }
 #lens-family #lens-extend { flex: none; color: var(--accent); }

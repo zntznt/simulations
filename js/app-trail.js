@@ -179,6 +179,8 @@ class AppTrail {
     }
     if (e.blend) detail.push('Blend ' + e.blend.a + ' → ' + e.blend.b + ' · ' +
       (e.blend.percent == null ? 'Custom' : e.blend.percent + '% B'));
+    if (e.lens && e.grid && (e.grid.cols.length > 5 || e.grid.rows.length > 5))
+      detail.push('Map ' + e.grid.cols.length + ' × ' + e.grid.rows.length);
     if (e.lens) detail.push('Lens · ' + (e.lens.byPath ? 'whole run' : e.lens.second != null ? 'steps ' + e.lens.step + ' & ' + e.lens.second : 'step ' + e.lens.step) +
       (e.lens.hold ? ' · held ' + e.lens.hold : '') + (e.lens.shift ? ' · nudge ' + e.lens.shift : '') + (e.lens.family ? ' ×' + e.lens.family.distance + (e.lens.family.strip ? ' · extended' : '') + (e.lens.family.filters.length ? ' · group of ' + e.lens.family.filters.at(-1).ids.length : '') : '') + (e.lens.loop ? ' · loop ' + e.lens.loop.join('–') : '') + (e.lens.probe ? ' · tracing ' + label(e.lens.probe) : '') + (e.lens.side ? ' · preview ' + e.lens.side : '') + (e.lens.inspect ? ' · inspecting ' + e.lens.inspect.join(' × ') : ''));
     const name = this._readingName(e.watch,e.measure), moved = said(read), result = `${name} ${moved}`, at = said(step);

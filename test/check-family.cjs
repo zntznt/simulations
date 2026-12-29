@@ -1,6 +1,6 @@
 'use strict';
 
-module.exports = async function checkFamily(p, assert) {
+async function factoryMap(p) {
  const [x,y]=await p.evaluate(()=>{
    app._demoFactory();app.diagram.seed='perf';app._resetHistory();app.engine.reset();app.renderer.render();
    const id=name=>[...app.diagram.nodes.values()].find(n=>n.label===name).id;
@@ -17,6 +17,11 @@ module.exports = async function checkFamily(p, assert) {
  const left = () => p.click('#lens-shift [data-move=left]');
  const snapshot = () => p.evaluate(() => JSON.stringify([app.diagram.toJSON(),app.engine.captureState(),app._undoStack,[...app._knob.tried]]));
  await p.waitForFunction(()=>app._knob.range.every(v=>app._knob.lines.has(v)));
+ return {$,left,snapshot};
+}
+
+module.exports = async function checkFamily(p, assert) {
+ const {$,left,snapshot}=await factoryMap(p);
  const before = await snapshot();
  const members = () => p.evaluate(()=>app._knob.matches.map(String).sort());
  const all = await members();
@@ -122,3 +127,4 @@ module.exports = async function checkFamily(p, assert) {
  assert.match(await $('response').textContent(),/reading pairs.*histories/);
  assert.equal(await snapshot(),before);
 };
+module.exports.factoryMap = factoryMap;
