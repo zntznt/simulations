@@ -38,7 +38,8 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   await page.goto(URL, { waitUntil: 'networkidle' });
 
   // Fresh session boots with the native workspace available, before compact preferences.
-  for (const [label, check] of [
+  for (const [label, check, welcome] of [
+    ['tour: explore the economy in Fieldwork', require('./check-encounter.cjs'), true],
     ['workspace: first library save from Compare and back', require('./check-compare-entry.cjs')],
     ['workspace: compare diagrams, scrub, keep and undo', require('./check-comparison-ui.cjs')],
     ['workspace: independent diagrams, cancellation and recall', require('./check-comparison.cjs')],
@@ -55,7 +56,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
       isolated.on('pageerror', e => errors.push(String(e)));
       isolated.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
       await isolated.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
-      await isolated.addInitScript(() => localStorage.setItem('sim_seen_welcome', '1'));
+      if (!welcome) await isolated.addInitScript(() => localStorage.setItem('sim_seen_welcome', '1'));
       await isolated.goto(URL, { waitUntil: 'networkidle' });
       await check(isolated, require('node:assert/strict'));
       ok(label);

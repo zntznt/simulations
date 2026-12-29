@@ -383,6 +383,10 @@ class App {
 
     const faucet = conn('Stamina Regen', 'Energy');
     const ad = conn('Watch Ad', 'Energy');
+    // Remember the template path before the user can rename or duplicate anything.
+    const transfer = conns.find(c => c.sourceId === faucet.targetId && c.type === ConnectionType.RESOURCE
+      && d.nodes.get(c.targetId)?.type === NodeType.CONVERTER);
+    const clear = transfer && conns.find(c => c.sourceId === transfer.targetId && c.type === ConnectionType.RESOURCE);
     const gate = node('Rarity Roll');
     const drops = conns.filter(c => c.sourceId === gate.id);
     const level = node('level');
@@ -404,7 +408,8 @@ class App {
       card([chart.id], 'chart', `A <b>chart</b> follows chosen nodes over time, here ${list(tracked)}. Read the shape, not the numbers: a line that climbs forever is a faucet with no sink.`),
       {
         final: true,
-        text: 'That\'s a formula, dice, a gate, a register and a chart in one model. Click anything to see how it\'s set up, change a number and run it again. Ctrl+Z brings back what you had before.',
+        explore: transfer && clear && { id: transfer.id, energy: transfer.sourceId, play: transfer.targetId, wins: clear.targetId },
+        text: 'Try moving energy into <b>Play Level</b> at a different rate. Watch Energy, or pick another node to follow.',
       },
     ];
   }
@@ -474,6 +479,32 @@ class App {
     this._renderTourStep();
   }
 
+  _exploreEconomy() {
+    const path = this._tour?.steps?.[this._tour.idx]?.explore;
+    if (!path) return;
+    this._endTour(false);
+    const { id, energy, play, wins } = path, d = this.diagram;
+    const wire = d.connections.get(id), source = d.nodes.get(energy), target = d.nodes.get(play);
+    if (!this._knob && (wire?.type !== ConnectionType.RESOURCE || wire.sourceId !== energy || wire.targetId !== play
+        || source?.type !== NodeType.POOL || target?.type !== NodeType.CONVERTER || !this._canWatch(source)
+        || !knobsOf(d, id).some(k => k.key === 'rate'))) {
+      return this._toast('The energy transfer is no longer available');
+    }
+    this.engine.stop();
+    this._syncRunButton();
+    this.editor._select(null, null);
+    if (!this._knob) {
+      this._openKnob(id, true, { key: 'rate', watch: energy });
+      const r = this.renderer, view = r.canvasRect(), end = d.nodes.get(wins) || target;
+      // In compact mode the controls cover the bottom of the canvas.
+      const span = Math.abs(end.x - source.x) || 1;
+      r.zoomTo(Math.min(1, (view.width - 108) / span));
+      const y = this._wide ? view.height * 0.35 : 54;
+      r.setPan((view.width - (source.x + end.x) * r._scale) / 2, y - source.y * r._scale);
+    }
+    document.getElementById('knob-range').focus();
+  }
+
   _renderTourStep() {
     if (!this._tour) return;
     const steps = this._tourSteps();
@@ -486,6 +517,12 @@ class App {
     const next = document.getElementById('tour-next');
     next.classList.toggle('hidden', !(step.final || step.info));
     next.textContent = step.final ? 'Finish' : 'Next';
+    const explore = document.getElementById('tour-fieldwork');
+    explore.classList.toggle('hidden', !step.explore);
+    if (step.explore) {
+      explore.textContent = this._knob ? 'Resume Fieldwork' : 'Explore in Fieldwork';
+      if (this._knob) document.getElementById('tour-text').textContent = 'Continue your Fieldwork preview with your current settings.';
+    }
     document.getElementById('tour-skip').classList.toggle('hidden', !!step.final);
     document.getElementById('tour-economy').classList.toggle('hidden', !(step.final && this._tour.kind === 'basics'));
     // Bring the target into view before measuring it. The palette and the
@@ -2388,6 +2425,7 @@ _scrollRails() {
 
     // Interactive tour controls.
     document.getElementById('tour-skip').addEventListener('click', () => this._endTour(false));
+    document.getElementById('tour-fieldwork').addEventListener('click', () => this._exploreEconomy());
     document.getElementById('tour-next').addEventListener('click', () => this._tourNext());
     document.getElementById('tour-economy').addEventListener('click', () => this._startEconomyTour());
   }

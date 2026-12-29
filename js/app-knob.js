@@ -14,7 +14,7 @@
 
 class AppKnob {
   // Open on a wire or node, or move the open knob to it. The watched node stays put.
-  _openKnob(id, following = false) {
+  _openKnob(id, following = false, initial = {}) {
     if (!knobsOf(this.diagram, id).length) return;
     const $ = i => document.getElementById(i);
     if (!this._knob) {
@@ -27,7 +27,8 @@ class AppKnob {
       $('knob-small').setAttribute('aria-pressed', 'false');
     }
     const k = this._knob;
-    if (k.id !== id) { if (k.id) k.prev = { id: k.id, key: k.key }; k.id = id; k.key = null; }
+    if (k.id !== id) { if (k.id) k.prev = { id: k.id, key: k.key }; k.id = id; k.key = initial.key ?? null; }
+    if (initial.watch) k.watch = initial.watch;
     this._refreshKnob();
     if (!k.watch) this._watchFrom(id);
     this._syncWide();

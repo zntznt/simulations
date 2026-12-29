@@ -257,7 +257,7 @@ class AppDemos {
     b.res(regen,  energy, c=>{ c.rateMode=RateMode.FORMULA; c.formula='regenRate'; c.label='+regen'; });
     b.res(adWatch,energy, c=>{ c.rateMode=RateMode.DICE; c.dice='1d6'; });
     b.d.aiPlayer = { enabled: true, rules: [{ nodeId: adWatch.id, mode: 'interval', every: 2, condVar: '', condOp: '>=', condValue: 0 }] };
-    b.res(energy, play,   c=>{ c.rate=6; c.label='6 energy'; });
+    b.res(energy, play,   c=>{ c.rate=6; c.label='transfer'; });
     b.res(play,   wins,   c=>{ c.rate=1; c.label='clear'; });
 
     // Faucets: each cleared level mints Gold + XP (delta modifiers off the win count).
@@ -364,10 +364,10 @@ class AppDemos {
 
     // ── CHARTS & NOTES ──────────────────────────────────────────────────────────
     b.note(80, 80, 400, 99,
-      'Watch Energy start full at 40 and drain as levels are played. Each win mints ' +
+      'Energy starts at 40. Each win mints ' +
       'Gold, XP and Pass XP. Crafting spends Gold in bites of 24, so Gold saws up ' +
-      'and down. At Level 4 energy spills into the Elite Stage. Try regenRate or goldPerWin.');
-    b.chart(80, 490, 230, 120, 'Energy drains to its floor', [energy.id]);
+      'and down. At Level 4 energy spills into the Elite Stage. Edit regenRate or goldPerWin in Parameters.');
+    b.chart(80, 490, 230, 120, 'Energy over time', [energy.id]);
     b.chart(330, 490, 230, 120, 'Gold saws as Crafting spends', [gold.id]);
     b.chart(1090, 480, 230, 130, 'Level climbs; Elite opens at 4', [level.id]);
     b.note(640, 720, 420, 84,
