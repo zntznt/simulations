@@ -808,6 +808,12 @@ body:not(.workspace) #field-hint { display: none; }
 #knob-held-list li[data-impact] { box-shadow: inset 2px 0 var(--more); }
 #knob-held-list li[data-impact=source] { box-shadow: inset 2px 0 var(--text-bright); }
 [data-impact=changed] .mix-near span { color: var(--more); cursor: help; }
+.mix-near:has(.mix-link:not([hidden])) span { grid-area: 1 / 2; visibility: hidden; }
+.mix-near:has(button[data-value]:is(:hover,:focus-visible)) span { visibility: visible; }
+.mix-near:has(button[data-value]:is(:hover,:focus-visible)) .mix-link:not(:hover):not(:focus-visible) { opacity: 0; }
+.mix-near button.mix-link { grid-area: 1 / 2; color: var(--more); background: var(--canvas); }
+#knob-grid td[data-mix-delta]::before { content: '• '; color: var(--more); }
+#knob-grid th[data-mix-anchor] { color: var(--more); font-weight: 700; }
 .mix-near button { height: 24px; padding: 0 3px; background: var(--panel); color: var(--text-bright); border: 0; border-radius: 4px; cursor: pointer; }
 .mix-near button:disabled { background: none; color: var(--text-dim); cursor: default; }
 .mix-near button:enabled:is(:hover,:focus-visible) { outline: 1px solid var(--accent); color: var(--accent); }

@@ -1149,6 +1149,16 @@ class AppKnob {
     }
     const m = k.map, near = (old, x, value, start) => { if (old.includes(value)) return old; const own = knobNear({ ...x, value: start }); return own.includes(value) ? own : knobNear({ ...x, value: start }, value); };
     m.cols = near(m.cols, k, k.value, k.start); m.rows = near(m.rows, t, t.value, t.start);
+    if (k.openImpact) {
+      // Keep the grid bounded, but include both ends of the turn and a
+      // witness of each kind of change even if outside the local window.
+      const include = (list, at, anchors) => [...new Set([at, ...anchors,
+        ...list.slice().sort((a,b) => Math.abs(a-at)-Math.abs(b-at))])].slice(0,5).sort((a,b) => a-b);
+      m.impact = {...k.openImpact, to:k.value, baseline:t.value};
+      m.cols = include(m.cols,k.value,[m.impact.from]);
+      m.rows = include(m.rows,t.value,m.impact.samples);
+      k.openImpact = null;
+    }
     for (const c of m.runs.keys()) { const [v, w] = c.split(',').map(Number); if (!m.cols.includes(v) || !m.rows.includes(w)) m.runs.delete(c); }
     if (k.cell && !(m.cols.includes(k.cell[0]) && m.rows.includes(k.cell[1]))) k.cell = null;
     if (k.inspect && !(m.cols.includes(k.inspect[0]) && m.rows.includes(k.inspect[1]))) k.inspect = null;
@@ -1234,7 +1244,17 @@ class AppKnob {
     }
     const run = (x, y) => { const r = this._cellRun(m.cols[x], m.rows[y]); return r?.values.has(watch) ? r : null; }, end = r => this._reading(r)[lens ? lens.step : r.last];
     const ends = this._cellRuns().filter(r => r.values.has(watch)).map(end).filter(isFinite), lo = Math.min(...ends), hi = Math.max(...ends), names = this._axes(), held = this._tried(k, t).length;
+    if (m.impact && (lens || m.impact.watch !== watch || m.impact.measure !== k.measure ||
+        m.impact.to !== k.value || m.impact.baseline !== t.value)) m.impact = null;
+    const impact = m.impact;
     grid.caption.textContent = `→ ${names[0]}  ↓ ${names[1]}`;
+    if (impact) {
+      const mode = impact.by === 'path' ? 'whole run' : impact.by === 'end' ? 'last value' : 'step ' + impact.step;
+      const source = k.all.get(this._knobRef(k)).name;
+      grid.caption.textContent = `→ ${source}, ${names[0]} · ↓ ${t.name}, ${names[1]} · ${this._readingName()} at end · ${this._knobText(k,impact.from)} → ${this._knobText(k,k.value)}. • differs from row ${this._knobText(t,t.value)} in this column (${mode})`;
+    }
+    m.cols.forEach((v,i) => grid.rows[0].cells[i+1].toggleAttribute('data-mix-anchor', !!impact && (v === impact.from || v === k.value)));
+    m.rows.forEach((w,i) => grid.rows[i+1].cells[0].toggleAttribute('data-mix-anchor', !!impact && w === t.value));
     m.rows.forEach((w, y) => m.cols.forEach((v, x) => {
       const c = grid.rows[y + 1].cells[x + 1], r = run(x, y), right = run(x + 1, y), below = run(x, y + 1);
       if (c.dataset.response) { delete c.dataset.response; c.removeAttribute('title'); }
@@ -1268,10 +1288,15 @@ class AppKnob {
       c.classList.toggle('edge-y', !!(r && below && !samePath(r, below, watch, k.measure)));
       c.classList.toggle('own', !k.routeKey && !held && v === k.start && w === t.start);   // the model as it is
       c.setAttribute('aria-selected', String(v === k.value && w === t.value));
+      const baseline = impact && run(x,m.rows.indexOf(t.value));
+      const delta = baseline && r && this._mixDelta(r,impact.by,impact.step,baseline);
+      c.toggleAttribute('data-mix-delta', !!delta);
+      if (impact) c.title = !baseline || !r ? 'Measuring…' : delta || 'Same as row ' + this._knobText(t,t.value);
+      else c.removeAttribute('title');
       const observation = two ? membership + ', A at ' + lens.step + ': ' + reading +
         ', B at ' + k.lensB + ': ' + (hasB ? fmtStat(values[k.lensB]) : r ? 'not reached' : 'not played yet') :
         reading + (lens ? ', step ' + lens.step + (hit ? ', match' : tie ? ', step only' : '') : '');
-      c.setAttribute('aria-label', `${names[0]} ${this._knobText(k,v)}, ${names[1]} ${this._knobText(k.two,w)}: ${observation}`);
+      c.setAttribute('aria-label', `${names[0]} ${this._knobText(k,v)}, ${names[1]} ${this._knobText(k.two,w)}: ${observation}${impact ? ', ' + c.title : ''}`);
     }));
     this._matchResponses(grid, lens, names);
     this._showCell();
@@ -1295,6 +1320,7 @@ class AppKnob {
     if (at) grid.setAttribute('aria-activedescendant', at.id);
     const said = [`${names[0]} ${this._knobText(k,v)}, ${names[1]} ${this._knobText(k.two,w)}`], done = this._cellRuns().length, all = m.cols.length * m.rows.length;
     const lens = this._activeLens();
+    if (m.impact && k.cell && at?.title) said.push(at.title);
     if (lens) {
       this._lensCount(done, all);
       this._lensChart();

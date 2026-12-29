@@ -192,13 +192,38 @@ class AppWorkspace {
       button.onpointerenter = button.onfocus = () => this._write(box.children[1], button.dataset.detail || box.dataset.summary);
       button.onpointerleave = button.onblur = () => this._write(box.children[1], box.dataset.summary);
     }
+    const link = document.createElement('button');
+    link.type = 'button';
+    link.className = 'mix-link';
+    link.hidden = true;
+    link.onclick = () => this._openMixMap(ref);
+    box.append(link);
     return box;
+  }
+
+  _openMixMap(ref) {
+    const k = this._knob, frame = k.mixFrame, change = frame?.impacts.get(ref);
+    if (!change?.source || k.drag || k.lens || !this._played() || !sameTurns(frame.tried,k.tried)) return;
+    const x = k.all.get(change.source), y = k.all.get(ref);
+    if (!x || !y) return;
+    this._playField(false);
+    k.peek = k.sample = k.inspect = k.cell = null;
+    k.id = x.id;
+    k.key = x.key;
+    k.two = {id:y.id, key:y.key};
+    k.openImpact = {...change, ...this._counted(), watch:k.watch, measure:k.measure};
+    document.getElementById('knob-map-on').setAttribute('aria-pressed','true');
+    this._refreshKnob();
+    this._selectKnob();
+    const grid = document.getElementById('knob-grid');
+    grid.focus({preventScroll:true});
+    grid.scrollIntoView({block:'center'});
   }
 
   // Search only measured points at the current mix. A slim meter has no
   // dice history, so compare the selected series directly, including ends.
-  _mixDelta(run, by, step) {
-    const staged = this._knob.after, a = this._reading(staged), b = this._reading(run);
+  _mixDelta(run, by, step, staged = this._knob.after) {
+    const a = this._reading(staged), b = this._reading(run);
     if (!a || !b) return null;
     const pair = (x,y) => fmtStat(x) + ' → ' + fmtStat(y);
     if (by === 'end') return readsSame(a[staged.last], b[run.last]) ? null : 'Last: ' + pair(a[staged.last], b[run.last]);
@@ -238,7 +263,7 @@ class AppWorkspace {
           const before = prior.hits.get(ref);
           if (ref === source || !before) continue;
           const change = this._sampleChange(k.all.get(ref), before, now, turn);
-          if (change) impacts.set(ref, change);
+          if (change) impacts.set(ref, {...change, source, from:prior.tried.get(source)?.value ?? k.all.get(source).value});
         }
         if (impacts.size) {
           const x = k.all.get(source), read = tried => this._knobText(x,tried.get(source)?.value ?? x.value,true);
@@ -257,7 +282,7 @@ class AppWorkspace {
     const detail = [turn, this._readingName(), lost.length && 'No longer differs at ' + values(lost),
       gained.length && 'Now differs at ' + values(gained)].filter(Boolean).join(' · ');
     const summary = before.length === now.length ? `${gained.length} in · ${lost.length} out` : `${before.length} → ${now.length} differ`;
-    return {role:'changed', summary, detail};
+    return {role:'changed', summary, detail, samples:[lost[0], gained[0]].filter(v => v !== undefined)};
   }
 
   _showNearStrip(li, m, ready, impact) {
@@ -285,7 +310,14 @@ class AppWorkspace {
       delete li.dataset.impact;
       li.firstChild.removeAttribute('aria-description');
     }
+    const link = box.lastChild;
+    link.hidden = !impact?.source || !!k.lens || !!k.drag;
     label.title = impact?.detail || '';
+    if (!link.hidden) {
+      this._write(link, impact.summary + ' ↗');
+      link.title = 'Map ' + x.name + ', ' + x.label + ' · ' + impact.detail;
+      link.setAttribute('aria-label',link.title);
+    }
     box.dataset.summary = impact?.summary || (!ready ? 'Measuring…' : left.disabled && right.disabled ? 'No sampled Δ' : 'Nearest sampled Δ');
     const active = box.querySelector('button:enabled:hover') || box.querySelector('button:enabled:focus');
     this._write(label, active?.dataset.detail || box.dataset.summary);
