@@ -121,19 +121,23 @@ class AppLens {
       this._showField();
       this._showTrail();
     };
-    for (const id of ['further','retreat','follow-group']) $('lens-'+id).onclick = () => {
+    for (const id of ['further','retreat','follow-group','extend']) $('lens-'+id).onclick = () => {
       const k = this._knob;
       if (!this._activeLens() || !k.lensShift || k.lensHold) return;
-      let { distance = 1, filters = [] } = k.family || {};
-      if (id === 'follow-group') {
+      let { distance = 1, filters = [], strip = null } = k.family || {};
+      if (id === 'extend') {
+        if (!k.edgePairs?.length || strip) return;
+        strip = { pairs:k.edgePairs, distance, level:filters.length };
+      } else if (id === 'follow-group') {
         const ids = k.lensChoices.get(String(k.inspect))?.group;
         if (!ids || ids.length >= k.matches.length) return;
         filters = [...filters, { distance, ids }];
       } else if (id === 'further') distance++;
+      else if (strip && strip.distance === distance && strip.level === filters.length) strip = null;
       else if (filters.at(-1)?.distance === distance) filters = filters.slice(0,-1);
       else distance--;
       // Replace rather than mutate: Trail may still own the old selection.
-      k.family = distance > 1 || filters.length ? { key:this._familyKey(), distance, filters } : null;
+      k.family = distance > 1 || filters.length || strip ? { key:this._familyKey(), distance, filters, strip } : null;
       this._clearLoop();
       k.lensSide = '';
       k.lensProbe = k.lensReturn = null;
@@ -381,6 +385,35 @@ class AppLens {
     $('lens-path').setAttribute('aria-pressed',String(!!k.byPath));
   }
 
+  // Trail stores coordinates only. Rebuild on recall, publishing the whole
+  // strip together and ignoring obsolete jobs, selections or maps.
+  async _measureStrip(k, m, strip) {
+    const {playPair} = m, pending = m.edge = {strip, playPair};
+    const current = () => this._knob === k && k.map === m && m.edge === pending &&
+      k.family?.strip === strip && m.playPair === playPair && this._activeLens();
+    const runs = new Map();
+    try {
+      for (const pair of strip.pairs) {
+        const run = await playPair(...pair);
+        if (!current()) return;
+        if (!run) { m.edge = null; return; }
+        runs.set(String(pair), run);
+      }
+      pending.runs = runs;
+    } catch {
+      if (!current()) return;
+      pending.failed = true;
+    }
+    this._drawMap();
+    this._showField();
+    this._showTrail();
+  }
+
+  _lensRun(pair) {
+    const k = this._knob, edge = k.map?.edge;
+    return this._cellRun(...pair) || (edge && edge.strip === k.family?.strip && edge.runs?.get(String(pair)));
+  }
+
   _familyKey() {
     const k = this._knob, m = k.map;
     return JSON.stringify([m.key,m.cols,m.rows,k.lens.id,k.lens.step,k.lensB,!!k.byPath,k.lensShift]);
@@ -398,10 +431,18 @@ class AppLens {
     k.lensChoices = new Map();
     panel.hidden = !lens;
     grid.classList.toggle('nudged', !!(lens && k.lensShift));
-    if (!lens) return;
+    if (!lens) { m.edge = null; return; }
     const done = this._cellRuns().length === m.rows.length * m.cols.length;
     if (k.family && k.family.key !== this._familyKey()) k.family = null;
     const distance = k.family?.distance || 1;
+    const strip = k.family?.strip;
+    const extend = document.getElementById('lens-extend');
+    extend.hidden = true;
+    k.edgePairs = [];
+    if (!strip) m.edge = null;
+    else if (done && m.playPair && (m.edge?.strip !== strip || m.edge.playPair !== m.playPair))
+      this._measureStrip(k, m, strip);
+    const waiting = strip && !m.edge?.runs;
     const origins = k.matches.length;
     const subset = k.family?.filters.at(-1)?.ids;
     if (subset && done) {
@@ -437,11 +478,25 @@ class AppLens {
     document.getElementById('lens-retreat').disabled = !k.family;
     document.getElementById('lens-sequence').hidden = true;
     if (!move || !done || !k.matches.length) return this._write(summary,'');
-    const targetOf = (pair, direction, offset = distance) => {
+    const [axisIndex, sign] = moves[move], axisKnob = axisIndex ? k.two : k;
+    const ticks = axisIndex ? m.rows : m.cols;
+    const edgeValue = Number(((sign < 0 ? ticks[0] : ticks.at(-1)) + sign * knobStep(axisKnob)).toPrecision(12));
+    const inBounds = v => Number.isFinite(v) && v >= axisKnob.min &&
+      (axisKnob.key !== 'chance' || v <= 100) &&
+      (axisKnob.key !== 'start' || v <= axisKnob.max);
+    const valueAt = (pair,d) => Number((pair[axisIndex]+sign*d*knobStep(axisKnob)).toPrecision(12));
+    const allowed = inBounds(edgeValue);
+    const targetOf = (pair, direction, offset = distance, collect = false) => {
       const [axis, sign] = moves[direction], amount = offset * sign * knobStep(axis ? k.two : k);
       const target = pair.slice();
       target[axis] = (axis ? m.rows : m.cols).find(x => x !== pair[axis] && sameReading(x,pair[axis]+amount));
-      return target[axis] == null ? null : target;
+      if (target[axis] != null) return target;
+      if (!held && allowed && sameReading(pair[axis]+amount, edgeValue)) {
+        target[axis] = edgeValue;
+        if (strip && m.edge?.runs?.has(String(target))) return target;
+        if (collect && !strip && !k.edgePairs.some(p => String(p) === String(target))) k.edgePairs.push(target);
+      }
+      return null;
     };
     const two = k.lensB != null;
     const sameAt = (a,b,t) => sameReading(this._reading(a)[t], this._reading(b)[t]);
@@ -468,21 +523,22 @@ class AppLens {
     // A trace keeps its letter as the selection narrows or extends.
     if (!held && k.byPath) for (const run of this._cellRuns()) if (reached(run)) mark(run);
     let further = false;
-    let kept = 0, outside = 0, missing = 0, complete = 0;
+    let kept = 0, outside = 0, limits = 0, missing = 0, complete = 0;
     for (const pair of k.matches) {
       const [v,w] = pair, cell = grid.rows[m.rows.indexOf(w)+1].cells[m.cols.indexOf(v)+1];
       const target = targetOf(pair,move);
-      const run = target && this._cellRun(...target);
+      const run = target && this._lensRun(target);
       const choices = { now:target, held:comparing ? targetOf(pair,held) : null };
       k.lensChoices.set(String(pair), choices);
       if (!held) {
         const path = [this._cellRun(...pair)];
         for (let d = 1; d <= distance; d++) {
-          const to = targetOf(pair, move, d);
-          path.push(to && this._cellRun(...to));
+          const to = targetOf(pair, move, d, true);
+          path.push(to && this._lensRun(to));
         }
-        further ||= !!targetOf(pair, move, distance + 1);
-        choices.sequence = path.map(r => !r ? 'Outside' : !reached(r) ?
+        further ||= !!targetOf(pair, move, distance + 1) ||
+          (!strip && allowed && sameReading(valueAt(pair,distance+1), edgeValue));
+        choices.sequence = path.map((r,d) => !r ? (inBounds(valueAt(pair,d)) ? 'Outside' : 'Limit') : !reached(r) ?
           (r.last < (k.byPath ? lens.trial.length-1 : Math.max(lens.step,k.lensB ?? 0)) ? 'Ended' : 'Missing') :
           two ? [lens.step,k.lensB].map(t => fmtStat(this._reading(r)[t])).join('/') :
           k.byPath ? 'Trace ' + mark(r) : fmtStat(this._reading(r)[lens.step])).join(' → ');
@@ -496,10 +552,11 @@ class AppLens {
       const value = this._reading(run)?.[lens.step];
       let text, desc, kind;
       if (!this._lensReached(run)) {
-        if (run) missing++; else outside++;
+        const limit = !held && !run && !inBounds(valueAt(pair,distance));
+        if (run) missing++; else if (limit) limits++; else outside++;
         kind = 'outside';
         text = run ? 'n/a' : '↗';
-        desc = run ? 'Step not reached' : 'Outside measured map';
+        desc = run ? 'Step not reached' : limit ? 'Beyond control limit' : 'Outside measured map';
       } else if (!held && !choices.group) {
         missing++;
         kind = 'outside';
@@ -543,12 +600,18 @@ class AppLens {
         (complete < k.matches.length ? ' · ↗ outside, n/a not reached' : ''));
       return;
     }
-    document.getElementById('lens-further').disabled = !further;
-    const measured = k.matches.length - outside - missing;
+    extend.hidden = !k.edgePairs.length;
+    this._write(extend, 'Measure ' + k.edgePairs.length);
+    document.getElementById('lens-further').disabled = !further || !!waiting;
+    if (waiting) return this._write(summary, m.edge?.failed ? 'Measurement failed · Back to retry' :
+      'Measuring ' + strip.pairs.length + ' outside map…');
+    const measured = k.matches.length - outside - limits - missing;
     this._write(summary, (held ? 'Held ' : 'After ') + label(move,distance) + ' · ' + measured + '/' + k.matches.length + ' measured · ' +
       destinations.length + (k.byPath ? ' trace' : two ? ' reading pair' : ' value') + (destinations.length === 1 ? '' : 's') + ' · ' + kept + (distance > 1 ? ' match origin' : ' unchanged') +
       (subset ? ' · group ' + subset.length + '/' + origins : '') +
       (distance > 1 ? ' · ' + groups.length + (groups.length === 1 ? ' history' : ' histories') : '') +
+      (strip ? ' · +' + strip.pairs.length + ' measured beyond map' : '') +
+      (limits ? ' · ' + limits + ' beyond control limit' : '') +
       (outside ? ' · ↗ ' + outside + ' outside map' : '') + (missing ? ' · n/a ' + missing + ' incomplete' : ''));
   }
 
@@ -559,7 +622,7 @@ class AppLens {
     const choices = k.lensChoices?.get(String(k.inspect)), both = k.lensSide === 'both';
     const to = choices?.[both ? 'now' : k.lensSide], source = both ? choices?.held : k.inspect;
     if (!to || !source || !k.map) return null;
-    const from = this._cellRun(...source), run = this._cellRun(...to);
+    const from = this._cellRun(...source), run = this._lensRun(to);
     return this._lensReached(from) && this._lensReached(run) ? { from, run, source, to, both } : null;
   }
 
@@ -578,10 +641,10 @@ class AppLens {
         grid.rows[k.map.rows.indexOf(w)+1].cells[k.map.cols.indexOf(v)+1].classList.add('lens-peer');
       }
     }
-    follow.disabled = !count || count === k.matches.length;
+    follow.disabled = (k.family?.strip && !k.map.edge?.runs) || !count || count === k.matches.length;
     this._write(follow, count ? 'Follow ' + count : 'Follow');
     bar.hidden = !k.lensShift || done < total || !k.matches.length;
-    if (done === total && !this._lensMove()) k.lensSide = '';
+    if (done === total && (!k.family?.strip || k.map.edge?.runs) && !this._lensMove()) k.lensSide = '';
     for (const td of grid.querySelectorAll('.lens-destination,.lens-source')) td.classList.remove('lens-destination','lens-source');
     if (bar.hidden) return;
     const arrows = {left:'←',right:'→',up:'↑',down:'↓'};
@@ -605,7 +668,7 @@ class AppLens {
       }
       b.hidden = side === 'held' && (!move || move === k.lensShift);
       const pair = side ? choices?.[side] : k.inspect;
-      const run = pair && this._cellRun(...pair);
+      const run = pair && this._lensRun(pair);
       const value = this._lensReached(run) ? this._reading(run)[k.lens.step] : null;
       b.disabled = !choices || !Number.isFinite(value);
       b.setAttribute('aria-pressed',String(side === (k.lensSide || '')));
@@ -622,7 +685,8 @@ class AppLens {
         grid.rows[k.map.rows.indexOf(v)+1]?.cells[k.map.cols.indexOf(u)+1]?.classList.add('lens-source');
       }
       const [x,y] = preview.to;
-      grid.rows[k.map.rows.indexOf(y)+1]?.cells[k.map.cols.indexOf(x)+1]?.classList.add('lens-destination');
+      if (k.map.rows.includes(y) && k.map.cols.includes(x))
+        grid.rows[k.map.rows.indexOf(y)+1]?.cells[k.map.cols.indexOf(x)+1]?.classList.add('lens-destination');
     }
   }
 
@@ -661,7 +725,7 @@ class AppLens {
     this._lensPlayer(done,total);
     const preview = this._lensMove(), pair = preview?.to || k.inspect, button = $('lens-try');
     button.hidden = !!preview?.both;
-    button.disabled = !!preview?.both || (two && (i < 0 || done < total)) || !pair || !this._cellRun(...pair) || (pair[0] === k.value && pair[1] === k.two.value);
+    button.disabled = !!preview?.both || (two && (i < 0 || done < total)) || !pair || !this._lensRun(pair) || (pair[0] === k.value && pair[1] === k.two.value);
     this._write(button, two && i < 0 ? 'Pick match' : !pair ? 'Pick a cell' : (button.disabled ? 'Staged ' : k.lensShift && !preview ? 'Try original ' : 'Try ') + pair.map(fmtStat).join(' × '));
     button.title = pair ? this._axes().map((name,i) => name + ' ' + fmtStat(pair[i])).join(', ') : 'Select a cell or use the match arrows';
     button.setAttribute('aria-label', button.textContent + ': ' + button.title);

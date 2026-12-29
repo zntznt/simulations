@@ -2585,9 +2585,10 @@ textarea.wide-input { height: auto; min-height: 60px; }
 #lens-shift #lens-hold { min-width: 56px; }   /* Hold or Release */
 #lens-shift .btn { height: 26px; min-height: 26px; min-width: 26px; padding: 0 6px; font-size: 11px; }
 #lens-shift [aria-pressed=true] { background: var(--accent); color: var(--accent-ink); }
-#lens-family[hidden], #lens-sequence[hidden] { display: none; }
+#lens-family[hidden], #lens-extend[hidden], #lens-sequence[hidden] { display: none; }
 #lens-family { margin-top: 4px; }
 #lens-family .btn { flex: 1; }
+#lens-family #lens-extend { flex: none; color: var(--accent); }
 #lens-sequence { color: var(--accent); overflow-wrap: anywhere; margin-top: 4px; }
 #lens-response { color: var(--text); }
 #lens-response:not(:empty) { margin: 6px 0; }

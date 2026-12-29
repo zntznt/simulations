@@ -745,9 +745,13 @@ class AppKnob {
       const { rows, cols, runs } = k.map, held = this._tried(k, k.two);
       if (!k.routeKey && !held.length) runs.set([start, k.two.start].join(), before);
       runs.set([value, k.two.value].join(), after);
+      // Lens can request a neighbouring strip using this exact job's setup.
+      // Unlike ordinary cells, those results never enter the source grid.
+      const {id, key} = k.two;
+      const playPair = k.map.playPair = (v,w) => play(v, null, [...held, { id, key, value:w }]);
       for (const w of rows) for (const v of cols) {
         if (this._cellRun(v, w)) continue;
-        const run = await play(v, null, [...held, { id: k.two.id, key: k.two.key, value: w }]);
+        const run = await playPair(v,w);
         if (!run || over()) return;
         runs.set([v, w].join(), run);
         this._drawKnob();

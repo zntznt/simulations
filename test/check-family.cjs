@@ -11,7 +11,7 @@ module.exports = async function checkFamily(p, assert) {
  await p.selectOption('#field-any',x);await p.fill('#knob-value','10');await p.press('#knob-value','Tab');
  await p.waitForFunction(()=>app._played() && app._knob.value===10);
  await p.click('#knob-map-on');await p.selectOption('#knob-two',y);
- await p.waitForFunction(()=>app._played() && app._knob.map?.runs.size===25);
+ await p.waitForFunction(()=>app._played() && app._knob.map && app._cellRuns().length===25);
  await p.evaluate(()=>app._stayAt(80));await p.click('#lens-keep');
  const $ = id => p.locator('#lens-'+id);
  const left = () => p.click('#lens-shift [data-move=left]');
@@ -22,7 +22,7 @@ module.exports = async function checkFamily(p, assert) {
  const all = await members();
  assert.equal(all.length,15);
  const pick = (x,y) => p.click('#knob-cell-'+(x-7)+'-'+y);
- const ready = () => p.waitForFunction(()=>app._played() && app._knob.map?.runs.size===25);
+ const ready = () => p.waitForFunction(()=>app._played() && app._knob.map && app._cellRuns().length===25);
  await left();
  assert.match(await $('response').textContent(),/15\/15 measured · 6 values · 10 unchanged/);
  assert.ok(await $('further').isVisible(),'follow a second relative change');
@@ -44,11 +44,38 @@ module.exports = async function checkFamily(p, assert) {
    try {return [sequence(NaN),sequence(0)];} finally {a[80]=old;app._drawMap();}
  });
  assert.deepEqual(check,[['30 → Missing → 57',false],['30 → 0 → 57',true]]);
+ await pick(10,2);
+ await $('follow-group').click();
+ await $('further').click();
+ assert.equal(await $('extend').textContent(),'Measure 1');
+ await $('extend').click();
+ await p.waitForFunction(()=>document.getElementById('lens-response').textContent.includes('1/1 measured'));
+ assert.match(await $('sequence').textContent(),/30 → 57 → 57 → 57/);
+ for (let i=0;i<3;i++) await $('retreat').click();
+ assert.deepEqual(await members(),all);
  await $('further').click();
  assert.match(await $('response').textContent(),/10\/15 measured.*5 outside map/);
  assert.deepEqual(await members(),all);
  await pick(10,2);
  assert.ok(await $('follow-group').isDisabled());
+ const keys = await p.evaluate(()=>[...app._knob.map.runs.keys()]);
+ assert.equal(await $('extend').textContent(),'Measure 5');
+ await $('extend').press('Enter');
+ const extended = () => p.waitForFunction(()=>document.getElementById('lens-response').textContent.includes('15 histories'));
+ await extended();
+ assert.match(await $('response').textContent(),/15\/15 measured · 6 values.*15 histories/);
+ assert.deepEqual(await members(),all);
+ assert.deepEqual(await p.evaluate(()=>{
+   const k=app._knob;
+   return [k.map.cols,k.map.rows,[...k.map.runs.keys()]];
+ }),[[8,9,10,11,12],[1,2,3,4,5],keys]);
+ assert.match(await $('sequence').textContent(),/30 → 57 → 57 → 57/);
+ await p.click('#lens-play [data-side=now]');
+ assert.match(await $('try').textContent(),/Try 7 × 2/);
+ assert.equal(await p.locator('#knob-grid .lens-destination').count(),0);
+ await p.click('#knob-capture');
+ await $('retreat').click();
+ assert.match(await $('response').textContent(),/10\/15 measured/);
  await $('retreat').click();await $('retreat').click();
  await pick(11,2);
  assert.equal(await p.locator('#knob-grid .lens-peer').count(),10);
@@ -70,6 +97,17 @@ module.exports = async function checkFamily(p, assert) {
  await p.click('#knob-undo');await ready();
  await p.waitForFunction(()=>app._knob.matches.length===15);
  assert.deepEqual(await members(),all);
+ await p.locator('#knob-stops .kept[aria-label*="extended"]').first().click();
+ await extended();
+ assert.match(await $('try').textContent(),/Try 7 × 2/);
+ await $('retreat').click();
+ await p.evaluate(()=>{
+   document.getElementById('lens-extend').click();
+   document.querySelector('#lens-shift [data-move=""]').click();
+ });
+ await p.click('#lens-shift [data-move=up]');
+ assert.ok(await $('extend').isHidden(), 'Assembly process time cannot go below one');
+ assert.match(await $('response').textContent(),/3 beyond control limit/);
  await left();await $('further').click();await $('path').click();
  assert.ok(await $('hold').isEnabled());
  await $('further').click();
