@@ -4,13 +4,21 @@
 class ComparisonSession {
   #sources;
   #current = null;
+  #anchor = null;
   #pending = null;
   #kept = new Map();
   #past = [];
   #closed = false;
 
   constructor(left, right) {
-    this.#sources = [left, right].map(({ name, base }) => {
+    // Changing the Library side borrows the frozen Canvas and its completed
+    // reading, never a fresh copy of the editor or a partially measured pair.
+    this.#sources = [left, right].map((source, i) => {
+      if (i === 0 && source instanceof ComparisonSession) {
+        this.#anchor = source.current[0];
+        return source.#sources[0];
+      }
+      const { name, base } = source;
       const data = structuredClone(base);
       data.seed ||= 'try';
       const d = Diagram.analysisCopy(data);
@@ -51,7 +59,7 @@ class ComparisonSession {
 
   async #measure(side, selection, job) {
     const { control, listener, value, steps } = selection;
-    const previous = this.#current?.[side];
+    const previous = this.#current?.[side] ?? (side === 0 ? this.#anchor : null);
     const same = previous?.listener === listener && previous.steps === steps;
     const run = async knob => {
       const trace = traceRun(this.#sources[side].data, knob, value, steps);
@@ -161,6 +169,7 @@ class ComparisonSession {
     this.cancel();
     this.#closed = true;
     this.#current = null;
+    this.#anchor = null;
     this.#sources = [];
     this.#kept.clear();
     this.#past.length = 0;
@@ -169,9 +178,9 @@ class ComparisonSession {
 
 class AppComparison {
   // Snapshot the authored diagram, not the staged settings or live history.
-  _comparisonWith(entry) {
+  _comparisonWith(entry, existing = null) {
     return new ComparisonSession(
-      { name: 'Canvas', base: this.diagram.toJSON() },
+      existing ?? { name: 'Canvas', base: this.diagram.toJSON() },
       { name: entry.name, base: this._libraryData(entry) }
     );
   }

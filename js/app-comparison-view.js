@@ -18,7 +18,7 @@ class ComparisonView {
     this.el('chooser-error').hidden = true;
     let session;
     try {
-      session = this.app._comparisonWith(entry);
+      session = this.app._comparisonWith(entry, this.session);
     } catch (e) {
       this.status('Cannot compare this diagram: ' + e.message);
       return;
@@ -26,12 +26,14 @@ class ComparisonView {
     this.candidate = session;
     this.el('chooser-progress').hidden = false;
     const k = this.app._knob;
+    const anchor = this.session?.current[0];
     const draft = [0, 1].map(side => {
+      if (!side && anchor) return anchor;
       const { controls, listeners } = session.source(side);
       const control = (!side && controls.find(c => c.id === k.id && c.key === k.key)) || controls[0];
       const listener = (!side && listeners.find(n => n.id === k.watch)) ||
         listeners.find(n => n.id === control.id) || listeners[0];
-      const steps = k.steps || 50;
+      const steps = anchor?.steps ?? (k.steps || 50);
       return { control, listener, value: control.value, steps, at: Math.min(k.at ?? steps, steps) };
     });
     let pair;
@@ -70,6 +72,11 @@ class ComparisonView {
   restore(pair) {
     this.pass = null;
     if (this.visibleSource !== this.session.source(1)) this.start();
+    // A recalled reading should be visible even if a picker covered its chart.
+    for (const side of this.root.querySelectorAll('[data-picking]')) {
+      delete side.dataset.picking;
+      side.querySelector('[aria-expanded=true]').setAttribute('aria-expanded','false');
+    }
     this.show(pair);
     this.busy(false);
   }
@@ -278,6 +285,7 @@ class ComparisonView {
           choose.querySelector('small').textContent = setting ? c.value : '';
           choose.setAttribute('aria-pressed',String(c === this.draft[i][setting ? 'control' : 'listener']));
           choose.onclick = () => {
+            if (c === this.draft[i][setting ? 'control' : 'listener']) return close();
             if (setting) Object.assign(this.draft[i], {control:c, value:c.value});
             else this.draft[i].listener = c;
             close();

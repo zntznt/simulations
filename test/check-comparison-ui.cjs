@@ -91,7 +91,15 @@ module.exports = async function checkComparisonUI(page, assert) {
   assert.equal(await field(1,'step').inputValue(),'6');
   assert.equal(await jump.textContent(),'Return 14');
   await turn(1,'5');
+  const setting = side(1).locator('[data-pick=setting]');
+  await setting.click();
+  await field(1,'choices').locator('[aria-pressed=true]').click();
+  await ready();
+  assert.equal(await field(1,'value').inputValue(),'5','Reselecting the active setting reset the trial');
+  await setting.click();
   await click('[data-pair]');
+  assert.equal(await setting.getAttribute('aria-expanded'),'false');
+  assert(await field(1,'plot').isVisible(),'Picker still covers recalled reading');
   assert.equal(await field(1,'value').inputValue(),'2');
   await click('[data-dia=undo]');
   assert.equal(await field(1,'value').inputValue(),'5');
@@ -129,10 +137,17 @@ module.exports = async function checkComparisonUI(page, assert) {
   });
   await ready();
   assert.equal(await field(1,'name').textContent(),'Desk');
+  // The right-hand Change button must leave even an unkept Canvas trial intact.
+  await turn(0,'8');
+  const canvas = () => page.evaluate(() => app._comparisonView.session.current[0]);
+  const anchor = await canvas();
   await field(1,'change').click();
   await click('[data-entry]');
   await ready();
   assert.equal(await field(1,'name').textContent(),'New chain');
+  assert.deepEqual(await canvas(), anchor, 'Replacing the Library diagram reset the Canvas trial');
+  assert.equal(await field(0,'value').inputValue(),'8');
+  assert.equal(await field(0,'step').inputValue(),'7');
   await page.evaluate(()=>localStorage.setItem('sim_library','[]'));
   await click('[data-pair]');
   assert.equal(await field(1,'name').textContent(),'Desk');
@@ -142,6 +157,7 @@ module.exports = async function checkComparisonUI(page, assert) {
   await click('[data-dia=undo]');
   assert.equal(await field(1,'name').textContent(),'New chain');
   assert.equal(await page.evaluate(()=>JSON.stringify(app.diagram.toJSON())),before);
+  assert.deepEqual(await canvas(), anchor, 'Undo must recover the unkept trial');
   await click('[data-dia=close]');
   await click('#dia-open');
   await ready();
