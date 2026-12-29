@@ -121,6 +121,16 @@ class AppLens {
       this._showField();
       this._showTrail();
     };
+    const shift = $('lens-shift');
+    const showOutlook = button => {
+      const line = $('lens-outlook');
+      if (!line.hidden) this._write(line,button?.dataset.forecast || line.dataset.summary);
+    };
+    for (const button of shift.querySelectorAll('[data-move], #lens-further, #lens-retreat')) {
+      button.onpointerenter = button.onfocus = () => showOutlook(button);
+      button.onpointerleave = () => showOutlook(document.activeElement);
+      button.onblur = () => showOutlook(shift.querySelector('[data-forecast]:hover'));
+    }
     const hypothetical = $('lens-if-value');
     // The typed check survives any number of candidate previews.
     const previewReading = value => {
@@ -534,6 +544,68 @@ class AppLens {
     while (list.children.length > distinct.length) list.lastElementChild.remove();
   }
 
+  // Preview the action of each control, not a ranking. A different arrow
+  // restarts at distance one and cannot borrow the current strip.
+  _lensOutlook(panel, pin, moves, label, targetOf, inBounds) {
+    const k = this._knob, family = k.family, line = document.getElementById('lens-outlook');
+    const origins = k.matches.filter(pair => pin.ids.includes(String(pair)));
+    const distance = family?.distance || 1, move = k.lensShift;
+    const filters = family?.filters || [], strip = family?.strip;
+    const dropStrip = strip?.distance === distance && strip.level === filters.length;
+    panel.classList.add('has-outlook');
+    line.hidden = false;
+    line.dataset.summary = 'Pinned · ' + origins.length + (origins.length === 1 ? ' starting pair' : ' starting pairs') +
+      ' · Hover or focus for readings';
+    for (const b of panel.querySelectorAll('[data-move]:not([data-move=""]), #lens-further, #lens-retreat')) {
+      if (b.disabled) continue;
+      const dir = b.dataset.move || move, back = b.id === 'lens-retreat';
+      const reset = dir !== move && filters.length;
+      const release = back && !dropStrip && filters.at(-1)?.distance === distance;
+      const action = b.dataset.move ? '' : b.textContent + ': ';
+      if (reset || release) {
+        b.dataset.outlook = reset ? 'All' : 'Wider';
+        b.dataset.forecast = 'Changes the starting group and clears the pin';
+        b.title = action + label(dir) + '. ' + b.dataset.forecast;
+        b.setAttribute('aria-label',b.title);
+        continue;
+      }
+      const steps = dir !== move ? 1 : back ? distance - (dropStrip ? 0 : 1) :
+        distance + (b.id === 'lens-further' ? 1 : 0);
+      const [axis,sign] = moves[dir], knob = axis ? k.two : k;
+      const values = [];
+      let blocked = 0, missing = 0;
+      for (const pair of origins) {
+        let value;
+        for (let d = 1; d <= steps; d++) {
+          const target = targetOf(pair,dir,d,false,back && dropStrip);
+          const run = target && this._lensRun(target);
+          value = run ? this._reading(run)?.[k.lens.step] : undefined;
+          if (!Number.isFinite(value)) {
+            const v = Number((pair[axis]+sign*steps*knobStep(knob)).toPrecision(12));
+            if (!inBounds(v,knob)) blocked++;
+            else missing++;
+            break;
+          }
+        }
+        if (Number.isFinite(value)) values.push(value);
+      }
+      const distinct = [];
+      for (const v of values.sort((a,b)=>a-b)) if (!distinct.some(x=>sameReading(x,v))) distinct.push(v);
+      const coverage = values.length + '/' + origins.length;
+      const partial = missing + blocked > 0;
+      b.dataset.outlook = blocked === origins.length ? 'Limit' : partial ? coverage :
+        origins.length === 1 ? '1/1' : distinct.length === 1 ? 'Agree' : 'Split';
+      b.toggleAttribute('data-partial',partial);
+      b.dataset.forecast = label(dir,steps) + ' · ' + coverage + ' measured' +
+        (distinct.length ? ' → ' + distinct.join(', ') : '') +
+        (missing ? ' · ' + missing + ' unknown' : '') + (blocked ? ' · ' + blocked + ' beyond limit' : '');
+      b.title = action + 'Pinned: ' + b.dataset.forecast;
+      b.setAttribute('aria-label',b.title);
+    }
+    const active = panel.querySelector('[data-forecast]:hover') || panel.querySelector('[data-forecast]:focus');
+    this._write(line,active?.dataset.forecast || line.dataset.summary);
+  }
+
   _familyKey() {
     const k = this._knob, m = k.map;
     return JSON.stringify([m.key,m.cols,m.rows,k.lens.id,k.lens.step,k.lensB,!!k.byPath,k.lensShift]);
@@ -548,6 +620,15 @@ class AppLens {
   // onto the last sample or count a missing observation as an unchanged response.
   _matchResponses(grid, lens, names) {
     const k = this._knob, m = k.map, panel = document.getElementById('lens-shift');
+    panel.classList.remove('has-outlook');
+    document.getElementById('lens-outlook').hidden = true;
+    for (const b of panel.querySelectorAll('[data-outlook]')) {
+      delete b.dataset.outlook;
+      delete b.dataset.forecast;
+      b.removeAttribute('data-partial');
+      b.removeAttribute('title');
+      b.removeAttribute('aria-label');
+    }
     k.lensChoices = new Map();
     panel.hidden = !lens;
     grid.classList.toggle('nudged', !!(lens && k.lensShift));
@@ -612,17 +693,17 @@ class AppLens {
     const [axisIndex, sign] = moves[move], axisKnob = axisIndex ? k.two : k;
     const ticks = axisIndex ? m.rows : m.cols;
     const edgeValue = Number(((sign < 0 ? ticks[0] : ticks.at(-1)) + sign * knobStep(axisKnob)).toPrecision(12));
-    const inBounds = v => Number.isFinite(v) && v >= axisKnob.min &&
-      (axisKnob.key !== 'chance' || v <= 100) &&
-      (axisKnob.key !== 'start' || v <= axisKnob.max);
+    const inBounds = (v,knob = axisKnob) => Number.isFinite(v) && v >= knob.min &&
+      (knob.key !== 'chance' || v <= 100) &&
+      (knob.key !== 'start' || v <= knob.max);
     const valueAt = (pair,d) => Number((pair[axisIndex]+sign*d*knobStep(axisKnob)).toPrecision(12));
     const allowed = inBounds(edgeValue);
-    const targetOf = (pair, direction, offset = distance, collect = false) => {
+    const targetOf = (pair, direction, offset = distance, collect = false, gridOnly = false) => {
       const [axis, sign] = moves[direction], amount = offset * sign * knobStep(axis ? k.two : k);
       const target = pair.slice();
       target[axis] = (axis ? m.rows : m.cols).find(x => x !== pair[axis] && sameReading(x,pair[axis]+amount));
       if (target[axis] != null) return target;
-      if (!held && allowed && sameReading(pair[axis]+amount, edgeValue)) {
+      if (!held && !gridOnly && direction === move && allowed && sameReading(pair[axis]+amount, edgeValue)) {
         target[axis] = edgeValue;
         if (strip && m.edge?.runs?.has(String(target))) return target;
         if (collect && !strip && !k.edgePairs.some(p => String(p) === String(target))) k.edgePairs.push(target);
@@ -797,6 +878,7 @@ class AppLens {
       this._write(toggle,pin ? 'Unpin' : 'Pin');
       document.getElementById('lens-if-joint').hidden = !pin;
       if (pin) {
+        this._lensOutlook(panel, pin, moves, label, targetOf, inBounds);
         this._write(document.getElementById('lens-if-pinned'),'Pinned: ' + pin.label + ' → ' + pin.value + ' · ' +
           pin.ids.length + (pin.ids.length === 1 ? ' fits' : ' fit'));
         let joint;

@@ -2587,6 +2587,12 @@ textarea.wide-input { height: auto; min-height: 60px; }
 #lens-shift [aria-pressed=true] { background: var(--accent); color: var(--accent-ink); }
 #lens-grow { margin-top: 4px; color: var(--accent); }
 #lens-grow[hidden], #lens-family[hidden], #lens-extend[hidden], #lens-sequence[hidden] { display: none; }
+#lens-outlook { color: var(--text); margin-top: 3px; height: 2.9em; overflow: auto; overflow-wrap: anywhere; }
+#lens-shift.has-outlook > .knob-row:first-child > span { display: none; }
+#lens-shift.has-outlook [data-move]:not([data-move=""]) { flex: 1 1 0; min-width: 0; padding: 0 1px; }
+#lens-shift [data-outlook] { height: 36px; flex-direction: column; justify-content: center; gap: 1px; }
+#lens-shift [data-outlook]::after { content: attr(data-outlook); font: 10px/12px var(--mono); }
+#lens-shift [data-partial] { border-style: dashed; }
 #lens-family { margin-top: 4px; }
 #lens-family .btn { flex: 1; }
 #lens-family #lens-extend { flex: none; color: var(--accent); }
