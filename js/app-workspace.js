@@ -212,7 +212,55 @@ class AppWorkspace {
     return readsSame(a[step], b[step]) ? null : `step ${step}: ${pair(a[step], b[step])}`;
   }
 
-  _showNearStrip(li, m, ready) {
+  // Compare the same sampled destinations on both sides of one turn.
+  // Keep only values, never the runs. A drag has one baseline until release.
+  _mixImpacts(cards) {
+    const k = this._knob, {by, step} = this._counted(), impacts = new Map();
+    const context = JSON.stringify([k.routeKey, k.watch, k.measure, by, step, k.steps]);
+    const last = k.mixFrame;
+    if (last && (last.model !== k.modelKey || last.context !== context)) k.mixFrame = null;
+    if (!this._played() || !cards.length) return impacts;
+    const refs = Array.from(cards, li => li.dataset.ref);
+    const prior = k.mixFrame;
+    if (prior && sameTurns(prior.tried,k.tried) && refs.length === prior.hits.size && refs.every(r => prior.hits.has(r))) return prior.impacts;
+    const hits = new Map();
+    for (const ref of refs) {
+      const m = k.meters.get(ref);
+      if (!m || m.now.size !== m.points.length || !m.points.every(v => this._reading(m.now.get(v)))) return impacts;
+      hits.set(ref, m.points.filter(v => this._mixDelta(m.now.get(v),by,step)));
+    }
+    if (prior) {
+      const changed = [...new Set([...prior.tried.keys(), ...k.tried.keys()])].filter(r => prior.tried.get(r)?.value !== k.tried.get(r)?.value);
+      const source = changed[0];
+      if (changed.length === 1 && k.all.has(source)) {
+        const turn = this._turnSays(prior.tried,k.tried);
+        for (const [ref, now] of hits) {
+          const before = prior.hits.get(ref);
+          if (ref === source || !before) continue;
+          const change = this._sampleChange(k.all.get(ref), before, now, turn);
+          if (change) impacts.set(ref, change);
+        }
+        if (impacts.size) {
+          const x = k.all.get(source), read = tried => this._knobText(x,tried.get(source)?.value ?? x.value,true);
+          impacts.set(source, {role:'source', summary:`Turned ${read(prior.tried)} → ${read(k.tried)}`, detail:turn});
+        }
+      }
+    }
+    if (!k.drag) k.mixFrame = {model:k.modelKey, context, tried:new Map(k.tried), hits, impacts};
+    return impacts;
+  }
+
+  _sampleChange(x, before, now, turn) {
+    const lost = before.filter(v => !now.includes(v)), gained = now.filter(v => !before.includes(v));
+    if (!lost.length && !gained.length) return null;
+    const values = list => list.map(v => this._knobText(x,v)).join(', ');
+    const detail = [turn, this._readingName(), lost.length && 'No longer differs at ' + values(lost),
+      gained.length && 'Now differs at ' + values(gained)].filter(Boolean).join(' · ');
+    const summary = before.length === now.length ? `${gained.length} in · ${lost.length} out` : `${before.length} → ${now.length} differ`;
+    return {role:'changed', summary, detail};
+  }
+
+  _showNearStrip(li, m, ready, impact) {
     const box = li.querySelector('.mix-near'), ref = li.dataset.ref, k = this._knob;
     const x = k.all.get(ref), value = k.tried.get(ref)?.value ?? x.value;
     const {by, step} = this._counted(), [left, label, right] = box.children;
@@ -230,7 +278,15 @@ class AppWorkspace {
       button.setAttribute('aria-label', button.title);
       button.dataset.detail = detail || '';
     }
-    box.dataset.summary = !ready ? 'Measuring…' : left.disabled && right.disabled ? 'No sampled Δ' : 'Nearest sampled Δ';
+    if (impact) {
+      li.dataset.impact = impact.role;
+      li.firstChild.setAttribute('aria-description', impact.detail);
+    } else {
+      delete li.dataset.impact;
+      li.firstChild.removeAttribute('aria-description');
+    }
+    label.title = impact?.detail || '';
+    box.dataset.summary = impact?.summary || (!ready ? 'Measuring…' : left.disabled && right.disabled ? 'No sampled Δ' : 'Nearest sampled Δ');
     const active = box.querySelector('button:enabled:hover') || box.querySelector('button:enabled:focus');
     this._write(label, active?.dataset.detail || box.dataset.summary);
   }

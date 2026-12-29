@@ -552,13 +552,15 @@ class AppKnob {
 
   _drawMeters() {
     const k = this._knob;
-    for (const li of document.getElementById('knob-held-list').children) {
+    const cards = document.getElementById('knob-held-list').children;
+    const impacts = this._wide && this._mixImpacts(cards);
+    for (const li of cards) {
       const m = k.meters.get(li.dataset.ref), [lights, text] = li.querySelector('.knob-meter').children;
       if (!m) continue;
       const now = this._ways(m, m.now), was = this._ways(m, m.was), said = this._meterSays(m);
       li.querySelector('.knob-meter').classList.toggle('waiting', now === null);
       this._write(text, said);
-      if (this._wide) this._showNearStrip(li, m, now !== null && this._played());
+      if (this._wide) this._showNearStrip(li, m, now !== null && this._played(), impacts.get(li.dataset.ref));
       if (lights.children.length !== m.points.length - 1) lights.replaceChildren(...m.points.slice(1).map(() => document.createElement('i')));
       if (now !== null) [...lights.children].forEach((i, at) => { i.className = `${at < now - 1 ? 'on' : ''}${at < was - 1 ? ' was' : ''}`; });
     }

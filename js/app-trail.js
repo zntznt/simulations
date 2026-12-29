@@ -557,6 +557,7 @@ class AppTrail {
     if (!k?.drag) return;
     k.drag = null;
     this._showKnob();
+    if (this._wide) this._drawMeters();
     this._note();
     this._settle();
     this._showTrail();

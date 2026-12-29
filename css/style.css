@@ -805,6 +805,9 @@ body:not(.workspace) #field-hint { display: none; }
 .mix-near { display: grid; grid-template-columns: 1fr minmax(0, 3fr) 1fr; gap: 4px; align-items: center; padding: 1px 8px 0; text-align: center; }
 .mix-near span, .mix-near button { font: 11px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mix-near span { color: var(--text); }
+#knob-held-list li[data-impact] { box-shadow: inset 2px 0 var(--more); }
+#knob-held-list li[data-impact=source] { box-shadow: inset 2px 0 var(--text-bright); }
+[data-impact=changed] .mix-near span { color: var(--more); cursor: help; }
 .mix-near button { height: 24px; padding: 0 3px; background: var(--panel); color: var(--text-bright); border: 0; border-radius: 4px; cursor: pointer; }
 .mix-near button:disabled { background: none; color: var(--text-dim); cursor: default; }
 .mix-near button:enabled:is(:hover,:focus-visible) { outline: 1px solid var(--accent); color: var(--accent); }
