@@ -1175,6 +1175,8 @@ class AppKnob {
     const cellOf = e => { const c = e.target.closest?.('td'); return c && this._knob?.map ? [this._knob.map.cols[c.cellIndex - 1], this._knob.map.rows[c.parentNode.rowIndex - 1]] : null; };
     const look = c => { const k = this._knob; if (!k || String(k.cell) === String(c)) return; k.cell = c; this._pointKnob(null); this._showCell(); };
     const take = c => { const k = this._knob; if (!c || !k?.two) return; k.cell = null; this._turnTo(k, c[0]); this._turnTo(k.two, c[1]); turn(); };
+    $('mix-prev').onclick = () => this._showBoundary(-1);
+    $('mix-next').onclick = () => this._showBoundary(1);
     $('knob-map-on').onclick = () => {
       $('knob-map-on').setAttribute('aria-pressed', String(!this._mapOn()));
       this._refreshKnob();
@@ -1224,6 +1226,25 @@ class AppKnob {
     };
   }
 
+  // A boundary brackets two sampled columns on the same row. The reference
+  // is the staged row in each column, not the cell to its left.
+  _showBoundary(move = 0) {
+    const k = this._knob, m = k.map, impact = m?.impact, edges = impact?.edges;
+    const grid = document.getElementById('knob-grid'), box = document.getElementById('mix-boundary');
+    for (const c of grid.querySelectorAll('[data-boundary]')) c.removeAttribute('data-boundary');
+    box.hidden = !edges?.length;
+    if (box.hidden) return;
+    const index = impact.edge = ((impact.edge || 0) + move + edges.length) % edges.length;
+    const {x,y,a,b} = edges[index], row = grid.rows[y+1];
+    row.cells[x].toggleAttribute('data-boundary',true);
+    row.cells[x+1].toggleAttribute('data-boundary',true);
+    const col = i => this._knobText(k,m.cols[i],true);
+    const text = `Boundary ${index+1}/${edges.length} · row ${this._knobText(k.two,m.rows[y],true)} vs ${this._knobText(k.two,impact.baseline,true)}`;
+    this._write(box.querySelector('b'),text);
+    this._write(box.querySelector('span'),`${col(x-1)}: ${a || 'same'} · ${col(x)}: ${b || 'same'}`);
+    for (const button of box.querySelectorAll('button')) button.disabled = edges.length < 2;
+  }
+
   // What each pair ends at. A line between two cells: those runs differ at some step. No line: they
   // are the same run for the watched node, so the knob did nothing to it there.
   _drawMap() {
@@ -1234,7 +1255,7 @@ class AppKnob {
     const two = !!lens && k.lensB != null;
     k.ties = k.paths = k.measuredSteps = k.measuredPaths = 0;
     k.tiesB = k.measuredB = k.measuredBoth = 0;
-    if (!t || !m) { grid.replaceChildren(); return this._showCell(); }
+    if (!t || !m) { grid.replaceChildren(); this._showBoundary(); return this._showCell(); }
     const shape = [m.key, m.cols, m.rows].join('|');
     if (grid.dataset.shape !== shape || !grid.rows.length) {
       const row = (tag, list) => { const tr = document.createElement('tr'); tr.setAttribute('role', 'row'); tr.append(...list.map((v, i) => Object.assign(document.createElement(i ? tag : 'th'), { textContent: v }))); return tr; };
@@ -1247,6 +1268,8 @@ class AppKnob {
     if (m.impact && (lens || m.impact.watch !== watch || m.impact.measure !== k.measure ||
         m.impact.to !== k.value || m.impact.baseline !== t.value)) m.impact = null;
     const impact = m.impact;
+    const edges = [];
+    let previous;
     grid.caption.textContent = `→ ${names[0]}  ↓ ${names[1]}`;
     if (impact) {
       const mode = impact.by === 'path' ? 'whole run' : impact.by === 'end' ? 'last value' : 'step ' + impact.step;
@@ -1290,14 +1313,27 @@ class AppKnob {
       c.setAttribute('aria-selected', String(v === k.value && w === t.value));
       const baseline = impact && run(x,m.rows.indexOf(t.value));
       const delta = baseline && r && this._mixDelta(r,impact.by,impact.step,baseline);
+      if (impact) {
+        // Missing samples break adjacency. Two runs already over at the
+        // selected step do not establish a measured 'same' side.
+        const available = r && baseline && this._reading(r) && this._reading(baseline) &&
+          (impact.by !== 'step' || impact.step <= Math.max(r.last,baseline.last));
+        const current = available ? delta : undefined;
+        c.title = !baseline || !r ? 'Measuring…' : !available ? 'No reading' :
+          delta || 'Same as row ' + this._knobText(t,t.value);
+        if (x && current !== undefined && previous !== undefined && !!previous !== !!current)
+          edges.push({x,y,a:previous,b:current});
+        previous = current;
+      }
       c.toggleAttribute('data-mix-delta', !!delta);
-      if (impact) c.title = !baseline || !r ? 'Measuring…' : delta || 'Same as row ' + this._knobText(t,t.value);
-      else c.removeAttribute('title');
+      if (!impact) c.removeAttribute('title');
       const observation = two ? membership + ', A at ' + lens.step + ': ' + reading +
         ', B at ' + k.lensB + ': ' + (hasB ? fmtStat(values[k.lensB]) : r ? 'not reached' : 'not played yet') :
         reading + (lens ? ', step ' + lens.step + (hit ? ', match' : tie ? ', step only' : '') : '');
       c.setAttribute('aria-label', `${names[0]} ${this._knobText(k,v)}, ${names[1]} ${this._knobText(k.two,w)}: ${observation}${impact ? ', ' + c.title : ''}`);
     }));
+    if (impact) impact.edges = this._cellRuns().length === m.cols.length * m.rows.length ? edges : [];
+    this._showBoundary();
     this._matchResponses(grid, lens, names);
     this._showCell();
   }

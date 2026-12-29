@@ -813,6 +813,12 @@ body:not(.workspace) #field-hint { display: none; }
 .mix-near:has(button[data-value]:is(:hover,:focus-visible)) .mix-link:not(:hover):not(:focus-visible) { opacity: 0; }
 .mix-near button.mix-link { grid-area: 1 / 2; color: var(--more); background: var(--canvas); }
 #knob-grid td[data-mix-delta]::before { content: '• '; color: var(--more); }
+#knob-grid td[data-boundary] { outline: 2px dashed var(--more); outline-offset: -3px; }
+#knob-grid td[data-boundary][data-mix-delta] { outline-style: solid; }
+#mix-boundary:not([hidden]) { display: flex; align-items: center; gap: 5px; margin: 5px 0; font: 11px/1.45 var(--mono); text-align: center; }
+#mix-boundary .btn { flex: none; padding: 0; width: 30px; height: 30px; min-height: 30px; justify-content: center; }
+#mix-boundary div { color: var(--text); flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#mix-boundary b { display: block; color: var(--more); }
 #knob-grid th[data-mix-anchor] { color: var(--more); font-weight: 700; }
 .mix-near button { height: 24px; padding: 0 3px; background: var(--panel); color: var(--text-bright); border: 0; border-radius: 4px; cursor: pointer; }
 .mix-near button:disabled { background: none; color: var(--text-dim); cursor: default; }

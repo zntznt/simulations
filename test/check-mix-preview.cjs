@@ -51,10 +51,33 @@ module.exports = async function checkMixPreview(p,assert) {
  assert.ok(new Map(dots).get(3)>0);
  assert.equal(new Map(dots).get(10),0);
  assert.equal(await p.evaluate(()=>app._knob.map.rows.includes(1)),true);
+ const edge=p.locator('#mix-boundary');
+ assert.ok(await edge.isVisible());
+ const marked=()=>grid.locator('td[data-boundary]').evaluateAll(cells=>cells.map(c=>[c.parentNode.cells[0].textContent,c.closest('table').rows[0].cells[c.cellIndex].textContent]));
+ assert.deepEqual(await marked(),[['1','9'],['1','10']]);
+ assert.match(await edge.innerText(),/1 ?\/ ?4/);
+ assert.match(await edge.innerText(),/9: step .*10: same/);
+ await p.click('#mix-next');
+ assert.deepEqual(await marked(),[['2','9'],['2','10']]);
+ await p.press('#mix-prev','Enter');await p.press('#mix-prev','Enter');
+ assert.deepEqual(await marked(),[['5','9'],['5','10']]);
+ // A partial grid must not keep stale boundaries or bridge an unplayed column.
+ await p.evaluate(()=>{
+   const m=app._knob.map, key=[9,5].join();
+   window.missingPair=m.runs.get(key);m.runs.delete(key);app._drawMap();
+ });
+ assert.equal(await edge.isVisible(),false);
+ assert.deepEqual(await marked(),[]);
+ await p.evaluate(()=>{
+   app._knob.map.runs.set('9,5',window.missingPair);delete window.missingPair;app._drawMap();
+ });
+ assert.deepEqual(await marked(),[['5','9'],['5','10']]);
+ assert.equal(await staged(),beforeMap);
  await grid.press('ArrowLeft');await grid.press('ArrowUp');
  assert.match(await p.locator('#knob-map-said').innerText(),/step [0-9]+: .*→/);
  assert.equal(await staged(),beforeMap);
  await p.click('#knob-map-on');await ready();
+ assert.equal(await edge.isVisible(),false);
  assert.equal(await staged(),beforeMap);
  await p.selectOption('#knob-count','step');
  assert.equal(await assembly.getAttribute('data-impact'),null);
