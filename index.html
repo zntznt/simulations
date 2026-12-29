@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="vendor/fontawesome/css/fontawesome.min.css">
   <link rel="stylesheet" href="vendor/fontawesome/css/solid.min.css">
   <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/comparison.css">
 </head>
 <body>
 <div id="app">
@@ -293,18 +294,37 @@
         <p id="mark-key" hidden><b></b><span></span><span></span><span></span></p>
         <!-- Turn one knob: a wire or node setting, and the node that is watched -->
         <div id="knob" class="hidden" role="group" aria-label="Try a change">
+          <div id="patch-compact" hidden><span role="status"></span><button class="btn" id="patch-restore-all">Restore wiring</button></div>
           <div class="knob-side">
           <!-- Only in the workspace: what it is about, the samples, the readings of the marks, and the difference -->
           <div class="field-head"><h2>Fieldwork</h2><p>Against the model from step 0</p><p id="field-status" role="status"></p></div>
-          <div class="field-title field-tune"><b><svg class="field-mark" viewBox="0 0 26 18" aria-hidden="true"><rect width="26" height="18" rx="5"/><path d="M5 9h16"/><circle cx="16" cy="9" r="4"/></svg>Tune</b><span>Click a node to listen</span></div>
+          <div class="field-title field-tune"><b><svg class="field-mark" viewBox="0 0 26 18" aria-hidden="true"><rect width="26" height="18" rx="5"/><path d="M5 9h16"/><circle cx="16" cy="9" r="4"/></svg>Tune</b><span id="field-direct"><button class="btn" id="field-pin" aria-pressed="false">Pin strip</button><button class="btn" id="field-a">Set A</button><button class="btn" id="field-b" disabled>Set B</button></span><span id="patch-summary" hidden></span><button class="btn" id="patch-toggle" aria-controls="patch-tools" aria-pressed="false">Patch</button></div>
+          <section id="patch-tools" aria-label="Preview resource links" hidden>
+            <div class="knob-row"><span id="patch-prompt"></span><button id="patch-clear" class="btn" hidden>Clear</button></div>
+            <div class="knob-row"><button class="btn" id="patch-prev" aria-label="Previous">←</button><strong id="patch-name" role="status"></strong><button class="btn" id="patch-next" aria-label="Next">→</button></div>
+            <div class="knob-row" id="patch-actions"><button class="btn" id="patch-redirect">Pick target</button><button class="btn" id="patch-transfer" hidden></button><button class="btn" id="patch-remove">Remove link</button><button class="btn" id="patch-add">+ Link</button></div>
+            <div id="patch-options" role="group" aria-label="Compare this link">
+              <button class="btn" id="patch-restore">Original<span></span><strong></strong><small></small></button>
+              <button class="btn" id="patch-alternate">Redirect<span></span><strong></strong><small></small></button>
+              <button class="btn" id="patch-cut">Cut<span></span><strong></strong><small></small></button>
+              <output id="patch-match"></output>
+            </div>
+            <button class="btn" id="patch-other" hidden><span></span><span></span></button>
+            <div class="knob-row" id="patch-readings"><span id="patch-moved"></span><button class="btn" id="patch-result"></button></div>
+            <div class="knob-row" id="patch-picking" hidden><label id="patch-rate-label">Rate <input type="number" id="patch-rate" min="0" step="any" value="1"></label><button class="btn" id="patch-choose">Choose</button><button class="btn" id="patch-cancel">Cancel</button></div>
+          </section>
           <select id="field-any" aria-label="Setting to turn"></select>
+          <div id="field-keys" role="group" aria-label="Settings on this item" hidden></div>
           <div class="field-strip"><div><span id="field-min"></span><span id="field-caption"></span><span id="field-max"></span></div><div id="field-samples" role="group" aria-label="Values played. Arrows to compare, Enter to turn"></div></div>
           <div class="field-marks">
             <div id="field-modes" role="group" aria-label="What the marks on the canvas say"><button data-mode="reach">Reach</button><button data-mode="onset">First change</button><button data-mode="time">At step</button></div>
             <div class="knob-row"><strong id="field-count"></strong><span id="field-key"></span></div>
             <div class="knob-row"><button class="btn" id="field-play" aria-label="Play the comparison"><i class="fa-solid fa-play" aria-hidden="true"></i></button><input type="range" id="field-step" min="0" max="80" value="0" aria-label="Step looked at"><span id="field-tick"></span></div>
           </div>
-          <div class="field-read"><span id="field-ref"></span><span id="field-trial"></span><span id="field-delta"></span></div>
+          <div class="field-read"><span id="field-ref"></span><span id="field-trial"></span><span id="field-delta"></span>
+            <button class="btn" id="lens-keep" title="Keep this tried reading and find matching pairs" disabled>Keep reading</button>
+            <button class="btn" id="lens-open" title="Inspect kept readings for this listener" hidden>Lens</button>
+          </div>
           <div class="knob-turn" id="knob-turn">
             <div class="knob-row">
               <b id="knob-name"></b>
@@ -343,6 +363,7 @@
               <div class="knob-row"><button class="btn" id="knob-rerun" title="Play the run again with the same seed and changes, and compare">Rerun</button></div>
             </div>
             <p id="knob-same" role="status"></p>
+            <button aria-label="Compare diagrams" class="btn" id="dia-open" data-dia="open" data-tab="diagrams" data-title="Compare the canvas with a saved diagram" title="Compare the canvas with a saved diagram" aria-expanded="false" aria-controls="diagrams"><i class="fa-solid fa-code-compare" aria-hidden="true"></i> <span>Compare<span> diagrams</span></span></button>
           </div>
           <div class="knob-hear">
             <div class="knob-head">
@@ -355,18 +376,60 @@
             <p id="knob-said" role="status"></p>
             <div id="knob-flow" hidden>
               <div class="knob-row"><label>Flow <select id="knob-wire"></select></label></div>
+              <div id="flow-neighbors" hidden>
+                <div id="flow-in" role="group" hidden></div>
+                <div id="flow-out" role="group" hidden></div>
+              </div>
               <div id="knob-flow-chart" tabindex="0" role="slider" aria-label="Step" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"></div>
               <p id="knob-flow-said" role="status"></p>
               <div class="knob-row">
                 <button class="btn" id="knob-first">First difference</button>
+                <button class="btn" id="knob-next-flow" hidden>Next change</button>
                 <button class="btn" id="knob-back" title="Back to the step and node from before the jump">Back</button>
               </div>
             </div>
             <div id="knob-map" hidden>
+              <section id="knob-lens" aria-label="Lens" hidden>
+                <div class="knob-row"><b>Lens</b><span id="lens-target"></span>
+                  <button class="btn" id="lens-remove" aria-label="Forget selected reading" title="Forget selected reading">×</button>
+                  <button class="btn" id="lens-back">Close Lens</button></div>
+                <div class="knob-row"><div id="lens-saved" role="group" aria-label="Kept readings"></div>
+                  </div>
+                <div id="lens-mode" role="group" aria-label="Match by">
+                  <button class="btn" id="lens-step" aria-pressed="true">At step</button>
+                  <button class="btn" id="lens-path" aria-pressed="false">Whole run</button>
+                </div>
+                <div id="lens-follow" hidden><strong></strong><button class="btn" id="lens-home"></button></div>
+                <div id="lens-values"><span id="lens-ref"></span><span id="lens-pair"></span><span id="lens-diff"></span></div>
+                <div id="lens-chart" tabindex="0" role="slider" aria-label="Compare kept and inspected readings" aria-valuemin="0"></div>
+                <div id="lens-split"></div>
+                <div class="knob-row"><span id="lens-count" role="status"></span>
+                  <button class="btn" id="lens-restore-steps" hidden></button>
+                  <button class="btn" id="lens-prev" aria-label="Previous match" title="Previous match">←</button>
+                  <button class="btn" id="lens-next" aria-label="Next match" title="Next match">→</button>
+                  <button class="btn" id="lens-loop" hidden aria-pressed="false">Loop</button>
+                  <button class="btn" id="lens-try" disabled>Try pair</button></div>
+              </section>
               <div class="knob-row">
                 <select id="knob-two" aria-label="Second setting"></select>
                 <button class="btn" id="knob-start2"></button><span aria-hidden="true">→</span>
                 <input type="number" id="knob-value2" min="0" step="any" aria-label="Second value to try">
+              </div>
+              <div id="lens-shift" hidden>
+                <div class="knob-row" role="group" aria-label="Nudge each match from its own starting pair">
+                  <span>Nudge matches</span>
+                  <button class="btn" data-move="left">←</button><button class="btn" data-move="right">→</button>
+                  <button class="btn" data-move="up">↑</button><button class="btn" data-move="down">↓</button>
+                  <button class="btn" id="lens-hold" aria-pressed="false" title="Hold this nudge and compare another from the same starting pairs">Hold</button>
+                  <button class="btn" data-move="">Reset</button>
+                </div>
+                <div id="lens-response" role="status"></div>
+                <div id="lens-play" role="group" aria-label="Inspect the selected match" hidden>
+                  <button class="btn" data-side="">Original</button>
+                  <button class="btn" data-side="held">Held</button>
+                  <button class="btn" data-side="now">Nudge</button>
+                  <button class="btn" data-side="both">Compare</button>
+                </div>
               </div>
               <table id="knob-grid" role="grid" tabindex="0" aria-label="Both settings"></table>
               <p id="knob-map-said" role="status"></p>
@@ -375,11 +438,23 @@
           <!-- The way back: a stop for each set of changes that was played -->
           <div id="knob-trail" role="group" aria-label="Trail">
             <div class="knob-row">
-              <span>Trail</span><ol id="knob-stops"></ol>
+              <span id="knob-trail-label">Trail</span>
+              <button class="btn" id="knob-blend-toggle" aria-pressed="false" aria-controls="knob-blend" hidden>Blend</button>
+              <ol id="knob-stops"></ol>
+              <div id="knob-blend" role="group" aria-label="Blend captured settings" hidden>
+                <select id="knob-a" aria-label="Capture A"></select>
+                <div id="blend-track">
+                  <div id="blend-strip" aria-hidden="true" hidden></div>
+                  <input type="range" min="0" max="100" step="1" id="knob-blend-range" aria-label="Blend from A to B" aria-describedby="blend-reading">
+                </div>
+                <span id="knob-percent" title="A/B Blend"></span>
+                <select id="knob-b" aria-label="Capture B"></select>
+              </div>
               <button class="btn" id="knob-unstay" title="Back to the last step" hidden><span></span> <i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
               <button class="btn" id="knob-undo" disabled>Undo turn</button>
               <button class="btn" id="knob-capture" title="Keep this experiment as a stop, with the node and the step you look at" disabled>Capture</button>
             </div>
+            <div id="blend-reading" hidden></div>
             <p id="knob-trail-said" role="status"></p>
           </div>
           <div class="knob-corner">
@@ -389,6 +464,102 @@
             <button class="btn" id="knob-close" title="Close" aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
           </div>
           </div>
+          <section id="diagrams" data-view="choose" aria-labelledby="dia-title" hidden>
+            <header class="dia-head">
+              <h2 id="dia-title" tabindex="-1">Compare diagrams</h2>
+              <div class="dia-kept" data-only="pair">
+                <ol data-dia="pairs" aria-label="Kept pairs"></ol>
+                <button class="btn" data-dia="keep" title="Keep both readings as they are now">Keep pair</button>
+                <button class="btn" data-dia="undo" title="Back to the pair from before the recall" disabled>Undo recall</button>
+              </div>
+              <div class="dia-busy" data-only="pair">
+                <span data-dia="status" role="status"></span>
+                <button class="btn" data-dia="cancel" title="Stop measuring and stay with this pair" hidden>Cancel</button>
+              </div>
+              <button class="btn dia-close" data-dia="close" title="Close" aria-label="Close Compare diagrams"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+            </header>
+
+            <!-- Which saved diagram -->
+            <div class="dia-chooser" data-only="choose">
+              <div class="dia-search">
+                <label for="dia-library-find">Compare the canvas with</label>
+                <input type="search" id="dia-library-find" data-dia="library-find" placeholder="Find in Library" autocomplete="off" spellcheck="false">
+                <button class="btn" data-dia="back" hidden>Back to the pair</button>
+              </div>
+              <p class="dia-note" data-dia="chooser-note" hidden>Kept pairs retain their frozen diagrams until you close Fieldwork.</p>
+              <p class="dia-note" data-dia="chooser-progress" role="status" hidden>Measuring both diagrams…</p>
+              <p class="dia-note dia-error" data-dia="chooser-error" role="alert" hidden></p>
+              <ul class="dia-entries" data-dia="entries" aria-label="Saved diagrams"></ul>
+              <p class="dia-empty" data-dia="no-match" hidden>No saved diagram has that name.</p>
+              <div class="dia-empty" data-dia="no-library" hidden>
+                <strong>No saved diagrams yet</strong>
+                <span>Save one in the Library, then compare it here.</span>
+                <button class="btn" data-dia="library">Name and save in Library</button>
+              </div>
+            </div>
+
+            <!-- Two copies of the "side" template go here: Canvas, then the saved diagram -->
+            <div class="dia-sides" data-dia="sides" data-only="pair"></div>
+          </section>
+
+          <template id="dia-side">
+            <section class="dia-side" data-side="" data-outcome="untouched" role="group" aria-label="">
+              <div class="dia-name">
+                <h3 data-dia="name"></h3><span data-dia="origin"></span>
+                <button class="btn" data-dia="change" title="Choose another saved diagram" hidden>Change</button>
+              </div>
+
+              <div class="dia-picks">
+                <button class="btn dia-pick" data-pick="setting" aria-expanded="false">
+                  <svg class="field-mark" viewBox="0 0 26 18" aria-hidden="true"><rect width="26" height="18" rx="5"/><path d="M5 9h16"/><circle cx="16" cy="9" r="4"/></svg>
+                  <span class="sr-only">Setting:</span><span class="dia-owner" data-dia="setting-owner"></span><b data-dia="setting-label"></b>
+                </button>
+                <button class="btn dia-pick" data-pick="listener" aria-expanded="false">
+                  <svg class="field-mark" viewBox="0 0 18 18" aria-hidden="true"><path class="watched" d="M1 6V1h5M12 1h5v5M17 12v5h-5M6 17H1v-5"/></svg>
+                  <span class="sr-only">Listen to:</span><b data-dia="listener-label"></b>
+                </button>
+              </div>
+
+              <!-- Shown while nothing is being picked on this side -->
+              <div class="dia-turn">
+                <button class="btn" data-dia="base" title="Back to the value in this diagram"></button><span aria-hidden="true">→</span>
+                <input type="range" data-dia="range" step="any" aria-label="Turn">
+                <input type="number" data-dia="value" step="any" aria-label="Value to try">
+              </div>
+              <div class="dia-plot" data-dia="plot"></div>
+              <div class="dia-scrub">
+                <input type="range" data-dia="step" min="0" step="1" aria-label="Step looked at">
+                <output data-dia="tick"></output>
+              </div>
+              <div class="dia-read">
+                <span class="dia-model">Model <b data-dia="model"></b></span>
+                <span class="dia-tried">Tried <b data-dia="tried"></b></span>
+                <span data-dia="gap"></span>
+                <button class="btn" data-dia="first" title="Go to the first step where they differ" hidden></button>
+                <span class="dia-outcome" data-dia="outcome"></span>
+              </div>
+
+              <!-- In place of the four rows above while data-picking is set -->
+              <div class="dia-picker">
+                <input type="search" data-dia="find" autocomplete="off" spellcheck="false">
+                <ul data-dia="choices"></ul>
+                <p class="dia-empty" data-dia="no-choice" hidden>Nothing has that name.</p>
+              </div>
+            </section>
+          </template>
+
+          <template id="dia-entry">
+            <li><button class="btn" data-entry=""><span class="lib-thumb"></span><b></b><small></small></button></li>
+          </template>
+
+          <!-- A listener has no <small>: leave it empty -->
+          <template id="dia-choice">
+            <li><button class="btn" data-choice="" aria-pressed="false"><span></span><b></b><small></small></button></li>
+          </template>
+
+          <template id="dia-pair">
+            <li><button class="btn" data-pair=""><b></b><span></span><span></span></button></li>
+          </template>
         </div>
         <div id="minimap" class="hidden" aria-hidden="true">
           <canvas id="minimap-canvas"></canvas>
@@ -401,6 +572,11 @@
         <div class="timeline-head">
           <span class="timeline-title">Timeline</span>
           <span id="tl-clock"></span><span id="tl-cover"></span>
+          <!-- Only in the dock, in the heading of the timeline or the analysis that is open: to the watched node there, and back -->
+          <span id="dock-way" role="group" aria-label="What you try" hidden>
+            <button class="btn" id="dock-watch"><svg class="field-mark" viewBox="0 0 18 18" aria-hidden="true"><path class="watched" d="M1 6V1h5M12 1h5v5M17 12v5h-5M6 17H1v-5"/></svg><span></span></button>
+            <button class="btn" id="dock-back" title="What you try, as you left it"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Back to mixer</button>
+          </span>
           <div id="tl-legend" class="tl-legend"></div>
           <select id="tl-scale" class="tl-scale" title="Y-axis scale" aria-label="Y-axis scale">
             <option value="linear">Linear</option>
@@ -426,7 +602,17 @@
         </div>
       </div>
       <!-- The workspace: what the marks say now, in a row of its own so no node is under it -->
-      <p id="field-hint" hidden></p>
+      <div id="field-hint" hidden><span id="field-message"></span>
+        <div id="field-events" hidden>
+          <button id="events-first" aria-pressed="true" title="First difference for each node">First Δ</button>
+          <button id="events-returns" aria-pressed="false" title="Every split and return on the traced node">Splits &amp; returns</button>
+          <button id="events-loop" hidden aria-pressed="false" title="Nodes that differ during the loop · changed steps / measured steps">In loop</button>
+          <button id="event-prev" aria-label="Previous first difference">‹</button>
+          <div id="event-list" role="group" aria-label="First differences by step"></div>
+          <button id="event-next" aria-label="Next first difference">›</button>
+          <button id="event-back" hidden>Back</button>
+        </div>
+      </div>
       <!-- A wide window: the dock has the mixer, the timeline or an analysis, and this bar goes from one to another -->
       <div id="knob-size" role="separator" aria-orientation="horizontal" aria-label="Height of the dock" tabindex="0" title="Drag, or use the arrow keys. Enter goes back to the usual height."></div>
       <nav id="dock-bar" aria-label="Dock">
@@ -457,6 +643,9 @@
     <!-- Far-right rail: diagram-level settings -->
     <nav id="diagram-rail" aria-label="Diagram settings">
       <div class="rail-title" title="Diagram-wide settings: parameters, variables, resource types, the artificial player, scenario branches, design tests, feedback loops, and a live variable monitor">Setup</div>
+      <button class="rail-btn" id="field-entry" data-feature="fieldwork" aria-controls="knob" aria-pressed="false" title="Explore in Fieldwork">
+        <div class="tool-icon"><i class="fa-solid fa-wave-square" aria-hidden="true"></i></div>Field
+      </button>
       <button class="rail-btn" data-feature="time" title="Time mode (sync or async)">
         <div class="tool-icon"><i class="fa-solid fa-clock" aria-hidden="true"></i></div>
         Time
@@ -518,7 +707,7 @@
 
     <div class="lib-pane" id="lib-pane-mine" role="tabpanel" aria-labelledby="lib-tab-mine">
       <div class="lib-section">
-        <div class="mc-controls">
+        <div class="lib-save-row">
           <label style="flex:1"><span class="sr-hidden" hidden>Name</span><input type="text" id="lib-name" placeholder="Save current diagram as..." aria-label="Diagram name"></label>
           <button class="btn btn-primary" id="lib-save">Save</button>
         </div>
@@ -529,7 +718,7 @@
     <div class="lib-pane" id="lib-pane-components" role="tabpanel" aria-labelledby="lib-tab-components">
       <div class="lib-section">
         <div class="lib-section-title">Reusable node clusters <button class="props-help" data-kb-article="components" title="Learn about components in the guide" aria-label="Learn about components"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></button></div>
-        <div class="mc-controls">
+        <div class="lib-save-row">
           <label style="flex:1"><span class="sr-hidden" hidden>Name</span><input type="text" id="comp-name" placeholder="Save selected nodes as..." aria-label="Component name"></label>
           <button class="btn btn-primary" id="comp-save" title="Save selected nodes as a reusable component">Save</button>
         </div>
@@ -551,7 +740,7 @@
   <div id="mc-modal" role="dialog" aria-modal="true" aria-labelledby="mc-title">
     <div class="mc-head">
       <span id="mc-title"><i class="fa-solid fa-dice" aria-hidden="true"></i> Monte Carlo batch runs</span>
-      <span id="mc-scope">From step 0. Leaves out the run on screen and what you try</span>
+      <span id="mc-scope">The model from step 0, without what you try</span>
       <div style="display:flex;align-items:center;gap:4px">
         <button class="btn" data-kb-article="monte-carlo" title="Learn about Monte Carlo in the guide" aria-label="Learn about Monte Carlo in the guide"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></button>
         <button class="btn" id="mc-close" aria-label="Close Monte Carlo"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
@@ -878,7 +1067,11 @@
 <script src="js/app-export.js"></script>
 <script src="js/app-replay.js"></script>
 <script src="js/app-knob.js"></script>
+<script src="js/app-comparison.js"></script>
+<script src="js/app-comparison-view.js"></script>
 <script src="js/app-trail.js"></script>
+<script src="js/app-lens.js"></script>
+<script src="js/app-patch.js"></script>
 <script src="js/app-workspace.js"></script>
 <script src="js/app-dock.js"></script>
 <script src="js/field-overlay.js"></script>

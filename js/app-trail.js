@@ -16,12 +16,12 @@ class AppTrail {
   }
 
   // ── Undo ──
-  _noteAs() { const k = this._knob; k.noted = { tried: new Map(k.tried), put: k.put }; }
+  _noteAs() { const k = this._knob; k.noted = { tried: new Map(k.tried), put: k.put, blend: k.blend && { pair: k.blend, percent: k.blend.percent } }; }
 
   _note() {
     const k = this._knob, { tried, put } = k.noted;
     if (k.drag || sameTurns(tried, k.tried)) return;
-    k.past.push({ tried, put, says: this._turnSays(tried, k.tried), at: performance.now() });
+    k.past.push({ tried, put, blend: k.noted.blend, says: this._turnSays(tried, k.tried), at: performance.now() });
     if (k.past.length > 60) k.past.shift();
     this._noteAs();
     this._sayTrail('');   // what it said was about what was there before
@@ -39,10 +39,25 @@ class AppTrail {
     const k = this._knob;
     let e;
     while ((e = k.past.pop())) {
-      if (e.whole) { this._restore(e.whole); break; }
+      if (e.routes) {
+        if (k.modelKey !== e.model) continue;
+        this._patchSet(e.routes);
+        this._refreshKnob();
+        break;
+      }
+      if (e.whole) {
+        if (e.model !== k.modelKey && (e.whole.routes.length || e.whole.patchOpen || e.whole.routeTargets?.size)) continue;
+        if (e.whole.lens && !this._readingFor(e.whole)) {
+          this._showTrail();
+          return this._sayTrail('Lens reading unavailable. Nothing changed');
+        }
+        this._restore(e.whole);
+        break;
+      }
       const tried = new Map([...e.tried].filter(([ref, t]) => { const x = k.all.get(ref); return x && x.value !== t.value; }));
       if (sameTurns(tried, k.tried)) continue;
       Object.assign(k, { tried, put: e.put });
+      if (e.blend && e.blend.pair === k.blend) k.blend.percent = e.blend.percent;
       this._noteAs();
       this._refreshKnob();
       break;
@@ -54,22 +69,50 @@ class AppTrail {
 
   // ── The whole experiment ──
   _experiment() {
-    const k = this._knob;
+    const k = this._knob, r = this._activeLens();
     return {
       id: k.id, key: k.key, tried: [...k.tried.values()], pins: [...k.pins.values()], put: k.put, watch: k.watch,
-      steps: k.steps, at: k.at ?? null, jumps: [...k.jumps],
+      // Save stop numbers, not a mutable slider or a recursive copy of earlier experiments.
+      blend: k.blending && k.blend?.inputs ? { a:k.blend.a.n, b:k.blend.b.n, percent:k.blend.percent } : null,
+      countBy: document.getElementById('knob-count').value, marks: this._marksOn(),
+      patchOpen: !!k.patchOpen, routeId: k.routeId, routeTargets: k.routeTargets, fieldMode: this._fieldMode || 'reach',
+      routes: k.routes || [], steps: k.steps, at: k.at ?? null, jumps: [...k.jumps],
       flow: this._flowOn(), wire: k.wire ?? null, map: this._mapOn(), two: k.two && { id: k.two.id, key: k.two.key },
+      // An inspection is not a turn. Keep its coordinates, never a transient hover or a copy of a forgotten run.
+      lens: r ? { id:r.id, step:r.step, shift:k.lensShift || '', hold:k.lensHold || '', side:k.lensSide || '', overview:!!k.lensLoop && !!k.loopOverview, loop:k.lensSide === 'both' ? k.lensLoop || null : null, intervals:k.lensSide === 'both' && !!k.lensIntervals, probe:k.lensSide === 'both' ? k.lensProbe || null : null, back:k.lensSide ? k.lensReturn || null : null, byPath:!!k.byPath, openedMap:!!k.lensOpenedMap, inspect:k.inspect?.slice() || null } : null,
       grid: k.map && { cols: k.map.cols, rows: k.map.rows },
     };
   }
 
+  _readingFor(e) {
+    const k = this._knob;
+    return e.lens && k.trail.readings?.find(r => r.id === e.lens.id && r.model === k.modelKey && r.watch === e.watch);
+  }
+
   _restore(e) {
+    this._playField(false);
     const k = this._knob, $ = i => document.getElementById(i), byRef = list => new Map(list.map(t => [this._knobRef(t), t])), was = k.id;
     // Before a recall there can be an item that was deleted since. Then what is on the slider or watched now stays.
     if (knobsOf(this.diagram, e.id).length) Object.assign(k, { id: e.id, key: e.key });
     if (this.diagram.nodes.has(e.watch)) k.watch = e.watch;
     Object.assign(k, { tried: byRef(e.tried), pins: byRef(e.pins), put: e.put, at: e.at, jumps: [...e.jumps], wire: e.wire, two: e.two, flow: null, point: null, hover: null, held: null, cell: null, peek: null });
-    if (e.grid) k.map = { ...e.grid, key: null, axes: this._mapAxes(e.steps, e, e.two), runs: new Map() };   // the same cells
+    Object.assign(k, { patchOpen: e.patchOpen, routeId: e.routeId, routeTargets: e.routeTargets, routeCandidate: null });
+    const endpoint = n => k.trail.stops.find(s => s.kept && s.model === k.modelKey && s.n === n);
+    if (e.blend) {
+      k.blend = { a:endpoint(e.blend.a), b:endpoint(e.blend.b), percent:e.blend.percent };
+      k.directA = null;
+    } else if (e.bank) {
+      k.blend = e.bank.pair;
+      k.directA = e.bank.first;
+    }
+    k.blending = !!e.blend;
+    k.response = null;
+    this._fieldMode = e.fieldMode;
+    $('knob-count').value = e.countBy;
+    $('knob-marks').setAttribute('aria-pressed', String(e.marks));
+    this._patchSet(e.routes || []);
+    Object.assign(k, { lens:this._readingFor(e) || null, lensShift:e.lens?.shift || '', lensHold:e.lens?.hold || '', lensSide:e.lens?.side || '', loopOverview:!!e.lens?.overview, lensLoop:e.lens?.loop || null, loopStart:null, lensIntervals:!!e.lens?.intervals, lensReturn:e.lens?.back || null, lensProbe:e.lens?.probe || null, byPath:!!e.lens?.byPath, lensOpenedMap:!!e.lens?.openedMap, lensCursor:null, inspect:null });
+    if (e.grid) k.map = { ...e.grid, restoreInspect:e.lens?.inspect, key: null, axes: this._mapAxes(e.steps, e, e.two), runs: new Map() };   // the same cells
     if (k.steps !== e.steps) { $('knob-steps').value = String(e.steps); k.before = null; }
     $('knob-flow-on').setAttribute('aria-pressed', String(e.flow));
     $('knob-map-on').setAttribute('aria-pressed', String(e.map));
@@ -82,8 +125,9 @@ class AppTrail {
   // ── The trail ──
   // Two keys: what was played, and everything that is looked at. A stop with the first is not added again. The model
   // is not in them but compared first: it can be long, and these are made on every move of the mouse.
-  _playedKey(e) { return JSON.stringify([e.steps, e.tried.map(t => [t.id, t.key, t.value]).sort()]); }
-  _wholeKey(e) { return JSON.stringify([this._playedKey(e), e.id, e.key, e.pins.map(p => this._knobRef(p)).sort(), e.watch, e.at, e.flow && (e.wire ?? this._flowWire()), e.map && [e.two, e.grid?.cols, e.grid?.rows]]); }
+  _playedKey(e) { return JSON.stringify([e.steps, e.routes, e.tried.map(t => [t.id, t.key, t.value]).sort()]); }
+  _wholeKey(e) { return JSON.stringify([this._playedKey(e), e.id, e.key, e.pins.map(p => this._knobRef(p)).sort(), e.watch, e.at, e.fieldMode, e.countBy, e.marks, e.lens, e.blend,
+    e.patchOpen && [e.routeId, e.routeTargets?.get(e.routeId)], e.flow && (e.wire ?? this._flowWire()), e.map && [e.two, e.grid?.cols, e.grid?.rows]]); }
 
   // The stops of the model as it is now with this key.
   _stopsWith(key, value) { const { trail, modelKey } = this._knob; return trail.stops.filter(s => s.model === modelKey && s[key] === value); }
@@ -93,7 +137,7 @@ class AppTrail {
     const k = this._knob;
     clearTimeout(k.settling);
     k.settling = setTimeout(() => {
-      if (this._knob !== k || k.drag || !k.tried.size || !this._played()) return;
+      if (this._knob !== k || k.drag || (!k.routeKey && !k.tried.size) || !this._played()) return;
       const e = this._experiment();
       if (this._stopsWith('played', this._playedKey(e)).length) return;
       const stop = this._addStop(e);
@@ -104,7 +148,7 @@ class AppTrail {
   _played() { const k = this._knob; return !!(k.before && k.after && k.played === k.value); }
 
   _addStop(e, kept = false) {
-    const { trail, modelKey } = this._knob, stop = { n: ++trail.count, model: modelKey, e, kept, played: this._playedKey(e), whole: this._wholeKey(e), says: this._stopSays(e) };
+    const { trail, modelKey } = this._knob, stop = { n: ++trail.count, model: modelKey, e, kept, played: this._playedKey(e), whole: this._wholeKey(e), ...this._describeStop(e) };
     trail.stops.push(stop);
     // The last 20 it made by itself. Captured ones all stay.
     const own = trail.stops.filter(s => !s.kept);
@@ -114,30 +158,47 @@ class AppTrail {
   }
 
   // What was turned and what the watched node read, both from the runs on screen now.
-  _stopSays(e) {
-    const k = this._knob, { before: a, after: b } = k, n = this.diagram.nodes.get(e.watch), turned = e.tried.map(t => { const x = k.all.get(this._knobRef(t)); return `${x.name}, ${x.label} ${fmtStat(x.value)} → ${fmtStat(t.value)}`; });
+  _describeStop(e) {
+    const k = this._knob, { before: a, after: b } = k, n = this.diagram.nodes.get(e.watch), turned = e.tried.map(t => { const x = k.all.get(this._knobRef(t)); return `${x.name}, ${x.label} ${this._knobText(x,x.value)} → ${this._knobText(x,t.value)}`; });
     const step = t => Math.min(e.at ?? t.last, t.last), read = t => fmtStat(t.values.get(e.watch)[step(t)]), said = f => (a === b || f(a) === f(b) ? f(a) : `${f(a)} → ${f(b)}`);
-    return [`${n.label || n.type} ${said(read)} at step ${said(step)}`, turned.join(', ') || 'As in the model', ...(e.flow ? ['Compare flow'] : []), ...(e.map ? ['Map'] : [])].join('. ');
+    const label = id => this.diagram.nodes.get(id)?.label || this.diagram.nodes.get(id)?.type || '?';
+    const link = e.patchOpen && (this.diagram.connections.get(e.routeId) || e.routes.find(r=>r.id === e.routeId));
+    const target = e.routeTargets?.get(e.routeId);
+    const detail = link ? ['Inspect ' + label(link.sourceId) + ' → ' + label(link.targetId) +
+      (target ? ' vs ' + label(target) : '')] : [];
+    if (e.blend) detail.push('Blend ' + e.blend.a + ' → ' + e.blend.b + ' · ' +
+      (e.blend.percent == null ? 'Custom' : e.blend.percent + '% B'));
+    if (e.lens) detail.push('Lens · ' + (e.lens.byPath ? 'whole run' : 'step ' + e.lens.step) +
+      (e.lens.hold ? ' · held ' + e.lens.hold : '') + (e.lens.shift ? ' · nudge ' + e.lens.shift : '') + (e.lens.loop ? ' · loop ' + e.lens.loop.join('–') : '') + (e.lens.probe ? ' · tracing ' + label(e.lens.probe) : '') + (e.lens.side ? ' · preview ' + e.lens.side : '') + (e.lens.inspect ? ' · inspecting ' + e.lens.inspect.join(' × ') : ''));
+    const name = n.label || n.type, moved = said(read), result = `${name} ${moved}`, at = said(step);
+    const says = [`${result} at step ${at}`, [...turned, ...(e.routes || []).map(t => t.add ? 'Link added' : t.targetId ? 'Link redirected' : 'Link cut')].join(', ') || 'As in the model', ...detail, ...(e.flow ? ['Compare flow'] : []), ...(e.map ? ['Map'] : [])].join('. ');
+    return { says, reading: `${result} · t${at}`, name, values: `${moved} · t${at}` };
   }
 
   // The step pointed at on the way to the button is part of it.
   _capture() {
+    if (this._knob.lensLoop) this._playField(false);
     const k = this._knob, e = { ...this._experiment(), at: k.at ?? k.held ?? null }, whole = this._wholeKey(e), same = this._stopsWith('whole', whole), kept = same.find(s => s.kept), stop = kept || same[0] || this._addStop(e, true);
     stop.kept = true;
     this._showTrail();
     this._sayTrail(`${kept ? 'Already captured' : 'Captured'} as ${stop.n}. ${stop.says}`);
+    return stop;
   }
 
   _goToStop(stop) {
     const k = this._knob;
     if (stop.model !== k.modelKey) return this._sayTrail(`${stop.n} is from another version of the model. Nothing changed`);
+    if (stop.e.lens && !this._readingFor(stop.e)) return this._sayTrail('Lens reading forgotten. Nothing changed');
     const now = this._experiment();
     if (this._wholeKey(now) !== stop.whole) {
-      k.past.push({ whole: now, says: `going to ${stop.n}` });
+      if (!now.blend) now.bank = { pair:k.blend, first:k.directA };
+      k.past.push({ whole: now, model: k.modelKey, says: `going to ${stop.n}` });
       if (k.past.length > 60) k.past.shift();
       this._restore({ ...stop.e, put: k.put });
     }
     this._showTrail();
+    if (stop.e.blend) document.getElementById('knob-blend-range').focus({preventScroll:true});
+    if (stop.e.lens) document.getElementById('knob-map').scrollIntoView({ block:'nearest' });
     this._sayTrail(`Recalled ${stop.n}. ${stop.says}`);
   }
 
@@ -152,6 +213,275 @@ class AppTrail {
     p.title = text;
   }
 
+  // A capture keeps the whole question. A blend takes only the numeric inputs;
+  // the listener, clock, wires and pins belong to the person turning the slider.
+  _blendTurns(pair, percent) {
+    const k = this._knob, out = new Map(k.tried);
+    // The union of A and B is the control bank. A third setting is still playable.
+    for (const ref of pair.inputs.keys()) out.delete(ref);
+    if (percent === 0 || percent === 100) {
+      for (const t of (percent ? pair.b : pair.a).e.tried) out.set(this._knobRef(t), t);
+      return out;
+    }
+    for (const [ref, [a, b]] of pair.inputs) {
+      const x = k.all.get(ref), raw = a + (b - a) * percent / 100;
+      const rounded = WIRE_KNOBS.includes(x.key) ? Number(raw.toPrecision(12)) : Math.round(raw);
+      const value = a === b ? a : Math.max(Math.min(a, b), Math.min(Math.max(a, b), rounded));
+      if (value !== x.value) out.set(ref, { id: x.id, key: x.key, value });
+    }
+    return out;
+  }
+
+  _showBlend() {
+    const k = this._knob, $ = i => document.getElementById(i), toggle = $('knob-blend-toggle');
+    const stops = k.trail.stops.filter(s => s.kept && s.model === k.modelKey);
+    const key = s => JSON.stringify(s.e.tried.map(t => [t.id, t.key, t.value]).sort());
+    // Explicit endpoints are captures, not a second store of input values.
+    if (k.directA && !stops.includes(k.directA)) k.directA = null;
+    const first = k.directA, ready = this._played();
+    // One action beside each saved reading: choose A, then B. The reading itself always recalls.
+    const from = first && key(first);
+    for (const li of $('knob-stops').children) {
+      const stop = li.stop, pick = li.lastChild;
+      const visible = this._wide && stop.kept && stop.model === k.modelKey && (!stop.e.lens || this._readingFor(stop.e));
+      pick.hidden = !visible;
+      if (!visible) continue;
+      const selected = first === stop, side = first && !selected ? 'B' : 'A';
+      this._write(pick, side);
+      pick.disabled = side === 'B' && key(stop) === from;
+      const action = selected ? 'Cancel A' : pick.disabled ? 'Same numeric settings as A' : 'Use as ' + side;
+      const label = action + ' · Capture ' + stop.n + ' · ' + stop.reading;
+      if (pick.title !== label) {
+        pick.title = label;
+        pick.setAttribute('aria-label', label);
+      }
+      if (side === 'A') pick.setAttribute('aria-pressed', String(selected));
+      else pick.removeAttribute('aria-pressed');
+    }
+    const different = first && key(first) !== key({e:{tried:[...k.tried.values()]}});
+    $('field-a').disabled = !ready;
+    this._write($('field-a'),first ? 'A · ' + first.n : 'Set A');
+    $('field-a').title = first ? 'Replace A with the current settings' : 'Capture current settings as the start of a blend';
+    $('field-b').disabled = !ready || !different;
+    $('field-b').title = !first ? 'Set A first' : !different ? 'Change a numeric setting to set B' : 'Set B and blend the two settings';
+    const a = stops.find(s => s === k.blend?.a) || stops.at(-2);
+    const left = a && key(a), options = a ? stops.filter(s => key(s) !== left) : [];
+    const b = options.find(s => s === k.blend?.b) || options.at(-1);
+    if (!b) { k.blending = false; k.blend = null; }
+    const open = !!k.blending;
+    $('knob-capture').title = !b && stops.length ? 'Capture a different setting to unlock Blend' : 'Keep this experiment as a stop, with the node and the step you look at';
+    toggle.hidden = !b;
+    $('knob-trail-label').hidden = !!b;
+    $('knob-stops').hidden = open;
+    $('knob-blend').hidden = !open;
+    toggle.setAttribute('aria-pressed', String(open));
+    this._write(toggle, open ? 'Trail' : 'A/B Blend');
+    if (!open) { this._blendResponse(null); return; }
+
+    let pair = k.blend;
+    if (!pair?.inputs || pair.a !== a || pair.b !== b) {
+      const inputs = new Map();
+      for (const [i, stop] of [a, b].entries()) for (const t of stop.e.tried) {
+        const ref = this._knobRef(t), base = k.all.get(ref).value;
+        if (!inputs.has(ref)) inputs.set(ref, [base, base]);
+        inputs.get(ref)[i] = t.value;
+      }
+      const percent = pair?.a === a && pair?.b === b ? pair.percent ?? null : 0;
+      k.blend = pair = { a, b, inputs, percent };
+    }
+    if (pair.count !== stops.length || $('knob-a').value !== String(a.n) || $('knob-b').value !== String(b.n)) {
+      for (const [side, choices] of [['a', stops], ['b', options]]) {
+        const menu = $('knob-' + side);
+        menu.replaceChildren(...choices.map(s => {
+          const item = new Option(side.toUpperCase() + ' ' + s.n, s.n, false, s === pair[side]);
+          item.title = s.says;
+          return item;
+        }));
+        menu.title = pair[side].says;
+      }
+      pair.count = stops.length;
+    }
+    const range = $('knob-blend-range');
+    const at = n => sameTurns(k.tried, this._blendTurns(pair, n));
+    if (pair.percent === null || !at(pair.percent)) pair.percent = at(0) ? 0 : at(100) ? 100 : null;
+    // Rounded settings can represent several slider positions. Keep the actual one for Undo.
+    if (!k.drag && sameTurns(k.noted.tried, k.tried)) k.noted.blend = { pair, percent: pair.percent };
+    const text = pair.percent === null ? 'Custom' : pair.percent + '% B';
+    range.value = String(pair.percent ?? 50);
+    range.setAttribute('aria-valuetext', text);
+    this._write($('knob-percent'), text);
+    this._blendResponse(pair);
+  }
+
+  // Trace each distinct setting once. A move along this blend reuses the bank;
+  // changing a third input, the route, horizon or model invalidates it.
+  _blendResponse(pair) {
+    const k = this._knob, strip = document.getElementById('blend-strip'), label = document.getElementById('blend-reading');
+    const enabled = pair && this._wide && !this._slim(k.steps);
+    strip.hidden = label.hidden = !enabled;
+    if (!enabled) { k.response = null; return; }
+    const other = [...k.tried].filter(([ref]) => !pair.inputs.has(ref));
+    const key = JSON.stringify([k.steps, k.routeKey, other]);
+    if (k.response?.pair !== pair || k.response.key !== key || k.response.model !== k.modelKey) {
+      const bank = k.response = { pair, key, model:k.modelKey, runs:Array(101).fill(null), peek:null };
+      strip.replaceChildren(...bank.runs.map(() => document.createElement('i')));
+      const cut = new Set((k.routes || []).filter(t => t.targetId === null).map(t => t.id));
+      const base = this._patchBase(k.base), steps = k.steps, groups = new Map();
+      for (let n = 0; n <= 100; n++) {
+        const turns = [...this._blendTurns(pair,n).values()].filter(t => !cut.has(t.id));
+        const id = JSON.stringify(turns);
+        if (!groups.has(id)) groups.set(id, { turns, positions:[] });
+        groups.get(id).positions.push(n);
+      }
+      const queue = [...groups.values()];
+      let run, group;
+      const measure = () => {
+        if (this._knob !== k || k.response !== bank) return;
+        const until = performance.now() + 6;
+        while (performance.now() < until && (run || queue.length)) {
+          if (!run) {
+            group = queue.shift();
+            run = traceRun(base, null, null, steps, null, group.turns);
+          }
+          const part = run.next();
+          if (!part.done) continue;
+          for (const n of group.positions) bank.runs[n] = part.value;
+          run = null;
+        }
+        if (run || queue.length) return setTimeout(measure, 0);
+        bank.ready = true;
+        this._drawResponse();
+      };
+      setTimeout(measure, 0);
+    }
+    this._drawResponse();
+  }
+
+  _drawResponse() {
+    const k = this._knob, bank = k.response, strip = document.getElementById('blend-strip'), label = document.getElementById('blend-reading');
+    strip.setAttribute('aria-busy', String(!bank.ready));
+    if (!bank.ready) return this._write(label, 'Measuring A → B…');
+    const step = this._lookedAt(), p = bank.peek ?? bank.pair.percent;
+    const key = [k.watch, step, p, bank.peek, bank.pair.percent].join();
+    if (key === bank.paint) return;
+    bank.paint = key;
+    const values = bank.runs.map(r => r.values.get(k.watch)?.[step ?? r.last]);
+    const valid = values.filter(Number.isFinite), lo = Math.min(...valid), hi = Math.max(...valid);
+    values.forEach((v,n) => {
+      const bar = strip.children[n];
+      bar.style.height = !Number.isFinite(v) ? '0' : (3 + (hi === lo ? 8 : 19*(v-lo)/(hi-lo))) + 'px';
+      bar.className = n === bank.peek ? 'peek' : n === bank.pair.percent ? 'at' : '';
+    });
+    const name = this.diagram.nodes.get(k.watch)?.label || 'Reading';
+    const value = n => Number.isFinite(values[n]) ? fmtStat(values[n]) : 'n/a';
+    const now = p == null ? 'Custom' : (bank.peek == null ? '' : 'Peek ') + p + '% B: ' + value(p);
+    const span = valid.length ? fmtStat(lo) + '–' + fmtStat(hi) : 'No readings';
+    // The mix is what the hand is on, so that reading stands out between the two ends.
+    const mix = Object.assign(document.createElement('b'), { textContent: now });
+    const [who, readings] = this._named(name, (step == null ? ' · end' : ' · t' + step) + '   A: ' + value(0) + '  ·  ');
+    readings.append(mix, '  ·  B: ' + value(100) + '   |   ' + span);
+    label.replaceChildren(who, readings);
+    label.title = label.textContent;
+  }
+
+  _bindResponse() {
+    const strip = document.getElementById('blend-strip'), range = document.getElementById('knob-blend-range');
+    strip.title = 'Height: watched reading. Hover to compare with staged settings. Click to stage.';
+    range.title = 'Shift + ←/→ to preview, Enter to stage, Escape to cancel';
+    const position = e => {
+      const r = strip.getBoundingClientRect();
+      return Math.max(0, Math.min(100, Math.floor(101*(e.clientX-r.left)/r.width)));
+    };
+    const peek = n => {
+      const bank = this._knob?.response;
+      if (!bank?.ready || n === bank.peek || (n != null && !this._played())) return;
+      bank.peek = n;
+      this._drawResponse();
+      this._drawKnob();
+    };
+    const stage = n => {
+      if (!this._knob?.response?.ready) return;
+      peek(null);
+      range.value = String(n);
+      range.dispatchEvent(new Event('input',{bubbles:true}));
+      range.focus({preventScroll:true});
+    };
+    strip.onpointermove = e => peek(position(e));
+    strip.onpointerleave = strip.onpointercancel = range.onblur = () => peek(null);
+    strip.onclick = e => stage(position(e));
+    range.addEventListener('input', () => peek(null));
+    range.addEventListener('keydown', e => {
+      const bank = this._knob?.response;
+      if (!bank?.ready) return;
+      if (e.shiftKey && ['ArrowLeft','ArrowRight'].includes(e.key)) {
+        peek(Math.min(100, Math.max(0, (bank.peek ?? range.valueAsNumber) + (e.key === 'ArrowLeft' ? -1 : 1))));
+      } else if (bank.peek != null && e.key === 'Escape') peek(null);
+      else if (bank.peek != null && e.key === 'Enter') stage(bank.peek);
+      else return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    });
+  }
+
+  _blendFromStops(a, b) {
+    const k = this._knob;
+    k.blend = { a, b };
+    k.directA = null;
+    k.blending = true;
+    k.inSight = null;
+    if (this._tab !== 'mixer') this._dockTab('mixer');
+    this._showTrail();
+    this._sayTrail('A · ' + a.n + ' → B · ' + b.n + ' · Numeric settings only. Wiring stays fixed.');
+    document.getElementById('knob-blend-range').focus({preventScroll:true});
+  }
+
+  _bindBlend() {
+    const $ = i => document.getElementById(i);
+    $('field-pin').onclick = () => {
+      $('knob-pin').click();
+      if (this._tab !== 'mixer') this._dockTab('mixer');
+    };
+    $('field-a').onclick = () => {
+      const k = this._knob;
+      if (!this._played()) return;
+      k.directA = this._capture();
+      if (this._tab !== 'mixer') this._dockTab('mixer');
+      k.blending = false;
+      this._showTrail();
+      this._sayTrail('A · ' + k.directA.n + ' kept. Change a numeric setting, then Set B.');
+    };
+    $('field-b').onclick = () => {
+      const k = this._knob, a = k.directA;
+      if (!a || a.model !== k.modelKey || !this._played() || $('field-b').disabled) return;
+      this._blendFromStops(a, this._capture());
+    };
+    $('knob-blend-toggle').onclick = () => {
+      const k = this._knob;
+      k.blending = !k.blending;
+      k.inSight = null;
+      this._showTrail();
+    };
+    for (const side of ['a', 'b']) $('knob-' + side).onchange = e => {
+      const k = this._knob, n = Number(e.target.value);
+      const stop = k.trail.stops.find(s => s.kept && s.n === n && s.model === k.modelKey);
+      if (!stop) return;
+      const { a, b } = k.blend;
+      const sameInputs = stop.e.tried.length === b.e.tried.length && stop.e.tried.every(t =>
+        b.e.tried.some(u => this._knobRef(t) === this._knobRef(u) && t.value === u.value));
+      k.blend = side === 'a' ? { a: stop, b: sameInputs ? a : b } : { a, b: stop };
+      this._showBlend();
+    };
+    $('knob-blend-range').oninput = e => {
+      const k = this._knob, pair = k?.blend;
+      if (!pair || !k.blending || k.drag?.off) return;
+      pair.percent = e.target.valueAsNumber;
+      const tried = this._blendTurns(pair, pair.percent);
+      if (sameTurns(tried, k.tried)) return this._showBlend();
+      k.tried = tried;
+      this._refreshKnob();
+    };
+  }
+
   _showTrail() {
     const k = this._knob, $ = i => document.getElementById(i), { stops } = k.trail, e = this._experiment(), whole = this._wholeKey(e), played = this._playedKey(e), list = $('knob-stops'), last = k.past.at(-1);
     const old = new Map([...list.children].map(li => [li.stop, li])), rows = stops.map(s => old.get(s) || this._stopRow(s));
@@ -159,19 +489,21 @@ class AppTrail {
     rows.forEach((li, i) => {
       if (list.children[i] !== li) list.insertBefore(li, list.children[i] || null);
       const s = li.stop, b = li.firstChild, other = s.model !== k.modelKey, here = !other && s.whole === whole, like = !other && !here && s.played === played;
+      const missing = !!s.e.lens && !this._readingFor(s.e);
       b.classList.toggle('kept', s.kept);
       b.classList.toggle('like', like);
       b.setAttribute('aria-current', String(here));
-      b.setAttribute('aria-disabled', String(other));
-      const label = `${s.kept ? 'Captured ' : ''}${s.n}${other ? ', other version of the model' : like ? ', same changes as now' : ''}. ${s.says}`;
+      b.setAttribute('aria-disabled', String(other || missing));
+      const label = `${s.kept ? 'Captured ' : ''}${s.n}${other ? ', other version of the model' : missing ? ', Lens reading forgotten' : like ? ', same changes as now' : ''}. ${s.says}`;
       if (b.getAttribute('aria-label') !== label) b.setAttribute('aria-label', label);
     });
+    this._showBlend();
     // Where it is now is in sight, without moving the panel.
     const at = rows.find(li => li.firstChild.getAttribute('aria-current') === 'true') || rows.findLast(li => li.firstChild.classList.contains('like'));
     if (at && k.inSight !== at && list.clientWidth) { k.inSight = at; if (at.offsetLeft < list.scrollLeft || at.offsetLeft + at.offsetWidth > list.scrollLeft + list.clientWidth) list.scrollLeft = at.offsetLeft - list.clientWidth / 2; }
     $('knob-capture').disabled = !this._played();
     $('knob-undo').disabled = !last;
-    this._write($('knob-undo'), last?.whole ? 'Undo recall' : 'Undo turn');
+    this._write($('knob-undo'), last?.whole ? 'Undo recall' : last?.routes ? 'Undo patch' : 'Undo turn');
     $('knob-undo').title = last ? `Undo ${last.says}. The model stays as it is.` : 'Undo what you turned here, not the model';
     $('knob-unstay').hidden = k.at == null;
     this._write($('knob-unstay').firstChild, `Step ${k.at}`);
@@ -179,11 +511,26 @@ class AppTrail {
 
   _stopRow(stop) {
     const li = document.createElement('li'), b = Object.assign(document.createElement('button'), { className: 'btn', textContent: stop.n });
+    // Recognize a capture without hovering; keep its number and full accessible description.
+    const percent = stop.e.blend?.percent;
+    b.dataset.reading = percent == null ? stop.reading : percent + '% · ' + stop.reading;
+    // The same for the eye in two parts, so a long name is cut and its numbers are not.
+    b.dataset.name = stop.name;
+    b.dataset.values = (percent == null ? '' : percent + '% · ') + stop.values;
     li.stop = stop;
     b.onclick = () => this._goToStop(stop);
     b.onpointerenter = b.onfocus = () => this._sayTrail(b.getAttribute('aria-label'), 'passing');
     b.onpointerleave = b.onblur = () => { if (this._knob) this._sayTrail(this._knob.trailSaid, 'passing'); };
-    li.append(b);
+    const pick = Object.assign(document.createElement('button'), { className:'trail-endpoint', hidden:true });
+    pick.onclick = () => {
+      const k = this._knob;
+      if (pick.disabled || pick.hidden || stop.model !== k.modelKey) return;
+      if (k.directA && k.directA !== stop) return this._blendFromStops(k.directA, stop);
+      k.directA = k.directA ? null : stop;
+      this._showTrail();
+      this._sayTrail(k.directA ? 'A · ' + stop.n + ' kept. Choose B on another capture or turn a setting and Set B.' : 'A cleared. Captures unchanged.');
+    };
+    li.append(b, pick);
     return li;
   }
 
@@ -221,13 +568,26 @@ class AppTrail {
 
   _bindTrail() {
     const $ = i => document.getElementById(i), range = $('knob-range'), held = by => this._isHeld(by), up = () => this._release(), ours = e => held('pointer') && this._knob.drag.id === e.pointerId;   // not another finger
+    this._bindResponse();
+    this._bindBlend();
+    this._holdable($('knob-blend-range'));
     this._holdable(range);
     document.addEventListener('pointerup', e => { if (ours(e)) up(); }, true);
     document.addEventListener('pointercancel', e => { if (ours(e)) { this._dropDrag(); up(); } }, true);
     // The keyboard can be anywhere: Safari does not focus a slider that is dragged.
     document.addEventListener('keydown', e => { if (e.key === 'Escape' && held('pointer')) { e.preventDefault(); e.stopImmediatePropagation(); if (!this._knob.drag.off) this._dropDrag(); } }, true);
     $('knob-undo').onclick = () => this._undoTurn();
-    $('knob-capture').onclick = () => this._capture();
+    $('knob-capture').onclick = () => {
+      const k = this._knob;
+      const stop = this._capture();
+      if (k.blending && this._wide) {
+        k.blending = false;
+        k.inSight = null;
+        this._showTrail();
+        const row = [...$('knob-stops').children].find(li => li.stop === stop);
+        row?.firstChild.focus();
+      }
+    };
     $('knob-unstay').onclick = () => { this._stayAt(null); $('knob-capture').focus(); };
   }
 }

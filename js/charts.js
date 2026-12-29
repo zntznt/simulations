@@ -174,6 +174,9 @@ class TimelineChart {
     // timelines ("branches") drawn as dashed ghost traces for comparison.
     this.getBranches = null;
     this._bindHover();
+    // The heading over it wraps and its lines change: drawn for another size, the numbers on the axes are stretched.
+    this._drawn = '';
+    new ResizeObserver(() => { if (canvas.clientHeight && this._drawn !== `${canvas.clientWidth} ${canvas.clientHeight}`) this.update(); }).observe(canvas);
   }
 
   _colorOf(node) {
@@ -415,6 +418,7 @@ class TimelineChart {
     const cv = this.canvas;
     const w = cv.clientWidth || 600;
     const h = cv.clientHeight || 180;
+    this._drawn = `${w} ${h}`;
     // Size the bitmap in device pixels but keep every coordinate below in CSS
     // pixels, so the chart is sharp on a 2x display without disturbing the
     // pixel-to-step math the hover and brush hit tests depend on.

@@ -882,7 +882,8 @@ class Renderer {
       maxX = Math.max(maxX, x1); maxY = Math.max(maxY, y1);
     };
     const NR = 40; // node half-extent incl. label padding
-    for (const n of this.diagram.nodes.values()) if (!this.isHidden(n.id)) ext(n.x - NR, n.y - NR, n.x + NR, n.y + NR);
+    // A long name is wider than its node.
+    for (const n of this.diagram.nodes.values()) if (!this.isHidden(n.id)) { const half = Math.max(NR, (n.label || '').length * 3.1); ext(n.x - half, n.y - NR, n.x + half, n.y + NR); }
     for (const g of this.diagram.groups.values()) ext(g.x, g.y, g.x + g.w, g.y + g.h);
     for (const nt of this.diagram.notes.values()) ext(nt.x, nt.y, nt.x + (nt.w || 160), nt.y + (nt.h || 100));
     for (const c of this.diagram.charts.values()) ext(c.x, c.y, c.x + (c.w || 280), c.y + (c.h || 180));
@@ -2122,7 +2123,7 @@ class Renderer {
           : `~${conn.distType || 'dist'}(${p1})`;
         segs.push({ t: d, color: SEG.base });
       } else if (!fromGate) segs.push({ t: now('rate'), color: tint('rate', SEG.base) });
-      if (conn.interval > 1) segs.push({ t: `⏱${conn.interval}`, color: SEG.interval });
+      if (conn.interval > 1 || inRun(conn, 'interval') > 1) segs.push({ t: now('interval', '⏱'), color: tint('interval', SEG.interval) });
       if (chance < 100 || conn.chance < 100) segs.push({ t: `${now('chance')}%`, color: tint('chance', SEG.chance) });
       if (conn.colorFilter) segs.push({ t: '●', color: conn.colorFilter });
       if (conn.condEnabled && conn.condRefMode === 'formula') {

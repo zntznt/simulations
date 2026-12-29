@@ -438,11 +438,11 @@ const KB_ARTICLES = [
   },
   {
     id: 'try-change', category: 'Running and analysis', title: 'Try a change',
-    keywords: 'try a change click knob turn range lines point target reach nearest slider rate chance start starting amount weight watch what if compare before after preview split dice differ apply run live now while running change during run this run only rerun replay again intervene compare flow wire moved amount total first difference step map grid two settings second both capacity consumes process time stops mattering no effect influence mixer meter lights observe mark marks arrow hollow bars canvas which nodes differ affected listen corners',
+    keywords: 'try a change click knob turn servers max line patience range lines point target reach nearest slider rate chance start starting amount weight watch what if compare before after preview split dice differ apply run live now while running change during run this run only rerun replay again intervene compare flow wire moved amount total first difference step map grid two settings second both capacity consumes process time stops mattering no effect influence mixer meter lights observe mark marks arrow hollow bars canvas which nodes differ affected listen corners',
     body: 'Turn one setting and see what it does before you keep it. Select a wire or a node and '
-      + 'choose Try a change, in its settings or with a right click. A wire turns its rate or '
+      + 'choose Try a change, in its settings or with a right click. A wire turns its rate, interval or '
       + 'chance, a wire out of a gate its weight, and a node its starting amount. A pool or converter with a limit also turns its capacity, '
-      + 'a converter what it consumes and a queue its process time. '
+      + 'a converter what it consumes, a delay how long it holds arrivals, and a queue its process time and number of servers. A formula can set process time while you still change how many units the queue serves at once. Max line limits waiting units; Patience limits waiting steps. For either, 0 (∞) means no limit. '
       + 'Watch picks the node you care about. It stays while you '
       + 'select other wires and nodes to turn those too. '
       + 'What you turned stays turned when you go on to another setting, and is listed in the mixer: Circuit Lab, Consumes 3 → 10. '
@@ -482,9 +482,10 @@ const KB_ARTICLES = [
       + 'point at a setting in the mixer, or at the name of the one you turn, and its item and the resource wires in and out of it light up in pale gray. A lit wire is no sign that the change went that way. '
       + 'Compare flow shows what one wire moved in each step, before and after, on the same steps as the chart above. '
       + 'It starts with the wire you turn, and the Flow menu picks another without changing the knob or the node you watch. '
+      + 'Into and From follow adjacent wires in the preview. Back retraces your choices. A connection alone does not tell you what caused a change. '
       + 'Moved 69 → 69 is the total of each run, and Step 7: 6 → 4 is one step of them. The totals can match while the steps do not, and '
       + 'a node can hold the same amount while more passes through it. Point at the lower chart to read a step. A click or the arrow keys '
-      + 'stay on it. First difference goes to the first step where the wire moved another amount, and Back returns to the step and the '
+      + 'stay on it. First difference goes to the first step where the wire moved another amount. Match and Split jump to where the amounts moved per step agree again or differ again. Back returns to the step and the '
       + 'node you had before. 0 means nothing moved in that step. At reset is before the first step, ended means that run had stopped, and '
       + 'no wire means there is no such wire. These are amounts, not reasons. To see why a wire moved nothing, open one run of a batch. '
       + 'Map turns a second setting too. It starts with the one you turned before this one, and the menu has the others. Each cell is one run '
@@ -500,7 +501,7 @@ const KB_ARTICLES = [
       + 'Your model does not change while you turn. Apply to model keeps everything you turned as one undo step and '
       + 'takes the run back to step 0. Click the old value, or double-click the slider, to go back. '
       + 'Apply to run uses the value in the run on screen instead, from the next step on. It works for a '
-      + 'wire: its fixed rate, its chance, or its weight out of a gate. It takes one setting, so it is off while another one is turned too. The chart still shows the model '
+      + 'wire: its fixed rate, interval, chance, or weight out of a gate. An interval of 3 is due on steps 1, 4, 7 and so on, even when changed mid-run. It takes one setting, so it is off while another one is turned too. The chart still shows the model '
       + 'from step 0, not this run, as the line above it says. The wire reads 3→6: 3 in the model, 6 in this run. Each change is listed '
       + 'with its step, and so are your clicks on nodes that wait for one, and amounts changed by hand while it runs: Step 5 Box Clicked 3×, '
       + 'Step 6 Shop Amount 12 → 50. An amount you type is set to that number again, and the plus and minus buttons add or take that many. The newest 100 are shown. Undo takes the changes to wires back and returns the run to step 0, and Redo brings that run back until you play another. Reset drops them. They are not saved, and a batch leaves them out. '
@@ -512,12 +513,14 @@ const KB_ARTICLES = [
   },
   {
     id: 'try-trail', category: 'Running and analysis', title: 'Trail and undo in Try a change',
-    keywords: 'trail stop number capture captured recall history undo turn go back return experiment snapshot compare earlier crossed out lime underline step cross',
+    keywords: 'blend A/B morph interpolate trail stop number capture captured recall history undo turn go back return experiment snapshot compare earlier crossed out lime underline step cross',
     body: 'When you pause after a turn in Try a change, the trail at the bottom of the panel gets a numbered stop. Point at a number to read what the watched node did and what was turned. Click it to go back there. '
       + 'That brings back the whole experiment: every setting you turned, the mixer, the node you watched, the number of steps, the step you stayed on, the map and Compare flow. '
       + 'The number filled with lime is where you are now. A number with a lime line under it has the same changes, with something else in view. '
       + 'Of the stops it makes by itself, the trail keeps the last 20. Captured stops have an outline and all stay. '
       + 'Capture keeps the experiment as it is on screen. That includes the step you stay on or, if there is none, the one you just pointed at with the mouse or the arrow keys. On a touch screen, open Compare flow and tap a step first. '
+      + 'Capture two stops with different settings, then choose Blend. Pick A and B by their stop numbers. Moving the slider turns only settings changed in either capture. Other settings stay where you put them. A setting turned at just one end starts from its model value at the other. '
+      + 'The slider moves the inputs, not the results. Whole units round, so a small move can do nothing, then change several readings at once. Watch, the step and the comparison stay yours. Custom means your current settings do not match the slider. Choose Trail to see the stops again. '
       + 'Step 18 with a cross, next to the numbers, is the step you stay on. The cross goes back to the last step. '
       + 'Undo turn takes back the last thing you turned, and leaves the node you watch and everything else in view. A drag of the slider is one turn, from press to release. Escape while you drag takes it back. '
       + 'After you went to a stop, the same button says Undo recall and brings back everything as it was before that. '

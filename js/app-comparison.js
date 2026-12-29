@@ -1,0 +1,179 @@
+// A session owns exactly two snapshots. A node id has meaning only inside its
+// snapshot. The trial on each side is compared with its own reset, never
+// subtracted from the other diagram's (possibly unrelated) readings.
+class ComparisonSession {
+  #sources;
+  #current = null;
+  #pending = null;
+  #kept = new Map();
+  #past = [];
+  #closed = false;
+
+  constructor(left, right) {
+    this.#sources = [left, right].map(({ name, base }) => {
+      const data = structuredClone(base);
+      data.seed ||= 'try';
+      const d = Diagram.analysisCopy(data);
+      const label = n => n.label || n.type;
+      const listeners = [...d.nodes.values()].filter(n => n.type !== NodeType.SOURCE || n.limited)
+        .map(n => Object.freeze({ id: n.id, label: label(n) }));
+      const controls = [];
+      for (const item of [...d.nodes.values(), ...d.connections.values()]) {
+        for (const knob of knobsOf(d, item.id)) {
+          const owner = d.nodes.has(item.id) ? label(item)
+            : label(d.nodes.get(item.sourceId)) + ' → ' + label(d.nodes.get(item.targetId));
+          controls.push(Object.freeze({ ...knob, owner }));
+        }
+      }
+      if (!controls.length || !listeners.length) throw Error(name + ': needs a setting and a reading');
+      const info = Object.freeze({ name, seed: data.seed, controls: Object.freeze(controls), listeners: Object.freeze(listeners) });
+      return { data, info };
+    });
+  }
+
+  get current() { return this.#current; }
+  get busy() { return !!this.#pending; }
+  get canUndo() { return this.#past.length > 0; }
+  source(side) { return this.#sources[side].info; }
+
+  // Pass the actual control and listener from source(side), not a label or
+  // an id that might coincidentally exist in a different revision.
+  #selection(side, input) {
+    const { control, listener, value, steps, at } = input;
+    const info = this.source(side);
+    if (!info.controls.includes(control) || !info.listeners.includes(listener)) throw Error('Setting or reading from another revision');
+    if (!Number.isFinite(value) || value < control.min || value > control.max ||
+        (value !== control.value && (!WIRE_KNOBS.includes(control.key) || control.key === "interval") && !Number.isInteger(value))) throw RangeError('Invalid setting');
+    if (!Number.isInteger(steps) || steps < 1 || steps > 1000 ||
+        !Number.isInteger(at) || at < 0 || at > steps) throw RangeError('Invalid step');
+    return Object.freeze({ control, listener, value, steps, at });
+  }
+
+  async #measure(side, selection, job) {
+    const { control, listener, value, steps } = selection;
+    const previous = this.#current?.[side];
+    const same = previous?.listener === listener && previous.steps === steps;
+    const run = async knob => {
+      const trace = traceRun(this.#sources[side].data, knob, value, steps);
+      let start = performance.now();
+      while (job === this.#pending) {
+        const next = trace.next();
+        if (next.done) {
+          const values = next.value.values.get(listener.id);
+          if (!values || !values.every(Number.isFinite)) throw Error('Reading unavailable');
+          return Object.freeze(values);
+        }
+        if (performance.now() - start >= 8) {
+          await new Promise(done => setTimeout(done, 0));
+          start = performance.now();
+        }
+      }
+      return null;
+    };
+    const baseline = same ? previous.baseline : await run(null);
+    if (job !== this.#pending) return null;
+    const trial = value === control.value ? baseline
+      : same && previous.control === control && previous.value === value ? previous.trial : await run(control);
+    if (job !== this.#pending) return null;
+    const events = baseline === previous?.baseline && trial === previous.trial ? previous.events
+      : Object.freeze(readingTransitions(baseline, trial).map(Object.freeze));
+    return Object.freeze({ ...selection, baseline, trial, events, first: events[0]?.first ?? null });
+  }
+
+  // Scrubbing back should light the original stop, not create a duplicate.
+  // Equal display values are insufficient: two histories can meet for one tick.
+  #knownPair(a, b) {
+    const sameTrace = (x, y) => x === y || (x.length === y.length && x.every((v,i) => Object.is(v, y[i])));
+    const sameSide = (x, y) => x.control === y.control && x.listener === y.listener &&
+      x.at === y.at && x.steps === y.steps && x.value === y.value &&
+      sameTrace(x.baseline, y.baseline) && sameTrace(x.trial, y.trial);
+    for (const [pair, sources] of this.#kept) {
+      if (sources === this.#sources && sameSide(a, pair[0]) && sameSide(b, pair[1])) return pair;
+    }
+    return Object.freeze([a, b]);
+  }
+
+  // Always submit both desired selections together, including any in-flight
+  // edits. A superseded request returns null. Only a complete pair is visible.
+  async preview(left, right) {
+    if (this.#closed) throw Error('Comparison closed');
+    const job = this.#pending = {};
+    try {
+      const inputs = [left, right].map((input, i) => this.#selection(i, input));
+      const a = await this.#measure(0, inputs[0], job);
+      if (!a || job !== this.#pending) return null;
+      const b = await this.#measure(1, inputs[1], job);
+      if (!b || job !== this.#pending) return null;
+      return this.#current = this.#knownPair(a, b);
+    } catch (error) {
+      if (job === this.#pending) throw error;
+      return null;
+    } finally {
+      if (job === this.#pending) this.#pending = null;
+    }
+  }
+
+  cancel() { this.#pending = null; }
+
+  keep() {
+    if (!this.#current || this.busy) throw Error('Wait for both readings');
+    this.#kept.set(this.#current, this.#sources);
+    return this.#current;
+  }
+
+  // A new Library choice runs in isolation. Adopt its finished snapshots
+  // together, keeping only revisions referenced by explicit stops.
+  replace(candidate) {
+    if (this.#closed || candidate === this || !candidate.#current || candidate.busy)
+      throw Error('Replacement not ready');
+    this.cancel();
+    this.#past.length = 0;
+    this.#sources = candidate.#sources;
+    this.#current = candidate.#current;
+    candidate.close();
+  }
+
+  // Stops retain the exact immutable samples, including truncated runs.
+  // Recall cannot re-run against a newer model or replace only one side.
+  recall(stop) {
+    if (!this.#kept.has(stop)) throw Error('Comparison unavailable in this session');
+    this.cancel();
+    if (this.#current !== stop) {
+      this.#past.push({ sources: this.#sources, pair: this.#current });
+      if (this.#past.length > 60) this.#past.shift();
+      this.#sources = this.#kept.get(stop);
+      this.#current = stop;
+    }
+    return stop;
+  }
+
+  undoRecall() {
+    this.cancel();
+    if (this.canUndo) {
+      const { sources, pair } = this.#past.pop();
+      this.#sources = sources;
+      this.#current = pair;
+    }
+    return this.#current;
+  }
+
+  close() {
+    this.cancel();
+    this.#closed = true;
+    this.#current = null;
+    this.#sources = [];
+    this.#kept.clear();
+    this.#past.length = 0;
+  }
+}
+
+class AppComparison {
+  // Snapshot the authored diagram, not the staged settings or live history.
+  _comparisonWith(entry) {
+    return new ComparisonSession(
+      { name: 'Canvas', base: this.diagram.toJSON() },
+      { name: entry.name, base: this._libraryData(entry) }
+    );
+  }
+}
+App._mixin(AppComparison);

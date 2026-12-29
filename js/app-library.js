@@ -356,6 +356,7 @@ class AppLibrary {
 
   _renderLibraryList() {
     const lib = this._getLibrary();
+    this._comparisonView?.refreshEntries(lib);
     const el = document.getElementById('lib-list');
     this._updateLibraryCounts();
     el.innerHTML = '';

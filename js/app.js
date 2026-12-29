@@ -1792,7 +1792,7 @@ _scrollRails() {
     }
   }
 
-  _toast(msg) {
+  _toast(msg, owner = '') {
     let t = document.getElementById('app-toast');
     if (!t) {
       t = document.createElement('div');
@@ -1800,6 +1800,7 @@ _scrollRails() {
       t.setAttribute('role', 'status'); // announced politely by screen readers
       document.body.appendChild(t);
     }
+    t.dataset.owner = owner;
     t.textContent = msg;
     // Sit above the timeline panel when it's open so the toast doesn't cover
     // the chart's x-axis; '' falls back to the stylesheet's bottom: 24px.
@@ -2100,6 +2101,8 @@ _scrollRails() {
     // pointer: opened with a mouse or touch. The drag-to-compare tip means
     // nothing to someone on the keyboard, so only a pointer open shows it.
     this._showTimeline = (show, pointer = false, keep = false) => {
+      // A chart hint must not cover the next panel or dismiss an unrelated notice.
+      if (!show) document.querySelector('#app-toast[data-owner="timeline"]')?.classList.remove('show');
       this._timelineVisible = show;
       document.getElementById('timeline').classList.toggle('hidden', !show);
       tlBtn.classList.toggle('active', show);
@@ -2112,7 +2115,7 @@ _scrollRails() {
         let seenTl = false;
         try { seenTl = localStorage.getItem('sim_seen_tl_compare') === '1'; } catch { /* ignore */ }
         if (pointer && this.engine.history.length >= 2 && !seenTl) {
-          this._toast('Tip: drag across the chart to compare two points in time.');
+          this._toast('Tip: drag across the chart to compare two points in time.', 'timeline');
           try { localStorage.setItem('sim_seen_tl_compare', '1'); } catch { /* ignore */ }
         }
       } else if (!keep) { this._exitScrub(); this.timeline.clearSelection(); }

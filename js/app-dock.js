@@ -5,7 +5,7 @@
 // The canvas has two sources: the run on screen (Live, or Replay while the timeline is scrubbed) and what is tried
 // (Preview). The two buttons at the end of the bar say which, and at what step.
 
-const DOCK = { min: 96, step: 16, canvas: 150, start: { mixer: 208, timeline: 290, analysis: 320 } };
+const DOCK = { min: 96, step: 16, canvas: 150, start: { mixer: 208, diagrams: 320, timeline: 290, analysis: 320 } };
 const ANALYSES = {
   batch: { name: 'Monte Carlo', label: 'Running…', head: 0 },
   sweep: { name: 'Sweep', label: 'Sweeping…', head: 1 },
@@ -40,7 +40,11 @@ class AppDock {
     if (!this._docked) return;
     if (tab === 'mixer' && !this._wide) return this._startTry();
     if (tab === was) return this._showDock();
-    if (tab === 'mixer' && was) this._tabBefore = was;   // what comes back after it
+    if (tab === 'mixer' && was && was !== 'diagrams') this._tabBefore = was;   // what comes back after it
+    if (was === 'diagrams' && tab) {
+      this._comparisonView?.stopChoosing();
+      $('diagrams').hidden = true;
+    }
     this._tab = tab;
     document.body.dataset.dock = tab || '';
     this._placeTrail();
@@ -54,8 +58,17 @@ class AppDock {
     this._showDock();
   }
 
+  _fieldEntryState() {
+    const button = document.getElementById('field-entry');
+    const active = !!(this._wide && !this._activeFeature && !this._runShown && this._tab === 'mixer');
+    button.setAttribute('aria-pressed',String(active));
+    button.title = !this.diagram.nodes.size ? 'Choose a template for Fieldwork' :
+      active ? 'Switch Fieldwork to the small panel' : 'Open Fieldwork and Mixer';
+  }
+
   // What the bar says.
   _showDock() {
+    this._fieldEntryState();
     if (!this._docked) return;
     const $ = i => document.getElementById(i), k = this._knob, { history, step } = this.engine, at = this._scrubIndex ?? this._replayAt, entry = at == null ? null : history[at];
     for (const b of $('dock-bar').querySelectorAll('[data-tab]')) {
@@ -71,9 +84,79 @@ class AppDock {
     $('dock-focus').hidden = !this._tab || this._tab === 'mixer';
     $('knob-size').hidden = !this._tab || !!this._focused;
     if (this._tab === 'timeline') this._showClock(entry);
+    if (this._tab === 'batch') this._batchReplayStep(entry);
     if (ANALYSES[this._tab]) this._noteAnalysis();
     const trace = $('knob-trace'), solo = this._tab === 'timeline' && !!k && this.timeline._soloNode === k.watch;
     trace.setAttribute('aria-pressed', String(solo));
+    this._showWay(solo);
+  }
+
+  // Carry only the replay time across. Batch outcomes are not the replayed run,
+  // and merely switching tabs must not overwrite a previous batch reading.
+  _batchReplayStep(entry) {
+    const button = document.getElementById('mc-replay-step');
+    if (!button) return;
+    button.hidden = !entry;
+    if (!entry) return;
+    const at = document.getElementById('mc-at'), value = String(entry.step);
+    const available = !!at && [...at.options].some(o => o.value === value);
+    button.disabled = !available;
+    this._write(button, available ? 'Use replay step ' + value : 'Replay step ' + value + ' not sampled');
+    button.onclick = available ? () => {
+      at.value = value;
+      at.dispatchEvent(new Event('change', { bubbles: true }));
+      at.focus({ preventScroll: true });
+      this._announce('Batch outcomes at step ' + value);
+    } : null;
+  }
+
+  // In the heading of what is open: the node that is watched, and the way back to what is tried.
+  // The small panel is on the canvas all along, so there is nothing to go back to from there.
+  _showWay(solo) {
+    const $ = i => document.getElementById(i), k = this._knob, way = $('dock-way'), watch = $('dock-watch'), line = this._tab === 'timeline', n = this.diagram.nodes.get(k?.watch), at = n ? this._watchedResult() : null;
+    // Its row in a table has a mark, also before anything is pressed.
+    const row = at?.cells ? at : null;
+    if (row !== this._watchedRow) { this._watchedRow?.classList.remove('watched-row'); row?.classList.add('watched-row'); this._watchedRow = row; }
+    way.hidden = !k || !this._tab || this._tab === 'mixer' || this._tab === 'diagrams';
+    if (way.hidden) return;
+    const after = $(line ? 'tl-cover' : 'mc-scope');
+    if (way.previousElementSibling !== after) after.after(way);
+    watch.hidden = !n || !(line ? !$('timeline').classList.contains('blank') : at);
+    this._write(watch.lastElementChild, n?.label || n?.type || '');
+    if (line) watch.setAttribute('aria-pressed', String(solo)); else watch.removeAttribute('aria-pressed');
+    watch.title = `${watch.textContent}. ${line ? (solo ? 'Show the lines that were there before' : 'Only this line') : 'Go to it in this result'}`;
+    $('dock-back').hidden = !this._wide;
+  }
+
+  // Where the result on screen has the watched node: a menu that shows one node at a time, or its row in a table. A search
+  // is about one measure, and a node that no parameter moved has no row: there is nowhere to go then.
+  _watchedResult() {
+    const $ = i => document.getElementById(i), id = this._knob?.watch, menu = $('mc-bands-node');
+    if (this._tab === 'batch') {
+      if (menu && [...menu.options].some(o => o.value === id)) return menu;
+      return $('mc-outcomes')?.tBodies[0].rows[this._mcLast?.nodes.findIndex(n => n.id === id)] || null;
+    }
+    const at = ANALYSES[this._tab] && id ? $('mc-results').querySelector(`[data-node="${CSS.escape(id)}"]`) : null;
+    return at?.closest('select') || at;
+  }
+
+  _toWatched() {
+    const id = this._knob.watch, out = document.getElementById('mc-results');
+    if (this._tab === 'timeline') { this.timeline.soloNode(this.timeline._soloNode === id ? null : id); return this._showDock(); }
+    let at = this._watchedResult();
+    if (!at) return;
+    if (at.options) {
+      // Grid values are metric indexes, not node IDs. A numeric-looking ID can match both.
+      const option = [...at.options].find(o => (this._tab === 'batch' ? o.value : o.dataset.node) === id);
+      if (!option) return;
+      at.value = option.value;
+      at.dispatchEvent(new Event('change', { bubbles: true }));
+      at = this._watchedResult();   // the grid is drawn again, with its menu
+      if (!at) return;
+    }
+    const part = at.closest('.mc-bands, .mc-section-row') || at;
+    out.scrollTop += part.getBoundingClientRect().top - out.getBoundingClientRect().top - (part === at ? out.clientHeight / 2 : 4);
+    this._announce(at.cells ? [...at.cells].map(c => c.textContent.trim()).filter(Boolean).join(', ') : `${document.getElementById('dock-watch').textContent}, ${this._tab === 'batch' ? 'spread over time' : 'in the grid'}`);
   }
 
   // ── Live and Preview ──
@@ -102,7 +185,7 @@ class AppDock {
   // The mixer or the preview from the bar, with nothing open: the selected item, else the one tried last, else the first that has a setting that matters while it runs.
   _startTry() {
     const d = this.diagram, has = id => (id && knobsOf(d, id).length ? id : null), all = this._knob ? [] : [...this._allKnobs().values()];
-    const id = this._knob?.id || has(this._selectedId) || has(this._lastTry) || (all.find(x => ['inputAmount', 'processTime', 'capacity', 'rate'].includes(x.key)) || all[0])?.id;
+    const id = this._knob?.id || has(this._selectedId) || has(this._lastTry) || (all.find(x => ['inputAmount', 'processTime', 'servers', 'capacity', 'rate'].includes(x.key)) || all[0])?.id;
     if (!id) return this._toast('There is nothing to turn in this diagram yet');
     this._compact = false;
     try { localStorage.removeItem('sim_try_compact'); } catch (e) { /* only for this visit */ }
@@ -169,14 +252,31 @@ class AppDock {
 
   _settingsOf(mode) {
     const modal = document.getElementById('mc-modal'), groups = [modal.querySelector('.mc-settings'), modal.querySelectorAll('.mc-section')[ANALYSES[mode].head]];
-    return JSON.stringify(groups.flatMap(g => [...g.querySelectorAll('input, select')].map(e => e.value)));
+    const settings = {};
+    for (const group of groups) for (const e of group.querySelectorAll('input, select')) {
+      if (e.id.startsWith('mc-sweep2-') && !document.getElementById('mc-sweep-param2').value) continue;
+      settings[e.id] = e.selectedOptions?.[0]?.textContent ?? e.value;
+    }
+    return settings;
   }
 
   _noteAnalysis() {
-    const pane = this._panes[this._pane], notes = [];
-    if (this._runPane && this._runPane !== this._pane) notes.push(`${ANALYSES[this._runPane].name} is running. Cancel it there`);
-    else if (!this._runPane && this._mcKept && pane?.sent && pane.sent !== this._settingsOf(this._pane)) notes.push('Settings changed since this result');
-    this._write(document.getElementById('mc-note'), notes.join('. '));
+    const note = document.getElementById('mc-note'), sent = this._mcKept?.settings;
+    let message = '';
+    if (this._runPane && this._runPane !== this._pane) message = ANALYSES[this._runPane].name + ' is running. Cancel it there';
+    else if (!this._runPane && sent) {
+      const now = this._settingsOf(this._pane), changes = [];
+      for (const [id, value] of Object.entries(now)) {
+        if (!(id in sent) || sent[id] === value) continue;
+        const e = document.getElementById(id);
+        const label = e.getAttribute('aria-label') || e.labels?.[0]?.firstChild?.textContent.trim() || id;
+        const name = id === 'mc-sweep-param2' ? 'Second parameter' : id.startsWith('mc-sweep2-') ? 'Second ' + label : label;
+        changes.push(name + ' ' + (sent[id] || '—') + ' → ' + (value || '—'));
+      }
+      if (changes.length) message = 'Result → controls: ' + changes.join(' · ');
+    }
+    this._write(note, message);
+    if (note.title !== message) note.title = message;
   }
 
   // A run belongs to the panel it was started in. In the dialog there is one, which is then about this kind.
@@ -184,7 +284,8 @@ class AppDock {
     const mode = Object.keys(ANALYSES).find(m => ANALYSES[m].label === label) || 'sensitivity';
     if (this._pane !== mode && !this._docked) { this._panes[mode] = this._panes[this._pane] || {}; delete this._panes[this._pane]; this._pane = mode; }
     this._runPane = mode;
-    (this._panes[mode] ||= {}).sent = this._settingsOf(mode);
+    // Cancel restores the kept object; it must restore its settings with it.
+    this._mcKept.settings ??= this._settingsOf(mode);
     this._showDock();
   }
 
@@ -244,6 +345,9 @@ class AppDock {
     $('dock-preview').onclick = () => this._showSource(true);
     $('dock-focus').onclick = () => this._focusDock(!this._focused);
     $('knob-trace').onclick = () => this._traceLive();
+    $('dock-watch').onclick = () => this._toWatched();
+    $('dock-back').onclick = () => { this._dockTab('mixer'); document.querySelector('#dock-bar [data-tab=mixer]').focus(); };
+    $('tl-legend').addEventListener('click', () => this._showDock());   // the lines can come back there too
     $('tl-first').onclick = () => { this._jumpSteps(20); $('tl-range').focus({ preventScroll: true }); };
     // Anything done to the run shows the run, and anything done to what is tried shows that.
     for (const id of ['btn-run', 'btn-step', 'btn-reset']) $(id).addEventListener('click', () => { this._replayAt = null; if (this._knob) this._showSource(false); });

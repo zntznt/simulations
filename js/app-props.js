@@ -452,6 +452,23 @@ class AppProps {
   // Toggle a diagram feature into the properties panel (clicking the active
   // one again returns to the selection / hint view).
   _toggleFeature(name) {
+    if (name === 'fieldwork') {
+      if (!this._docked) return;
+      if (!this.diagram.nodes.size) {
+        this._openLibrary();
+        this._setLibraryTab('templates');
+        return;
+      }
+      if (this._activeFeature) this._closeFeature();
+      else if (this._wide && !this._runShown && this._tab === 'mixer') return this._setWide(false);
+      this._startTry();
+      if (this._wide) {
+        this._dockTab('mixer');
+        this._showSource(true);
+        document.getElementById('knob-range').focus({preventScroll:true});
+      }
+      return;
+    }
     this._activeFeature = (this._activeFeature === name) ? null : name;
     // Leaving the Loops panel drops its canvas spotlight.
     if (this._activeFeature !== 'loops' && this.renderer.emphasis) {
@@ -471,6 +488,7 @@ class AppProps {
 
   _syncRailButtons() {
     document.querySelectorAll('#diagram-rail .rail-btn').forEach(b => {
+      if (b.id === 'field-entry') return this._fieldEntryState();
       const on = b.dataset.feature === this._activeFeature;
       b.classList.toggle('active', on);
       b.setAttribute('aria-pressed', String(on));
@@ -2944,7 +2962,7 @@ class AppProps {
 
   // The fields above edit the model. This is what the run on screen uses instead.
   _heldReadout(panel, conn) {
-    const held = Object.entries({ rate: 'Rate', chance: 'Chance', weight: 'Weight' }).filter(([key]) => this.engine.moves.some(m => m.id === conn.id && m.key === key) && knobsOf(this.diagram, conn.id).some(k => k.key === key));
+    const held = Object.entries({ rate: 'Rate', chance: 'Chance', interval: 'Interval', weight: 'Weight' }).filter(([key]) => this.engine.moves.some(m => m.id === conn.id && m.key === key) && knobsOf(this.diagram, conn.id).some(k => k.key === key));
     if (!held.length) return;
     this._section(panel, 'This run', 'try-change');
     this._readout(panel, held.map(([key, label]) => [label, () => fmtStat(Number(this.engine.valueOf(conn, key)))]));

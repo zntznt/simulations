@@ -1,0 +1,181 @@
+/* Compare diagrams: two frozen diagrams, each with its own setting, listener, value and step. Nothing here stands between
+   the two sides, as their readings have nothing to do with each other. In the dock of a wide window, else in the small panel. */
+.knob-turn > #dia-open { align-self: flex-start; min-height: 26px; height: 26px; margin-left: -8px; padding: 0 8px; background: transparent; color: var(--text-dim); font-size: 11px; }
+.knob-turn > #dia-open:hover { color: var(--text-bright); background: var(--hover); }
+#dock-bar #dia-open span span { display: none; }
+
+#diagrams[hidden], #diagrams [hidden] { display: none; }
+#diagrams:not([hidden]) {
+  --more: #63dfe9; --less: #ffb45c;   /* as in .workspace: the small panel has no such */
+  container: diagrams / inline-size; display: flex; flex-direction: column; min-width: 0; min-height: 0;
+  background: var(--panel); color: var(--text-dim); font-size: 12px;
+}
+.docked .wide #diagrams { grid-area: dock; overflow: hidden auto; padding: 12px 0 0; border-top: 1px solid var(--border); }
+body:not([data-dock=diagrams]) .wide #diagrams { display: none; }
+/* The small panel shows this instead of the setting that is turned, not under it. */
+#knob:not(.wide):has(> #diagrams:not([hidden])) { padding: 0; }
+#knob:not(.wide):has(> #diagrams:not([hidden])) > :not(#diagrams) { display: none; }
+#knob:not(.wide) > #diagrams { flex: 1 1 100%; }
+#diagrams[data-view=choose] [data-only=pair], #diagrams[data-view=pair] [data-only=choose] { display: none; }
+
+#diagrams .btn { min-height: 26px; height: 26px; padding: 0 9px; font-size: 12px; }
+#diagrams :is(input[type=search], input[type=number]) { height: 28px; min-width: 0; padding: 3px 8px; background: var(--canvas); border: 1px solid var(--border); border-radius: 6px; color: var(--text-bright); font: 12px var(--font); }
+#diagrams input[type=number] { width: 76px; font-family: var(--mono); }
+#diagrams input[aria-invalid=true] { border-color: var(--less); }
+#diagrams :is(b, strong) { color: var(--text-bright); font-weight: 600; }
+
+/* Heading, kept pairs and what is being measured */
+.dia-head { flex: none; display: flex; align-items: center; gap: 6px 12px; min-height: 38px; padding: 4px 8px 4px 14px; }
+.dia-head h2 { flex: none; margin: 0 auto 0 0; outline: none; font: 600 14px var(--font); color: var(--text-bright); }
+.dia-kept { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; flex: 1 1 auto; }
+.dia-kept .btn { flex: none; }
+.dia-kept ol { display: flex; gap: 3px; min-width: 0; min-height: 30px; margin: 0 4px 0 0; padding: 2px; list-style: none; overflow-x: auto; scrollbar-width: thin; }
+.dia-kept li { flex: none; }
+#diagrams [data-pair] { gap: 0; padding: 0 7px; background: transparent; border-color: var(--border); font: 11px var(--mono); color: var(--text-dim); }
+[data-pair] b { margin-right: 7px; max-width: 14ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+[data-pair] span + span { margin-left: 6px; padding-left: 6px; border-left: 1px solid var(--border); }
+#diagrams [data-pair][aria-current=true] { border-color: var(--accent); background: var(--accent-tint); }
+[data-pair][aria-current=true] :is(b, span) { color: var(--accent); }
+/* Always as wide, so Keep pair is not elsewhere the moment a value is turned. */
+.dia-busy { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 6px; width: 142px; height: 26px; font: 11px var(--mono); color: var(--more); }
+#diagrams .dia-close { flex: none; width: 28px; padding: 0; background: transparent; }
+
+/* Library */
+.dia-chooser { flex: 1; display: flex; flex-direction: column; gap: 8px; min-height: 0; padding: 4px 14px 14px; }
+.dia-search { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--text); }
+.dia-search input { flex: 0 1 260px; }
+.dia-note { margin: 0; }
+.dia-error { color: var(--less); }
+.dia-entries { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(210px, 100%), 1fr)); gap: 6px; margin: 0; padding: 2px; list-style: none; }
+.wide .dia-entries { min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+#diagrams [data-entry] { display: grid; grid-template: 1fr 1fr / 44px minmax(0, 1fr); gap: 0 10px; align-items: center; width: 100%; height: 48px; padding: 6px 8px; text-align: left; background: var(--panel2); }
+#diagrams [data-entry]:hover { background: var(--press); }
+[data-entry] .lib-thumb { grid-row: 1 / -1; }
+[data-entry] :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-entry] b { align-self: end; }
+[data-entry] small { align-self: start; font: 11px var(--mono); color: var(--text-dim); }
+.dia-empty { margin: 0; padding: 10px 2px; }
+div.dia-empty:not([hidden]) { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; flex: 1; text-align: center; }
+
+/* The two sides */
+.dia-sides { flex: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); min-height: 0; border-top: 1px solid var(--border-soft); }
+.dia-side { display: grid; grid-template: auto auto auto minmax(72px, 1fr) auto auto / minmax(0, 1fr); gap: 6px; min-width: 0; padding: 8px 16px 10px 14px; }
+.dia-side + .dia-side { border-left: 1px solid var(--border-soft); }
+.dia-name { display: flex; align-items: center; gap: 8px; min-width: 0; height: 24px; }
+.dia-name h3 { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 13px var(--font); color: var(--text-bright); }
+.dia-name span { flex: 1 9999 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+#diagrams .dia-name .btn { flex: none; height: 24px; min-height: 24px; font-size: 11px; }
+
+.dia-picks { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 6px; }
+#diagrams .dia-pick { justify-content: flex-start; gap: 0; min-width: 0; height: 28px; background: var(--canvas); border-color: var(--border); color: var(--text); }
+#diagrams .dia-pick:hover { border-color: var(--text-faint); }
+.dia-pick .field-mark { flex: none; margin-right: 8px; vertical-align: 0; }
+.dia-pick :is(b, .dia-owner) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dia-pick .dia-owner { flex: 0 1 auto; min-width: 3ch; margin-right: 8px; }
+.dia-owner + b { flex: 0 0 auto; max-width: 60%; }   /* the name of the item gives way, not what is turned on it */
+#diagrams .dia-pick[aria-expanded=true] { border-color: var(--accent); }
+
+.dia-turn { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.dia-turn input[type=range], .dia-scrub input { flex: 1; min-width: 50px; margin: 0; }
+#diagrams [data-dia=base] { flex: none; min-width: 34px; font-family: var(--mono); }
+
+/* The model as a dashed gray line, what is tried in cyan. Drawn at the size of the box, each side on its own scale. */
+.dia-plot { position: relative; min-height: 72px; overflow: hidden; background: var(--canvas); border-radius: 6px; cursor: ew-resize; touch-action: pan-y; }
+.dia-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.dia-plot .mc-band-median { stroke: var(--more); }
+.dia-plot .knob-before { stroke: #b9bcc8; stroke-dasharray: 4 3; }
+.dia-plot:empty::after { content: 'Measuring…'; position: absolute; inset: 0; display: grid; place-items: center; font: 11px var(--mono); }
+[data-outcome=missing] .dia-plot:empty::after { content: 'No reading'; color: var(--less); }
+.dia-scrub { display: flex; align-items: center; gap: 8px; }
+.dia-scrub input { accent-color: var(--more); }
+.dia-scrub output { flex: none; min-width: 64px; text-align: right; font: 11px var(--mono); color: var(--text); }
+
+.dia-read { display: flex; align-items: center; gap: 4px 12px; min-width: 0; height: 26px; font: 11px var(--mono); white-space: nowrap; }
+.dia-read > span { flex: none; }
+.dia-read :is(.dia-model, .dia-tried)::before { content: ''; display: inline-block; width: 14px; margin-right: 6px; vertical-align: 3px; border-top: 2px dashed #b9bcc8; }
+.dia-read .dia-tried::before { border-top: 2px solid var(--more); }
+#diagrams .dia-read .dia-tried b { color: var(--more); }
+#diagrams .dia-read b.missing { font-weight: 400; color: var(--less); }
+#diagrams [data-dia=first] { flex: none; margin-left: auto; font: 600 11px var(--font); color: var(--accent); }
+.dia-read .dia-outcome { flex: 0 1 auto; min-width: 0; margin-left: auto; overflow: hidden; text-overflow: ellipsis; font: 11px var(--font); }
+.dia-read .dia-outcome:empty { display: none; }
+[data-dia=first]:not([hidden]) + .dia-outcome { margin-left: 0; }
+:is([data-outcome=ended], [data-outcome=missing]) .dia-outcome { color: var(--less); }
+
+/* The pair from before stays until both sides are measured. The controls already have the new values. */
+#diagrams[aria-busy=true] :is(.dia-plot svg, .dia-read) { opacity: 0.35; }
+
+/* Picking takes the place of what is read on this side. The other side stays as it is. */
+.dia-side:not([data-picking]) .dia-picker, .dia-side[data-picking] :is(.dia-turn, .dia-plot, .dia-scrub, .dia-read) { display: none; }
+.dia-picker { grid-row: 3 / -1; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.dia-picker input { flex: none; width: 100%; }
+.dia-picker ul { flex: 1 1 150px; min-height: 0; max-height: 260px; margin: 0; padding: 2px; list-style: none; overflow-y: auto; scrollbar-width: thin; }
+.wide .dia-picker ul { flex-basis: 0; min-height: 96px; max-height: none; }
+#diagrams [data-choice] { justify-content: flex-start; gap: 8px; width: 100%; background: transparent; color: var(--text); font-weight: 400; }
+#diagrams [data-choice]:hover { background: var(--hover); }
+#diagrams [data-choice][aria-pressed=true] { background: var(--accent-tint); }
+[data-choice] :is(span, b) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-choice] span { flex: 0 1 auto; min-width: 3ch; }
+[data-choice] span:empty { display: none; }
+[data-choice] b { flex: 0 0 auto; max-width: 60%; }
+[data-choice] span:empty + b { flex-shrink: 1; max-width: 100%; }
+[data-choice] small { margin-left: auto; font: 11px var(--mono); color: var(--text-dim); }
+[data-choice][aria-pressed=true] b { color: var(--accent); }
+
+/* A list or a row that scrolls would cut the ring. */
+#diagrams :is([data-pair], [data-choice], [data-entry]):focus-visible { outline-offset: -2px; }
+#diagrams input:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* Beside the side panel in a window that just fits it. What is being measured takes the place of the kept pairs. */
+@container diagrams (max-width: 760px) {
+  .dia-head { gap: 6px; }
+  .dia-kept { display: contents; }
+  .dia-kept ol { flex: 1 1 0; }
+  .dia-kept .btn { order: 2; }
+  .dia-busy { order: 1; width: 0; overflow: hidden; }
+  #diagrams .dia-close { order: 3; }
+  [aria-busy=true] .dia-busy { flex: 1 0 142px; }
+  [aria-busy=true] .dia-kept ol { display: none; }
+  .dia-side { padding: 8px 12px 10px; }
+  .dia-name span { display: none; }
+  .dia-name h3 { margin-right: auto; }
+  .dia-picks { grid-template-columns: minmax(0, 1fr); }
+  /* Two lines, always: the readings, then what became of them. */
+  .dia-read { flex-wrap: wrap; align-content: flex-start; gap: 0 10px; height: 48px; line-height: 22px; }
+  .dia-read::after { content: ''; order: 1; flex: 1 0 100%; }
+  #diagrams [data-dia=first], .dia-read .dia-outcome { order: 2; margin-left: 0; }
+  .dia-read .dia-outcome { flex: 1 1 0; line-height: 26px; }
+}
+/* The small panel: the kept pairs have a line of their own. */
+@container diagrams (max-width: 500px) {
+  .dia-head { flex-wrap: wrap; }
+  .dia-kept ol { order: 6; flex: 1 0 100%; margin-right: 0; }
+  .dia-kept ol:empty { display: none; }
+  .dia-kept .btn { order: 5; }
+  .dia-head::after { content: ''; order: 3; flex: 1 0 100%; margin-bottom: -6px; }
+  .dia-busy, [aria-busy=true] .dia-busy { flex: none; width: 142px; }
+  [aria-busy=true] .dia-kept ol:not(:empty) { display: flex; }
+}
+/* A phone: one side under the other, and the heading stays in sight. */
+@container diagrams (max-width: 420px) {
+  .dia-head { position: sticky; top: 0; z-index: 1; background: var(--panel); }
+  .dia-sides { grid-template-columns: minmax(0, 1fr); }
+  .dia-side { grid-template-rows: auto auto auto 120px auto auto; }
+  .dia-side + .dia-side { border-left: 0; border-top: 1px solid var(--border); }
+}
+@media (pointer: coarse) {
+  #diagrams .btn, #diagrams :is(.dia-pick, .dia-name .btn), #diagrams :is(input[type=search], input[type=number]) { min-height: 40px; height: 40px; }
+  #diagrams [data-entry] { height: 52px; }
+  #diagrams .dia-close { width: 40px; }
+  .dia-name, .dia-read, .dia-busy { height: 40px; }
+  .dia-kept ol { min-height: 44px; }
+  @container diagrams (max-width: 760px) { .dia-read { height: 62px; } .dia-read .dia-outcome { line-height: 40px; } }
+  .dia-plot, .dia-turn input, .dia-scrub input { touch-action: pan-y; }
+}
+@media (max-width: 768px) { #diagrams :is(input[type=search], input[type=number]) { font-size: 16px; } }   /* below 16px a phone zooms the page in */
+
+@media (max-width: 1390px) {
+  #dock-bar .dock-tabs:has(#dia-open) .btn { padding-inline: 6px; }
+  #dock-bar .dock-tabs:has(#dia-open) i { display: none; }
+}
+#dock-bar .dock-tabs #dia-open[aria-expanded=true] { background: var(--accent-tint); color: var(--accent); }

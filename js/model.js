@@ -1301,6 +1301,16 @@ function modelKey(json) {
 }
 
 class Diagram {
+  // Analysis copies reconstruct existing IDs. Only guard the synchronous load:
+  // edits made while an asynchronous batch yields must keep their IDs.
+  static analysisCopy(base) {
+    const seq = _idSeq, copy = new Diagram();
+    try {
+      copy.loadJSON(typeof structuredClone === 'function' ? structuredClone(base) : JSON.parse(JSON.stringify(base)));
+      return copy;
+    } finally { _idSeq = seq; }
+  }
+
   constructor() {
     this.nodes = new Map();
     this.connections = new Map();

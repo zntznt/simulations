@@ -1,0 +1,148 @@
+module.exports = async function checkComparisonUI(page, assert) {
+  const before = await page.evaluate(() => {
+    const a = window.app;
+    a._dismissWelcome();
+    a._demoQueue();
+    const data = a.diagram.toJSON();
+    localStorage.setItem('sim_library',JSON.stringify([{name:'Desk',data}]));
+    a._clearAll();
+    a._demoSupplyChain();
+    a.engine.reset();
+    a.renderer.render();
+    const id = name => [...a.diagram.nodes.values()].find(n=>n.label===name).id;
+    a._knobWatch = id('Market');
+    a._openKnob(id('Shipping'));
+    return JSON.stringify(a.diagram.toJSON());
+  });
+  const click = q => page.locator(q).first().click();
+  const ready = () => page.waitForSelector('#diagrams[data-view="pair"][aria-busy="false"]');
+  const side = i => page.locator('.dia-side').nth(i);
+  const field = (i,k) => side(i).locator('[data-dia="'+k+'"]');
+  const choose = async (kind, text) => {
+    await side(1).locator('[data-pick="'+kind+'"]').click();
+    await field(1,'find').fill(text);
+    await field(1,'choices').locator('button').first().click();
+    await ready();
+  };
+  if (await page.evaluate(()=>app._wide)) {
+    assert(await page.evaluate(()=>{
+      const el = document.getElementById('dia-open'), r = el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+    }), 'Compare is visible before horizontal scrolling');
+  }
+  await click('#dia-open');
+  await click('[data-entry]');
+  await ready();
+  await choose('setting','Process time');
+  await choose('listener','Served');
+  const turn = async (i,v) => {
+    const input = field(i,'value');
+    await input.fill(v);
+    await input.press('Tab');
+    await ready();
+    assert.equal(await input.inputValue(),v);
+  };
+  await side(0).locator('[data-pick="setting"]').click();
+  await field(0,'find').fill('Delay steps');
+  await field(0,'choices').locator('button').first().click();
+  await ready();
+  await turn(0,'6');
+  await field(0,'first').click();
+  await ready();
+  assert.equal(await field(0,'step').inputValue(),'7');
+  await click('[data-dia=keep]');
+  // The same two lines meet, then immediately diverge again. A keyboard
+  // user can follow that sequence without moving the other diagram.
+  await turn(1,'3');
+  const jump = field(1,'first');
+  assert.equal(await jump.textContent(),'First Δ 4');
+  await jump.focus();
+  await page.keyboard.press('Enter');
+  await ready();
+  for (const [label,step,delta] of [['Return 5','5','Δ 0'],['Split 6','6','Δ -1']]) {
+    assert.equal(await jump.textContent(),label);
+    assert(await jump.evaluate(b=>b===document.activeElement),'Lost jump focus');
+    await page.keyboard.press('Enter');
+    await ready();
+    assert.equal(await field(1,'step').inputValue(),step);
+    assert.equal(await field(1,'gap').textContent(),delta);
+    assert.equal(await field(0,'step').inputValue(),'7');
+    await click('[data-dia=keep]');
+    await jump.focus();
+  }
+  // Identical settings and trial values, but one observation agrees and one splits.
+  const stops = page.locator('[data-pair]');
+  assert.deepEqual(await stops.nth(1).locator('span').allTextContents(),['1→0 @7','1→1 @5']);
+  assert.deepEqual(await stops.nth(2).locator('span').allTextContents(),['1→0 @7','2→1 @6']);
+  assert.match(await stops.nth(2).getAttribute('aria-label'),/Served.*step 6.*2 → 1/);
+  await field(1,'step').press('ArrowLeft'); await ready();
+  assert.equal(await stops.nth(1).getAttribute('aria-current'),'true');
+  await click('[data-dia=keep]');
+  assert.equal(await stops.count(),3,'Duplicate stop after scrubbing back');
+  await field(1,'step').press('ArrowRight'); await ready();
+  assert.equal(await stops.nth(2).getAttribute('aria-current'),'true');
+  assert(await stops.nth(2).evaluate(el=>{
+    const r=el.getBoundingClientRect(), box=el.closest('ol').getBoundingClientRect();
+    return r.left >= box.left - 1 && r.right <= box.right + 1;
+  }), 'The active stop should show both readings');
+  await click('[data-pair]');
+  assert.equal(await jump.isVisible(),false);
+  await click('[data-dia=undo]');
+  assert.equal(await field(1,'step').inputValue(),'6');
+  assert.equal(await jump.textContent(),'Return 14');
+  await turn(1,'5');
+  await click('[data-pair]');
+  assert.equal(await field(1,'value').inputValue(),'2');
+  await click('[data-dia=undo]');
+  assert.equal(await field(1,'value').inputValue(),'5');
+  assert.equal(await page.evaluate(()=>JSON.stringify(app.diagram.toJSON())),before);
+  const size = await page.locator('#diagrams').evaluate(n=>[n.clientWidth,n.scrollWidth,n.clientHeight]);
+  assert(size[0]>0 && size[1]<=size[0]+1 && size[2]>0, String(size));
+  // A valid Library snapshot can still fail while running. Keep the old
+  // readings available until a replacement succeeds on both sides.
+  await page.evaluate(() => {
+    const next = structuredClone(app.diagram.toJSON());
+    next.seed = 'replacement';
+    localStorage.setItem('sim_library',JSON.stringify([{name:'New chain',data:next}]));
+  });
+  await field(1,'change').click();
+  await page.evaluate(async () => {
+    const original = traceRun;
+    try {
+      traceRun = function* (base,...args) {
+        if (base.seed === 'replacement') throw Error('test run stopped');
+        return yield* original(base,...args);
+      };
+      await app._comparisonView.choose(app._getLibrary()[0]);
+    } finally { traceRun = original; }
+  });
+  assert.equal(await page.locator('[data-pair]').count(),3,'Lost a kept comparison on failed replacement');
+  assert.match(await page.locator('[data-dia=chooser-error]').textContent(),/test run stopped/);
+  await click('[data-dia=back]');
+  await ready();
+  assert.equal(await field(1,'value').inputValue(),'5');
+  await field(1,'change').click();
+  await page.evaluate(async () => {
+    const v = app._comparisonView, pending = v.choose(app._getLibrary()[0]);
+    v.el('back').click();
+    await pending;
+  });
+  await ready();
+  assert.equal(await field(1,'name').textContent(),'Desk');
+  await field(1,'change').click();
+  await click('[data-entry]');
+  await ready();
+  assert.equal(await field(1,'name').textContent(),'New chain');
+  await page.evaluate(()=>localStorage.setItem('sim_library','[]'));
+  await click('[data-pair]');
+  assert.equal(await field(1,'name').textContent(),'Desk');
+  assert.equal(await field(1,'value').inputValue(),'2');
+  assert.equal(await field(0,'step').inputValue(),'7');
+  await turn(1,'4');
+  await click('[data-dia=undo]');
+  assert.equal(await field(1,'name').textContent(),'New chain');
+  assert.equal(await page.evaluate(()=>JSON.stringify(app.diagram.toJSON())),before);
+  await click('[data-dia=close]');
+  await click('#dia-open');
+  await ready();
+};

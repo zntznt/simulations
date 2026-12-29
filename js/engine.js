@@ -525,14 +525,14 @@ class SimEngine {
     this.plays = [];
   }
 
-  // Turn a wire's fixed rate, chance or gate weight from the next step on, in this run only.
+  // Turn a wire's fixed rate, interval, chance or gate weight from the next step on, in this run only.
   // Returns the change, or null when there is nothing to change.
   move(id, key, value) {
     const c = this.diagram.connections.get(id), step = this.step + 1;
     if (!c || !Number.isFinite(value) || !knobsOf(this.diagram, id).some(k => k.key === key)) return null;
     this.moves = this.moves.filter(m => !(m.step === step && m.id === id && m.key === key));
     const from = Number(this.valueOf(c, key)) || 0;
-    value = Math.max(0, key === 'chance' ? Math.min(100, value) : value);
+    value = wireKnobValue(key, value);
     if (value === from) return null;
     const move = { step, id, key, from, value };
     this.moves.push(move);
@@ -2951,7 +2951,7 @@ class SimEngine {
   }
 
   _connFires(conn, sourceNode) {
-    const interval = Math.round(conn.interval);
+    const interval = Math.round(this.valueOf(conn, 'interval'));
     if (interval > 1 && (this.step - 1) % interval !== 0) {
       if (this.why) this._say(conn.id, 'due', { at: (this.step - 1) % interval + 1, every: interval });
       return false;
@@ -3178,8 +3178,7 @@ class SimEngine {
     const base = opts.baseJSON || this.diagram.toJSON();
     // Tracked-node list comes from the base JSON (it may differ from the live
     // diagram when a sweep passes its own baseJSON).
-    const proto = new Diagram();
-    proto.loadJSON(structuredClone(base));
+    const proto = Diagram.analysisCopy(base);
     // No seed of its own: the diagram's saved seed, so a saved seed makes
     // batches repeat as it does single runs. Run r still gets `${seed}#r`.
     if (opts.seed == null || opts.seed === '') opts = { ...opts, seed: base.seed };
@@ -3206,9 +3205,7 @@ class SimEngine {
   // Trial r of the batch, on its own clone and engine. Returns the tracked
   // nodes' final values and the step the run ended at (null if it did not).
   *_mcTrial(job, r, opts = {}) {
-    const dg = new Diagram();
-    // structuredClone is markedly cheaper than a JSON round-trip per trial.
-    dg.loadJSON(structuredClone(job.base));
+    const dg = Diagram.analysisCopy(job.base);
     // Per-trial sub-seed on the clone: same batch seed → identical batch,
     // while each trial gets an independent stream. Set it on the diagram so
     // reset() (the single RNG authority) applies it; '' overrides any live
@@ -3494,8 +3491,7 @@ class TrialReplay {
     this.res = res;
     this.index = i;
     this.last = res.endAt[i] ?? res.maxSteps;
-    this.diagram = new Diagram();
-    this.diagram.loadJSON(structuredClone(base));
+    this.diagram = Diagram.analysisCopy(base);
     this.diagram.seed = `${res.seed}#${i}`;   // as _mcTrial does
     this.engine = new SimEngine(this.diagram);
     // On from the start, so the check also covers a run that is being recorded.
@@ -3585,8 +3581,14 @@ function knobsOf(diagram, id) {
     const start = n._initialResources, holds = [NodeType.POOL, NodeType.SOURCE, NodeType.CONVERTER, NodeType.GATE, NodeType.DELAY, NodeType.QUEUE], out = [];
     if (holds.includes(n.type) && isFinite(start)) out.push(knob('start', 'Start', start, Math.floor(Math.min(wide(start, 20), n.capacity))));
     if ([NodeType.POOL, NodeType.CONVERTER].includes(n.type) && isFinite(n.capacity)) out.push(knob('capacity', 'Capacity', n.capacity, whole(n.capacity)));
+    if (n.type === NodeType.DELAY) out.push(knob('delay', 'Delay steps', n.delay, whole(n.delay), 1));
     if (n.type === NodeType.CONVERTER && !n.inputRecipe?.length) out.push(knob('inputAmount', 'Consumes', n.inputAmount, whole(n.inputAmount), 1));
-    if (n.type === NodeType.QUEUE && !n.processFormula) out.push(knob('processTime', 'Process time', n.processTime, whole(n.processTime), 1));
+    if (n.type === NodeType.QUEUE) {
+      if (!n.processFormula) out.push(knob('processTime', 'Process time', n.processTime, whole(n.processTime), 1));
+      out.push(knob('servers', 'Servers', n.servers, whole(n.servers), 1));
+      out.push(knob('maxLine', 'Max line', n.maxLine, whole(n.maxLine)));
+      out.push(knob('patience', 'Patience', n.patience, whole(n.patience)));
+    }
     return out;
   }
   if (!c || c.type !== ConnectionType.RESOURCE) return [];
@@ -3596,7 +3598,10 @@ function knobsOf(diagram, id) {
   if (c.rateMode === RateMode.FIXED) out.push(knob('rate', 'Rate', Number(c.rate) || 0, wide(Number(c.rate) || 0, 10)));
   // A click or a trigger never asks for the chance, so there it would turn nothing.
   const asked = ![ActivationMode.INTERACTIVE, ActivationMode.PASSIVE].includes(moverOf(diagram, c)?.activation);
-  if (asked && ([NodeType.POOL, NodeType.SOURCE, NodeType.TRADER].includes(from) || to === NodeType.TRADER)) out.push(knob('chance', 'Chance %', Number(c.chance), 100));
+  if (asked && ([NodeType.POOL, NodeType.SOURCE, NodeType.TRADER].includes(from) || to === NodeType.TRADER)) {
+    out.push(knob('chance', 'Chance %', Number(c.chance), 100));
+    out.push(knob('interval', 'Interval', c.interval, whole(c.interval), 1));
+  }
   return out;
 }
 
@@ -3609,7 +3614,12 @@ function knobValues({ key, value, min = 0, max }) {
 }
 
 // Nodes count in whole units, a wire's settings can be fractions.
+// Only these wire settings can be fractional. Interval uses whole steps, including during Blend.
 const WIRE_KNOBS = ['rate', 'chance', 'weight'];
+function wireKnobValue(key, value) {
+  if (key === 'interval') return Math.max(1, Math.round(value));
+  return Math.max(0, key === 'chance' ? Math.min(100, value) : value);
+}
 function wholeKnob({ key, value, max }) { return !WIRE_KNOBS.includes(key) || (Number.isInteger(value) && Number.isInteger(max)); }
 function knobStep(knob) { return wholeKnob(knob) ? Math.max(1, Math.ceil(knob.max / 20)) : knob.max / 20; }
 
@@ -3661,10 +3671,10 @@ function settingsAt(lines, id, step, at, near) {
 // Set it, on a copy to try or on the diagram to keep.
 function turnKnob(diagram, { id, key }, value) {
   value = Math.max(0, Number(value) || 0);
-  if (diagram.connections.has(id)) { diagram.connections.get(id)[key] = key === 'chance' ? Math.min(100, value) : value; return; }
+  if (diagram.connections.has(id)) { diagram.connections.get(id)[key] = wireKnobValue(key, value); return; }
   // Its own value turns nothing: one from a file can be a fraction, and is not rounded for being looked at.
   if (value === diagram.nodes.get(id)[key === 'start' ? '_initialResources' : key]) return;
-  if (key !== 'start') { diagram.nodes.get(id)[key] = Math.max(key === 'capacity' ? 0 : 1, Math.round(value)); return; }
+  if (key !== 'start') { diagram.nodes.get(id)[key] = Math.max(['capacity', 'maxLine', 'patience'].includes(key) ? 0 : 1, Math.round(value)); return; }
   // Whole units, in the mix it starts with. An empty one gets the color its panel gives it.
   const n = diagram.nodes.get(id), mix = Object.entries(n._initialColorMap || {}).filter(([, v]) => v > 0), total = mix.reduce((t, [, v]) => t + v, 0);
   value = Math.round(value);
@@ -3681,7 +3691,8 @@ function turnKnob(diagram, { id, key }, value) {
 // every node's value at every step, and where the dice stood, up to the last step. Asked about a
 // wire, also what it `moved` in each step: all transfers on it added up. Reset is null, no step yet.
 // `also` lists other knobs with their values, turned as well. Each writes a field of its own, so their order is free.
-function* traceRun(base, knob, value, steps, wire = null, also = []) {
+// Optional parallel wires share the same run and clock, even when the selected wire is absent.
+function* traceRun(base, knob, value, steps, wire = null, also = [], parallel = null) {
   const d = new Diagram(), seq = _idSeq;
   // Loading builds nodes with throwaway ids first. Trying things must not use ids up.
   try { d.loadJSON(structuredClone(base)); } finally { _idSeq = seq; }
@@ -3693,9 +3704,13 @@ function* traceRun(base, knob, value, steps, wire = null, also = []) {
   eng._beginRun();
   note();
   const moved = d.connections.has(wire) ? [null] : null;
-  if (moved) eng.onStep = (step, _, transfers) => { moved[step] = transfers.reduce((t, m) => t + (m.connId === wire ? m.amount : 0), 0); };
+  const alongside = parallel?.size ? [null] : null;
+  if (moved || alongside) eng.onStep = (step, _, transfers) => {
+    if (moved) moved[step] = transfers.reduce((t,m)=>t + (m.connId === wire ? m.amount : 0),0);
+    if (alongside) alongside[step] = transfers.reduce((t,m)=>t + (parallel.has(m.connId) ? m.amount : 0),0);
+  };
   while (eng.step < steps && !eng.ended) { eng.doStep(); note(); yield eng.step; }
-  return { last: eng.step, values, dice, ended: eng.ended, moved };
+  return { last: eng.step, values, dice, ended: eng.ended, moved, ...(alongside ? {alongside} : {}) };
 }
 
 // Play a run again from its log (runLog): the same luck, the same Run presses, clicks, amounts and changes
@@ -3741,22 +3756,34 @@ function sameRun(a, b) {
   return a.step === b.step && a._rng === b._rng && holds(a) === holds(b) ? null : Math.min(a.step, b.step);
 }
 
-// Two traces, seen from one node. `split`: the first step they differ, or where one ended
-// first. `same`: the step from which they agree again to the end, if that is a tenth of the
+// Two traces, seen from one node. `split`: the first measured disagreement in the shared steps.
+// A shorter run is not a measured disagreement. `same`: the step from which they agree again to the end, if that is a tenth of the
 // run or more (a swinging value meets by chance now and then). `dice`: the first
 // step after which they have not drawn the same number of rolls, so luck differs too.
 function compareRuns(a, b, id) {
   const x = a.values.get(id), y = b.values.get(id), end = Math.min(a.last, b.last), at = f => { for (let k = 0; k <= end; k++) if (f(k)) return k; return null; };
   const differ = k => !readsSame(x[k], y[k]);
   let split = at(differ), same = null;
-  if (split === null && a.last !== b.last) split = end;
-  else if (split !== null && a.last === b.last) { let k = end; while (!differ(k)) k--; if (end - k >= Math.max(2, end / 10)) same = k + 1; }
+  if (split !== null && a.last === b.last) { let k = end; while (!differ(k)) k--; if (end - k >= Math.max(2, end / 10)) same = k + 1; }
   return { from: x[a.last], to: y[b.last], split, same, dice: at(k => a.dice[k] !== b.dice[k]) };
 }
 
 // What a traced wire carried in one step, or why there is no amount: the run has no such wire, it
 // stood at its reset, or it had ended.
 function flowAt(t, step) { return !t.moved ? 'absent' : step < 1 ? 'reset' : step > t.last ? 'ended' : t.moved[step]; }
+
+// A return means equal transfers on this step, not equal accumulated totals.
+function flowChanges(a, b) {
+  const changes = [];
+  if (!a.moved || !b.moved) return changes;
+  let different = false;
+  for (let step = 1, end = Math.min(a.last, b.last); step <= end; step++) {
+    const differs = !readsSame(a.moved[step], b.moved[step]);
+    if (differs !== different) changes.push({ step, differs });
+    different = differs;
+  }
+  return changes;
+}
 
 // One wire in two traces: the total of each (null without the wire) and the first step both
 // measured with another amount.

@@ -262,6 +262,8 @@ class AppAnalysis {
       }
       const ms = Math.round(performance.now() - t0);
       this._mcLast = res;
+      // Extra trials extend the original batch, not the current form values.
+      if (prior) this._mcKept = { ...this._mcKept, settings: { ...kept.settings, 'mc-runs': String(res.runs) } };
 
       const mcName = base.meta.name || 'Untitled';
       let html = `<p class="mc-summary">${res.runs} runs × ${res.maxSteps} steps`
@@ -290,6 +292,7 @@ class AppAnalysis {
       html += '<div class="mc-bands-head"><b>Outcomes</b>'
         + (recorded ? '<label>At <select id="mc-at"><option value="">the end of each run</option>' + recorded.map(t => `<option value="${t}">step ${t}</option>`).join('')
           + '</select></label>' : 'Final values only (batch too large for time samples)')
+        + '<button id="mc-replay-step" class="btn" hidden></button>'
         // Only a goal ends runs early, and only then do the two readings differ.
         + (recorded && res.endAt.some(e => e != null) ? '<label>Count <select id="mc-who"><option value="held">all runs, finished or not</option>'
           + '<option value="here">only runs that got there</option></select></label>' : '')
@@ -807,7 +810,7 @@ class AppAnalysis {
       html += '<div class="mc-table-wrap"><table><thead><tr><th>Node</th>'
         + values.map(v => `<th>${this._esc(name)}=${v}</th>`).join('') + '</tr></thead><tbody>';
       for (let n = 0; n < results[0].nodes.length; n++) {
-        html += `<tr><td>${this._esc(results[0].nodes[n].label || results[0].nodes[n].type)}</td>`
+        html += `<tr data-node="${this._esc(results[0].nodes[n].id)}"><td>${this._esc(results[0].nodes[n].label || results[0].nodes[n].type)}</td>`
           + results.map(r => `<td title="95% interval ${fmtStat(r.nodes[n].lo)} to ${fmtStat(r.nodes[n].hi)}">${fmtStat(r.nodes[n].mean)}</td>`).join('') + '</tr>';
       }
       if (results.some(r => r.endStep)) {
@@ -919,6 +922,7 @@ class AppAnalysis {
     const from = this._mcNum('mc-sweep2-from', -Infinity, Infinity, 0, false);
     const to = this._mcNum('mc-sweep2-to', -Infinity, Infinity, 0, false);
     const count = this._mcNum('mc-sweep2-count', 2, 11, 3);
+    this._mcKept.settings = this._settingsOf('sweep');   // second range now clamped
     if (from === to) {
       this._mcCancelled(out, 'Set different "from" and "to" values for the second parameter.');
       return;
@@ -965,7 +969,7 @@ class AppAnalysis {
       + `, seed <b>${esc(seed)}</b><br><span style="color:var(--text-dim)">Cells show the mean across runs; `
       + 'brighter is higher.</span></p>';
     html += '<p class="mc-section-row"><label>Show <select id="mc-grid-metric">'
-      + metrics.map((x, k) => `<option value="${k}"${k === metric ? ' selected' : ''}>${esc(x.label)}</option>`).join('')
+      + metrics.map((x, k) => `<option value="${k}"${grid[0][0].nodes[k] ? ` data-node="${esc(grid[0][0].nodes[k].id)}"` : ''}${k === metric ? ' selected' : ''}>${esc(x.label)}</option>`).join('')
       + '</select></label></p>';
     html += `<div class="mc-table-wrap"><table class="grid-table"><thead><tr><th>${esc(name)} \\ ${esc(name2)}</th>`
       + values2.map(v => `<th>${v}</th>`).join('') + '</tr></thead><tbody>'
@@ -1184,7 +1188,7 @@ class AppAnalysis {
 
       this._runFront();
       this._sensLast = {
-        params: params.map(([k]) => k), rows: rows.map(r => r.label), baseline, matrix,
+        params: params.map(([k]) => k), rows: rows.map(r => r.label), nodes: baseRes.nodes.map(n => n.id), baseline, matrix,
         pct, runs, steps, seed, skipped,
       };
       out.innerHTML = this._renderSensitivity(this._sensLast);
@@ -1210,7 +1214,7 @@ class AppAnalysis {
   }
 
   _renderSensitivity(s) {
-    const { params, rows, baseline, matrix, pct, runs, steps, seed, skipped } = s;
+    const { params, rows, nodes = [], baseline, matrix, pct, runs, steps, seed, skipped } = s;
     const esc = v => this._esc(v);
     const fmt = e => (Math.abs(e) >= 100 ? String(Math.round(e)) : String(Math.round(e * 100) / 100));
     // The largest mean clear |elasticity| is the most influential knob.
@@ -1250,7 +1254,7 @@ class AppAnalysis {
       + '</tr></thead><tbody>';
     for (const i of moved) {
       const label = esc(rows[i]);
-      html += `<tr><td title="baseline mean ${fmtStat(baseline[i])}">${label}</td>`;
+      html += `<tr${nodes[i] ? ` data-node="${esc(nodes[i])}"` : ''}><td title="baseline mean ${fmtStat(baseline[i])}">${label}</td>`;
       for (let p = 0; p < params.length; p++) {
         const c = matrix[p][i];
         if (c == null || !isFinite(c.e)) {
@@ -1454,8 +1458,7 @@ class AppAnalysis {
   async _runDesignChecks(steps = 200) {
     const { valid, invalid } = this._parseDesignChecks();
     const base = this.diagram.toJSON();
-    const dg = new Diagram();
-    dg.loadJSON(typeof structuredClone === 'function' ? structuredClone(base) : JSON.parse(JSON.stringify(base)));
+    const dg = Diagram.analysisCopy(base);
     const eng = new SimEngine(dg);
     const checker = new AssertionChecker(valid);
     eng.reset();

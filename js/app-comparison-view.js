@@ -1,0 +1,368 @@
+// A draft holds both local selections. Keep the completed chart visible during
+// a turn, but don't let a draft become a stop or survive a failed calculation.
+class ComparisonView {
+  constructor(app, root) {
+    this.app = app;
+    this.root = root;
+    this.stops = [];
+  }
+
+  stopChoosing() {
+    this.candidate?.close();
+    this.candidate = null;
+    this.el('chooser-progress').hidden = true;
+  }
+
+  async choose(entry) {
+    this.stopChoosing();
+    this.el('chooser-error').hidden = true;
+    let session;
+    try {
+      session = this.app._comparisonWith(entry);
+    } catch (e) {
+      this.status('Cannot compare this diagram: ' + e.message);
+      return;
+    }
+    this.candidate = session;
+    this.el('chooser-progress').hidden = false;
+    const k = this.app._knob;
+    const draft = [0, 1].map(side => {
+      const { controls, listeners } = session.source(side);
+      const control = (!side && controls.find(c => c.id === k.id && c.key === k.key)) || controls[0];
+      const listener = (!side && listeners.find(n => n.id === k.watch)) ||
+        listeners.find(n => n.id === control.id) || listeners[0];
+      const steps = k.steps || 50;
+      return { control, listener, value: control.value, steps, at: Math.min(k.at ?? steps, steps) };
+    });
+    let pair;
+    try {
+      pair = await session.preview(...draft);
+    } catch (e) {
+      if (this.candidate !== session) return;
+      this.stopChoosing();
+      this.status('Cannot compare this diagram: ' + e.message);
+      return;
+    }
+    if (!pair || session !== this.candidate) return;
+    if (this.session) this.session.replace(session);
+    else this.session = session;
+    this.candidate = null;
+    this.el('chooser-progress').hidden = true;
+    this.restore(pair);
+  }
+
+  async preview() {
+    const session = this.session, pass = this.pass = {};
+    const pending = session.preview(...this.draft);
+    this.busy(true);
+    try {
+      const result = await pending;
+      if (pass === this.pass && result) this.show(result);
+    } catch (e) {
+      if (pass !== this.pass) return;
+      if (session.current) this.show(session.current);
+      this.status('Cannot preview: ' + e.message);
+    } finally {
+      if (pass === this.pass) this.busy(false);
+    }
+  }
+
+  restore(pair) {
+    this.pass = null;
+    if (this.visibleSource !== this.session.source(1)) this.start();
+    this.show(pair);
+    this.busy(false);
+  }
+
+  cancel() {
+    this.session.cancel();
+    if (this.session.current) this.restore(this.session.current);
+    else this.close();
+  }
+
+  close() {
+    this.pass = null;
+    this.session?.close();
+    this.session = null;
+    this.visibleSource = null;
+    this.draft = null;
+    this.stops = [];
+    this.el('pairs').replaceChildren();
+    this.el('sides').replaceChildren();
+    this.entries = null;
+    this.el('entries').replaceChildren();
+    this.el('library-find').oninput = null;
+    this.hide();
+  }
+
+  el(key, root = this.root) { return root.querySelector('[data-dia="' + key + '"]'); }
+  clone(name) { return document.getElementById('dia-' + name).content.firstElementChild.cloneNode(true); }
+
+  bind() {
+    const get = key => this.el(key);
+    const open = this.open = document.getElementById('dia-open');
+    open.onclick = () => {
+      if (!this.root.hidden && (!this.app._wide || this.app._tab === 'diagrams')) return this.hide();
+      this.root.hidden = false;
+      if (this.app._wide) this.app._dockTab('diagrams');
+      open.setAttribute('aria-expanded', 'true');
+      if (!this.session || this.root.dataset.view === 'choose') this.library();
+      else this.title();
+    };
+    get('library').onclick = () => {
+      // The empty-state button disappears on save. Return focus to the
+      // search field instead, even if the Library closes before the save.
+      get('library-find').focus();
+      this.app._openLibrary();
+      this.app._setLibraryTab('mine');
+      document.getElementById('lib-name').focus();
+    };
+    get('back').onclick = () => { this.stopChoosing(); this.root.dataset.view = 'pair'; this.title(); };
+    get('close').onclick = () => this.hide();
+    get('cancel').onclick = () => this.cancel();
+    get('keep').onclick = () => {
+      const pair = this.session.keep();
+      if (!this.stops.includes(pair)) {
+        const n = this.stops.push(pair), li = this.clone('pair'), button = li.firstElementChild;
+        button.dataset.pair = n;
+        const name = this.session.source(1).name;
+        button.querySelector('b').textContent = '#' + n + ' ' + name;
+        const reading = (v, at) => at >= v.length ? 'Ended' : fmtStat(v[at]);
+        const details = pair.map(({control, listener, value, at, baseline, trial}, i) => {
+          const model = reading(baseline, at), tried = reading(trial, at);
+          button.querySelectorAll('span')[i].textContent = model + '→' + tried + ' @' + at;
+          return control.owner + ' ' + control.label + ' ' + value + ' · ' + listener.label +
+            ' at step ' + at + ': ' + model + ' → ' + tried;
+        });
+        button.title = name + ': ' + details.join(' / ');
+        button.setAttribute('aria-label', 'Recall ' + n + ': ' + button.title);
+        button.onclick = () => this.restore(this.session.recall(pair));
+        get('pairs').append(li);
+        get('pairs').scrollLeft = get('pairs').scrollWidth;
+      }
+      this.show(pair);
+    };
+    get('undo').onclick = () => this.restore(this.session.undoRecall());
+    this.root.onkeydown = e => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      const side = e.target.closest('[data-picking]');
+      if (side) side.querySelector('[aria-expanded=true]').click();
+      else if (this.session?.busy) this.cancel();
+      else if (this.root.dataset.view === 'choose' && this.session) get('back').click();
+      else this.hide();
+    };
+  }
+
+  place() {
+    const target = document.querySelector(this.app._wide ? '.dock-tabs' : '.knob-turn');
+    if (this.open.parentElement !== target) {
+      if (this.app._wide) target.querySelector('[data-tab=mixer]').after(this.open);
+      else target.append(this.open);
+    }
+    if (!this.root.hidden && this.app._wide) this.app._dockTab('diagrams');
+  }
+
+  title() { this.root.querySelector('h2').focus(); }
+
+  hide() {
+    this.stopChoosing();
+    const wasOpen = !this.root.hidden;
+    this.root.hidden = true;
+    this.open.setAttribute('aria-expanded', 'false');
+    if (this.app._tab === 'diagrams') {
+      const back = this.app._tabBefore;
+      this.app._dockTab(this.app._wide ? 'mixer' : null);
+      this.app._tabBefore = back;
+    }
+    if (wasOpen) this.open.focus();
+  }
+
+  refreshEntries(entries) {
+    if (this.root.hidden || this.root.dataset.view !== 'choose') return;
+    this.entries = entries;
+    this.el('library-find').oninput?.();
+  }
+
+  library() {
+    this.stopChoosing();
+    const get = k => this.el(k), find = get('library-find');
+    this.root.dataset.view = 'choose';
+    get('chooser-error').hidden = true;
+    get('back').hidden = get('chooser-note').hidden = !this.session;
+    find.value = '';
+    find.oninput = () => {
+      const list = get('entries'), entries = this.entries;
+      get('no-library').hidden = !!entries.length;
+      list.replaceChildren();
+      for (const entry of entries) {
+        if (!String(entry.name).toLowerCase().includes(find.value.trim().toLowerCase())) continue;
+        const li = this.clone('entry'), b = li.firstElementChild;
+        b.querySelector('b').textContent = entry.name;
+        b.querySelector('small').textContent = entry.date || '';
+        if (entry.thumb?.startsWith('data:image/')) {
+          const img = new Image(); img.alt = ''; img.src = entry.thumb;
+          b.querySelector('.lib-thumb').append(img);
+        }
+        b.onclick = () => this.choose(entry);
+        list.append(li);
+      }
+      get('no-match').hidden = !entries.length || !!list.childElementCount;
+    };
+    this.refreshEntries(this.app._getLibrary());
+    find.focus();
+  }
+
+  start() {
+    this.root.dataset.view = 'pair';
+    this.visibleSource = this.session.source(1);
+    this.el('sides').replaceChildren(...[0,1].map(i => this.side(i)));
+    this.title();
+  }
+
+  side(i) {
+    const side = this.clone('side'), get = k => this.el(k,side), source = this.session.source(i);
+    side.dataset.side = i;
+    side.setAttribute('aria-label', source.name);
+    get('name').textContent = source.name;
+    get('origin').textContent = i ? 'Library · frozen at reset' : 'Frozen at reset';
+    get('change').hidden = !i;
+    get('change').onclick = () => this.library();
+    const turn = v => {
+      const x = this.draft[i], c = x.control;
+      if (!Number.isFinite(v) || v < c.min || v > c.max) {
+        get('value').value = x.value;
+        return this.status('Range: ' + c.min + ' to ' + c.max);
+      }
+      x.value = v;
+      get('range').value = get('value').value = v;
+      this.preview();
+    };
+    get('range').oninput = e => turn(e.target.valueAsNumber);
+    get('value').onchange = e => turn(e.target.valueAsNumber);
+    get('base').onclick = () => turn(this.draft[i].control.value);
+    const scrub = t => { this.draft[i].at = t; this.preview(); };
+    get('step').oninput = e => scrub(e.target.valueAsNumber);
+    get('first').onclick = () => {
+      if (!this.session.busy) scrub(Number(get('first').dataset.step));
+    };
+    const plot = get('plot');
+    plot.onpointerdown = e => { plot.setPointerCapture(e.pointerId); move(e); };
+    const move = e => {
+      const r = plot.getBoundingClientRect();
+      scrub(Math.round(this.draft[i].steps * Math.min(1, Math.max(0, (e.clientX-r.left)/r.width))));
+    };
+    plot.onpointermove = e => { if (plot.hasPointerCapture(e.pointerId)) move(e); };
+    const buttons = side.querySelectorAll('[data-pick]');
+    for (const b of buttons) b.onclick = () => {
+      const kind = b.dataset.pick, setting = kind === 'setting', find = get('find');
+      const close = () => {
+        delete side.dataset.picking;
+        buttons.forEach(x => x.setAttribute('aria-expanded','false'));
+        b.focus();
+      };
+      if (side.dataset.picking === kind) return close();
+      side.dataset.picking = kind;
+      buttons.forEach(x => x.setAttribute('aria-expanded', String(x === b)));
+      find.value = '';
+      find.placeholder = setting ? 'Find a setting' : 'Find a reading';
+      find.setAttribute('aria-label',find.placeholder);
+      find.oninput = () => {
+        const list = get('choices');
+        list.replaceChildren();
+        for (const c of setting ? source.controls : source.listeners) {
+          if (!((c.owner || '') + ' ' + c.label).toLowerCase().includes(find.value.trim().toLowerCase())) continue;
+          const li = this.clone('choice'), choose = li.firstElementChild;
+          choose.querySelector('span').textContent = setting ? c.owner : c.label;
+          choose.querySelector('b').textContent = setting ? c.label : '';
+          choose.querySelector('small').textContent = setting ? c.value : '';
+          choose.setAttribute('aria-pressed',String(c === this.draft[i][setting ? 'control' : 'listener']));
+          choose.onclick = () => {
+            if (setting) Object.assign(this.draft[i], {control:c, value:c.value});
+            else this.draft[i].listener = c;
+            close();
+            this.preview();
+          };
+          list.append(li);
+        }
+        get('no-choice').hidden = !!list.childElementCount;
+      };
+      find.oninput();
+      find.focus();
+    };
+    return side;
+  }
+
+  busy(on) {
+    this.root.setAttribute('aria-busy',String(on));
+    this.el('cancel').hidden = !on;
+    this.el('keep').disabled = on || !this.session.current;
+    this.el('undo').disabled = !this.session.canUndo;
+    // Disabling the focused jump button would drop keyboard focus on every step.
+    for (const b of this.root.querySelectorAll('[data-dia=first]')) b.setAttribute('aria-disabled', String(on));
+    for (const b of this.root.querySelectorAll('[data-dia=change]')) b.disabled = on;
+    if (on) this.status('Measuring…');
+  }
+
+  status(message) {
+    const out = this.el(this.root.dataset.view === 'choose' ? 'chooser-error' : 'status');
+    out.hidden = false;
+    out.textContent = message;
+  }
+
+  show(pair) {
+    this.status('');
+    this.draft = pair.map(x => ({...x}));
+    const list = this.el('pairs');
+    list.querySelectorAll('button').forEach((b,i) => {
+      const current = this.stops[i] === pair;
+      b.setAttribute('aria-current',String(current));
+      if (!current) return;
+      // Scroll the strip only. Never pull the chart out from under a drag.
+      const rect = b.getBoundingClientRect(), bounds = list.getBoundingClientRect();
+      if (rect.left < bounds.left || rect.width > bounds.width) list.scrollLeft += rect.left - bounds.left;
+      else if (rect.right > bounds.right) list.scrollLeft += rect.right - bounds.right;
+    });
+    pair.forEach(({control:c, listener, value, steps, at, baseline, trial, first, events},i) => {
+      const side = this.el('sides').children[i], get = k => this.el(k,side);
+      get('setting-owner').textContent = c.owner;
+      get('setting-label').textContent = c.label;
+      get('listener-label').textContent = listener.label;
+      get('base').textContent = c.value;
+      for (const input of [get('range'),get('value')]) {
+        input.min = c.min;
+        input.max = c.max;
+        input.step = WIRE_KNOBS.includes(c.key) && c.key !== 'interval' ? 'any' : 1;
+        input.value = value;
+      }
+      get('step').max = steps;
+      get('step').value = at;
+      get('tick').textContent = at + '/' + steps;
+      const a = baseline[at], b = trial[at], ended = a == null || b == null;
+      get('model').textContent = a == null ? 'Ended' : fmtStat(a);
+      get('tried').textContent = b == null ? 'Ended' : fmtStat(b);
+      get('gap').textContent = ended ? '' : 'Δ ' + fmtStat(readsSame(a,b) ? 0 : b-a);
+      const jump = get('first'), next = events.find(e => e.first > at) || events[0];
+      jump.hidden = !next;
+      if (next) {
+        const label = next.first === first ? 'First Δ' : next.kind;
+        jump.dataset.step = next.first;
+        jump.textContent = label + ' ' + next.first;
+        jump.title = next.kind === 'Return' ? 'Where the two readings agree again'
+          : next.first === first ? 'First step where the readings differ' : 'Where the readings differ again';
+        jump.setAttribute('aria-label', jump.textContent + ' · ' + jump.title);
+      }
+      const last = Math.min(baseline.length,trial.length)-1;
+      side.dataset.outcome = ended ? 'ended' : first == null ? 'same' : 'changed';
+      get('outcome').textContent = ended ? 'Through ' + last : first != null ? '' :
+        last < steps ? 'Match through ' + last : value === c.value ? 'At reset setting' : 'No change';
+      const lo = Math.min(...baseline,...trial), hi = Math.max(...baseline,...trial);
+      const points = values => values.map((v,t) => (300*t/steps) + ',' + (hi === lo ? 50 : 94-88*(v-lo)/(hi-lo))).join(' ');
+      const x = 300*at/steps;
+      get('plot').innerHTML = '<svg viewBox="0 0 300 100" preserveAspectRatio="none" aria-hidden="true" fill="none">' +
+        '<polyline class="mc-band-median" vector-effect="non-scaling-stroke" stroke-width="2" points="' + points(trial) + '"/>' +
+        '<polyline class="knob-before" vector-effect="non-scaling-stroke" stroke-width="1.5" points="' + points(baseline) + '"/>' +
+        '<path stroke="currentColor" vector-effect="non-scaling-stroke" d="M' + x + ' 0V100"/></svg>';
+    });
+  }
+}

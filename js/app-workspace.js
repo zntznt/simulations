@@ -39,9 +39,10 @@ class AppWorkspace {
     b.setAttribute('aria-label', on ? 'Small panel' : 'Workspace');
     b.replaceChildren(this._faIcon(on ? 'compress' : 'expand'));
     // The mixer goes in the dock. What was there comes back after it.
-    if (on) { if (this._tab !== 'mixer') this._tabBefore = this._tab; this._dockTab('mixer'); } else if (this._tab === 'mixer') this._dockTab(this._tabBefore || null);
+    if (on) { if (this._tab !== 'mixer') this._tabBefore = this._tab; this._dockTab('mixer'); } else if (this._tab === 'mixer' || this._tab === 'diagrams') this._dockTab(this._tabBefore === 'diagrams' ? null : this._tabBefore || null);
     else if (!this._docked) this._tabBefore = null;
     this.renderer._rect = null;
+    this._comparisonView?.place();
     this._swapView(on, view);
     this._minimap.update();
     // Rows are made for one or the other.
@@ -86,6 +87,7 @@ class AppWorkspace {
     const n = this.diagram.nodes.get(id);
     if (!this._wide || !n) return;
     if (!this._canWatch(n)) return this._toast(`${n.label || n.type} has no limit and always reads the same`);
+    if (this._followComparison(id)) return;
     if (id === this._knob.watch) return;
     this._watch(id);
     this._announce(`Watching ${n.label || n.type}`);
@@ -119,7 +121,7 @@ class AppWorkspace {
     this._stripsOf = this._doc;
     const wires = [...d.connections.values()].filter(c => c.type === ConnectionType.RESOURCE), seen = new Set([k.id]), next = [d.connections.get(k.id)?.targetId ?? k.id];
     for (const at of next) {
-      const x = at !== k.id && ['processTime', 'capacity', 'inputAmount'].map(key => k.all.get(`${at} ${key}`)).find(Boolean);
+      const x = at !== k.id && ['processTime', 'servers', 'capacity', 'inputAmount'].map(key => k.all.get(`${at} ${key}`)).find(Boolean);
       if (x) k.pins.set(this._knobRef(x), { id: x.id, key: x.key });
       if (k.pins.size === 2) return;
       for (const c of wires) if (c.sourceId === at && !seen.has(c.targetId)) { seen.add(c.targetId); next.push(c.targetId); }
@@ -152,9 +154,9 @@ class AppWorkspace {
     const [back, range, field] = li.querySelector('.knob-hand').children, name = `${x.name}, ${x.label}`;
     this._scaleTo(range, x, x.value, value);
     this._fillKnob(field, { ...x, value });
-    this._write(back, fmtStat(x.value));
+    this._write(back, this._knobText(x,x.value,true));
     back.disabled = value === x.value;
-    back.title = `Back to ${fmtStat(x.value)}`;
+    back.title = `Back to ${this._knobText(x,x.value)}`;
     for (const [e, says] of [[back, `${name}: ${back.title}`], [range, `Turn ${name}`], [field, `${name}, value`]]) e.setAttribute('aria-label', says);
     field.min = String(x.min);
     li.classList.toggle('turned', value !== x.value);
@@ -172,7 +174,7 @@ class AppWorkspace {
     const { said, ends, split, after, before, watch } = this._knob, b = document.getElementById('knob-heard'), [name, last, first] = b.children, n = this.diagram.nodes.get(watch);
     this._write(name, n?.label || n?.type || '');
     this._write(last, ends);
-    this._write(first, after === before ? '' : split === null ? 'No difference' : `Differs from ${split}`);
+    this._write(first, after === before ? '' : split === null ? (before.last === after.last ? 'No difference' : 'Match through step ' + Math.min(before.last,after.last)) : `Differs from ${split}`);
     b.title = [...said, ...(split === null ? [] : ['Go to the first step that differs'])].join('. ');
     b.disabled = split === null;
   }
@@ -182,6 +184,7 @@ class AppWorkspace {
     const $ = i => document.getElementById(i);
     $('knob-count').onchange = () => this._drawKnob();
     this._bindField();
+    this._bindPatch();
     $('knob-heard').onclick = () => this._stayAt(this._knob.split);
   }
 }

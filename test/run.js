@@ -34,7 +34,7 @@ function loadEngine() {
     'let demos; const App = { _mixin(c) { demos = c.prototype; } };\n' +
     fs.readFileSync(path.join(base, 'app-demos.js'), 'utf8') + '\n' +
     'return { demos, NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,' +
-    ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, moverOf, knobsOf, knobValues, knobNear, knobSamples, sameReading, samePath, runGap, readsSame, settingsAt, turnKnob, traceRun, compareRuns, flowAt, compareFlow, playLog, sameRun, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,' +
+    ' MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, moverOf, knobsOf, knobValues, knobNear, knobSamples, sameReading, samePath, runGap, readsSame, settingsAt, turnKnob, traceRun, compareRuns, flowAt, flowChanges, compareFlow, playLog, sameRun, evalFormula, rollDice, dominantColor, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,' +
     ' MARK_COLUMNS, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF, queueVarNames, resourceIconProblem, RESOURCE_ICONS, goalSummary, runsWithin, meanInterval, tailRuns, meanReadout, sameSummary, bagTickets, pairedDiff, fmtDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
   // eslint-disable-next-line no-new-func
   return new Function(src)();
@@ -44,7 +44,7 @@ const API = loadEngine();
 const { goalSummary, runsWithin, meanInterval, tailRuns, meanReadout, sameSummary, markRows, markMetrics, resourceLabel, seekTarget, sensitivityRows, pairedDiff, quantileRanks, elasticity, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange } = API;
 const {
   NodeType, ConnectionType, ActivationMode, RateMode, DEFAULT_COLOR,
-  MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, moverOf, knobsOf, knobValues, knobNear, knobSamples, sameReading, samePath, runGap, readsSame, settingsAt, turnKnob, traceRun, compareRuns, flowAt, compareFlow, playLog, sameRun, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,
+  MNode, MConnection, MGroup, MNote, MChart, Diagram, SimEngine, TrialReplay, flowReadout, moverOf, knobsOf, knobValues, knobNear, knobSamples, sameReading, samePath, runGap, readsSame, settingsAt, turnKnob, traceRun, compareRuns, flowAt, flowChanges, compareFlow, playLog, sameRun, evalFormula, rollDice, sampleDist, sampleCustomVar, validateFormula, unknownFormulaNames, formulaProblem, diagramFormulaProblems, formulaRuntimeErrors, SimRandom, componentParams, modelKey, parseTableSpec, tableSpecText,
   dslSerialize, dslParse, normalizeEconJSON, parseAssertion, AssertionChecker, assertionScope, summarizeAverages, buildEconomyModule, detectLoops, attributeChange, encodeGIF,
 } = API;
 
@@ -7285,10 +7285,10 @@ const runOut = it => { let r; do r = it.next(); while (!r.done); return r.value;
 test('knobsOf offers a chance only where it is asked for: not on a click or a trigger', () => {
   const keys = (src, who, mode, set = () => {}) => { const d = new Diagram(); d.loadJSON(dslParse(src)); const n = [...d.nodes.values()].find(n => n.label === who); n.activation = mode; set(n, [...d.connections.values()][0]); return knobsOf(d, [...d.connections.keys()][0]).map(k => k.key).join(); };
   const push = 'source A\npool B\nA -> B : 3', deal = 'pool A\npool B\ntrader T\nA -> T : 1\nT -> B : 1', pull = n => { n.flowMode = 'pull'; };
-  for (const [mode, chance] of [['automatic', ',chance'], ['starting', ',chance'], ['interactive', ''], ['passive', '']]) {
+  for (const [mode, chance] of [['automatic', ',chance,interval'], ['starting', ',chance,interval'], ['interactive', ''], ['passive', '']]) {
     eq(keys(push, 'A', mode), 'rate' + chance, `pushed, ${mode}`); eq(keys(push, 'B', mode, pull), 'rate' + chance, `pulled, ${mode}`); eq(keys(deal, 'T', mode), 'rate' + chance, `traded, ${mode}`);
   }
-  eq(keys(push, 'B', 'interactive'), 'rate,chance', 'the other end does not matter'); eq(keys(push, 'A', 'interactive', (n, c) => { c.rateMode = 'dice'; }), '', 'then nothing is left to turn');
+  eq(keys(push, 'B', 'interactive'), 'rate,chance,interval', 'the other end does not matter'); eq(keys(push, 'A', 'interactive', (n, c) => { c.rateMode = 'dice'; }), '', 'then nothing is left to turn');
 });
 
 test('knobsOf offers what a wire or node can be turned to, within a range', () => {
@@ -7296,11 +7296,43 @@ test('knobsOf offers what a wire or node can be turned to, within a range', () =
   d.loadJSON(dslParse('source In\npool A = 4\npool B = 30 cap=40\ngate G\ndrain Out\nregister R = "1"\nIn -> A : 3\nA -> B : 1d6\nB -> G : 12\nG -> Out'));
   const id = l => [...d.nodes.values()].find(n => n.label === l).id, [w1, w2, w3, w4] = [...d.connections.values()];
   const say = x => knobsOf(d, x).map(k => `${k.label} ${k.value} of ${k.max}`).join(', ');
-  eq([w1.id, w2.id, w3.id, w4.id].map(say).join(' | '), 'Rate 3 of 10, Chance % 100 of 100 | Chance % 100 of 100 | Rate 12 of 24, Chance % 100 of 100 | Weight 1 of 10');
+  eq([w1.id, w2.id, w3.id, w4.id].map(say).join(' | '), 'Rate 3 of 10, Chance % 100 of 100, Interval 1 of 20 | Chance % 100 of 100, Interval 1 of 20 | Rate 12 of 24, Chance % 100 of 100, Interval 1 of 20 | Weight 1 of 10');
   eq([id('A'), id('B'), id('In'), id('Out'), id('R'), 'gone'].map(say).join(' | '), 'Start 4 of 20 | Start 30 of 40, Capacity 40 of 80 |  |  |  | ');
   w4.weightFormula = 'step'; eq(say(w4.id), '', 'a formula is not a knob');
   // Mid-run it is the starting amount that turns, not the count on the canvas.
   const e = new SimEngine(d); e.reset(); e.doStep(); d.nodes.get(id('A')).resources = 17; eq(say(id('A')), 'Start 4 of 20');
+});
+
+test('interval spaces arrivals and delay shifts their release without editing the diagram', () => {
+  const d = new Diagram();
+  d.loadJSON(dslParse('source S\ndelay W\npool Out\nS -> W : 2\nW -> Out : 1'));
+  const [, wait, out] = [...d.nodes.values()], [feed, release] = [...d.connections.values()];
+  const interval = knobsOf(d, feed.id).find(x => x.key === 'interval');
+  const delay = knobsOf(d, wait.id).find(x => x.key === 'delay');
+  eq([interval.min, delay.min].join(), '1,1');
+  assert(!knobsOf(d, release.id).some(x => x.key === 'interval'));
+  const base = d.toJSON();
+  const trace = runOut(traceRun(base, interval, 2.8, 8, feed.id, [{ ...delay, value: 3 }]));
+  eq(trace.moved.slice(1).join(), '2,0,0,2,0,0,2,0');
+  eq(trace.values.get(out.id).join(), '0,0,0,0,2,2,2,4,4');
+  eq(JSON.stringify(d.toJSON()), JSON.stringify(base));
+  turnKnob(d, interval, 0); turnKnob(d, delay, 0);
+  eq([feed.interval,wait.delay].join(), '1,1');
+});
+
+test('changing interval mid-run respects the global beat, including in replay', () => {
+  const { d, e } = setup(), src = node(d, NodeType.SOURCE), pool = node(d, NodeType.POOL);
+  const wire = conn(d, src, pool); wire.rate = 2;
+  e.reset(); e.doStep(); e.doStep();
+  eq(e.move(wire.id, 'interval', 2.8).value, 3);
+  e.doStep(); eq(pool.resources, 4);
+  e.doStep(); eq(pool.resources, 6);
+  eq(e.valueAt(wire, 'interval', 2), 1);
+  eq(e.valueAt(wire, 'interval', 3), 3);
+  eq(e.move(wire.id, 'interval', 0).value, 1);
+  e.doStep(); eq(pool.resources, 8);
+  eq(wire.interval, 1);
+  eq(sameRun(e, runOut(playLog(d.toJSON(), e.runLog()))), null);
 });
 
 test('knobValues spans the range in about twenty values, its own among them', () => {
@@ -7316,10 +7348,49 @@ test('knobsOf: what a converter consumes, what it holds and how long a queue tak
   const d = new Diagram(); d.loadJSON(dslParse('pool A = 9\nconverter C\nqueue Q\npool B\nA -> C : 1\nC -> Q : 1\nQ -> B'));
   const [, C, Q] = [...d.nodes.values()], say = n => knobsOf(d, n.id).map(k => `${k.key} ${k.value} ${k.min}-${k.max}`).join();
   C.inputAmount = 12; Q.processTime = 3;
-  eq(`${say(C)} | ${say(Q)}`, 'start 0 0-20,inputAmount 12 1-24 | start 0 0-20,processTime 3 1-20'); C.capacity = 15; eq(say(C), 'start 0 0-15,capacity 15 0-30,inputAmount 12 1-24');
-  C.inputRecipe = [{ color: '#fff', amount: 1 }]; Q.processFormula = 'step'; eq(`${say(C)} | ${say(Q)}`, 'start 0 0-15,capacity 15 0-30 | start 0 0-20', 'a recipe and a formula are not a number to turn');
+  eq(`${say(C)} | ${say(Q)}`, 'start 0 0-20,inputAmount 12 1-24 | start 0 0-20,processTime 3 1-20,servers 1 1-20,maxLine 0 0-20,patience 0 0-20'); C.capacity = 15; eq(say(C), 'start 0 0-15,capacity 15 0-30,inputAmount 12 1-24');
+  C.inputRecipe = [{ color: '#fff', amount: 1 }]; Q.processFormula = 'step'; eq(`${say(C)} | ${say(Q)}`, 'start 0 0-15,capacity 15 0-30 | start 0 0-20,servers 1 1-20,maxLine 0 0-20,patience 0 0-20', 'a recipe and a formula are not a number to turn');
   turnKnob(d, { id: C.id, key: 'capacity' }, 0); turnKnob(d, { id: C.id, key: 'inputAmount' }, 0); turnKnob(d, { id: Q.id, key: 'processTime' }, 4.4); eq([C.capacity, C.inputAmount, Q.processTime].join(), '0,1,4', 'as their panel allows');
   eq(knobValues({ key: 'processTime', value: 3, min: 1, max: 20 }).slice(0, 3).join(), '1,2,3', 'the range starts where the setting does');
+});
+
+test('queue server previews change parallel service independently of process time, without editing the model', () => {
+  const { d } = setup(), source = node(d, NodeType.SOURCE), q = node(d, NodeType.QUEUE), sink = node(d, NodeType.POOL);
+  conn(d, source, q).rate = 3;
+  conn(d, q, sink).rate = 1;
+  q.processTime = 3;
+  const base = d.toJSON(), servers = knobsOf(d, q.id).find(k => k.key === 'servers');
+  const delivered = (n, also = []) => runOut(traceRun(base, servers, n, 30, null, also)).values.get(sink.id).at(-1);
+  const single = delivered(1);
+  assert(single > 0);
+  eq(delivered(3), 3 * single);
+  assert(delivered(3, [{ id:q.id, key:'processTime', value:6 }]) < delivered(3));
+  eq(delivered(0), single);
+  eq(delivered(2.6), delivered(3));
+  eq(JSON.stringify(d.toJSON()), JSON.stringify(base));
+  q.processFormula = '3';
+  const formula = d.toJSON();
+  eq(runOut(traceRun(formula, servers, 3, 30)).values.get(sink.id).at(-1), 3 * single);
+});
+
+test('Max line and Patience preview independently and zero removes either limit', () => {
+  const { d } = setup(), src = node(d, NodeType.SOURCE), q = node(d, NodeType.QUEUE), sink = node(d, NodeType.POOL);
+  conn(d, src, q).rate = 3;
+  conn(d, q, sink).rate = 1;
+  q.processTime = 6;
+  const held = (base, also=[]) => runOut(traceRun(base, null, 0, 12, null, also)).values.get(q.id);
+  const base = d.toJSON(), unbounded = held(base);
+  for (const key of ['maxLine','patience']) {
+    const limit = { id:q.id, key, value:2 };
+    const limited = held(base, [limit]);
+    assert(limited.at(-1) < unbounded.at(-1));
+    eq(q[key], 0);
+    turnKnob(d, limit, 2);
+    eq(held(d.toJSON(), [{ ...limit, value:0 }]).join(), unbounded.join());
+    eq(q[key], 2);
+    turnKnob(d, limit, 0);
+  }
+  eq(JSON.stringify(d.toJSON()), JSON.stringify(base));
 });
 
 test('knobSamples: up to nine values over the range and its own', () => {
@@ -7441,6 +7512,10 @@ test('compareRuns: where two runs part, when they agree again and when the dice 
   eq(go('source A\npool X goal >= 12\nA -> X : 3', 'rate', 6), '12,12,1,null,null,4,2', 'they end at different steps, so they never agree again');
   const trace = v => ({ last: v.length - 1, values: new Map([['x', v]]), dice: v.map(() => 1) }), flat = n => Array(n).fill(5), meets = (n, tail) => compareRuns(trace(flat(n + 1)), trace([...Array(n + 1 - tail).fill(1), ...flat(tail)]), 'x').same;
   eq([meets(100, 1), meets(100, 9), meets(100, 10), meets(10, 1), meets(10, 2)].map(String).join(), 'null,null,91,null,9', 'meeting at the last moment is not agreeing again');
+  for (const [a,b] of [[[0,1],[0,1,2]],[[0,1,2],[0,1]]]) {
+    eq(compareRuns(trace(a),trace(b),'x').split,null,'the last shared step is not a split');
+    assert(!samePath(trace(a),trace(b),'x'),'equal prefix does not mean equal histories');
+  }
   eq(compareRuns(trace([0, 0]), trace([-0, 0]), 'x').split, null, 'zero is zero');
   // A changed chance uses the same rolls. A roll that disappears moves every later one.
   const luck = go('source A\npool X\nA -> X : 1d6', 'chance', 50).split(','); assert(Number(luck[2]) > 0); eq(luck[4], '1', 'the chance roll is an extra one from step 1');
@@ -7458,6 +7533,14 @@ const flowPair = (from, to, { knob = null, value = 0, edit = null } = {}) => {
   const a = runOut(traceRun(base, null, 0, 80, wire)), b = runOut(traceRun(other, knob && { id: wire, key: knob }, value, 80, wire));
   return { a, b, id, wire, base, other, r: compareFlow(a, b) };
 };
+
+test('flowChanges ignores unshared steps and distinguishes a missing wire from a silent one', () => {
+  const trace = (...values) => ({ last: values.length, moved: [null, ...values] });
+  const a = trace(4,4,4,0,4,0), b = trace(4,0,0,0,0);
+  eq(flowChanges(a,b).map(x => x.step + (x.differs ? ' split' : ' match')).join(), '2 split,4 match,5 split');
+  eq(flowChanges(a,{ last: 6, moved:null }).length,0);
+  eq(flowChanges(a,a).length,0);
+});
 
 test('compareFlow: 69 units either way, but not at the same steps', () => {
   const { a, b, r } = flowPair('Wire Drawer', 'Wire', { knob: 'rate', value: 2 });

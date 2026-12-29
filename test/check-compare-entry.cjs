@@ -1,0 +1,34 @@
+// A new Library, using only the controls a returning user sees.
+module.exports = async function checkCompareEntry(page, assert) {
+  const click = id => page.click('#'+id);
+  const dia = key => page.locator('[data-dia="'+key+'"]').first();
+  await page.click('[data-tool="place-pool"]');
+  await page.mouse.click(320,260);
+  await click('field-entry');
+  await click('dia-open');
+  await dia('no-library').waitFor();
+  await dia('library').click();
+  assert(await page.isVisible('#lib-name'),'Expected the save field, not a template picker');
+  assert(await page.locator('#lib-name').evaluate(el=>el === document.activeElement));
+  await page.keyboard.press('Escape');
+  await dia('no-library').waitFor();
+  assert(await dia('library-find').evaluate(el=>el === document.activeElement));
+  await dia('library').click();
+  await page.fill('#lib-name','First stock');
+  await click('lib-save');
+  await page.locator('#lib-list').getByText('First stock',{exact:true}).first().waitFor();
+  await click('lib-close');
+  assert(await dia('library-find').evaluate(el=>el === document.activeElement));
+  await page.locator('[data-entry]').getByText('First stock').click();
+  await page.waitForSelector('#diagrams[data-view=pair][aria-busy=false]');
+  const x = dia('value');
+  await x.fill('7');await x.press('Tab');
+  await page.waitForSelector('#diagrams[aria-busy=false]');
+  assert.equal(await dia('tried').textContent(),'7');
+  await dia('keep').click();
+  await dia('base').click();
+  await page.locator('[data-pair]').click();
+  assert.equal(await x.inputValue(),'7');
+  await dia('undo').click();
+  assert.equal(await x.inputValue(),'0');
+};

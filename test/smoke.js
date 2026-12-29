@@ -16,6 +16,8 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   const browser = await browserType.launch(
     process.env.SMOKE_CHROMIUM ? { executablePath: process.env.SMOKE_CHROMIUM } : {}
   );
+  // Preserve the browser's real defaults for isolated workspace tests.
+  const freshContext = browser.newContext.bind(browser);
   // The checks before the dock and the workspace are about the panels and dialogs without them. Those two have their own.
   for (const make of ['newPage', 'newContext']) { const plain = browser[make].bind(browser); browser[make] = async (...a) => { const p = await plain(...a); await p.addInitScript(() => { try { localStorage.setItem('sim_try_compact', '1'); localStorage.setItem('sim_dock', 'off'); } catch (e) {} }); return p; }; }
   const page = await browser.newPage();
@@ -34,6 +36,36 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   const ok = (m) => console.log(`  \x1b[32m✓\x1b[0m ${m}`);
 
   await page.goto(URL, { waitUntil: 'networkidle' });
+
+  // Fresh session boots with the native workspace available, before compact preferences.
+  for (const [label, check] of [
+    ['workspace: first library save from Compare and back', require('./check-compare-entry.cjs')],
+    ['workspace: compare diagrams, scrub, keep and undo', require('./check-comparison-ui.cjs')],
+    ['workspace: independent diagrams, cancellation and recall', require('./check-comparison.cjs')],
+    ['workspace: blank editor to Mixer, mark, capture, recall and undo', require('./check-recovery.cjs')],
+    ['workspace: redirect, cut, restore and undo with staged settings', require('./check-routing.cjs')],
+    ['workspace: Patch routes, batch selection, recall and unequal histories', require('./check-patch.cjs')],
+    ['workspace: Lens matches, nudges, loop timing, capture and recovery', require('./check-lens.cjs')]
+  ]) {
+    const context = await freshContext({ viewport: { width: 1280, height: 720 } });
+    const isolated = await context.newPage();
+    try {
+      isolated.on('pageerror', e => errors.push(String(e)));
+      isolated.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+      await isolated.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
+      await isolated.addInitScript(() => localStorage.setItem('sim_seen_welcome', '1'));
+      await isolated.goto(URL, { waitUntil: 'networkidle' });
+      await check(isolated, require('node:assert/strict'));
+      ok(label);
+    } finally {
+      await context.close();
+    }
+  }
+  if (process.env.SMOKE_WORKSPACE_ONLY === '1') {
+    await browser.close();
+    if (errors.length) throw new Error(errors.join('\n'));
+    return;
+  }
 
   // Fresh session boots to an empty canvas (learn-by-doing); the demo loads on
   // demand via the welcome's "Explore the demo" (_loadDemo).
@@ -4591,7 +4623,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     const inp = await page.$('#props-content input[type="number"]');
     if (!inp) return { error: 'no amount field on a delay' };
     await inp.click({ clickCount: 3 });
-    await page.keyboard.press('Control+a');
+    await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type('12', { delay: 60 });
     const midTyping = await page.evaluate(({ delayId }) => {
       const n = window.app.diagram.nodes.get(delayId);
@@ -5149,7 +5181,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
           .find(r => r.querySelector('label')?.textContent === l).querySelector('input').id = 'smoke-field';
       }, label);
       await p.click('#smoke-field');
-      await p.keyboard.press('Control+A');
+      await p.keyboard.press('ControlOrMeta+a');
     };
     const read = sel => p.evaluate(s => document.querySelector('#props-content ' + s)?.textContent, sel);
     await field('Label');
@@ -5245,7 +5277,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   if (await page.$('button#step-counter')) {
     await page.click('#step-counter');
     runN.opened = await page.evaluate(() => document.activeElement.id === 'run-steps-count');
-    await page.keyboard.press('Control+A');
+    await page.keyboard.press('ControlOrMeta+a');
     await page.keyboard.type('6');
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => window.app.engine.step >= 2);
@@ -6130,7 +6162,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   const panels = await page.evaluate(() => { const meta = window.app._featureMeta(); return [...document.querySelectorAll('#diagram-rail .rail-btn')].map(b => meta[b.dataset.feature]?.title).filter(Boolean); }), lost = [];
   for (const title of panels) { const a = await pick(title); await page.keyboard.press('Tab'); const b = await at(); if (!(a.id === 'props-close' && a.seen && a.name === title && b.inside && b.id !== a.id && b.title === a.title)) lost.push([title, a, b]); }
   panelKeys.panels = panels.length >= 8 && !lost.length || JSON.stringify(lost).slice(0, 400);
-  await pick('Parameters'); let field = await at(); for (let i = 0; i < 8 && field.value !== '3'; i++) { await page.keyboard.press('Tab'); field = await at(); } await page.keyboard.press('Control+a'); await page.keyboard.type('5'); await page.keyboard.press('Enter'); panelKeys.edits = field.value === '3' && await page.evaluate(() => window.app.diagram.params.price === 5); await page.keyboard.press('Control+z'); panelKeys.undoes = await page.evaluate(() => window.app.diagram.params.price === 3 && window.app.diagram.nodes.size === 2);
+  await pick('Parameters'); let field = await at(); for (let i = 0; i < 8 && field.value !== '3'; i++) { await page.keyboard.press('Tab'); field = await at(); } await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.type('5'); await page.keyboard.press('Enter'); panelKeys.edits = field.value === '3' && await page.evaluate(() => window.app.diagram.params.price === 5); await page.keyboard.press('ControlOrMeta+z'); panelKeys.undoes = await page.evaluate(() => window.app.diagram.params.price === 3 && window.app.diagram.nodes.size === 2);
   // Picking it again puts it away, and closing it leaves the focus on something that is there.
   await pick('Parameters'); panelKeys.again = await page.evaluate(() => !document.body.classList.contains('props-open') && document.activeElement.id === 'btn-mobile-menu'); await pick('Parameters'); await page.keyboard.press('Enter'); panelKeys.closes = await page.evaluate(() => !document.body.classList.contains('props-open') && document.activeElement.id === 'canvas');
   // A tap does the same, and a selected node's panel is not called Parameters.
@@ -6617,7 +6649,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     await page.evaluate(() => { const app = window.app; app._clearAll(); app.diagram.loadJSON(dslParse('economy v1\nsource A @ 100,100\npool X @ 300,100 goal >= 12\npool Y @ 300,300\nA -> X : 3\nA -> X : 1\nA -> Y : 0')); app._resetHistory(); app.engine.reset(); app.renderer.render(); app._knobWatch = null; app._openKnob([...app.diagram.connections.keys()][0]); }); await turn(5);
     is('twins', await page.evaluate(() => [...document.getElementById('knob-wire').options].map(o => o.text).join()), 'A → X,A → X (2),A → Y'); is('goal', await said(), 'Moved 9 → 10 by step 3 → 2'); await page.focus('#knob-flow-chart'); await page.keyboard.press('End');
     const beyond = await page.evaluate(() => { const app = window.app; app._knob.at = 3; app._showStep(); return document.getElementById('knob-flow-said').querySelectorAll('span')[0].textContent; }); is('ended', beyond, 'Step 3: 3 → ended');
-    await page.selectOption('#knob-wire', { label: 'A → X (2)' }); await measured(); is('second', await said(), 'Moved 3 → 2 by step 3 → 2; Step 3: 1 → ended; X 12 → ended'); is('common', await first(), 'No difference');
+    await page.selectOption('#knob-wire', { label: 'A → X (2)' }); await measured(); is('second', await said(), 'Moved 3 → 2 by step 3 → 2; Step 3: 1 → ended; X 12 → ended'); is('common', await first(), 'Match through step 2');
     await page.selectOption('#knob-wire', { label: 'A → Y' }); await measured(); is('zero', (await said()).split('; ')[1], 'Step 3: 0 → ended');
     await page.evaluate(() => { const app = window.app; app.diagram.removeConnection([...app.diagram.connections.keys()][2]); app._commit(); }); await measured(); is('deleted', `${await said()} | ${await page.evaluate(() => document.getElementById('knob-wire').selectedOptions[0].text)} | ${await page.isDisabled('#knob-first')}`, 'No such wire; Step 3: no wire → no wire; X 12 → ended | Deleted wire | true');
     await page.evaluate(() => window.app.undo()); await measured(); is('returns', (await said()).split('; ')[0], 'Moved 0 → 0 by step 3 → 2');
@@ -6851,11 +6883,11 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     const played = () => page.waitForFunction(() => { const a = window.app, k = a._knob; return k.after && k.played === k.value && k.range.every(v => k.lines.has(v)) && (!k.two || a._cellRuns().length === 25) && (!a._flowOn() || k.flow?.key === k.flowKey) && !a.renderer.marks.waiting; });
     const type = async (field, v) => { await page.fill(field, String(v)); await page.press(field, 'Enter'); await played(); }, watched = () => page.evaluate(() => window.__mk.name(window.app._knob.watch)), id = l => page.evaluate(l => window.__mk.id(l), l), two = s => s.split(' | ').slice(0, 2).join(' | ');
     await type('#knob-steps', 80); await page.selectOption('#knob-key', 'inputAmount'); await played();
-    is('nothing turned', `${await js('canvas')} ${await js('menu')} ${await page.locator('.watched').count()}`, ' |   1');
+    is('nothing turned', `${await js('canvas')} ${await js('menu')} ${await page.locator('#canvas .marks .watched').count()}`, ' |   1');
     await type('#knob-value', 10); await page.mouse.move(5, 5); const end = await js('want', 80, 10); is('end', await js('canvas'), two(end)); is('all kinds', end.split(' | ').every(Boolean), true);
     is('menu', await js('menu'), end.split(' | ').map((l, i) => `${l.split(',').length} ${['different at step 80', 'different earlier', 'the same up to step 80'][i]}`).join('; ')); is('still watched', await watched(), 'Shipping');
     // A click watches, two clicks do not rename, and what is being explored stays. The node under it still turns.
-    const mark = async (key, press) => { const at = await js('spot', key); await page.mouse[press](at.x, at.y); await played(); }; 
+    const mark = async (key, press) => { const at = await js('spot', key); await page.mouse[press](at.x, at.y); await played(); };
     await page.click('#knob-map-on'); await page.selectOption('#knob-two', { label: 'Assembly Station, Process time' }); await page.click('#knob-flow-on'); await played(); await page.click('#knob-first'); await page.focus('#knob-flow-chart'); for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight'); await played();
     const at = await page.evaluate(() => window.app._knob.at); is('kept step', await js('canvas'), two(await js('want', at, 10))); is('kept menu', (await js('menu')).split('; ')[0].endsWith(`at step ${at}`), true); await page.evaluate(() => { document.getElementById('knob').style.cssText = 'opacity: 0; pointer-events: none'; window.__mk.play = window.traceRun; window.__mk.runs = 0; window.traceRun = (...a) => { window.__mk.runs++; return window.__mk.play(...a); }; });
     const rest = await js('rest'), wire = await id('Wire'); await mark(wire, 'click'); is('watch', `${await watched()} ${await page.inputValue('#knob-watch') === wire} ${await js('rest') === rest} ${await page.evaluate(() => document.activeElement.id !== 'canvas')}`, 'Wire true true true');
@@ -6866,7 +6898,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     await menuOf('Assembly Station'); await page.keyboard.press('Escape'); let to = await node('Assembly Station'); await page.mouse.click(to.x, to.y); await played(); is('node turns', `${await page.evaluate(() => window.__mk.name(window.app._knob.id))} ${await watched()} ${await page.evaluate(() => window.app._knob.tried.size)}`, 'Assembly Station Coal Stock 1');
     await page.evaluate(() => { document.getElementById('knob').style.cssText = ''; const a = window.app; a.editor._select(window.__mk.id('Circuit Lab'), 'node'); }); await page.selectOption('#knob-key', 'inputAmount'); await page.selectOption('#knob-watch', { label: 'Shipping' }); await page.click('#knob-flow-on'); await played();
     // Pointing at the chart: the marks are for that step, and for the lime line whatever line is near. Leaving puts them back.
-    await page.locator('#knob-chart').hover({ position: { x: 150, y: 70 } }); const p = await page.evaluate(() => window.app._knob.point.step); is('pointed', `${p < 80} ${await js('canvas')}`, `true ${two(await js('want', p, 10))}`); 
+    await page.locator('#knob-chart').hover({ position: { x: 150, y: 70 } }); const p = await page.evaluate(() => window.app._knob.point.step); is('pointed', `${p < 80} ${await js('canvas')}`, `true ${two(await js('want', p, 10))}`);
     // The step stays on the way to a mark, and through the click. Something else in the panel lets it go. The corner says which step and how many.
     const key = () => page.evaluate(() => { const e = document.getElementById('mark-key'); return e.hidden ? 'none' : [...e.children].map(c => c.textContent).join('; '); }), counts = async s => { const [now, was] = (await js('want', s, 10)).split(' | ').map(l => l.split(',').filter(Boolean)); return now.length + was.length ? `Lime line at step ${s}; ▲ ${now.filter(x => x.endsWith('+')).length} more; ▼ ${now.filter(x => x.endsWith('-')).length} less; = ${was.length} differed earlier` : `Lime line at step ${s}; no node differs so far; ; `; };
     is('key pointed', await key(), await counts(p)); const near = await page.evaluate(() => { const box = document.getElementById('knob').getBoundingClientRect(); return [...window.app.renderer._markEls.keys()].find(i => { const at = window.__mk.spot(i); return !window.app.renderer._markEls.get(i).classList.contains('was') && at.y < box.top - 10 && document.elementFromPoint(at.x, at.y)?.closest('.marks'); }); }), spot = await js('spot', near); await page.mouse.move(spot.x, spot.y, { steps: 25 }); const on = await page.evaluate(() => window.app._knob.held); is('held', `${on > 0 && on < 80} ${await key()}`, `true ${await counts(on)}`);
@@ -6877,7 +6909,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     // What is not measured yet does not pass for it. A run on screen puts the marks away, a pause brings them back.
     is('waits', await page.evaluate(() => { const r = document.getElementById('knob-range'); window.app._knob.lines.delete(9); r.value = '9'; r.dispatchEvent(new Event('input', { bubbles: true })); return document.querySelector('.marks').classList.contains('waiting'); }), true); await played(); is('nine', await js('canvas'), two(await js('want', 80, 9))); await type('#knob-value', 10); await page.mouse.move(5, 5);
     is('run', await page.evaluate(() => { const a = window.app, n = () => document.querySelectorAll('.mark').length, out = []; a.engine.running = true; a._syncRunButton(); out.push(n()); a.engine.running = false; a._syncRunButton(); out.push(n() > 0); a.engine.doStep(); a.engine.doStep(); a._scrubTo(1); out.push(n()); a._exitScrub(); out.push(n() > 0); a.engine.reset(); a.renderer.render(); return out.join(); }), '0,true,0,true');
-    await page.click('#knob-marks'); is('off', `${await page.locator('.mark').count()} ${await page.locator('.watched').count()} ${await key()}`, '0 1 none'); await page.click('#knob-marks'); is('on', await js('canvas'), two(end));
+    await page.click('#knob-marks'); is('off', `${await page.locator('.mark').count()} ${await page.locator('#canvas .marks .watched').count()} ${await key()}`, '0 1 none'); await page.click('#knob-marks'); is('on', await js('canvas'), two(end));
     // An edit draws the canvas before there is another pair: the old marks wait, also with a node gone.
     is('edited', await page.evaluate(() => { const a = window.app, gone = window.__mk.id('Wire'); a.diagram.removeNode(gone); a.renderer.render(); a._commit(); const r = `${document.querySelector('.marks').classList.contains('waiting')} ${a.renderer._markEls.has(gone)}`; a.undo(); return r; }), 'true false'); await played(); is('undone', await js('canvas'), two(end));
     // Wiring: only what is connected, whatever was measured, and never one of the marks.
@@ -6887,7 +6919,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     is('folded', `${fold.says} ${fold.also}`, `${fold.inside.length} true`); const seen = new Set(); for (let i = 0; i < fold.inside.length; i++) { await mark(fold.id, 'click'); seen.add(await page.evaluate(() => window.app._knob.watch)); } is('in turn', [...seen].sort().join(), [...fold.inside].sort().join()); await page.evaluate(i => window.app._toggleFold(i), fold.id);
     // Another diagram, and closing: nothing is left behind. A picture to export never has them.
     is('picture', await page.evaluate(() => /class="(mark|watched|wired)/.test(new XMLSerializer().serializeToString(window.app._buildExportSVG().svg))), false);
-    await page.evaluate(() => { document.getElementById('knob').style.cssText = ''; }); await page.click('#knob-close'); is('closed', `${await key()} ${await page.locator('.mark, .watched, .wired path').count()} ${await page.evaluate(() => window.app.renderer.markAt(0, 0))}`, 'none 0 null');
+    await page.evaluate(() => { document.getElementById('knob').style.cssText = ''; }); await page.click('#knob-close'); is('closed', `${await key()} ${await page.locator('#canvas .mark, #canvas .watched, #canvas .wired path').count()} ${await page.evaluate(() => window.app.renderer.markAt(0, 0))}`, 'none 0 null');
     // Deleting what is turned closes the panel, and leaves no line on the canvas.
     await page.evaluate(() => { const app = window.app; app._clearAll(); app.diagram.loadJSON(dslParse('source A @ 100,200\npool B @ 300,200\nA -> B : 2\n')); app._resetHistory(); app.engine.reset(); app.renderer.render(); app._knobWatch = null; window.__mk.open = () => { app.editor._select([...app.diagram.connections.keys()][0], 'conn'); document.getElementById('try-change').click(); }; window.__mk.open(); });
     await type('#knob-value', 3); is('one', await key(), 'Lime line at step 80; ▲ 1 more; ▼ 0 less; = 0 differed earlier'); await page.evaluate(() => { const app = window.app; app.diagram.removeNode([...app.diagram.nodes.values()].find(n => n.label === 'B').id); app.editor._select(null, null); app.renderer.render(); app._commit(); }); is('deleted', `${await page.isVisible('#knob')} ${await key()}`, 'false none');
@@ -7108,11 +7140,14 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     await tab('sweep'); is('sweep empty', `${await result()} ${await page.isVisible('#mc-sweep-run')} ${await page.isVisible('#mc-run')} ${await page.inputValue('#mc-runs')}`, 'null true false 60'); await page.selectOption('#mc-sweep-param', { index: 1 }); await page.fill('#mc-sweep-count', '3'); const range = await page.inputValue('#mc-sweep-to'); await page.click('#mc-sweep-run'); await idle(); const sweep = await result(); is('swept', /^Sweep/.test(sweep), true); await shot('sweep');
     await tab('sensitivity'); await page.click('#mc-sens-run'); await idle(); const sens = await page.evaluate(() => document.querySelectorAll('#mc-results table').length); is('sensitivity', sens > 0, true); await shot('sensitivity');
     await tab('batch'); is('batch kept', `${await result() === batch} ${await picked()} ${await page.evaluate(() => window.app._mcLast?.runs)}`, `true ${cohort} 60`); await tab('sweep'); is('sweep kept', `${await result() === sweep} ${await page.inputValue('#mc-sweep-param') === await page.evaluate(() => document.getElementById('mc-sweep-param').options[1].value)} ${await page.inputValue('#mc-sweep-to') === range} ${await page.inputValue('#mc-sweep-count')} ${await page.evaluate(() => !!window.app._sweepLast)}`, 'true true true 3 true');
-    await page.fill('#mc-steps', '30'); is('settings', await text('#mc-note'), 'Settings changed since this result'); await page.fill('#mc-steps', '40'); is('settings back', await text('#mc-note'), '');
+    await page.fill('#mc-steps', '30'); is('settings', await text('#mc-note'), 'Result → controls: Steps 40 → 30'); await page.fill('#mc-steps', '40'); is('settings back', await text('#mc-note'), '');
     await tab('timeline'); is('timeline kept', `${await text('#tl-clock')} ${await chips() === lines} ${await js('view') === view}`, 'Replay 5 of 20 true true');
     // One that runs while another panel is looked at: it says so there, can only be cancelled where it is, and gives the result from before back.
     await tab('batch'); await page.fill('#mc-runs', '5000'); await page.fill('#mc-steps', '3000'); await page.click('#mc-run'); await tab('sweep'); is('busy', `${await text('#mc-note')} ${await page.isDisabled('#mc-sweep-run')} ${await result() === sweep} ${await page.evaluate(() => document.querySelector('#dock-bar .busy')?.dataset.tab)}`, 'Monte Carlo is running. Cancel it there true true batch'); await shot('busy');
     await page.click('#dock-bar [data-tab=sweep]'); is('closed', await open(), ''); await tab('batch'); is('goes on', await page.isVisible('#mc-cancel'), true); await page.click('#mc-cancel'); await idle(); is('cancelled', `${await result() === batch} ${(await text('#mc-say')) ?? ''} ${await page.evaluate(() => !!document.querySelector('#dock-bar .busy'))}`, 'true Cancelled. This is the result from before. false');
+    is('cancel keeps result settings', await text('#mc-note'), 'Result → controls: Runs 60 → 5000 · Steps 40 → 3000');
+    await page.fill('#mc-runs', '60'); await page.fill('#mc-steps', '40');
+    is('back to result settings', await text('#mc-note'), '');
     // One that ends out of sight is there on return, and what is looked at is not replaced.
     await page.fill('#mc-runs', '400'); await page.fill('#mc-steps', '60'); await page.click('#mc-run'); await tab('sweep'); await page.focus('#mc-sweep-to'); await idle(); is('ended away', `${await result() === sweep} ${await page.evaluate(() => document.activeElement.id)} ${await page.isEnabled('#mc-sweep-run')}`, 'true mc-sweep-to true'); await tab('batch'); is('there', /^400 runs × 60 steps/.test(await result()), true); is('usable', await page.locator('#mc-results button.mc-bar:not([disabled])').count() > 0, true);
     // Focus takes the window and gives it back, and the canvas has not moved. Escape goes one step back at a time.
@@ -7136,6 +7171,230 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     const last = await result(); await page.setViewportSize({ width: 900, height: 720 }); await page.waitForFunction(() => !document.body.classList.contains('docked')); is('small window', `${await page.isHidden('#dock-bar')} ${await page.isHidden('#mc-modal')}`, 'true true'); await page.evaluate(() => window.app._openMonteCarlo()); is('dialog', `${await page.isVisible('#mc-modal')} ${await page.isVisible('#mc-run')} ${await page.isVisible('#mc-sens-run')} ${await result() === last}`, 'true true true true'); await page.evaluate(() => window.app._hideModal('mc-overlay'));
     await page.evaluate(() => { const app = window.app; localStorage.setItem('sim_try_compact', '1'); localStorage.setItem('sim_dock', 'off'); app._compact = true; app._clearAll(); app._resetHistory(); app._dockSizes = {}; app._pane = 'batch'; app._panes = {}; for (const f of ['_mcKept', '_mcLast', '_gridLast', '_sweepLast', '_sensLast']) app[f] = null; app._knobPut = app._knobPins = app._knobWatch = null; document.getElementById('mc-results').replaceChildren(); document.getElementById('mc-runs').value = '100'; document.getElementById('mc-steps').value = '200'; document.getElementById('mc-seed').value = ''; document.getElementById('mc-sweep-count').value = '5'; document.getElementById('knob-steps').value = '50'; delete window.__dk; }); await page.setViewportSize(size);
     if (!wrong.length) ok('dock: six panels keep their results, replay, heights and what is tried, runs go on, and the canvas says what it shows'); else fail('dock: ' + wrong.join(' | '));
+  }
+
+  // Blend two captures: turn the inputs together, not a crossfade of the answers.
+  {
+    const priorSize = page.viewportSize(); await page.setViewportSize({ width: 1280, height: 720 });
+
+    const assert = require('node:assert/strict');
+    await page.evaluate(() => {
+      const a = window.app;
+      if (a._knob) a._closeKnob();
+      a._clearAll(); a._demoFactory(); a.diagram.seed = 'perf'; a._resetHistory(); a.engine.reset();
+      const id = name => [...a.diagram.nodes.values()].find(n => n.label === name).id;
+      localStorage.removeItem("sim_dock"); localStorage.removeItem("sim_try_compact"); a._compact = false; a._syncDock(); a._stripsOf = null;
+      a._knobWatch = id('Shipping'); a._knobPut = a._knobTwo = a._knobPins = null;
+      a._trails?.delete(a._doc);
+      a.editor._select(id('Circuit Lab'), 'node'); document.getElementById('try-change').click();
+    });
+    const ready = () => page.waitForFunction(() => window.app._played());
+    const field = async (id, v) => { await page.fill(id, String(v)); await page.press(id, 'Enter'); await ready(); };
+    const state = () => page.evaluate(() => {
+      const a = window.app, k = a._knob, lab = a.diagram.nodes.get(k.id), get = key => k.tried.get(k.id + ' ' + key)?.value ?? lab[key];
+      return [get('inputAmount'), get('capacity'), k.after.values.get(k.watch).at(-1), k.steps, a.diagram.nodes.get(k.watch).label];
+    });
+    const model = () => page.evaluate(() => JSON.stringify([window.app._snapshot(), window.app.engine.step, window.app._undoStack.length]));
+    const before = await model();
+    await field('#knob-steps', 80);
+    await page.selectOption('#field-any', (await page.evaluate(() => app._knob.id)) + ' inputAmount');
+    await field('#knob-value', 9);
+    await page.click('#knob-capture');
+    assert.equal(await page.isVisible('#knob-blend-toggle'), false);
+    const a = await state();
+    await field('#knob-value', 11);
+    await page.selectOption('#field-any', (await page.evaluate(() => app._knob.id)) + ' capacity');
+    await field('#knob-value', 10);
+    const b = await state();
+    await page.click('#knob-capture');
+    await page.click('#knob-blend-toggle');
+    assert.deepEqual(await state(), b);
+    const slider = page.locator('#knob-blend-range');
+    await slider.press('Home'); await ready(); assert.deepEqual(await state(), a);
+    const past = () => page.evaluate(() => window.app._knob.past.length);
+    const old = await past();
+    await slider.focus();
+    for (let i = 0; i < 3; i++) await page.keyboard.down('PageUp');
+    await page.keyboard.up('PageUp'); await ready();
+    assert.deepEqual(await state(), [10, 9, 30, 80, 'Shipping']);
+    assert.equal(await past(), old + 1);
+    await page.click('#knob-undo'); await ready(); assert.deepEqual(await state(), a);
+    await slider.press('End'); await ready(); assert.deepEqual(await state(), b);
+    const box = await slider.boundingBox(), y = box.y + box.height / 2;
+    await page.mouse.move(box.x + box.width * .3, y); await page.mouse.down();
+    await page.mouse.move(box.x + box.width * .5, y, { steps: 4 });
+    await page.keyboard.press('Escape'); await page.mouse.up(); await ready();
+    assert.deepEqual(await state(), b);
+    // Start was changed in neither capture. An independent turn must survive both ends and the middle.
+    await page.selectOption('#field-any', (await page.evaluate(() => app._knob.id)) + ' start');
+    await field('#knob-value', 2);
+    for (const key of ['Home', 'PageUp', 'End']) {
+      await slider.press(key); await ready();
+      assert.equal(await page.inputValue('#knob-value'), '2');
+    }
+    assert.equal(await model(), before);
+    await page.click('#knob-blend-toggle');
+    assert.equal(await page.isVisible('#knob-stops'), true);
+    await page.evaluate(() => { const a = window.app; a._closeKnob(); localStorage.setItem("sim_try_compact", "1"); localStorage.setItem("sim_dock", "off"); a._syncDock(); document.getElementById("knob-steps").value = "50"; a._knobWatch = a._knobPins = a._knobPut = null; });
+    await page.setViewportSize(priorSize);
+    ok('blend: exact captures, recomputed midpoint, one undo, Escape and unchanged model');
+  }
+
+  // Way: from the timeline and a batch to the node that is watched, and back to what is tried, with everything as it was left.
+  {
+    const wrong = [], is = (name, a, b) => { if (String(a) !== String(b)) wrong.push(`${name}: "${String(a).slice(0, 300)}" not "${String(b).slice(0, 300)}"`); }, size = page.viewportSize(), shot = async n => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/way-${n}.png` }); };
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.evaluate(() => {
+      const app = window.app, d = app.diagram; if (app._knob) app._closeKnob(); app._clearAll();
+      const pool = (x, y, label, n) => { const p = d.addNode(new MNode(NodeType.POOL, x, y)); p.label = label; if (n) p.setCount(n, '#90a4ae'); return p; }, wire = (a, b, rate) => { const c = d.addConnection(new MConnection(a.id, b.id)); c.rate = String(rate); return c; };
+      const all = ['Iron ore reserve', 'Smelter queue', 'Plate storage', 'Gear workshop', 'Assembly buffer', 'Finished goods', 'Regional warehouse', 'Retail shelf', 'Customer orders', 'Returns desk'].map((l, i) => pool(80 + 150 * (i % 5), 80 + 150 * Math.floor(i / 5), l, i ? 0 : 9000)), wires = all.slice(1).map((n, i) => wire(all[i], n, 20 - i));
+      wires[3].chance = 60; d.seed = 'way'; app._resetHistory(); app.engine.reset(); app.renderer.render(); for (const key of ['sim_try_compact', 'sim_dock']) localStorage.removeItem(key); app._compact = false; app._dockSizes = {}; app._pane = 'batch'; app._panes = {}; app._mcKept = app._mcLast = null; document.getElementById('mc-results').replaceChildren(); app._syncDock(); app.renderer.fitView(44); app._stripsOf = app._knobPut = app._knobPins = app._knobTwo = null; app._knobWatch = all[6].id;
+      app.editor._select(wires[0].id, 'conn'); document.getElementById('try-change').click(); for (let i = 0; i < 60; i++) app.engine.doStep(); app._refreshScrubber();
+      window.__way = { last: all[9].id, tried: () => { const k = app._knob; return JSON.stringify([k.id, k.key, k.value, k.watch, k.steps, k.at ?? null, [...k.tried.values()], k.past.length]); }, model: () => JSON.stringify([{ ...d.toJSON(), _idSeq: 0 }, app._undoStack.length]) };   // a batch uses ids up, and that is no change
+    });
+    const js = f => page.evaluate(f => window.__way[f](), f), tab = t => page.click(`#dock-bar [data-tab=${t}]`), text = s => page.evaluate(s => document.querySelector(s).textContent.trim(), s), idle = () => page.waitForFunction(() => !window.app._mcBusy, null, { timeout: 60000 }), legend = () => page.evaluate(() => [...document.querySelectorAll('#tl-legend .tl-chip')].map(c => c.textContent).join()), focused = () => page.evaluate(() => document.activeElement.id || document.activeElement.dataset.tab);
+    const way = () => page.evaluate(() => ['dock-watch', 'dock-back'].map(id => document.getElementById(id)).map(b => (b.getClientRects().length ? b.textContent.trim() : '-')).join());
+    // In one line with the rest of its heading, and whole.
+    const fits = head => page.evaluate(head => { const h = document.querySelector(head), r = document.getElementById('dock-way').getBoundingClientRect(), x = h.querySelector('#tl-close, #mc-close').getBoundingClientRect(); return h.contains(document.getElementById('dock-way')) && r.right <= x.left && r.top < x.bottom && r.bottom > x.top; }, head);
+    await page.waitForFunction(() => window.app._knob.after); await page.fill('#knob-value', '9'); await page.press('#knob-value', 'Enter'); await page.waitForFunction(() => window.app._knob.played === 9); await page.evaluate(() => window.app._stayAt(24));
+    is('mixer', await way(), '-,-'); const tried = await js('tried'), model = await js('model');
+    await page.evaluate(() => localStorage.removeItem('sim_seen_tl_compare'));
+    await tab('timeline');
+    is('timeline hint', await page.locator('#app-toast.show[data-owner=timeline]').count(), 1);
+    await tab('batch');
+    is('no stale hint over batch', await page.locator('#app-toast.show[data-owner=timeline]').count(), 0);
+    // The timeline: the step replayed, that line alone and the others back, also from the legend.
+    await tab('timeline'); await page.evaluate(() => { const r = document.getElementById('tl-range'); r.value = '30'; r.dispatchEvent(new Event('input', { bubbles: true })); }); is('timeline', `${await way()} ${await fits('.timeline-head')} ${await text('#tl-clock')}`, 'Regional warehouse,Back to mixer true Replay 30 of 60');
+    const lines = await legend(), pressed = () => page.getAttribute('#dock-watch', 'aria-pressed'); await page.focus('#dock-watch'); await page.keyboard.press('Enter'); is('alone', `${await legend()} ${await pressed()} ${await focused()}`, 'Only Regional warehouse × true dock-watch'); await page.waitForTimeout(300); await shot('timeline'); await page.click('#dock-watch'); is('others back', `${await legend() === lines} ${await pressed()}`, 'true false'); await page.click('#dock-watch'); await page.click('#tl-legend .tl-chip'); is('back in the legend', `${await legend() === lines} ${await pressed()}`, 'true false');
+    // A batch: nothing to go to before there is a result, then its spread over time, whole and with the keyboard where it was.
+    await tab('batch'); is('no result yet', `${await way()} ${await fits('#mc-modal .mc-head')}`, '-,Back to mixer true'); await page.fill('#mc-runs', '40'); await page.fill('#mc-steps', '40'); await page.click('#mc-run'); await idle(); is('result', `${await way()} ${await fits('#mc-modal .mc-head')}`, 'Regional warehouse,Back to mixer true');
+    is('room', await page.evaluate(() => { const m = document.getElementById('mc-modal').clientWidth, r = document.getElementById('mc-results'); return r.clientWidth > m - 20 && r.clientHeight > 200; }), true); await shot('batch');
+    is('not automatically linked', await page.inputValue('#mc-at'), '');
+    is('replay time not preview', await text('#mc-replay-step'), 'Use replay step 30');
+    await page.focus('#mc-replay-step'); await page.keyboard.press('Enter');
+    is('take time', await page.inputValue('#mc-at'), '30');
+    is('focus on batch time', await page.evaluate(() => document.activeElement.id), 'mc-at');
+    const seen = () => page.evaluate(() => { const r = document.getElementById('mc-results').getBoundingClientRect(), all = ['#mc-bands-node', '#mc-bands-chart svg', '.mc-bands-key'].map(s => document.querySelector(s).getBoundingClientRect()); return `${document.getElementById('mc-bands-node').selectedOptions[0].text} ${document.querySelector('#mc-bands-chart svg').getAttribute('aria-label').split(':')[0]} ${all.every(b => b.top >= r.top && b.bottom <= r.bottom)}`; });
+    await page.focus('#dock-watch'); await page.keyboard.press('Enter'); is('spread', `${await seen()} ${await focused()}`, 'Regional warehouse Regional warehouse true dock-watch'); await shot('spread');
+    // Back with the keyboard: what is tried, its step and its node are as they were, and the canvas shows it. The batch is kept too.
+    await page.focus('#dock-back'); await page.keyboard.press('Enter'); is('back', `${await page.evaluate(() => document.body.dataset.dock)} ${await focused()} ${await js('tried') === tried} ${await js('model') === model} ${await text('#dock-preview')} ${await page.getAttribute('#dock-preview', 'aria-pressed')}`, 'mixer mixer true true Preview 24 true');
+    await tab('batch'); is('batch kept', `${await seen()} ${await page.inputValue('#mc-runs')} ${await page.inputValue('#mc-steps')}`, 'Regional warehouse Regional warehouse true 40 40'); await tab('timeline'); is('replay kept', await text('#tl-clock'), 'Replay 30 of 60');
+    const replayAt = t => page.evaluate(t => {
+      const range = document.getElementById('tl-range');
+      range.value = String(t); range.dispatchEvent(new Event('input', { bubbles: true }));
+    }, t);
+    await replayAt(50); await tab('batch');
+    is('unsampled step', await text('#mc-replay-step'), 'Replay step 50 not sampled');
+    is('no substitution', await page.isDisabled('#mc-replay-step') && await page.inputValue('#mc-at'), '30');
+    await tab('timeline'); await replayAt(30);
+    // Another node is watched: the way goes there. An analysis that has none of its own has only the way back.
+    await tab('batch'); await page.evaluate(() => window.app._watch(window.__way.last)); is('another', await way(), 'Returns desk,Back to mixer'); await page.click('#dock-watch'); is('its spread', await seen(), 'Returns desk Returns desk true'); await tab('sweep'); is('sweep', await way(), '-,Back to mixer');
+    // The small panel stays on the canvas, and a small window has the dialog without any of this.
+    await tab('batch'); await page.click('#knob-wide'); is('small panel', `${await page.evaluate(() => `${!!window.app._wide} ${document.body.dataset.dock}`)} ${await way()}`, 'false batch Returns desk,-'); await page.setViewportSize({ width: 900, height: 720 }); await page.waitForFunction(() => !document.body.classList.contains('docked')); await page.evaluate(() => window.app._openMonteCarlo()); is('dialog', `${await way()} ${await page.isVisible('#mc-run')} ${await page.isVisible('#mc-sens-run')}`, '-,- true true'); await page.evaluate(() => window.app._hideModal('mc-overlay'));
+    await page.evaluate(() => { const app = window.app; if (app._knob) app._closeKnob(); localStorage.setItem('sim_try_compact', '1'); localStorage.setItem('sim_dock', 'off'); app._compact = true; app._clearAll(); app._resetHistory(); app._dockSizes = {}; app._pane = 'batch'; app._panes = {}; app._mcKept = app._mcLast = null; app._knobPut = app._knobPins = app._knobWatch = app._stripsOf = null; document.getElementById('mc-results').replaceChildren(); document.getElementById('mc-runs').value = '100'; document.getElementById('mc-steps').value = '200'; delete window.__way; }); await page.setViewportSize(size);
+    if (!wrong.length) ok('way: from the timeline and a batch to the watched node and back to what is tried, with the step, settings and result kept'); else fail('way: ' + wrong.join(' | '));
+  }
+
+  // Panels: Sweep, Sensitivity and Find with every setting and the result at once, in a dock of the usual height, and the watched node where the result has it.
+  {
+    const wrong = [], is = (name, a, b) => { if (String(a) !== String(b)) wrong.push(`${name}: "${String(a).slice(0, 300)}" not "${String(b).slice(0, 300)}"`); }, size = page.viewportSize(), shot = async n => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/panels-${n}.png` }); };
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.evaluate(() => {
+      const app = window.app, d = app.diagram; if (app._knob) app._closeKnob(); app._clearAll(); d.params = { oreRate: 20, shopShare: 16, demand: 9 };
+      const pool = (x, y, label, n) => { const p = d.addNode(new MNode(NodeType.POOL, x, y)); p.label = label; if (n) p.setCount(n, '#90a4ae'); return p; }, wire = (a, b, rate, chance) => { const c = d.addConnection(new MConnection(a.id, b.id)); if (d.params[rate]) { c.rateMode = RateMode.FORMULA; c.formula = rate; } else c.rate = String(rate); if (chance) c.chance = chance; return c; };
+      const all = ['Iron ore reserve', 'Smelter queue', 'Plate storage', 'Gear workshop', 'Assembly buffer', 'Finished goods', 'Regional warehouse', 'Retail shelf', 'Customer orders', 'Untouched stock'].map((l, i) => pool(80 + 150 * (i % 5), 80 + 150 * Math.floor(i / 5), l, i ? 0 : 9000)); all[9].setCount(5, '#90a4ae');
+      ['oreRate', 19, 'shopShare', 14, 13, 12, 'demand', 7].forEach((rate, i) => wire(all[i], all[i + 1], rate, i === 3 ? 80 : 0));
+      d.seed = 'panels'; app._resetHistory(); app.engine.reset(); app.renderer.render(); for (const key of ['sim_try_compact', 'sim_dock']) localStorage.removeItem(key); app._compact = false; app._dockSizes = {}; app._pane = 'batch'; app._panes = {}; app._mcKept = app._mcLast = app._fillKey = null; document.getElementById('mc-results').replaceChildren(); app._syncDock(); app.renderer.fitView(44); app._stripsOf = app._knobPut = app._knobPins = app._knobTwo = null; app._knobWatch = all[6].id;
+      app.editor._select([...d.connections.keys()][1], 'conn'); document.getElementById('try-change').click();
+      window.__pa = { still: all[9].id, watched: all[6].id, tried: () => { const k = app._knob; return JSON.stringify([k.id, k.key, k.value, k.watch, k.steps, k.at ?? null, [...k.tried.values()], k.past.length]); } };
+    });
+    const tab = t => page.click(`#dock-bar [data-tab=${t}]`), run = async id => { await page.click(id); await page.waitForFunction(() => !window.app._mcBusy, null, { timeout: 60000 }); }, tried = () => page.evaluate(() => window.__pa.tried()), result = () => page.evaluate(() => document.getElementById('mc-results').innerHTML), watch = () => page.evaluate(() => { const b = document.getElementById('dock-watch'); return b.getClientRects().length ? b.textContent.trim() : '-'; });
+    // Every setting is whole, on top and in the order Tab goes, with nothing to scroll. The result has the whole width.
+    const laid = () => page.evaluate(() => {
+      const box = document.querySelector('#mc-modal .mc-controls'), b = box.getBoundingClientRect(), all = [...box.querySelectorAll('input, select, button')].filter(e => e.getClientRects().length), out = document.getElementById('mc-results'), r = out.getBoundingClientRect(), bad = [];
+      let was = null;
+      for (const e of all) { const q = e.getBoundingClientRect(), at = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2); if (q.left < b.left || q.right > b.right || q.top < b.top || q.bottom > b.bottom || !(at === e || e.contains(at))) bad.push(e.id || e.className); if (was && (q.top > was.top + 8 ? false : q.left < was.right)) bad.push(`order ${e.id || e.className}`); was = q; }
+      if (box.scrollHeight > box.clientHeight + 1 || b.bottom > r.top + 1) bad.push('scrolls'); if (out.clientWidth < box.clientWidth - 20 || out.scrollWidth > out.clientWidth) bad.push('width'); if (out.clientHeight < 130) bad.push(`height ${out.clientHeight}`);
+      return `${all.filter(e => e.matches('input, select')).map(e => e.id.replace('mc-', '')).join()} ${bad.join()}`;
+    });
+    const shared = 'runs,steps,seed';
+    await page.waitForFunction(() => window.app._knob.after); await page.fill('#knob-value', '9'); await page.press('#knob-value', 'Enter'); await page.waitForFunction(() => window.app._knob.played === 9); await page.evaluate(() => window.app._stayAt(24)); const before = await tried();
+    // A sweep: the row of the watched node has a mark, and going to it leaves the names of the columns in sight.
+    const row = () => page.evaluate(() => { const r = document.getElementById('mc-results').getBoundingClientRect(), e = document.querySelectorAll('#mc-results .watched-row'), q = e[0]?.getBoundingClientRect(), h = e[0]?.closest('table').tHead.getBoundingClientRect(), th = e[0]?.closest('table').querySelector('th').getBoundingClientRect(); return `${e.length} ${e[0]?.cells[0].textContent} ${!!q && q.top >= th.bottom - 1 && q.bottom <= r.bottom && th.top >= r.top - 5}`; });
+    await tab('sweep'); is('sweep settings', await laid(), `${shared},sweep-param,sweep-from,sweep-to,sweep-count,sweep-param2 `); is('nothing yet', await watch(), '-'); await page.fill('#mc-runs', '30'); await page.fill('#mc-steps', '40'); await page.fill('#mc-seed', 'panels'); await page.selectOption('#mc-sweep-param', 'oreRate'); await run('#mc-sweep-run'); is('sweep', `${await watch()} ${await laid()}`, `Regional warehouse ${shared},sweep-param,sweep-from,sweep-to,sweep-count,sweep-param2 `); await shot('sweep');
+    await page.focus('#dock-watch'); await page.keyboard.press('Enter'); is('sweep row', `${await row()} ${await page.evaluate(() => document.activeElement.id)} ${/^Regional warehouse, [\d.]+, /.test(await page.textContent('#canvas-live'))}`, '1 Regional warehouse true dock-watch true'); await page.waitForTimeout(200); await shot('sweep-row');
+    const stickyNames = () => page.evaluate(() => {
+      const out = document.getElementById('mc-results'), name = out.querySelector('.watched-row td'), table = name.closest('table');
+      const before = name.getBoundingClientRect().left;
+      table.style.minWidth = (out.clientWidth + 500) + 'px';
+      out.scrollLeft = 300;
+      const pinned = out.scrollLeft > 200 && Math.abs(name.getBoundingClientRect().left - before) < 2;
+      out.scrollLeft = 0;
+      table.style.minWidth = '';
+      return pinned;
+    });
+    is('sweep keeps names', await stickyNames(), true);
+    // Two parameters: the range of the second one is there once it is chosen, and the grid shows the watched node.
+    await page.selectOption('#mc-sweep-param2', 'demand'); const both = `${shared},sweep-param,sweep-from,sweep-to,sweep-count,sweep-param2,sweep2-from,sweep2-to,sweep2-count `; is('two settings', await laid(), both); await run('#mc-sweep-run'); is('grid', `${await watch()} ${await page.evaluate(() => document.getElementById('mc-grid-metric').selectedOptions[0].text)}`, 'Regional warehouse Iron ore reserve'); await page.click('#dock-watch'); is('grid of it', `${await page.evaluate(() => { const m = document.getElementById('mc-grid-metric'), t = document.querySelector('.grid-table').getBoundingClientRect(), r = document.getElementById('mc-results').getBoundingClientRect(); return `${m.selectedOptions[0].text} ${m.getBoundingClientRect().top >= r.top} ${t.bottom <= r.bottom}`; })} ${await laid()}`, `Regional warehouse true true ${both}`); await shot('grid'); const grid = await result();
+    // Sensitivity: rows by strength, so the mark finds it. A node that nothing moved has no row to go to.
+    await tab('sensitivity'); is('sensitivity settings', await laid(), `${shared},sens-pct `); await run('#mc-sens-run'); is('sensitivity', `${await watch()} ${await laid()}`, `Regional warehouse ${shared},sens-pct `); await page.click('#dock-watch'); is('sensitivity row', await row(), '1 Regional warehouse true'); is('sensitivity keeps names', await stickyNames(), true); await shot('sensitivity');
+    await page.evaluate(() => window.app._watch(window.__pa.still)); is('not moved', `${await watch()} ${await page.locator('#mc-results .watched-row').count()}`, '- 0'); await page.evaluate(() => window.app._watch(window.__pa.watched)); is('watched again', `${await watch()} ${await page.locator('#mc-results .watched-row').count()}`, 'Regional warehouse 1');
+    // A search is about one measure: no way to a node, and the values found, the curve and the way back are there without scrolling.
+    await tab('seek'); const find = `${shared},seek-metric,seek-op,seek-target,seek-param,seek-from,seek-to,seek-step `; is('find settings', await laid(), find); await page.selectOption('#mc-seek-metric', { label: 'Customer orders' }); await page.selectOption('#mc-seek-op', '>='); await page.fill('#mc-seek-target', '163'); await page.selectOption('#mc-seek-param', 'demand'); await page.fill('#mc-seek-from', '1'); await page.fill('#mc-seek-to', '12'); await run('#mc-seek-run');
+    is('found', `${await watch()} ${await laid()}`, `- ${find}`); is('all of it', await page.evaluate(() => { const out = document.getElementById('mc-results'), r = out.getBoundingClientRect(), t = document.getElementById('mc-seek').getBoundingClientRect(), wrap = document.getElementById('mc-seek').parentElement, c = out.querySelector('svg').getBoundingClientRect(); return `${t.bottom <= r.bottom} ${c.bottom <= r.bottom} ${c.left >= wrap.getBoundingClientRect().right} ${wrap.scrollWidth <= wrap.clientWidth} ${document.getElementById('mc-seek').tBodies[0].rows.length} ${out.querySelectorAll('.mc-seek-apply').length}`; }), 'true true true true 3 2'); await shot('find'); const found = await result();
+    // Back with the keyboard, and then each has its settings and result.
+    await page.focus('#dock-back'); await page.keyboard.press('Enter'); is('back', `${await page.evaluate(() => `${document.body.dataset.dock} ${document.activeElement.dataset.tab}`)} ${await tried() === before}`, 'mixer mixer true');
+    await tab('sweep'); is('sweep kept', `${await result() === grid} ${await page.inputValue('#mc-sweep-param')} ${await page.inputValue('#mc-sweep-param2')} ${await laid()}`, `true oreRate demand ${both}`); await tab('seek'); is('find kept', `${await result() === found} ${await page.inputValue('#mc-seek-op')} ${await page.inputValue('#mc-seek-target')} ${await page.inputValue('#mc-seek-param')} ${await page.inputValue('#mc-seek-to')}`, 'true >= 163 demand 12');
+    // A low dock: the settings scroll and the result keeps half. A small window has the dialog as it was, with a title for each kind.
+    await page.focus('#knob-size'); await page.keyboard.press('Home'); is('low', await page.evaluate(() => document.querySelector('#mc-modal .mc-controls').getBoundingClientRect().height <= 48), true); await page.keyboard.press('Enter');
+    await page.setViewportSize({ width: 900, height: 720 }); await page.waitForFunction(() => !document.body.classList.contains('docked')); await page.evaluate(() => { window.app._pickSweep2(''); window.app._openMonteCarlo(); }); is('dialog', await page.evaluate(() => { const m = document.getElementById('mc-modal'), on = s => [...m.querySelectorAll(s)].filter(e => e.getClientRects().length).length; return `${on('.mc-section-title')} ${on('input:disabled')} ${on('.mc-section button.btn-primary')} ${on('#dock-way')}`; }), '4 3 4 0'); await page.evaluate(() => window.app._hideModal('mc-overlay'));
+    await page.evaluate(() => { const app = window.app; if (app._knob) app._closeKnob(); localStorage.setItem('sim_try_compact', '1'); localStorage.setItem('sim_dock', 'off'); app._compact = true; app._clearAll(); app._resetHistory(); app._dockSizes = {}; app._pane = 'batch'; app._panes = {}; for (const f of ['_mcKept', '_mcLast', '_gridLast', '_sweepLast', '_sensLast', '_knobPut', '_knobPins', '_knobWatch', '_stripsOf']) app[f] = null; document.getElementById('mc-results').replaceChildren(); for (const [id, v] of [['runs', 100], ['steps', 200], ['seed', ''], ['seek-target', 5], ['seek-op', '<=']]) document.getElementById(`mc-${id}`).value = v; delete window.__pa; }); await page.setViewportSize(size);
+    if (!wrong.length) ok('panels: sweep, sensitivity and find have every setting and their result at once, go to the watched node where they have it, and keep all of it'); else fail('panels: ' + wrong.join(' | '));
+  }
+
+  // Blend: between two captured experiments. The numbers that are turned and what comes out of them are those of the mix, and nothing else moves.
+  // Two mines feed one depot, 20 a step each in the model. Captured: 4 and 34, then 12 and 8. So every step adds 38, 29 in the middle and 20 at the end, and in the model 40.
+  {
+    const wrong = [], is = (name, a, b) => { if (String(a) !== String(b)) wrong.push(`${name}: "${String(a).slice(0, 300)}" not "${String(b).slice(0, 300)}"`); }, size = page.viewportSize();
+    await page.setViewportSize({ width: 1280, height: 720 });
+    const refs = await page.evaluate(() => {
+      const app = window.app, d = app.diagram; if (app._knob) app._closeKnob(); app._clearAll();
+      const pool = (x, y, label, n) => { const p = d.addNode(new MNode(NodeType.POOL, x, y)); p.label = label; if (n) p.setCount(n, '#90a4ae'); return p; }, wire = (a, b) => { const c = d.addConnection(new MConnection(a.id, b.id)); c.rate = '20'; return c; };
+      const depot = pool(500, 250, 'Depot'), north = wire(pool(150, 100, 'North mine', 100000), depot), south = wire(pool(150, 400, 'South mine', 100000), depot);
+      d.seed = 'blend'; app._resetHistory(); app.engine.reset(); app.renderer.render(); for (const key of ['sim_try_compact', 'sim_dock']) localStorage.removeItem(key); app._compact = false; app._dockSizes = {}; app._syncDock(); app.renderer.fitView(44); app._stripsOf = app._knobPut = app._knobPins = app._knobTwo = null; app._knobWatch = depot.id;
+      window.__bl = { depot: depot.id, north: `${north.id} rate`, south: `${south.id} rate`, model: () => JSON.stringify([d.toJSON(), app.engine.step, app.engine._rng, app._undoStack.length]) };
+      app.editor._select(north.id, 'conn'); document.getElementById('try-change').click(); return [window.__bl.north, window.__bl.south];
+    });
+    // What is tried as numbers, the same in the fields of the strips, the runs of the depot at step 17 and at the end, and what is looked at.
+    const read = () => page.evaluate(() => {
+      const k = window.app._knob, { depot, north, south } = window.__bl, field = ref => document.querySelector(`#knob-held-list li[data-ref="${ref}"] .knob-hand input[type=number]`)?.valueAsNumber, out = r => r && [r.values.get(depot)[17], r.values.get(depot)[r.last], r.last].join();
+      return { tried: JSON.stringify([north, south].map(ref => k.tried.get(ref)?.value ?? null)), fields: JSON.stringify([north, south].map(field)), before: out(k.before), after: k.played === k.value ? out(k.after) : 'playing', shown: document.querySelector('#knob-heard').textContent, trial: document.getElementById('field-trial').textContent, watch: k.watch === depot, at: k.at, steps: k.steps };
+    });
+    // Waits for the runs, not for a time. What is still not there after that is said by the check.
+    const all = (a, b, sum) => JSON.stringify({ tried: `[${a},${b}]`, fields: `[${a},${b}]`, before: '680,1600,40', after: `${17 * sum},${40 * sum},40`, watch: true, at: 17, steps: 40 });
+    const state = async () => { const { shown, trial, ...rest } = await read(); return JSON.stringify(rest); }, reaches = async (name, want) => { let now = await state(); for (let i = 0; i < 100 && now !== want; i++) { await page.waitForTimeout(50); now = await state(); } is(name, now, want); };
+    const tried = async (ref, v) => { await page.selectOption('#field-any', ref); await page.fill('#knob-value', String(v)); await page.press('#knob-value', 'Enter'); }, look = n => page.evaluate(n => { const e = document.getElementById('field-step'); e.value = String(n); e.dispatchEvent(new Event('input', { bubbles: true })); }, n);
+    await page.waitForFunction(() => window.app._knob?.after); await page.fill('#knob-steps', '40'); await page.press('#knob-steps', 'Enter'); await page.waitForFunction(() => window.app._knob.before?.last === 40 && window.app._knob.after?.last === 40); await look(17);
+    is('wide mixer', await page.evaluate(() => `${document.body.classList.contains('workspace')} ${document.body.dataset.dock}`), 'true mixer');
+    const model = await page.evaluate(() => window.__bl.model()), captures = () => page.locator('#knob-stops .kept').count();
+    await tried(refs[0], 4); await tried(refs[1], 34); await reaches('first', all(4, 34, 38)); await page.click('#knob-capture'); is('first captured', await captures(), 1);
+    await tried(refs[0], 12); await tried(refs[1], 8); await reaches('second', all(12, 8, 20)); await page.click('#knob-capture'); is('second captured', await captures(), 2);
+    // The first captured is at 0 and the second at 100. Also what is read on screen, and back again.
+    await page.click('#knob-blend-toggle'); const range = page.locator('#knob-blend-range'); await range.waitFor({ state: 'visible', timeout: 5000 }); is('range', await range.evaluate(e => [e.type, e.min || 0, e.max || 100].join()), 'range,0,100');
+    const scrub = v => range.evaluate((e, v) => { e.value = String(v); for (const t of ['input', 'change']) e.dispatchEvent(new Event(t, { bubbles: true })); }, v);
+    for (const [v, a, b, sum] of [[0, 4, 34, 38], [50, 8, 21, 29], [100, 12, 8, 20], [0, 4, 34, 38], [100, 12, 8, 20]]) {
+      await scrub(v); await reaches(`blend ${v}`, all(a, b, sum)); const { shown, trial } = await read(); is(`shown at ${v}`, `${shown.includes(`1600 → ${40 * sum} at step 40`)} ${trial} ${await range.inputValue()}`, `true Tried ${17 * sum} ${v}`);
+      is(`model at ${v}`, await page.evaluate(() => window.__bl.model()) === model, true);
+    }
+    is('captures stay', await captures(), 2);
+    // One drag with several stops on the way is one undo: a single press goes back to where it began, not to a stop on the way.
+    await range.scrollIntoViewIfNeeded(); const box = await range.boundingBox(), y = box.y + box.height / 2, x = f => box.x + 8 + (box.width - 16) * f, on = async () => Number(await range.inputValue());
+    await page.mouse.move(x(1), y); await page.mouse.down(); const way = []; for (const f of [.8, .6, .4]) { await page.mouse.move(x(f), y, { steps: 4 }); way.push(await on()); } await page.mouse.up();
+    is('dragged', `${way[0] < 100 && way[1] < way[0] && way[2] < way[1]} ${await on() === way[2]}`, 'true true');
+    const p = way[2] / 100, mixed = async () => { const [a, b] = JSON.parse((await read()).tried); return a !== null && b !== null && Math.abs(a - (4 + 8 * p)) <= .5 && Math.abs(b - (34 - 26 * p)) <= .5; }; let near = await mixed(); for (let i = 0; i < 100 && !near; i++) { await page.waitForTimeout(50); near = await mixed(); } is('drag mixes', near, true);
+    await page.click('#knob-undo'); await reaches('one undo', all(12, 8, 20)); is('model', await page.evaluate(() => window.__bl.model()) === model, true);
+    await page.evaluate(() => { const app = window.app; app._closeKnob(); localStorage.setItem('sim_try_compact', '1'); localStorage.setItem('sim_dock', 'off'); app._compact = true; app._dockSizes = {}; app._syncDock(); app._clearAll(); app._resetHistory(); app._knobPut = app._knobPins = app._knobWatch = app._stripsOf = null; document.getElementById('knob-steps').value = '50'; delete window.__bl; }); await page.setViewportSize(size);
+    if (!wrong.length) ok('blend: two captures mixed at 0, 50 and 100, in numbers and runs, with the model, node and step as they were, and one undo for a drag'); else fail('blend: ' + wrong.join(' | '));
   }
 
   // Find a setting: searches, explains, applies one value as one undo step, and says
