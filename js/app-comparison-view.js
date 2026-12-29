@@ -130,6 +130,39 @@ class ComparisonView {
   el(key, root = this.root) { return root.querySelector('[data-dia="' + key + '"]'); }
   clone(name) { return document.getElementById('dia-' + name).content.firstElementChild.cloneNode(true); }
 
+  // Equal values at a saved step need not mean equal histories. Derive the
+  // cue from the frozen samples, never the diagram currently in the editor.
+  static keptReading({control, listener, value, at, steps, baseline, trial, first}) {
+    const read = a => at >= a.length ? 'Ended' : Number.isFinite(a[at]) ? fmtStat(a[at]) : 'Missing';
+    const model = read(baseline), tried = read(trial);
+    const last = Math.min(baseline.length,trial.length) - 1;
+    // A sparse array skips holes in every(), so read each index explicitly.
+    const incomplete = series => {
+      for (const x of series) if (!Number.isFinite(x)) return true;
+      return false;
+    };
+    const missing = incomplete(baseline) || incomplete(trial);
+    const split = first != null;
+    let cue = '';
+    if (last < 0) cue = 'No samples';
+    else if (at > last) cue = 'Through ' + last;
+    else if (!Number.isFinite(baseline[at]) || !Number.isFinite(trial[at])) cue = 'Incomplete';
+    else if (readsSame(baseline[at],trial[at]) || model === tried) {
+      if (value === control.value) cue = 'Reset';
+      else if (split) cue = 'Split ' + first;
+      else if (missing) cue = 'Incomplete';
+      else if (last < steps) cue = 'Partial to ' + last;
+      else cue = 'Match to ' + last;
+    }
+    const history = value === control.value ? 'reset setting' : split ? 'first split at step ' + first :
+      missing || last < 0 ? 'incomplete readings' : 'match through step ' + last;
+    const extent = series => series.length ? 'through ' + (series.length - 1) : 'not recorded';
+    const coverage = 'Model ' + extent(baseline) + ', Tried ' + extent(trial) + ' of ' + steps;
+    const detail = control.owner + ' ' + control.label + ' ' + control.value + ' → ' + value + ' · ' +
+      listener.label + ' at step ' + at + ': ' + model + ' → ' + tried + '; ' + history + '; ' + coverage;
+    return { reading: model + '→' + tried + ' @' + at, cue, detail };
+  }
+
   bind() {
     const get = key => this.el(key);
     const open = this.open = document.getElementById('dia-open');
@@ -161,12 +194,16 @@ class ComparisonView {
         const name = this.session.source(1).name;
         const linked = pair.link ? 'Linked ' + pair.link.map(x => x.value).join(' | ') + ' · ' : '';
         button.querySelector('b').textContent = '#' + n + ' ' + (pair.link ? '↔ ' : '') + name;
-        const reading = (v, at) => at >= v.length ? 'Ended' : fmtStat(v[at]);
-        const details = pair.map(({control, listener, value, at, baseline, trial}, i) => {
-          const model = reading(baseline, at), tried = reading(trial, at);
-          button.querySelectorAll('span')[i].textContent = model + '→' + tried + ' @' + at;
-          return control.owner + ' ' + control.label + ' ' + value + ' · ' + listener.label +
-            ' at step ' + at + ': ' + model + ' → ' + tried;
+        const details = pair.map((side, i) => {
+          const { reading, cue, detail } = ComparisonView.keptReading(side);
+          const span = button.querySelectorAll('span')[i];
+          span.textContent = reading;
+          if (cue) {
+            const tag = document.createElement('small');
+            tag.textContent = cue;
+            span.after(tag);
+          }
+          return (i ? 'Library: ' : 'Canvas: ') + detail;
         });
         button.title = linked + name + ': ' + details.join(' / ');
         button.setAttribute('aria-label', 'Recall ' + n + ': ' + button.title);

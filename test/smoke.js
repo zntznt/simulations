@@ -43,6 +43,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ['workspace: carry a single Fieldwork trial into Compare', require('./check-trial-entry.cjs')],
     ['workspace: first library save from Compare and back', require('./check-compare-entry.cjs')],
     ['workspace: compare diagrams, scrub, keep and undo', require('./check-comparison-ui.cjs')],
+    ['workspace: distinguish kept readings at the same step', require('./check-evidence.cjs')],
     ['workspace: follow changes within a local Compare trace', require('./check-timing.cjs')],
     ['workspace: reversible linked values with independent steps', require('./check-linked.cjs')],
     ['workspace: independent diagrams, cancellation and recall', require('./check-comparison.cjs')],

@@ -33,7 +33,9 @@ body:not([data-dock=diagrams]) .wide #diagrams { display: none; }
 .dia-kept li { flex: none; }
 #diagrams [data-pair] { gap: 0; padding: 0 7px; background: transparent; border-color: var(--border); font: 11px var(--mono); color: var(--text-dim); }
 [data-pair] b { margin-right: 7px; max-width: 14ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-[data-pair] span + span { margin-left: 6px; padding-left: 6px; border-left: 1px solid var(--border); }
+[data-pair] small { flex: none; margin-left: 3px; padding: 0 3px; border-radius: 3px; background: var(--border); color: var(--text-bright); font: 10px/14px var(--mono); white-space: nowrap; }
+[data-pair]:has(small) b { max-width: 10ch; }
+[data-pair] span ~ span { margin-left: 6px; padding-left: 6px; border-left: 1px solid var(--border); }
 #diagrams [data-pair][aria-current=true] { border-color: var(--accent); background: var(--accent-tint); }
 [data-pair][aria-current=true] :is(b, span) { color: var(--accent); }
 /* Always as wide, so Keep pair is not elsewhere the moment a value is turned. */
