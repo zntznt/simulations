@@ -132,8 +132,29 @@ class AppField {
     row.hidden = k.range.length < 2;
     if (box.children.length !== k.range.length) box.replaceChildren(...k.range.map(() => { const b = document.createElement('button'); b.append(document.createElement('span')); return b; }));
     const near = k.range.reduce((m, v) => (Math.abs(v - k.value) < Math.abs(m - k.value) ? v : m), k.range[0]), slim = k.before && k.before.values.size < 2;
+    // Bars keep their model baseline. Ticks answer a different question:
+    // would turning here change the selected reading from what is staged?
+    const staged = this._played() && this._reading(k.after), name = this._readingName();
+    let changed = 0, measured = 0, detail = '';
     [...box.children].forEach((b, i) => {
       const v = k.range[i], run = k.lines.get(v), rows = run && k.before && this._fieldRows(k.before, run), n = rows ? rows.filter(r => r.first !== null).length : 0;
+      const trial = run && this._reading(run);
+      let note = 'not measured';
+      delete b.dataset.split;
+      if (staged && trial) {
+        const {split,same} = compareRuns(k.after,run,k.watch,k.measure);
+        measured++;
+        if (split !== null) {
+          changed++;
+          b.dataset.split = String(split);
+          note = `step ${split}: ${fmtStat(staged[split])} → ${fmtStat(trial[split])}`;
+          if (same !== null) note += ` · rejoin ${same}`;
+        } else {
+          note = `same through step ${Math.min(k.after.last,run.last)}`;
+        }
+      }
+      if (k.sample === v) detail = note;
+      b.setAttribute('aria-description', `${name} vs staged: ${note}`);
       b.dataset.value = String(v);
       b.toggleAttribute('data-pending', !run);
       b.firstChild.style.height = `${rows ? 100 * n / Math.max(1, rows.length) : 0}%`;
@@ -142,6 +163,10 @@ class AppField {
       b.tabIndex = v === (k.sample ?? near) ? 0 : -1;
       b.setAttribute('aria-label', `${this._knobText(k,v)}: ${rows ? `${n} of ${rows.length} nodes differ` : 'not played yet'}`);
     });
+    const cue = document.getElementById('field-forecast');
+    this._write(cue.firstElementChild, name);
+    this._write(cue.lastElementChild, detail || (measured ? `differs from staged at ${changed}/${measured}` : 'not measured'));
+    cue.title = name + ' · ' + cue.lastElementChild.textContent;
     const peek = k.sample != null && k.lines.get(k.sample), rows = peek && k.after && this._fieldRows(k.after, peek);
     this._write(document.getElementById('field-min'), this._knobText(k,k.range[0],true));
     this._write(document.getElementById('field-max'), fmtStat(k.range.at(-1)));
@@ -399,7 +424,9 @@ class AppField {
       if (e.key === 'Escape' && this._knob.sample != null) { e.stopPropagation(); return this._peekSample(null); }
       if (!by || e.ctrlKey || e.metaKey || e.altKey) return;
       e.preventDefault(); e.stopPropagation();
-      all[Math.max(0, Math.min(all.length - 1, all.indexOf(document.activeElement) + by))].focus();
+      const target = all[Math.max(0, Math.min(all.length - 1, all.indexOf(document.activeElement) + by))];
+      target.focus();
+      this._peekSample(Number(target.dataset.value));
     };
     // While the hand is on a setting, the canvas says where that is.
     const hand = on => { const k = this._knob; if (k && this._wide && !!k.hand !== on) { k.hand = on; this._showField(); } }, ours = e => !!e.target.closest?.('#knob-range, #knob-value, #field-samples, .knob-hand');

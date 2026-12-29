@@ -54,6 +54,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ['workspace: Patch routes, batch selection, recall and unequal histories', require('./check-patch.cjs')],
     ['workspace: listen to queue losses without changing trials', require('./check-listen.cjs')],
     ['workspace: intersect hypothetical checks by starting pair', require('./check-joint.cjs')],
+    ['workspace: preview watched changes before turning', require('./check-forecast.cjs')],
     ['workspace: check a hypothetical reading across Lens matches', require('./check-what-if.cjs')],
     ['workspace: promote measured destinations into Lens origins', require('./check-grow.cjs')],
     ['workspace: follow response histories across Lens nudges', require('./check-family.cjs')],
