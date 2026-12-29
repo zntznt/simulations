@@ -4,6 +4,7 @@ class ComparisonView {
   constructor(app, root) {
     this.app = app;
     this.root = root;
+    this.timing = [];
     this.stops = [];
   }
 
@@ -89,7 +90,8 @@ class ComparisonView {
     }
   }
 
-  restore(pair) {
+  restore(pair, clearTiming = true) {
+    if (clearTiming) this.timing = [];
     this.drag = null;
     this.pass = null;
     if (this.visibleSource !== this.session.source(1)) this.start();
@@ -104,7 +106,7 @@ class ComparisonView {
 
   cancel() {
     this.session.cancel();
-    if (this.session.current) this.restore(this.session.current);
+    if (this.session.current) this.restore(this.session.current, false);
     else this.close();
   }
 
@@ -195,7 +197,7 @@ class ComparisonView {
     const hold = this.el('hold');
     const toggle = on => {
       if (this.session.busy || this.holding || this.drag) return;
-      this.restore(this.session.linkValues(on));
+      this.restore(this.session.linkValues(on), false);
       this.el(on ? 'hold' : 'link').focus();
     };
     this.el('link').onclick = () => toggle(true);
@@ -257,6 +259,7 @@ class ComparisonView {
   title() { this.root.querySelector('h2').focus(); }
 
   hide() {
+    this.timing = [];
     this.drag = null;
     this.stopChoosing();
     const wasOpen = !this.root.hidden;
@@ -267,6 +270,7 @@ class ComparisonView {
       this.app._dockTab(this.app._wide ? 'mixer' : null);
       this.app._tabBefore = back;
     }
+    if (this.session?.current) this.session.current.forEach((x,i) => this.drawTiming(i,x));
     if (wasOpen) this.open.focus();
   }
 
@@ -348,6 +352,7 @@ class ComparisonView {
       }
       this.show(this.session.scrub(i, t), i);
     };
+    this.bindTiming(side, i, scrub);
     step.oninput = e => scrub(e.target.valueAsNumber);
     step.title = 'Arrow keys: one step · Shift + Left or Right: previous or next split or return';
     step.setAttribute('aria-keyshortcuts', 'Shift+ArrowLeft Shift+ArrowRight');
@@ -430,6 +435,82 @@ class ComparisonView {
     return side;
   }
 
+  bindTiming(side, i, scrub) {
+    const get = key => this.el(key,side);
+    const exit = () => {
+      const nav = this.timing[i];
+      if (!nav || this.session.busy) return;
+      this.timing[i] = null;
+      if (nav.origin != null) scrub(nav.origin);
+      this.drawTiming(i, this.session.current[i]);
+      get(nav.key).parentElement.focus({ preventScroll: true });
+    };
+    for (const key of ['model','tried']) get(key).parentElement.onclick = () => {
+      if (this.session.busy) return;
+      if (this.timing[i]?.key === key) return exit();
+      const reading = this.session.current[i];
+      this.timing[i] = { key, reading, origin: this.timing[i]?.origin };
+      this.drawTiming(i, reading);
+    };
+    for (const key of ['prev-change','next-change']) get(key).onclick = () => {
+      const nav = this.timing[i], button = get(key);
+      if (!nav || this.session.busy || button.getAttribute('aria-disabled') === 'true') return;
+      nav.origin ??= this.session.current[i].at;
+      scrub(Number(button.dataset.step));
+    };
+    get('return-step').onclick = exit;
+    side.addEventListener('keydown', e => {
+      if (e.key !== 'Escape' || !this.timing[i] || this.drag || this.session.busy ||
+          !e.target.closest('.dia-scrub,[data-trace]')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      exit();
+    });
+  }
+
+  drawTiming(i, reading) {
+    const side = this.el('sides').children[i], get = key => this.el(key,side);
+    const { baseline, trial, at, steps } = reading;
+    let nav = this.timing[i];
+    if (this.holding || this.session.busy) nav = null;
+    else if (nav && (nav.reading.baseline !== baseline || nav.reading.trial !== trial ||
+        nav.reading.control !== reading.control || nav.reading.listener !== reading.listener))
+      nav = this.timing[i] = null;
+    get('hop').hidden = !nav;
+    get('tick').hidden = !!nav;
+    for (const key of ['model','tried']) {
+      const button = get(key).parentElement;
+      button.setAttribute('aria-pressed', String(nav?.key === key));
+      button.disabled = this.session.busy;
+    }
+    const plot = get('plot'), ticks = plot.querySelector('.dia-ticks');
+    if (!nav) {
+      delete plot.dataset.follow;
+      ticks?.remove();
+      return;
+    }
+    const series = nav.key === 'model' ? baseline : trial;
+    if (!ticks || plot.dataset.follow !== nav.key) {
+      const changes = traceChanges(series);
+      plot.dataset.follow = nav.key;
+      ticks?.remove();
+      const marks = document.createElementNS('http://www.w3.org/2000/svg','path');
+      marks.setAttribute('class','dia-ticks');
+      marks.setAttribute('vector-effect','non-scaling-stroke');
+      marks.setAttribute('d', changes.map(t => 'M' + (300*t/steps) + ' 0v7').join(''));
+      plot.querySelector('svg').append(marks);
+    }
+    const { prev, next, label } = traceInterval(series,at);
+    for (const [key,t] of [['prev-change',prev],['next-change',next]]) {
+      const button = get(key);
+      button.setAttribute('aria-disabled', String(t == null));
+      button.dataset.step = t ?? '';
+      button.title = t == null ? 'No further change' : 'Go to step ' + t;
+    }
+    get('since').textContent = label;
+    get('return-step').textContent = nav.origin == null ? 'Done' : 'Back ' + nav.origin;
+  }
+
   busy(on) {
     this.root.setAttribute('aria-busy',String(on));
     this.el('cancel').hidden = !on;
@@ -440,6 +521,7 @@ class ComparisonView {
     for (const b of this.root.querySelectorAll('[data-dia=change], [data-dia=trial]')) b.disabled = on;
     for (const key of ['link', 'hold', 'unlink']) this.el(key).disabled = on;
     if (!on && this.session.current) this.updateLink(this.session.current);
+    this.session.current?.forEach((reading,i) => this.drawTiming(i,reading));
     if (on) this.status('Measuring…');
   }
 
@@ -532,7 +614,8 @@ class ComparisonView {
         last < steps ? 'Match through ' + last : value === c.value ? 'At reset setting' : 'No change';
       const x = 300*at/steps;
       if (cursorSide !== null) {
-        get('plot').querySelector('path').setAttribute('d', 'M' + x + ' 0V100');
+        this.drawTiming(i, pair[i]);
+        get('plot').querySelector('path:not(.dia-ticks)').setAttribute('d', 'M' + x + ' 0V100');
         return;
       }
       // Keep each model's own scale steady across press and release.
@@ -544,6 +627,7 @@ class ComparisonView {
         '<polyline class="mc-band-median" vector-effect="non-scaling-stroke" stroke-width="2" points="' + points(trial) + '"/>' +
         '<polyline class="knob-before" vector-effect="non-scaling-stroke" stroke-width="1.5" points="' + points(baseline) + '"/>' +
         '<path stroke="currentColor" vector-effect="non-scaling-stroke" d="M' + x + ' 0V100"/></svg>';
+      this.drawTiming(i, pair[i]);
     });
   }
 }

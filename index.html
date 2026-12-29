@@ -557,10 +557,16 @@
               <div class="dia-scrub">
                 <input type="range" data-dia="step" min="0" step="1" aria-label="Step looked at">
                 <output data-dia="tick"></output>
+                <div class="dia-hop" data-dia="hop" role="group" aria-label="Trace changes" hidden>
+                  <button type="button" class="btn" data-dia="prev-change" aria-label="Previous change">‹</button>
+                  <output data-dia="since"></output>
+                  <button type="button" class="btn" data-dia="next-change" aria-label="Next change">›</button>
+                  <button type="button" class="btn" data-dia="return-step">Done</button>
+                </div>
               </div>
               <div class="dia-read">
-                <span class="dia-model">Model <b data-dia="model"></b></span>
-                <span class="dia-tried">Tried <b data-dia="tried"></b></span>
+                <button type="button" class="dia-model" data-trace="model" aria-pressed="false" title="Follow changes in Model">Model <b data-dia="model"></b></button>
+                <button type="button" class="dia-tried" data-trace="tried" aria-pressed="false" title="Follow changes in Tried">Tried <b data-dia="tried"></b></button>
                 <span data-dia="gap"></span>
                 <button class="btn" data-dia="first" title="Go to the first step where they differ" hidden></button>
                 <span class="dia-outcome" data-dia="outcome"></span>

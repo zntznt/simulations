@@ -1,3 +1,32 @@
+// Unlike readingTransitions (agreement between two traces), this index
+// follows one immutable series. Never bridge an unobserved sample.
+const traceChangeIndex = new WeakMap();
+function traceChanges(series) {
+  if (traceChangeIndex.has(series)) return traceChangeIndex.get(series);
+  const changes = [];
+  for (let t = 1; t < series.length; t++) {
+    if (Number.isFinite(series[t-1]) && Number.isFinite(series[t]) &&
+        !readsSame(series[t-1], series[t])) changes.push(t);
+  }
+  Object.freeze(changes);
+  if (Object.isFrozen(series)) traceChangeIndex.set(series, changes);
+  return changes;
+}
+
+function traceInterval(series, at) {
+  const changes = traceChanges(series);
+  const prev = changes.findLast(t => t < at), next = changes.find(t => t > at);
+  let text;
+  if (at >= series.length) text = 'Ended';
+  else if (!Number.isFinite(series[at])) text = 'No reading';
+  else if (!changes.length) text = series.length < 2 || series.some(x => !Number.isFinite(x)) ? 'Incomplete' : 'No changes';
+  else if (!changes.includes(at)) text = prev == null ? 'Next ' + next :
+    next == null ? 'Last ' + prev : prev + ' … ' + next;
+  else if (prev == null) text = 'First change';
+  else text = series.slice(prev,at).every(Number.isFinite) ? '+' + (at-prev) + ' since ' + prev : 'Gap unknown';
+  return { prev, next, label: at + ' · ' + text };
+}
+
 // A session owns exactly two snapshots. A node id has meaning only inside its
 // snapshot. The trial on each side is compared with its own reset, never
 // subtracted from the other diagram's (possibly unrelated) readings.

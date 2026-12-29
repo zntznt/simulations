@@ -1,4 +1,4 @@
-module.exports = async function checkLinked(page, assert) {
+async function timingPair(page, assert) {
   const before = await page.evaluate(() => {
     const a = window.app;
     a._dismissWelcome();
@@ -59,6 +59,11 @@ module.exports = async function checkLinked(page, assert) {
     }, t);
   };
   await steps(7,5);
+  return { before, click, ready, side, field, choose, turn, dia, steps };
+}
+
+module.exports = async function checkLinked(page, assert) {
+  const { before, click, ready, side, field, choose, turn, dia, steps } = await timingPair(page, assert);
   const values = async () => Promise.all([0,1].map(i => field(i,'value').inputValue()));
   const pair = () => page.evaluate(() => app._comparisonView.session.current.map(x => [x.at,x.baseline,x.trial]));
   const independent = await pair();
@@ -159,3 +164,5 @@ module.exports = async function checkLinked(page, assert) {
   assert.ok(await hold.isVisible());
   assert.equal(await page.evaluate(()=>JSON.stringify(app.diagram.toJSON())),before);
 };
+
+module.exports.timingPair = timingPair;
