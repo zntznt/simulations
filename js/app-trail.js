@@ -129,7 +129,9 @@ class AppTrail {
   // is not in them but compared first: it can be long, and these are made on every move of the mouse.
   _playedKey(e) { return JSON.stringify([e.steps, e.routes, e.tried.map(t => [t.id, t.key, t.value]).sort()]); }
   _wholeKey(e) { return JSON.stringify([this._playedKey(e), e.id, e.key, e.pins.map(p => this._knobRef(p)).sort(), e.watch, e.measure || '', e.at, e.fieldMode, e.countBy, e.marks, e.lens, e.blend,
-    e.patchOpen && [e.routeId, e.routeTargets?.get(e.routeId)], e.flow && (e.wire ?? this._flowWire()), e.map && [e.two, e.grid?.cols, e.grid?.rows]]); }
+    e.patchOpen && [e.routeId, e.routeTargets?.get(e.routeId)], e.flow && (e.wire ?? this._flowWire()), e.map && [e.two, e.grid?.cols, e.grid?.rows],
+    // Back is part of an explicit capture, even while Flow is hidden. Automatic stops still use _playedKey.
+    e.jumps.map(j => [j.at, j.watch, j.wire, !!j.automatic])]); }
 
   // The stops of the model as it is now with this key.
   _stopsWith(key, value) { const { trail, modelKey } = this._knob; return trail.stops.filter(s => s.model === modelKey && s[key] === value); }
@@ -168,6 +170,13 @@ class AppTrail {
     const target = e.routeTargets?.get(e.routeId);
     const detail = link ? ['Inspect ' + label(link.sourceId) + ' → ' + label(link.targetId) +
       (target ? ' vs ' + label(target) : '')] : [];
+    const back = e.jumps.at(-1);
+    if (back) {
+      const wire = this.diagram.connections.get(back.wire) || e.routes.find(r => r.id === back.wire && r.add);
+      detail.push('Back to ' + label(back.watch) + (back.at == null ? '' : ' at step ' + back.at) +
+        (wire ? ' · ' + label(wire.sourceId) + ' → ' + label(wire.targetId) : '') +
+        (e.jumps.length > 1 ? ' · ' + e.jumps.length + ' jumps' : ''));
+    }
     if (e.blend) detail.push('Blend ' + e.blend.a + ' → ' + e.blend.b + ' · ' +
       (e.blend.percent == null ? 'Custom' : e.blend.percent + '% B'));
     if (e.lens) detail.push('Lens · ' + (e.lens.byPath ? 'whole run' : e.lens.second != null ? 'steps ' + e.lens.step + ' & ' + e.lens.second : 'step ' + e.lens.step) +
