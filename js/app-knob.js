@@ -1177,6 +1177,14 @@ class AppKnob {
     const take = c => { const k = this._knob; if (!c || !k?.two) return; k.cell = null; this._turnTo(k, c[0]); this._turnTo(k.two, c[1]); turn(); };
     $('mix-prev').onclick = () => this._showBoundary(-1);
     $('mix-next').onclick = () => this._showBoundary(1);
+    $('mix-between').onclick = () => this._measureBetween();
+    $('mix-wider').onclick = () => {
+      const state = this._knob.map?.impact?.active;
+      if (!state || state.pending || state.history.length < 2) return;
+      state.history.pop();
+      state.failed = false;
+      this._showBoundary();
+    };
     $('knob-map-on').onclick = () => {
       $('knob-map-on').setAttribute('aria-pressed', String(!this._mapOn()));
       this._refreshKnob();
@@ -1226,6 +1234,39 @@ class AppKnob {
     };
   }
 
+  // One measured pair at a time, outside the grid. Retain the half whose
+  // endpoints still disagree, not a claim that the other half is uniform.
+  async _measureBetween() {
+    const k = this._knob, m = k.map, impact = m?.impact, state = impact?.active;
+    if (!state || state.pending || state.mid == null || !m.playPair) return;
+    const {playPair} = m, {mid,history,row} = state, bracket = history.at(-1);
+    const pending = state.pending = {job:k.job};
+    const current = () => this._knob === k && k.job === pending.job && k.map === m && m.impact === impact &&
+      impact.active === state && state.pending === pending && m.playPair === playPair && impact.edges.length;
+    this._showBoundary();
+    try {
+      const base = await playPair(mid,impact.baseline);
+      if (!current()) return;
+      const trial = await playPair(mid,row);
+      if (!current()) return;
+      if (!this._reading(base) || !this._reading(trial) ||
+          (impact.by === 'step' && impact.step > Math.max(base.last,trial.last))) {
+        state.failed = true;
+      } else {
+        const delta = this._mixDelta(trial,impact.by,impact.step,base);
+        history.push(!!delta === !!bracket.a ? {...bracket,lo:mid,a:delta} : {...bracket,hi:mid,b:delta});
+        state.failed = false;
+      }
+    } catch {
+      if (current()) state.failed = true;
+    } finally {
+      if (current()) {
+        state.pending = null;
+        this._showBoundary();
+      }
+    }
+  }
+
   // A boundary brackets two sampled columns on the same row. The reference
   // is the staged row in each column, not the cell to its left.
   _showBoundary(move = 0) {
@@ -1233,16 +1274,38 @@ class AppKnob {
     const grid = document.getElementById('knob-grid'), box = document.getElementById('mix-boundary');
     for (const c of grid.querySelectorAll('[data-boundary]')) c.removeAttribute('data-boundary');
     box.hidden = !edges?.length;
-    if (box.hidden) return;
+    if (box.hidden) {
+      if (impact?.active) {
+        impact.active.pending = null;
+        impact.active = null;
+      }
+      return;
+    }
     const index = impact.edge = ((impact.edge || 0) + move + edges.length) % edges.length;
     const {x,y,a,b} = edges[index], row = grid.rows[y+1];
     row.cells[x].toggleAttribute('data-boundary',true);
     row.cells[x+1].toggleAttribute('data-boundary',true);
-    const col = i => this._knobText(k,m.cols[i],true);
-    const text = `Boundary ${index+1}/${edges.length} · row ${this._knobText(k.two,m.rows[y],true)} vs ${this._knobText(k.two,impact.baseline,true)}`;
-    this._write(box.querySelector('b'),text);
-    this._write(box.querySelector('span'),`${col(x-1)}: ${a || 'same'} · ${col(x)}: ${b || 'same'}`);
-    for (const button of box.querySelectorAll('button')) button.disabled = edges.length < 2;
+    const states = impact.intervals ||= new Map(), key = x + ',' + y;
+    if (!states.has(key)) states.set(key, {row:m.rows[y], history:[{lo:m.cols[x-1],hi:m.cols[x],a,b}]});
+    const state = impact.active = states.get(key);
+    if (state.pending?.job !== k.job) state.pending = null;
+    const bracket = state.history.at(-1), {lo,hi} = bracket;
+    const whole = !WIRE_KNOBS.includes(k.key), mid = lo + (hi-lo)/2;
+    const candidate = whole ? Math.floor(mid) : Number(mid.toPrecision(12));
+    state.mid = candidate > lo && candidate < hi ? candidate : null;
+    const label = v => v === 0 ? this._knobText(k,v,true) : String(v);
+    const text = `Boundary ${index+1}/${edges.length} · row ${this._knobText(k.two,state.row,true)} vs ${this._knobText(k.two,impact.baseline,true)}`;
+    this._write(box.querySelector('b'),text + (state.history.length > 1 ? ` · within ${label(m.cols[x-1])}–${label(m.cols[x])}` : ''));
+    this._write(box.querySelector('span'),`${label(lo)}: ${bracket.a || 'same'} · ${label(hi)}: ${bracket.b || 'same'}` +
+      (state.failed ? ' · No reading' : ''));
+    const back = document.getElementById('mix-wider'), measure = document.getElementById('mix-between');
+    for (const button of box.querySelectorAll(':scope > button')) button.disabled = edges.length < 2 || !!state.pending;
+    back.parentNode.hidden = state.mid == null && state.history.length === 1;
+    back.disabled = !!state.pending || state.history.length < 2;
+    if (state.mid == null && document.activeElement === measure) back.focus({preventScroll:true});
+    measure.disabled = state.mid == null;
+    if (state.pending) measure.setAttribute('aria-busy','true'); else measure.removeAttribute('aria-busy');
+    this._write(measure, state.pending ? 'Measuring…' : state.mid == null ? (whole ? 'Adjacent values' : 'Precision limit') : 'Measure ' + label(state.mid));
   }
 
   // What each pair ends at. A line between two cells: those runs differ at some step. No line: they

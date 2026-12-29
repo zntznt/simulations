@@ -94,6 +94,45 @@ module.exports = async function checkMixPreview(p,assert) {
  assert.equal(await input.inputValue(),String(v));
  await input.fill('3');await input.press('Enter');await ready();
  assert.deepEqual(await targets(),[1,6]);
+ // Widen the gap deliberately. Actual pair runs should narrow 3–14
+ // to 9–10 without replacing the grid or committing trial edits.
+ await input.fill('16');await input.press('Enter');await ready();
+ const wide=await staged();
+ await link.click();
+ await p.waitForFunction(()=>app._knob.map && app._cellRuns().length===25);
+ assert.deepEqual(await marked(),[['1','3'],['1','14']]);
+ const measure=p.locator('#mix-between'), back=p.locator('#mix-wider');
+ for (const v of [8,11,9,10]) {
+   assert.equal(await measure.innerText(),'Measure '+v);
+   await measure.press('Enter');
+   await p.waitForFunction(v=>document.getElementById('mix-between').innerText!=='Measure '+v &&
+     !document.getElementById('mix-between').getAttribute('aria-busy'),v);
+ }
+ assert.equal(await measure.isDisabled(),true);
+ assert.match(await edge.innerText(),/within 3–14/);
+ assert.match(await edge.innerText(),/9: step .*10: same/);
+ assert.equal(await staged(),wide);
+ assert.equal(await p.evaluate(()=>app._knob.map.cols.join()),'3,14,15,16,17');
+ await back.press('Enter');
+ assert.equal(await measure.innerText(),'Measure 10');
+ await p.click('#mix-next');
+ assert.equal(await measure.innerText(),'Measure 8');
+ await p.click('#mix-prev');
+ assert.equal(await measure.innerText(),'Measure 10');
+ // A late result must not reopen the map or change the trial.
+ await p.evaluate(()=>{
+   app._knob.map.playPair=()=>new Promise(resolve=>{window.finishProbe=resolve;});
+   window.probe=app._measureBetween();
+ });
+ assert.equal(await measure.getAttribute('aria-busy'),'true');
+ await p.click('#knob-map-on');
+ await p.evaluate(async()=>{
+   window.finishProbe(null);await window.probe;
+   delete window.finishProbe;delete window.probe;
+ });
+ assert.equal(await edge.isVisible(),false);
+ assert.equal(await staged(),wide);
+ await input.fill('3');await input.press('Enter');await ready();
  const next=assembly.locator('.mix-near button[data-value]').last();
  await next.focus();
  assert.match(await assembly.locator('.mix-near span').innerText(),/step .*→/);
