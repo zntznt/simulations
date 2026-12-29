@@ -122,9 +122,33 @@ class AppLens {
       this._showTrail();
     };
     const hypothetical = $('lens-if-value');
+    // The typed check survives any number of candidate previews.
+    const previewReading = value => {
+      const k = this._knob;
+      if (!this._activeLens() || !k.prediction) return;
+      k.ifPreview = value;
+      this._drawMap();
+      this._showTrail();
+    };
+    $('lens-if-options').onclick = e => {
+      const option = e.target.closest('button');
+      if (option) previewReading(Number(option.value));
+    };
+    $('lens-if-restore').onclick = () => {
+      previewReading(null);
+      hypothetical.focus({preventScroll:true});
+    };
+    $('lens-what-if').onkeydown = e => {
+      if (e.key === 'Escape' && this._knob?.ifPreview != null) {
+        e.preventDefault();
+        e.stopPropagation();
+        $('lens-if-restore').click();
+      }
+    };
     hypothetical.oninput = () => {
       const k = this._knob;
       if (!this._activeLens() || $('lens-what-if').hidden) return;
+      k.ifPreview = null;
       k.whatIf = Number.isFinite(hypothetical.valueAsNumber) ? hypothetical.valueAsNumber : null;
       this._drawMap();
       this._showTrail();
@@ -138,7 +162,7 @@ class AppLens {
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
-        $('lens-if-clear').click();
+        $(this._knob.ifPreview != null ? 'lens-if-restore' : 'lens-if-clear').click();
       }
     };
     $('lens-if-pin').onclick = () => {
@@ -164,6 +188,7 @@ class AppLens {
       else if (strip && strip.distance === distance && strip.level === filters.length) strip = null;
       else if (filters.at(-1)?.distance === distance) filters = filters.slice(0,-1);
       else distance--;
+      if (distance !== (k.family?.distance || 1)) k.ifPreview = null;
       // Replace rather than mutate: Trail may still own the old selection.
       k.family = distance > 1 || filters.length || strip ? { key:this._familyKey(), distance, filters, strip } : null;
       this._clearLoop();
@@ -190,7 +215,7 @@ class AppLens {
       this._clearLoop();
       k.lensProbe = k.lensReturn = null;
       k.lensSide = '';
-      if (k.lensShift !== button.dataset.move) k.family = null;
+      if (k.lensShift !== button.dataset.move) k.family = k.ifPreview = null;
       k.lensShift = button.dataset.move;
       if (!k.lensShift) k.lensHold = '';
       this._drawMap();
@@ -484,6 +509,31 @@ class AppLens {
     return this._cellRun(...pair) || (edge && edge.strip === k.family?.strip && edge.runs?.get(String(pair)));
   }
 
+  _predictedReadings(values) {
+    if (!values.length) return;
+    const k = this._knob, list = document.getElementById('lens-if-options');
+    const restore = document.getElementById('lens-if-restore');
+    document.getElementById('lens-if-predictions').hidden = false;
+    restore.disabled = k.ifPreview == null;
+    this._write(restore, restore.disabled ? 'Predicted' : '↺ ' + (k.whatIf ?? 'Clear'));
+    restore.title = restore.disabled ? 'Predictions from pinned pairs' : 'Restore ' + (k.whatIf ?? 'empty check');
+    restore.setAttribute('aria-label',restore.title);
+    // Reuse buttons across redraws so keyboard focus and scroll survive.
+    const distinct = [];
+    for (const value of values.sort((a,b)=>a-b)) {
+      if (distinct.some(x=>sameReading(x,value))) continue;
+      const i = distinct.push(value)-1;
+      const button = list.children[i] || list.appendChild(document.createElement('button'));
+      button.className = 'btn';
+      button.value = String(value);
+      const count = values.filter(x=>sameReading(x,value)).length;
+      this._write(button,value + ' ×' + count);
+      button.setAttribute('aria-label','Try ' + value + ': ' + count + ' pinned ' + (count === 1 ? 'pair' : 'pairs'));
+      button.setAttribute('aria-pressed',String(k.ifPreview === value));
+    }
+    while (list.children.length > distinct.length) list.lastElementChild.remove();
+  }
+
   _familyKey() {
     const k = this._knob, m = k.map;
     return JSON.stringify([m.key,m.cols,m.rows,k.lens.id,k.lens.step,k.lensB,!!k.byPath,k.lensShift]);
@@ -506,7 +556,9 @@ class AppLens {
     for (const cell of grid.querySelectorAll('[data-fit]')) delete cell.dataset.fit;
     for (const cell of grid.querySelectorAll('.if-pinned')) cell.classList.remove('if-pinned');
     k.pinCandidate = null;
-    if (!lens || !k.lensShift || k.lensHold || k.byPath || k.lensB != null) k.whatIf = k.prediction = null;
+    document.getElementById('lens-if-predictions').hidden = true;
+    if (!lens || !k.lensShift || k.lensHold || k.byPath || k.lensB != null)
+      k.whatIf = k.prediction = k.ifPreview = null;
     if (!lens) { m.edge = null; return; }
     const done = this._cellRuns().length === m.rows.length * m.cols.length;
     if (k.family && k.family.key !== this._familyKey()) k.family = null;
@@ -603,12 +655,15 @@ class AppLens {
     // A trace keeps its letter as the selection narrows or extends.
     if (!held && k.byPath) for (const run of this._cellRuns()) if (reached(run)) mark(run);
     const checking = !held && !two && !k.byPath && !waiting;
-    const expected = checking ? k.whatIf : null;
+
     // Follow groups by the entire response sequence. A conditional check
     // instead retains every matching origin, even across different paths.
     const scope = checking ? JSON.stringify([m.key,m.cols,m.rows,lens.id,lens.step,k.matches]) : null;
     if (checking && k.prediction?.scope !== scope) k.prediction = null;
     const pin = checking && k.prediction;
+    if (!k.prediction) k.ifPreview = null;
+    const expected = checking ? k.ifPreview ?? k.whatIf : null;
+    const predictions = [];
     const fitIds = [];
     let jointFits = 0, unresolved = 0, blocked = 0;
     let further = false;
@@ -676,6 +731,7 @@ class AppLens {
       if (choices.sequence) desc += ' · ' + choices.sequence;
       const pinned = pin && pin.ids.includes(String(pair));
       if (pinned) {
+        if (choices.group) predictions.push(value);
         cell.classList.add('if-pinned');
         desc += ', fits pinned ' + pin.label + ' → ' + pin.value;
       }
@@ -753,6 +809,7 @@ class AppLens {
           if (blocked) joint += ' · ' + blocked + ' beyond limit';
         }
         this._write(document.getElementById('lens-if-both'),joint);
+        if (pin.move !== move || pin.distance !== distance) this._predictedReadings(predictions);
       }
       let answer;
       if (input.validity.badInput) answer = 'Enter a number';
