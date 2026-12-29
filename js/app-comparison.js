@@ -121,6 +121,16 @@ class ComparisonSession {
     }
   }
 
+  // A cursor move reads completed samples, not a new experiment.
+  scrub(side, at) {
+    const reading = this.#current?.[side];
+    if (!reading || this.busy) throw Error('Wait for both readings');
+    if (!Number.isInteger(at) || at < 0 || at > reading.steps) throw RangeError('Invalid step');
+    const pair = [...this.#current];
+    pair[side] = Object.freeze({ ...reading, at });
+    return this.#current = this.#knownPair(...pair);
+  }
+
   cancel() { this.#pending = null; }
 
   keep() {

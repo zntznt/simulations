@@ -456,7 +456,7 @@ const KB_ARTICLES = [
     keywords: 'fieldwork keep pair saved library two models first difference return split undo recall',
     body: 'Each side compares a diagram with its own trial. The gap between the lines on one side is the effect to look at. The two sides need not share units, settings or even the same step.\n\n'
       + 'Choose Compare beside Mixer, or Compare diagrams in the small panel. Pick a diagram from the Library. Both diagrams start from their saved or authored values, without live changes or the settings you were trying in Fieldwork.\n\n'
-      + 'On each side, turn a setting and choose what to watch. Scrub the chart or use First Δ to find where Model and Tried part. Return means they agree again at that step. Split takes you to a later difference. Ended means there is no reading, not zero.\n\n'
+      + 'On each side, turn a setting and choose what to watch. Scrub the chart or use First Δ to find where Model and Tried part. Return means they agree again at that step. Split takes you to a later difference. Ended means there is no reading, not zero.\n\nOn the step slider, use Left or Right for one step. Hold Shift to jump between splits and returns in either direction. Press Escape during a chart drag to return to the step where you started.\n\n'
       + 'Change replaces only the Library diagram. The Canvas setting, reading and step stay where you left them. Keep pair remembers both diagrams, settings, readings and steps. Select the pair to recall it, or Undo recall to go back. Closing Compare keeps the pairs. Closing Fieldwork or reloading the page forgets them. Neither diagram is edited.',
     related: [['fieldwork', 'Back to Fieldwork']],
   },

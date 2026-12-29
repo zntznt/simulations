@@ -70,6 +70,7 @@ class ComparisonView {
   }
 
   restore(pair) {
+    this.drag = null;
     this.pass = null;
     if (this.visibleSource !== this.session.source(1)) this.start();
     // A recalled reading should be visible even if a picker covered its chart.
@@ -153,6 +154,10 @@ class ComparisonView {
     this.root.onkeydown = e => {
       if (e.key !== 'Escape') return;
       e.stopPropagation();
+      if (this.drag) {
+        e.preventDefault();
+        return this.drag.cancel();
+      }
       const side = e.target.closest('[data-picking]');
       if (side) side.querySelector('[aria-expanded=true]').click();
       else if (this.session?.busy) this.cancel();
@@ -173,6 +178,7 @@ class ComparisonView {
   title() { this.root.querySelector('h2').focus(); }
 
   hide() {
+    this.drag = null;
     this.stopChoosing();
     const wasOpen = !this.root.hidden;
     this.root.hidden = true;
@@ -248,18 +254,56 @@ class ComparisonView {
     get('range').oninput = e => turn(e.target.valueAsNumber);
     get('value').onchange = e => turn(e.target.valueAsNumber);
     get('base').onclick = () => turn(this.draft[i].control.value);
-    const scrub = t => { this.draft[i].at = t; this.preview(); };
-    get('step').oninput = e => scrub(e.target.valueAsNumber);
+    const step = get('step'), plot = get('plot');
+    const scrub = t => {
+      if (this.draft[i].at === t) return;
+      if (this.session.busy) {
+        this.draft[i].at = t;
+        return this.preview();
+      }
+      this.show(this.session.scrub(i, t), i);
+    };
+    step.oninput = e => scrub(e.target.valueAsNumber);
+    step.title = 'Arrow keys: one step · Shift + Left or Right: previous or next split or return';
+    step.setAttribute('aria-keyshortcuts', 'Shift+ArrowLeft Shift+ArrowRight');
+    step.onkeydown = e => {
+      if (!e.shiftKey || e.altKey || e.metaKey || e.ctrlKey || !['ArrowLeft','ArrowRight'].includes(e.key)) return;
+      e.preventDefault();
+      if (this.session.busy) return;
+      const { events, at } = this.session.current[i];
+      const event = e.key === 'ArrowLeft'
+        ? events.findLast(x => x.first < at) || events.at(-1)
+        : events.find(x => x.first > at) || events[0];
+      if (event) scrub(event.first);
+    };
     get('first').onclick = () => {
       if (!this.session.busy) scrub(Number(get('first').dataset.step));
     };
-    const plot = get('plot');
-    plot.onpointerdown = e => { plot.setPointerCapture(e.pointerId); move(e); };
     const move = e => {
+      if (this.drag?.id !== e.pointerId || this.drag.plot !== plot) return;
       const r = plot.getBoundingClientRect();
       scrub(Math.round(this.draft[i].steps * Math.min(1, Math.max(0, (e.clientX-r.left)/r.width))));
     };
-    plot.onpointermove = e => { if (plot.hasPointerCapture(e.pointerId)) move(e); };
+    plot.onpointerdown = e => {
+      if (e.button !== 0 || this.drag || this.session.busy) return;
+      e.preventDefault();
+      step.focus({ preventScroll: true });
+      const at = this.draft[i].at, id = e.pointerId;
+      this.drag = { id, plot, cancel: () => {
+        this.drag = null;
+        if (plot.hasPointerCapture(id)) plot.releasePointerCapture(id);
+        scrub(at);
+      }};
+      plot.setPointerCapture(id);
+      move(e);
+    };
+    plot.onpointermove = move;
+    plot.onpointerup = e => {
+      if (this.drag?.id === e.pointerId && this.drag.plot === plot) this.drag = null;
+    };
+    plot.onpointercancel = plot.onlostpointercapture = e => {
+      if (this.drag?.id === e.pointerId && this.drag.plot === plot) this.drag.cancel();
+    };
     const buttons = side.querySelectorAll('[data-pick]');
     for (const b of buttons) b.onclick = () => {
       const kind = b.dataset.pick, setting = kind === 'setting', find = get('find');
@@ -318,7 +362,7 @@ class ComparisonView {
     out.textContent = message;
   }
 
-  show(pair) {
+  show(pair, cursorSide = null) {
     this.status('');
     this.draft = pair.map(x => ({...x}));
     const list = this.el('pairs');
@@ -332,24 +376,30 @@ class ComparisonView {
       else if (rect.right > bounds.right) list.scrollLeft += rect.right - bounds.right;
     });
     pair.forEach(({control:c, listener, value, steps, at, baseline, trial, first, events},i) => {
+      if (cursorSide !== null && cursorSide !== i) return;
       const side = this.el('sides').children[i], get = k => this.el(k,side);
-      get('setting-owner').textContent = c.owner;
-      get('setting-label').textContent = c.label;
-      get('listener-label').textContent = listener.label;
-      get('base').textContent = c.value;
-      for (const input of [get('range'),get('value')]) {
-        input.min = c.min;
-        input.max = c.max;
-        input.step = WIRE_KNOBS.includes(c.key) && c.key !== 'interval' ? 'any' : 1;
-        input.value = value;
+      if (cursorSide === null) {
+        get('setting-owner').textContent = c.owner;
+        get('setting-label').textContent = c.label;
+        get('listener-label').textContent = listener.label;
+        get('base').textContent = c.value;
+        for (const input of [get('range'),get('value')]) {
+          input.min = c.min;
+          input.max = c.max;
+          input.step = WIRE_KNOBS.includes(c.key) && c.key !== 'interval' ? 'any' : 1;
+          input.value = value;
+        }
+        get('step').max = steps;
       }
-      get('step').max = steps;
       get('step').value = at;
       get('tick').textContent = at + '/' + steps;
       const a = baseline[at], b = trial[at], ended = a == null || b == null;
       get('model').textContent = a == null ? 'Ended' : fmtStat(a);
       get('tried').textContent = b == null ? 'Ended' : fmtStat(b);
       get('gap').textContent = ended ? '' : 'Δ ' + fmtStat(readsSame(a,b) ? 0 : b-a);
+      get('step').setAttribute('aria-valuetext', listener.label + ', step ' + at + ' of ' + steps +
+        ', Model ' + get('model').textContent + ', Tried ' + get('tried').textContent +
+        (ended ? '' : ', difference ' + get('gap').textContent.slice(2)));
       const jump = get('first'), next = events.find(e => e.first > at) || events[0];
       jump.hidden = !next;
       if (next) {
@@ -364,9 +414,13 @@ class ComparisonView {
       side.dataset.outcome = ended ? 'ended' : first == null ? 'same' : 'changed';
       get('outcome').textContent = ended ? 'Through ' + last : first != null ? '' :
         last < steps ? 'Match through ' + last : value === c.value ? 'At reset setting' : 'No change';
+      const x = 300*at/steps;
+      if (cursorSide !== null) {
+        get('plot').querySelector('path').setAttribute('d', 'M' + x + ' 0V100');
+        return;
+      }
       const lo = Math.min(...baseline,...trial), hi = Math.max(...baseline,...trial);
       const points = values => values.map((v,t) => (300*t/steps) + ',' + (hi === lo ? 50 : 94-88*(v-lo)/(hi-lo))).join(' ');
-      const x = 300*at/steps;
       get('plot').innerHTML = '<svg viewBox="0 0 300 100" preserveAspectRatio="none" aria-hidden="true" fill="none">' +
         '<polyline class="mc-band-median" vector-effect="non-scaling-stroke" stroke-width="2" points="' + points(trial) + '"/>' +
         '<polyline class="knob-before" vector-effect="non-scaling-stroke" stroke-width="1.5" points="' + points(baseline) + '"/>' +
