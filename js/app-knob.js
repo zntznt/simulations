@@ -123,7 +123,13 @@ class AppKnob {
     // A browser also says it moved when the panel scrolls under a mouse that rests, as with Tab. Nobody pointed at anything then.
     $('knob').addEventListener('pointermove', e => { const to = `${e.clientX} ${e.clientY}`; if (to === mouse) e.stopImmediatePropagation(); mouse = to; }, true);
     const stay = () => { clearTimeout(rest); rest = 0; };
-    chart.onpointerleave = () => { off(); chart.onpointercancel(); };
+    chart.onpointerleave = () => {
+      // Scrolling the map under a stationary mouse can dispatch leave
+      // between arrow presses. Only a real pointer sample takes over.
+      if (this._knob?.point?.keyboard && document.activeElement === chart) return;
+      off();
+      chart.onpointercancel();
+    };
     $('knob').onpointermove = e => { stay(); if (!chart.contains(e.target) && !e.target.closest('.knob-corner, #knob-trail, .field-read') && this._knob?.held != null) rest = setTimeout(() => { rest = 0; if (this._knob) { this._knob.held = null; this._showStep(); } }, 500); };
     $('knob').onpointerleave = stay;
     $('knob-small').onclick = () => { const on = $('knob').classList.toggle('small'); $('knob-small').setAttribute('aria-pressed', String(on)); this._knob.inSight = null; this._showTrail(); };
@@ -137,6 +143,7 @@ class AppKnob {
       if (held) return;
       if (!go && e.key !== 'Enter' && e.key !== ' ') return;
       e.preventDefault();
+      stay();   // A pending mouse-rest timeout must not release the keyboard's step on Tab.
       if (!go) take(); else if (k?.after) { k.hover = null; this._pointKnob(this._knobStep(...go)); }
     };
     $('knob').addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); if (this._activeLens()) this._leaveLens(); else if (this._wide) this._setWide(false); else this._closeKnob(); } });
@@ -763,7 +770,7 @@ class AppKnob {
     const k = this._knob, id = k.watch, v = k.point ? k.hit.values[0] : k.played, lines = this._knobLines(), run = lines.get(v), read = s => run.values.get(id)[s];
     const step = Math.max(0, Math.min(run.last, (k.point?.step ?? run.last) + along)), at = read(step);
     const next = [...lines.values()].filter(t => t.last >= step).map(t => t.values.get(id)[step]).filter(r => (r - at) * up > 0 && !sameReading(r, at)).sort((a, b) => (a - b) * up)[0];
-    return { step, at: next ?? at, near: v };
+    return { step, at: next ?? at, near: v, keyboard: true };
   }
 
   _knobLines() { const k = this._knob; return new Map(k.lines).set(k.played, k.after); }

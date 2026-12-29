@@ -155,7 +155,8 @@ module.exports = async function checkRouting(page, assert) {
   const offset=await chartOffset();
   await page.press('#flow-out button:nth-of-type(2)','Enter');
   await measured(graph.large);
-  assert.equal(await chartOffset(),offset);
+  // Independent DOMRect subtractions in Firefox may differ by a fraction of a layout unit.
+  assert.ok(Math.abs(await chartOffset() - offset) < 0.001, "Flow chart moved when switching wires");
   assert.equal(await page.evaluate(()=>document.activeElement.id),'knob-flow-chart');
   assert.deepEqual(await state(),prior);
   assert.equal(await page.textContent('#flow-in button'),'Mine');
