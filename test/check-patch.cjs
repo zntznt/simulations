@@ -76,7 +76,7 @@ module.exports = async function checkPatch(page, assert) {
   assert.ok(layout.chartBottom <= layout.height && layout.controls > 0);
   // The badge at any zoom: always readable, tied to its wire, and never where a click finds something else.
   const badge = () => page.evaluate(()=>{
-    const R=app.renderer, r=document.querySelector('#patch-badge rect').getBoundingClientRect(), v=R.svg.getBoundingClientRect();
+    const R=app.renderer, rect=document.querySelector('#patch-badge rect'), r=rect.getBoundingClientRect(), v=R.svg.getBoundingClientRect();
     const lead=document.querySelectorAll('.patch-lead');
     if (!r.width) return {shown:false,lead:lead.length};
     const under=new Set();
@@ -91,7 +91,11 @@ module.exports = async function checkPatch(page, assert) {
     const dot=[...lead].at(-1).getBoundingClientRect(), at=R.svgPoint(dot.left+dot.width/2,dot.top+dot.height/2);
     const wire=document.querySelector('[data-patch-id]'), length=wire?.getTotalLength();
     const off=wire && Math.min(...Array.from({length:101},(_,i)=>wire.getPointAtLength(length*i/100)).map(p=>Math.hypot(p.x-at.x,p.y-at.y)))*R._scale;
-    return {shown:true,lead:lead.length,under:[...under],size:[r.width,r.height].map(Math.round),off,
+    // Firefox includes the stroke in the client rect. Check the projected fill
+    // size separately; keep using the full client rect for overlap and fit.
+    const box=rect.getBBox(), matrix=rect.getScreenCTM();
+    const size=[box.width*Math.hypot(matrix.a,matrix.b),box.height*Math.hypot(matrix.c,matrix.d)];
+    return {shown:true,lead:lead.length,under:[...under],size:size.map(Math.round),off,
       inside:r.left>=v.left && r.right<=v.right && r.top>=v.top && r.bottom<=v.bottom};
   });
   const view = await page.evaluate(()=>{const r=app.renderer;return [r._panX,r._panY,r._scale];});
