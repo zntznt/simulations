@@ -38,7 +38,7 @@ body:not([data-dock=diagrams]) .wide #diagrams { display: none; }
 [data-pair][aria-current=true] :is(b, span) { color: var(--accent); }
 /* Always as wide, so Keep pair is not elsewhere the moment a value is turned. */
 .dia-busy { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 6px; width: 142px; height: 26px; font: 11px var(--mono); color: var(--more); }
-#diagrams .dia-close { flex: none; width: 28px; padding: 0; background: transparent; }
+#diagrams :is(.dia-help, .dia-close) { flex: none; width: 28px; padding: 0; background: transparent; }
 
 /* Library */
 .dia-chooser { flex: 1; display: flex; flex-direction: column; gap: 8px; min-height: 0; padding: 4px 14px 14px; }
@@ -133,7 +133,7 @@ div.dia-empty:not([hidden]) { display: flex; flex-direction: column; align-items
   .dia-kept ol { flex: 1 1 0; }
   .dia-kept .btn { order: 2; }
   .dia-busy { order: 1; width: 0; overflow: hidden; }
-  #diagrams .dia-close { order: 3; }
+  #diagrams :is(.dia-help, .dia-close) { order: 3; }
   [aria-busy=true] .dia-busy { flex: 1 0 142px; }
   [aria-busy=true] .dia-kept ol { display: none; }
   .dia-side { padding: 8px 12px 10px; }
@@ -147,13 +147,14 @@ div.dia-empty:not([hidden]) { display: flex; flex-direction: column; align-items
   .dia-read .dia-outcome { flex: 1 1 0; line-height: 26px; }
 }
 /* The small panel: the kept pairs have a line of their own. */
-@container diagrams (max-width: 500px) {
+@container diagrams (max-width: 550px) {
   .dia-head { flex-wrap: wrap; }
   .dia-kept ol { order: 6; flex: 1 0 100%; margin-right: 0; }
   .dia-kept ol:empty { display: none; }
   .dia-kept .btn { order: 5; }
   .dia-head::after { content: ''; order: 3; flex: 1 0 100%; margin-bottom: -6px; }
   .dia-busy, [aria-busy=true] .dia-busy { flex: none; width: 142px; }
+  [aria-busy=false] .dia-busy:has([data-dia=status]:empty) { display: none; }
   [aria-busy=true] .dia-kept ol:not(:empty) { display: flex; }
 }
 /* A phone: one side under the other, and the heading stays in sight. */
@@ -166,7 +167,7 @@ div.dia-empty:not([hidden]) { display: flex; flex-direction: column; align-items
 @media (pointer: coarse) {
   #diagrams .btn, #diagrams :is(.dia-pick, .dia-name .btn), #diagrams :is(input[type=search], input[type=number]) { min-height: 40px; height: 40px; }
   #diagrams [data-entry] { height: 52px; }
-  #diagrams .dia-close { width: 40px; }
+  #diagrams :is(.dia-help, .dia-close) { width: 40px; }
   .dia-name, .dia-read, .dia-busy { height: 40px; }
   .dia-kept ol { min-height: 44px; }
   @container diagrams (max-width: 760px) { .dia-read { height: 62px; } .dia-read .dia-outcome { line-height: 40px; } }

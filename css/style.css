@@ -1620,6 +1620,8 @@ input[type="range"] {
   color: var(--text-faint); margin-bottom: 6px;
 }
 .kb-article h2 { font-size: 19px; margin: 0 0 12px; color: var(--text-bright); }
+.kb-article p + p, .kb-article p + button { margin-top: 12px; }
+.kb-article .kb-link { color: var(--accent); line-height: 1.5; }
 .kb-article p { font-size: 13px; line-height: 1.7; color: var(--text); margin: 0; }
 
 /* Context "?" in the properties selection header — opens the guide article. */

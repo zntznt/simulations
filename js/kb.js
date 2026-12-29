@@ -437,8 +437,49 @@ const KB_ARTICLES = [
       + 'the panel to drop the preview. Roles apply to this preview only.',
   },
   {
+    id: 'fieldwork', category: 'Running and analysis', title: 'Fieldwork',
+    keywords: 'try a change tune listen mixer map compare flow blend trail lens patch compare diagrams',
+    body: 'Open Fieldwork and turn a setting. Watch a different node to see how far the change travels. The chart compares the model and your trial from step 0, not the live run. If the two end together, look for an earlier split.',
+    related: [
+      ['try-change', 'Where did my change show up? Reading the chart and canvas'],
+      ['mixer', 'Which settings matter to this node? Mixer'],
+      ['setting-map', 'When does one setting change the effect of another? Map'],
+      ['compare-flow', 'Did the same total arrive at different times? Compare flow'],
+      ['try-trail', 'How do I get back or move between trials? Trail and Blend'],
+      ['lens', 'Which other settings give this reading? Lens'],
+      ['patch', 'What if this link went elsewhere? Patch'],
+      ['compare-diagrams', 'How do two different diagrams respond? Compare diagrams'],
+    ],
+  },
+  {
+    id: 'compare-diagrams', category: 'Running and analysis', title: 'Compare diagrams',
+    keywords: 'fieldwork keep pair saved library two models first difference return split undo recall',
+    body: 'Each side compares a diagram with its own trial. The gap between the lines on one side is the effect to look at. The two sides need not share units, settings or even the same step.\n\n'
+      + 'Choose Compare beside Mixer, or Compare diagrams in the small panel. Pick a diagram from the Library. Both diagrams start from their saved or authored values, without live changes or the settings you were trying in Fieldwork.\n\n'
+      + 'On each side, turn a setting and choose what to watch. Scrub the chart or use First Δ to find where Model and Tried part. Return means they agree again at that step. Split takes you to a later difference. Ended means there is no reading, not zero.\n\n'
+      + 'Keep pair remembers both diagrams, settings, readings and steps. Select the pair to recall it, or Undo recall to go back. Closing Compare keeps the pairs. Closing Fieldwork or reloading the page forgets them. Neither diagram is edited.',
+    related: [['fieldwork', 'Back to Fieldwork']],
+  },
+  {
+    id: 'lens', category: 'Running and analysis', title: 'Lens: match a reading',
+    keywords: 'fieldwork keep reading match map try pair nudge matches',
+    body: 'Keep reading takes the tried values of the node you are watching as a target. Lens looks for pairs of settings on the Map that reproduce those values. It checks the sampled pairs, not every possible combination.\n\n'
+      + 'At step asks which pairs reach the same value at one moment. Whole run asks which follow the same path. If a pair disappears when you switch, inspect the traces to see where they disagree.\n\n'
+      + 'Use the arrows to inspect matches. Try pair turns both settings in your trial. To revisit a kept reading, watch the same node in the same version of the model and choose Lens.',
+    related: [['fieldwork', 'Back to Fieldwork'], ['setting-map', 'Read the Map'], ['try-trail', 'Keep a whole trial instead: Trail']],
+  },
+  {
+    id: 'patch', category: 'Running and analysis', title: 'Patch: try a different route',
+    keywords: 'fieldwork redirect cut original pick target resource link transfer',
+    body: 'In the wide Fieldwork workspace, choose Patch and pick a resource link on the canvas. Use Pick target to try another destination. Switch between Original, Redirect and Cut to see what depends on that route.\n\n'
+      + 'Moved describes the link. End describes the node you are watching. A link can carry a different amount and still leave the node at the same final value. If First appears, jump there to see when the readings first differed.\n\n'
+      + 'The routes are previews. Clear removes the routing changes without redrawing your model.',
+    related: [['fieldwork', 'Back to Fieldwork'], ['compare-flow', 'Inspect one wire with Compare flow']],
+  },
+  {
+    related: [['fieldwork', 'Back to Fieldwork']],
     id: 'try-change', category: 'Running and analysis', title: 'Try a change',
-    keywords: 'try a change click knob turn servers max line patience range lines point target reach nearest slider rate chance start starting amount weight watch what if compare before after preview split dice differ apply run live now while running change during run this run only rerun replay again intervene compare flow wire moved amount total first difference step map grid two settings second both capacity consumes process time stops mattering no effect influence mixer meter lights observe mark marks arrow hollow bars canvas which nodes differ affected listen corners',
+    keywords: 'try a change click knob turn servers max line patience range lines point target reach nearest slider rate chance start starting amount weight watch what if compare before after preview split dice differ apply run live now while running change during run this run only rerun replay again intervene capacity consumes process time mark marks arrow hollow bars canvas which nodes differ affected listen corners',
     body: 'Turn one setting and see what it does before you keep it. Select a wire or a node and '
       + 'choose Try a change, in its settings or with a right click. A wire turns its rate, interval or '
       + 'chance, a wire out of a gate its weight, and a node its starting amount. A pool or converter with a limit also turns its capacity, '
@@ -448,13 +489,8 @@ const KB_ARTICLES = [
       + 'What you turned stays turned when you go on to another setting, and is listed in the mixer: Circuit Lab, Consumes 3 → 10. '
       + 'The lime line, the faint lines, the map and Compare flow all have those changes, the gray line has none. Click a name in the list to turn that one again, or its cross to put it back. '
       + 'All back returns every setting to the model and keeps the node, the map and the steps you were looking at. Bring back turns to what you tried before that, and leaves what you turned since. '
-      + 'Each setting in the mixer has a meter, and you can put in ones you have not turned: with the button next to the setting, or with Add a setting under the list. '
-      + 'The meter plays up to ten values across the range of its setting while all the others stay as you have them, and counts the runs that are not the same for the watched node at some step. '
-      + 'All 9 the same, was 9 means that none of the 9 values played makes a difference to that node now, and that each did in your model. The setting can still matter: at another value, for another node, over more steps or with another seed. The lights show the count: lime is now, gray is what your model has on top of that. '
-      + 'Point at a setting to see its runs in the chart, the values they cover and where they end. More different runs is not a bigger effect. In a model with dice some of them can be luck, as with the lines. The map plays values close by and the meter the whole range, so one can find a difference the other does not. '
-      + 'The cross of a setting that is not turned takes it out of the mixer. '
       + 'Closing the panel ends the try. If anything else was turned, Bring back is offered when you open it again, until the page is closed. '
-      + 'The gray line is the model as it is, the lime line is with the change. Both start from a '
+      + '\n\nThe gray line is the model as it is, the lime line is with the change. Both start from a '
       + 'reset and from the same seed. (A model without a seed borrows one here, and rolls its own '
       + 'when you run it.) Splits at step 3 is where they first differ. Same from '
       + 'step 12 means they agree again from there to the end, for a tenth of the run or more. The same value does not mean the '
@@ -462,14 +498,14 @@ const KB_ARTICLES = [
       + 'Dice differ from step 4 means the change made the model roll more or fewer dice, so from '
       + 'there on some of the gap can be luck. This is one run. To know if a change really '
       + 'helps, apply it and run a batch. '
-      + 'The faint lines are the same run at other values across the range. Point at a spot '
+      + '\n\nThe faint lines are the same run at other values across the range. Point at a spot '
       + 'on the chart to see which value leads there: Rate 6, Shop 35 at step 49. Also 7, 8 lists '
       + 'values that read the same at that step, and their lines show how they got there. No line at 15 means no '
       + 'value played comes close, and Nearest is the closest one. A value between two lines was not '
       + 'played. Click to turn the knob to the value, or move away to leave it. On the '
       + 'keyboard, the arrow keys move along a line and between lines, and Enter picks. '
       + 'Range turns the faint lines off, so the chart fits the two main ones, and the map if it is open. '
-      + 'The canvas marks every node whose value is not the same with the change, at the step you look at. That is the last step, or the one you point at '
+      + '\n\nThe canvas marks every node whose value is not the same with the change, at the step you look at. That is the last step, or the one you point at '
       + 'or stay on in a chart. An arrow up means more and an arrow down means less. A hollow mark with = means it was different before that step and is the same now. '
       + 'A node without a mark has been the same so far. The bars run from the first step to the last and are high where most steps differ. A node that goes up and down can be hollow at one step and full at the next. '
       + 'The line in the corner of the canvas names the step and counts the marks: Lime line at step 80, 6 more, 9 less, 9 differed earlier. Point at a mark to read both values, or click it to see its two lines in the chart. A diamond stands for a value that is neither more nor less, such as one that is no number. '
@@ -478,40 +514,61 @@ const KB_ARTICLES = [
       + 'Click a mark to watch its node: the setting, the step and everything you turned stay. Click the node itself to turn that one. To watch any other node, right-click it and choose Watch, or use the Watch menu, which '
       + 'lists the nodes in the same three groups. The white corners are around the node you watch. A folded group has one mark with the number of nodes in it that differ, and each click watches the next of them. '
       + 'The marks are put away while a run plays or is replayed. After a pause the numbers in the nodes are from the run on screen, and the marks are still about the two lines in the chart. The button with two arrows hides them. '
-      + 'A mark says that a value differs, not why. With dice, some of it can be luck. How things are connected is shown apart from that: '
+      + '\n\nA mark says that a value differs, not why. With dice, some of it can be luck. How things are connected is shown apart from that: '
       + 'point at a setting in the mixer, or at the name of the one you turn, and its item and the resource wires in and out of it light up in pale gray. A lit wire is no sign that the change went that way. '
-      + 'Compare flow shows what one wire moved in each step, before and after, on the same steps as the chart above. '
-      + 'It starts with the wire you turn, and the Flow menu picks another without changing the knob or the node you watch. '
-      + 'Into and From follow adjacent wires in the preview. Back retraces your choices. A connection alone does not tell you what caused a change. '
-      + 'Moved 69 → 69 is the total of each run, and Step 7: 6 → 4 is one step of them. The totals can match while the steps do not, and '
-      + 'a node can hold the same amount while more passes through it. Point at the lower chart to read a step. A click or the arrow keys '
-      + 'stay on it. First difference goes to the first step where the wire moved another amount. Match and Split jump to where the amounts moved per step agree again or differ again. Back returns to the step and the '
-      + 'node you had before. 0 means nothing moved in that step. At reset is before the first step, ended means that run had stopped, and '
-      + 'no wire means there is no such wire. These are amounts, not reasons. To see why a wire moved nothing, open one run of a batch. '
-      + 'Map turns a second setting too. It starts with the one you turned before this one, and the menu has the others. Each cell is one run '
-      + 'with both values, and shows what the watched node ends at. The first setting goes across, the second down. A line between two '
-      + 'cells means their runs differ at some step, even if they end the same. No line means the watched node did the same at every '
-      + 'step, so a plain patch is where a setting stops mattering to it. Move through the second setting to see what brings its effect back. '
-      + 'That goes for these values and this seed, not for every value in between. Point at a cell, or use the arrow keys, to see its line in the chart above. '
-      + 'Click it or press Enter to turn both settings to it. The underlined cell is your model as it is. With other settings held there is none, because every cell has those too. Pick another second setting and the one before it is held. Type a value further away and the map moves there. For many '
-      + 'runs per cell, use a sweep with two parameters. '
-      + 'The trail under the chart keeps what you tried, and Undo turn takes one turn back. See Trail and undo in Try a change. '
+      + '\n\nThe trail under the chart keeps what you tried, and Undo turn takes one turn back. See Trail and undo in Try a change. '
       + 'In a wide window all of this opens as a workspace: the canvas in the middle, the slider and the chart beside it, and the mixer below. There a click on a node watches it and your setting stays on the slider. The button that says Turn and the name puts the watched node on the slider instead. '
       + 'Drag the top edge of the mixer to resize it, or use the arrow keys on it. Escape goes to the small panel on the canvas, and the button beside its question mark goes there and back, with everything you tried. '
-      + 'Your model does not change while you turn. Apply to model keeps everything you turned as one undo step and '
+      + '\n\nYour model does not change while you turn. Apply to model keeps everything you turned as one undo step and '
       + 'takes the run back to step 0. Click the old value, or double-click the slider, to go back. '
-      + 'Apply to run uses the value in the run on screen instead, from the next step on. It works for a '
+      + '\n\nApply to run uses the value in the run on screen instead, from the next step on. It works for a '
       + 'wire: its fixed rate, interval, chance, or weight out of a gate. An interval of 3 is due on steps 1, 4, 7 and so on, even when changed mid-run. It takes one setting, so it is off while another one is turned too. The chart still shows the model '
       + 'from step 0, not this run, as the line above it says. The wire reads 3→6: 3 in the model, 6 in this run. Each change is listed '
       + 'with its step, and so are your clicks on nodes that wait for one, and amounts changed by hand while it runs: Step 5 Box Clicked 3×, '
       + 'Step 6 Shop Amount 12 → 50. An amount you type is set to that number again, and the plus and minus buttons add or take that many. The newest 100 are shown. Undo takes the changes to wires back and returns the run to step 0, and Redo brings that run back until you play another. Reset drops them. They are not saved, and a batch leaves them out. '
-      + 'Rerun plays the run again with the same seed and the same changes, and compares. Differs from step 12 '
+      + '\n\nRerun plays the run again with the same seed and the same changes, and compares. Differs from step 12 '
       + 'means something that is not in the list changed the run by then. '
       + 'An edit to the model counts from step 0 in the rerun, so it can show much earlier than you made it. The cross plays the run again without that line and keeps the other run as a branch. If the rerun differs, nothing is removed. '
       + 'While a change is on, editing the same setting changes the model and not this run. '
       + 'Later changes stay, and the dice can fall differently, so the gap between two single runs is not all due to the change.',
   },
   {
+    id: 'mixer', category: 'Running and analysis', title: 'Mixer: compare settings',
+    keywords: 'fieldwork meter lights observe',
+    related: [['fieldwork', 'Back to Fieldwork']],
+    body: 'Each setting in the mixer has a meter, and you can put in ones you have not turned: with the button next to the setting, or with Add a setting under the list. '
+      + 'The meter plays up to ten values across the range of its setting while all the others stay as you have them, and counts the runs that are not the same for the watched node at some step. '
+      + 'All 9 the same, was 9 means that none of the 9 values played makes a difference to that node now, and that each did in your model. The setting can still matter: at another value, for another node, over more steps or with another seed. The lights show the count: lime is now, gray is what your model has on top of that. '
+      + '\n\nPoint at a setting to see its runs in the chart, the values they cover and where they end. More different runs is not a bigger effect. In a model with dice some of them can be luck, as with the lines. The map plays values close by and the meter the whole range, so one can find a difference the other does not. '
+      + 'The cross of a setting that is not turned takes it out of the mixer.',
+  },
+  {
+    id: 'compare-flow', category: 'Running and analysis', title: 'Compare flow: follow a wire',
+    keywords: 'fieldwork wire moved amount total first difference step',
+    related: [['fieldwork', 'Back to Fieldwork']],
+    body: 'Compare flow shows what one wire moved in each step, before and after, on the same steps as the chart above. '
+      + 'It starts with the wire you turn, and the Flow menu picks another without changing the knob or the node you watch. '
+      + 'Into and From follow adjacent wires in the preview. Back retraces your choices. A connection alone does not tell you what caused a change. '
+      + '\n\nMoved 69 → 69 is the total of each run, and Step 7: 6 → 4 is one step of them. The totals can match while the steps do not, and '
+      + 'a node can hold the same amount while more passes through it. Point at the lower chart to read a step. A click or the arrow keys '
+      + 'stay on it. First difference goes to the first step where the wire moved another amount. Match and Split jump to where the amounts moved per step agree again or differ again. Back returns to the step and the '
+      + 'node you had before. 0 means nothing moved in that step. At reset is before the first step, ended means that run had stopped, and '
+      + 'no wire means there is no such wire. These are amounts, not reasons. To see why a wire moved nothing, open one run of a batch.',
+  },
+  {
+    id: 'setting-map', category: 'Running and analysis', title: 'Map: turn two settings',
+    keywords: 'fieldwork grid two settings second both stops mattering no effect influence',
+    related: [['fieldwork', 'Back to Fieldwork']],
+    body: 'Map turns a second setting too. It starts with the one you turned before this one, and the menu has the others. Each cell is one run '
+      + 'with both values, and shows what the watched node ends at. The first setting goes across, the second down. A line between two '
+      + 'cells means their runs differ at some step, even if they end the same. No line means the watched node did the same at every '
+      + 'step, so a plain patch is where a setting stops mattering to it. Move through the second setting to see what brings its effect back. '
+      + 'That goes for these values and this seed, not for every value in between. Point at a cell, or use the arrow keys, to see its line in the chart above. '
+      + '\n\nClick it or press Enter to turn both settings to it. The underlined cell is your model as it is. With other settings held there is none, because every cell has those too. Pick another second setting and the one before it is held. Type a value further away and the map moves there. For many '
+      + 'runs per cell, use a sweep with two parameters.',
+  },
+  {
+    related: [['fieldwork', 'Back to Fieldwork']],
     id: 'try-trail', category: 'Running and analysis', title: 'Trail and undo in Try a change',
     keywords: 'blend A/B morph interpolate trail stop number capture captured recall history undo turn go back return experiment snapshot compare earlier crossed out lime underline step cross',
     body: 'When you pause after a turn in Try a change, the trail at the bottom of the panel gets a numbered stop. Point at a number to read what the watched node did and what was turned. Click it to go back there. '
@@ -519,10 +576,10 @@ const KB_ARTICLES = [
       + 'The number filled with lime is where you are now. A number with a lime line under it has the same changes, with something else in view. '
       + 'Of the stops it makes by itself, the trail keeps the last 20. Captured stops have an outline and all stay. '
       + 'Capture keeps the experiment as it is on screen. That includes the step you stay on or, if there is none, the one you just pointed at with the mouse or the arrow keys. On a touch screen, open Compare flow and tap a step first. '
-      + 'Capture two stops with different settings, then choose Blend. Pick A and B by their stop numbers. Moving the slider turns only settings changed in either capture. Other settings stay where you put them. A setting turned at just one end starts from its model value at the other. '
+      + '\n\nCapture two stops with different settings, then choose Blend. Pick A and B by their stop numbers. Moving the slider turns only settings changed in either capture. Other settings stay where you put them. A setting turned at just one end starts from its model value at the other. '
       + 'The slider moves the inputs, not the results. Whole units round, so a small move can do nothing, then change several readings at once. Watch, the step and the comparison stay yours. Custom means your current settings do not match the slider. Choose Trail to see the stops again. '
       + 'Step 18 with a cross, next to the numbers, is the step you stay on. The cross goes back to the last step. '
-      + 'Undo turn takes back the last thing you turned, and leaves the node you watch and everything else in view. A drag of the slider is one turn, from press to release. Escape while you drag takes it back. '
+      + '\n\nUndo turn takes back the last thing you turned, and leaves the node you watch and everything else in view. A drag of the slider is one turn, from press to release. Escape while you drag takes it back. '
       + 'After you went to a stop, the same button says Undo recall and brings back everything as it was before that. '
       + 'None of this is the undo of your model. That one is in the toolbar and on Ctrl+Z, also while the panel is open. '
       + 'A crossed out number belongs to another version of the model, from before or after an edit. It works again when the model is the same again, for example when you undo Apply to model. '

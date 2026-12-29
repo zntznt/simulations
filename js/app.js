@@ -1782,9 +1782,25 @@ _scrollRails() {
     cat.textContent = a.category;
     const h = document.createElement('h2');
     h.textContent = a.title;
-    const p = document.createElement('p');
-    p.textContent = a.body;
-    pane.append(cat, h, p);
+    pane.append(cat, h);
+    for (const paragraph of a.body.split('\n\n')) {
+      const p = document.createElement('p');
+      p.textContent = paragraph;
+      pane.append(p);
+    }
+    for (const [target, label] of a.related || []) {
+      const link = document.createElement('button');
+      link.className = 'kb-link';
+      link.textContent = label;
+      link.onclick = () => {
+        const search = document.getElementById('kb-search-input');
+        search.value = '';
+        this._renderKBNav();
+        this._showKBArticle(target);
+        pane.focus({ preventScroll: true });
+      };
+      pane.append(link);
+    }
     pane.scrollTop = 0;
 
     for (const link of document.querySelectorAll('#kb-nav .kb-link')) {

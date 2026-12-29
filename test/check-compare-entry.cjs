@@ -25,6 +25,13 @@ module.exports = async function checkCompareEntry(page, assert) {
   await x.fill('7');await x.press('Tab');
   await page.waitForSelector('#diagrams[aria-busy=false]');
   assert.equal(await dia('tried').textContent(),'7');
+  await page.click('#diagrams [data-kb-article]');
+  assert.equal(await page.textContent('#kb-article h2'),'Compare diagrams');
+  await page.click('#kb-article button');
+  assert.equal(await page.textContent('#kb-article h2'),'Fieldwork');
+  await page.keyboard.press('Escape');
+  assert(await page.isVisible('#diagrams'));
+  assert.equal(await x.inputValue(),'7');
   await dia('keep').click();
   await dia('base').click();
   await page.locator('[data-pair]').click();
