@@ -82,6 +82,7 @@ class AppKnob {
       turn(this._typed(this._knob, $('knob-value')));
       $('knob-value').value = String(this._knob.value);
     });
+    for (const b of $('listen-metrics').children) b.onclick = () => this._selectMeasure(b.dataset.measure);
     $('knob-watch').onchange = () => this._watch($('knob-watch').value);
     // Picked by name it can be anywhere: the workspace shows it.
     $('knob-watch').addEventListener('change', () => { if (this._wide) this._showWorked(); });
@@ -188,6 +189,8 @@ class AppKnob {
     base.seed ||= 'try';
     const key = modelKey(base) + base.seed;
     if (k.lens && (key !== k.lens.model || k.watch !== k.lens.watch)) this._dismissLens();
+    if (key !== k.modelKey) k.inspections = null;
+    if (d.nodes.get(k.watch)?.type !== NodeType.QUEUE) k.measure = '';
     if (key !== k.modelKey && k.routes?.length) this._patchSet([]);
     this._listWires();
     this._listTwo();
@@ -344,11 +347,72 @@ class AppKnob {
   }
 
   // ── Watching ──
+  _reading(run, id = this._knob.watch) {
+    const k = this._knob;
+    return traceSeries(run, id, id === k.watch ? k.measure : '');
+  }
+
+  _readingName(id = this._knob.watch, measure = this._knob.measure) {
+    const node = this.diagram.nodes.get(id), name = node?.label || node?.type || '';
+    return !measure || id !== this._knob.watch ? name : name + (measure === 'balked' ? ' · Turned away' : ' · Gave up');
+  }
+
+  _showMeasures() {
+    const k = this._knob, box = document.getElementById('listen-metrics');
+    box.hidden = this.diagram.nodes.get(k.watch)?.type !== NodeType.QUEUE;
+    if (box.hidden) return;
+    const ready = this._played(), a = k.before, b = k.after;
+    const step = this._lookedAt() ?? (ready ? Math.min(a.last,b.last) : 0);
+    box.setAttribute('aria-label', ready ? 'Queue measures, model to trial at step ' + step : 'Measuring queue');
+    for (const button of box.children) {
+      const key = button.dataset.measure;
+      const read = run => {
+        const v = traceSeries(run,k.watch,key)?.[step];
+        return Number.isFinite(v) ? fmtStat(v) : step > run.last ? 'Ended' : 'n/a';
+      };
+      const text = ready ? read(a) + ' → ' + read(b) : '…';
+      this._write(button.firstElementChild,text);
+      button.setAttribute('aria-pressed',String(key === (k.measure || '')));
+      button.title = button.firstChild.textContent + ' · step ' + step + ' · ' + text;
+      button.disabled = !ready;
+    }
+  }
+
+  // Park inspections, not copies of runs. A new grid may have different
+  // coordinates even when the two settings have the same names.
+  _selectMeasure(measure) {
+    const k = this._knob;
+    if (!k || !this._played() || measure === (k.measure || '') ||
+        this.diagram.nodes.get(k.watch)?.type !== NodeType.QUEUE) return;
+    const parked = k.inspections ||= new Map();
+    if (this._activeLens() && k.map) parked.set(k.measure || '', {
+      lens:k.lens, byPath:k.byPath, lensB:k.lensB, lensOpenedMap:k.lensOpenedMap,
+      inspect:k.inspect, gridKey:k.map.key, cols:k.map.cols, rows:k.map.rows
+    });
+    else parked.delete(k.measure || '');
+    this._clearLoop();
+    k.lens = k.lensB = k.inspect = k.cell = k.lensProbe = k.lensCursor = k.lensReturn = k.point = null;
+    k.lensSide = k.lensHold = k.lensShift = '';
+    k.lensIntervals = k.byPath = false;
+    k.counterRow = null;
+    k.measure = measure;
+    const saved = parked.get(measure);
+    if (saved && this._mapOn() && this._keptReadings().includes(saved.lens)) {
+      const {lens, byPath, lensB, lensOpenedMap, gridKey, cols, rows, inspect} = saved;
+      Object.assign(k,{lens, byPath, lensB, lensOpenedMap});
+      if (k.map?.key === gridKey && k.map.cols === cols && k.map.rows === rows) k.cell = k.inspect = inspect;
+    }
+    this._drawKnob();
+    this._showTrail();
+    this._announce(this._readingName());
+  }
+
   // A source without a limit always reads the same.
   _canWatch(n) { return n.type !== NodeType.SOURCE || n.limited; }
 
   // Only what is looked at: the knob, the step, the map and what is turned stay.
   _watch(id) {
+    if (id !== this._knob.watch) { this._knob.measure = ''; this._knob.inspections = null; }
     if (this._knob.lens && id !== this._knob.watch) {
       this._dismissLens();
       this._knob.watch = id;
@@ -465,12 +529,12 @@ class AppKnob {
   _ways(m, runs) {
     const { watch } = this._knob;
     if (runs.size < m.points.length) return null;
-    const { by, step } = this._counted(), of = [watch, by, step].join();
+    const { by, step } = this._counted(), of = [watch, this._knob.measure, by, step].join();
     if (runs.of !== of) {
       const all = [...runs.values()];
       if (!all.every(t => t.values.has(watch))) return null;
       // A run that ended before the step has no reading there.
-      const read = t => by === 'step' && step > t.last ? 'ended' : t.values.get(watch)[by === 'step' ? step : t.last], same = by === 'path' ? (t, u) => samePath(t, u, watch) : (t, u) => read(t) === read(u) || (t.last >= step && u.last >= step && readsSame(read(t), read(u)));
+      const read = t => by === 'step' && step > t.last ? 'ended' : this._reading(t)[by === 'step' ? step : t.last], same = by === 'path' ? (t, u) => samePath(t, u, watch, this._knob.measure) : (t, u) => read(t) === read(u) || (t.last >= step && u.last >= step && readsSame(read(t), read(u)));
       Object.assign(runs, { of, ways: all.filter((t, i) => !all.slice(0, i).some(u => same(t, u))).length });
     }
     return runs.ways;
@@ -500,9 +564,9 @@ class AppKnob {
 
   // What is said while a meter is pointed at: the values played and where they left the watched node.
   _peekSays() {
-    const k = this._knob, x = k.all.get(k.peek), m = k.meters.get(k.peek), n = this.diagram.nodes.get(k.watch), runs = [...m.now.values()].filter(t => t.values.has(k.watch)), ends = runs.map(t => t.values.get(k.watch)[t.last]).filter(isFinite), lasts = new Set(runs.map(t => t.last));
+    const k = this._knob, x = k.all.get(k.peek), m = k.meters.get(k.peek), runs = [...m.now.values()].filter(t => t.values.has(k.watch)), ends = runs.map(t => this._reading(t)[t.last]).filter(isFinite), lasts = new Set(runs.map(t => t.last));
     const lo = Math.min(...ends), hi = Math.max(...ends), said = [`${x.label} ${m.points.length > 1 ? `${fmtStat(m.points[0])} to ${fmtStat(m.points.at(-1))}, ${m.points.length} values` : fmtStat(m.points[0])}`];
-    if (ends.length) said.push(`${n.label || n.type} ${fmtStat(lo)}${sameReading(lo, hi) ? '' : ` to ${fmtStat(hi)}`} at ${lasts.size > 1 ? 'the end' : `step ${[...lasts][0]}`}`);
+    if (ends.length) said.push(`${this._readingName()} ${fmtStat(lo)}${sameReading(lo, hi) ? '' : ` to ${fmtStat(hi)}`} at ${lasts.size > 1 ? 'the end' : `step ${[...lasts][0]}`}`);
     return [...said, this._meterSays(m)];
   }
 
@@ -625,7 +689,7 @@ class AppKnob {
     const preview = this._patchBase(base), cut = new Set((k.routes || []).filter(x => x.targetId === null).map(x => x.id));
     const play = async (v, wire = null, also = v === null ? [] : others, original = false) => {
       const run = traceRun(original ? base : preview, v === null || (!original && cut.has(knob.id)) ? null : knob,
-        v, steps, wire, original || !cut.size ? also : also.filter(t => !cut.has(t.id)));
+        v, steps, wire, original || !cut.size ? also : also.filter(t => !cut.has(t.id)), null, true);
       for (;;) {
         const r = run.next();
         if (r.done) return r.value;
@@ -683,7 +747,7 @@ class AppKnob {
           if (runs.has(v)) continue;
           const run = (v === own && at) || (runs === m.now && lines?.get(v)) || await play(null, null, [...also, { id: x.id, key: x.key, value: v }], runs === m.was);
           if (!run || over()) return;
-          runs.set(v, slim ? { last: run.last, values: new Map([[k.watch, run.values.get(k.watch)]]) } : run);
+          runs.set(v, slim ? { last: run.last, losses: run.losses?.has(k.watch) ? new Map([[k.watch, run.losses.get(k.watch)]]) : null, values: new Map([[k.watch, run.values.get(k.watch)]]) } : run);
           this._drawMeters();
           if (k.peek === ref) this._drawKnob();
         }
@@ -694,13 +758,13 @@ class AppKnob {
   _drawKnob() {
     const k = this._knob, { watch } = k;
     const [a, b] = k.response?.peek != null ? this._fieldPair() : [k.before, k.after];
-    const x = a?.values.get(watch), y = b?.values.get(watch);
+    const x = this._reading(a), y = this._reading(b);
     if (!x || !y) return;
-    const r = compareRuns(a, b, watch), fanned = (k.peek ? [...k.meters.get(k.peek)?.now.values() || []].filter(t => t.values.has(watch)) : [...k.lines.values()]), lines = fanned.map(t => t.values.get(watch)), cells = k.two ? this._cellRuns() : [], all = [x, y, ...lines, ...cells.map(t => t.values.get(watch))].flat().filter(isFinite);
+    const r = compareRuns(a, b, watch, k.measure), fanned = (k.peek ? [...k.meters.get(k.peek)?.now.values() || []].filter(t => t.values.has(watch)) : [...k.lines.values()]), lines = fanned.map(t => this._reading(t)), cells = k.two ? this._cellRuns() : [], all = [x, y, ...lines, ...cells.map(t => this._reading(t))].flat().filter(isFinite);
     const kept = this._activeLens();
     if (kept) for (const v of kept.trial) if (Number.isFinite(v)) all.push(v);
     const last = Math.max(a.last, b.last, kept ? kept.trial.length - 1 : 0, ...[...fanned, ...cells].map(t => t.last));
-    const label = this.diagram.nodes.get(watch)?.label || this.diagram.nodes.get(watch)?.type, turned = a !== b;
+    const label = this._readingName(), turned = a !== b;
     const ends = `${fmtStat(r.from)}${turned ? ` → ${fmtStat(r.to)}` : ''} at step ${turned && a.last !== b.last ? `${a.last} → ${b.last}` : a.last}`, said = [`${label} ${ends}`];
     if (turned) {
       if (r.split === null) said.push(a.last === b.last ? 'No difference' : 'Match through step ' + Math.min(a.last,b.last));
@@ -711,7 +775,7 @@ class AppKnob {
     const wide = this._wide, W = 320, H = wide ? (innerHeight < 800 ? 140 : 176) : 110, L = 40, R = 8, T = 8, B = wide ? 66 : 18, lo = all.reduce((m, v) => Math.min(m, v), Infinity), hi = all.reduce((m, v) => Math.max(m, v), -Infinity), span = hi - lo || 1;
     const px = s => (L + s / (last || 1) * (W - L - R)).toFixed(1), py = v => (T + (1 - (v - lo) / span) * (H - T - B)).toFixed(1);
     const line = v => v.map((q, s) => `${s ? 'L' : 'M'}${px(s)},${py(isFinite(q) ? q : hi)}`).join(' '), text = this._esc(said.join('. '));
-    const fan = [watch, lo, hi, last, fanned.length, k.peek, k.peek && k.meters.get(k.peek)?.key].join();
+    const fan = [watch, k.measure, lo, hi, last, fanned.length, k.peek, k.peek && k.meters.get(k.peek)?.key].join();
     if (k.fan?.key !== fan) k.fan = { key: fan, path: lines.map(line).join(' ') };
     Object.assign(k, { said, ends, split: turned ? r.split : null, view: { W, H, L, R, T, B, lo, hi, last, px, py, line } });
     document.getElementById('knob-chart').innerHTML = `<svg class="mc-bands-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="${text}">`
@@ -767,9 +831,9 @@ class AppKnob {
 
   // The keyboard's way: along the line it is on, or to the next one up or down.
   _knobStep(along, up) {
-    const k = this._knob, id = k.watch, v = k.point ? k.hit.values[0] : k.played, lines = this._knobLines(), run = lines.get(v), read = s => run.values.get(id)[s];
+    const k = this._knob, v = k.point ? k.hit.values[0] : k.played, lines = this._knobLines(), run = lines.get(v), read = s => this._reading(run)[s];
     const step = Math.max(0, Math.min(run.last, (k.point?.step ?? run.last) + along)), at = read(step);
-    const next = [...lines.values()].filter(t => t.last >= step).map(t => t.values.get(id)[step]).filter(r => (r - at) * up > 0 && !sameReading(r, at)).sort((a, b) => (a - b) * up)[0];
+    const next = [...lines.values()].filter(t => t.last >= step).map(t => this._reading(t)[step]).filter(r => (r - at) * up > 0 && !sameReading(r, at)).sort((a, b) => (a - b) * up)[0];
     return { step, at: next ?? at, near: v, keyboard: true };
   }
 
@@ -782,7 +846,7 @@ class AppKnob {
     // On the chart it is about the lines of the slider again, also while the keyboard is on a setting in the mixer.
     if (p && k.peek) { k.peek = null; this._drawKnob(); }
     const chart = document.getElementById('knob-chart'), g = chart.querySelector('.knob-point'), say = document.getElementById('knob-said');
-    const lines = p && k.after && this._knobLines(), hit = lines ? settingsAt(lines, k.watch, p.step, p.at, p.near ?? k.start) : null;
+    const lines = p && k.after && this._knobLines(), hit = lines ? settingsAt(lines, k.watch, p.step, p.at, p.near ?? k.start, k.measure) : null;
     k.point = hit && p; k.hit = hit;
     if (hit) k.held = null;
     say.setAttribute('aria-live', hit || k.peek ? 'off' : 'polite');   // the chart or the meter itself says it while pointing
@@ -790,13 +854,13 @@ class AppKnob {
     if (hit) {
       const { px, py, line, lo, hi } = k.view, unit = 10 ** Math.ceil(Math.log10((hi - lo || 1) / 100));   // no finer than a pixel
       const name = v => k.key === 'chance' ? `Chance ${fmtStat(v)}%` : `${document.getElementById('knob-key').selectedOptions[0].text} ${fmtStat(v)}`;
-      const node = this.diagram.nodes.get(k.watch), [v, ...also] = hit.values, count = k.range.filter(x => k.lines.has(x)).length, path = x => line(lines.get(x).values.get(k.watch));
-      said = [name(v), `${node.label || node.type} ${fmtStat(hit.reads)} at step ${p.step}`];
+      const [v, ...also] = hit.values, count = k.range.filter(x => k.lines.has(x)).length, path = x => line(this._reading(lines.get(x)));
+      said = [name(v), `${this._readingName()} ${fmtStat(hit.reads)} at step ${p.step}`];
       if (Math.abs(py(hit.reads) - py(p.at)) > 8) said = [`No line at ${Number((Math.round(p.at / unit) * unit).toPrecision(12))}`, `Nearest ${said[0]}`, said[1]];
       if (also.length) said.push(`Also ${also.slice(0, 5).map(fmtStat).join(', ')}${also.length > 5 ? ` +${also.length - 5}` : ''}`);
       if (count < k.range.length) played = `Lines ${count}/${k.range.length}`;
       g.innerHTML = also.map(x => `<path class="knob-also" d="${path(x)}"/>`).join('') + `<path class="knob-hit" d="${path(v)}"/><circle cx="${px(p.step)}" cy="${py(hit.reads)}" r="3.5"/>`;
-    } else if (g) { const run = k.cell ? this._cellRun(...k.cell) : k.sample != null ? k.lines.get(k.sample) : null; g.innerHTML = run?.values.has(k.watch) ? `<path class="knob-hit" d="${k.view.line(run.values.get(k.watch))}"/>` : ''; }
+    } else if (g) { const run = k.cell ? this._cellRun(...k.cell) : k.sample != null ? k.lines.get(k.sample) : null; g.innerHTML = run?.values.has(k.watch) ? `<path class="knob-hit" d="${k.view.line(this._reading(run))}"/>` : ''; }
     if (said) this._sayKnob(played ? [...said, played] : said);
     chart.setAttribute('aria-valuemax', String(k.view?.last ?? 0));
     chart.setAttribute('aria-valuenow', String(hit ? p.step : k.after?.last ?? 0));
@@ -958,7 +1022,7 @@ class AppKnob {
   _showStep() {
     const k = this._knob, $ = i => document.getElementById(i), f = k?.flow, on = k && this._flowOn();
     this._showMarks();
-    if (k) { this._showTrail(); this._lensControls(); if (this._lensMove()) this._lensChart(); }
+    if (k) { this._showMeasures(); this._showTrail(); this._lensControls(); if (this._lensMove()) this._lensChart(); }
     this._showDock();
     if (k && this._counted().by === 'step') this._drawMeters();
     const at = !k?.view ? null : on ? this._lookedAt() : k.held ?? (k.point ? null : k.at ?? null), step = at === null ? null : Math.min(at, k.view.last), waiting = !f || f.key !== k.flowKey;
@@ -973,7 +1037,7 @@ class AppKnob {
       f.from === null ? 'Added · absent → ' + fmtStat(f.to) : f.to === null ? 'Cut · ' + fmtStat(f.from) + ' → absent' : `Moved ${fmtStat(f.from)}${turned ? ` → ${fmtStat(f.to)}` : ''} by step ${turned && f.a.last !== f.b.last ? both(t => t.last) : f.a.last}`];
     if (!waiting && step !== null) {
       said.push(`Step ${step}: ${both(t => word(flowAt(t, step)))}`);
-      if (n) said.push(`${n.label || n.type} ${both(t => (step > t.last ? 'ended' : fmtStat(t.values.get(n.id)[step])))}`);
+      if (n) said.push(`${this._readingName()} ${both(t => (step > t.last ? 'ended' : fmtStat(this._reading(t)[step])))}`);
     }
     $('knob-flow').classList.toggle('waiting', waiting);
     $('knob-flow').setAttribute('aria-busy', String(waiting));
@@ -1136,13 +1200,13 @@ class AppKnob {
       [...grid.rows].forEach((tr, y) => [...tr.cells].forEach((c, x) => { c.setAttribute('role', !y ? 'columnheader' : x ? 'gridcell' : 'rowheader'); if (y && x) c.id = `knob-cell-${x}-${y}`; }));
       grid.dataset.shape = shape;
     }
-    const run = (x, y) => { const r = this._cellRun(m.cols[x], m.rows[y]); return r?.values.has(watch) ? r : null; }, end = r => r.values.get(watch)[lens ? lens.step : r.last];
+    const run = (x, y) => { const r = this._cellRun(m.cols[x], m.rows[y]); return r?.values.has(watch) ? r : null; }, end = r => this._reading(r)[lens ? lens.step : r.last];
     const ends = this._cellRuns().filter(r => r.values.has(watch)).map(end).filter(isFinite), lo = Math.min(...ends), hi = Math.max(...ends), names = this._axes(), held = this._tried(k, t).length;
     grid.caption.textContent = `→ ${names[0]}  ↓ ${names[1]}`;
     m.rows.forEach((w, y) => m.cols.forEach((v, x) => {
       const c = grid.rows[y + 1].cells[x + 1], r = run(x, y), right = run(x + 1, y), below = run(x, y + 1);
       if (c.dataset.response) { delete c.dataset.response; c.removeAttribute('title'); }
-      const values = r?.values.get(watch);
+      const values = this._reading(r);
       const measured = !!lens && Number.isFinite(values?.[lens.step]);
       const complete = measured && values.length === lens.trial.length && values.every(Number.isFinite);
       if (measured) k.measuredSteps++;
@@ -1168,8 +1232,8 @@ class AppKnob {
       c.classList.toggle('only-a', two && hasB && tie && !tieB);
       c.classList.toggle('only-b', two && measured && tieB && !tie);
       c.style.setProperty('--heat', !two && r && hi > lo && isFinite(end(r)) ? `${Math.round((end(r) - lo) / (hi - lo) * 34)}%` : '0%');
-      c.classList.toggle('edge-x', !!(r && right && !samePath(r, right, watch)));
-      c.classList.toggle('edge-y', !!(r && below && !samePath(r, below, watch)));
+      c.classList.toggle('edge-x', !!(r && right && !samePath(r, right, watch, k.measure)));
+      c.classList.toggle('edge-y', !!(r && below && !samePath(r, below, watch, k.measure)));
       c.classList.toggle('own', !k.routeKey && !held && v === k.start && w === t.start);   // the model as it is
       c.setAttribute('aria-selected', String(v === k.value && w === t.value));
       const observation = two ? membership + ', A at ' + lens.step + ': ' + reading +
@@ -1202,17 +1266,17 @@ class AppKnob {
     if (lens) {
       this._lensCount(done, all);
       this._lensChart();
-      const values = r?.values.get(k.watch), value = values?.[lens.step];
+      const values = this._reading(r), value = values?.[lens.step];
       if (values) {
         const split = lens.trial.findIndex((z,i) => i < values.length && !readsSame(z, values[i]));
         said.push(value == null ? 'Step not reached' : fmtStat(value) + ' at step ' + lens.step);
         if (k.lensB != null) said.push(Number.isFinite(values[k.lensB]) ? fmtStat(values[k.lensB]) + ' at step ' + k.lensB : 'Step ' + k.lensB + ' not reached');
         said.push(split >= 0 ? 'First differs at ' + split : values.length === lens.trial.length ? 'Same trace' : 'Ends at ' + (lens.trial.length-1) + ' / ' + (values.length-1));
       }
-    } else if (r?.values.has(k.watch) && n) said.push(`${n.label || n.type} ${fmtStat(r.values.get(k.watch)[r.last])} at step ${r.last}`);
+    } else if (r?.values.has(k.watch) && n) said.push(`${this._readingName()} ${fmtStat(this._reading(r)[r.last])} at step ${r.last}`);
     const line = (name, list, runs) => {
       if (list.length < 2 || runs.some(t => !t?.values.has(k.watch))) return;
-      const ways = runs.filter((t, i) => !runs.slice(0, i).some(u => samePath(t, u, k.watch))).length;
+      const ways = runs.filter((t, i) => !runs.slice(0, i).some(u => samePath(t, u, k.watch, k.measure))).length;
       said.push(`${name} ${fmtStat(list[0])} to ${fmtStat(list.at(-1))}: ${ways === 1 ? 'no difference' : `${ways} different runs`}`);
     };
     if (!lens) line(names[0], m.cols, m.cols.map(c => this._cellRun(c, w)));

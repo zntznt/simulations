@@ -3,12 +3,12 @@
 class AppLens {
   _keptReadings() {
     const k = this._knob;
-    return (k.trail.readings || []).filter(r => r.model === k.modelKey && r.watch === k.watch);
+    return (k.trail.readings || []).filter(r => r.model === k.modelKey && r.watch === k.watch && (r.measure || '') === (k.measure || ''));
   }
 
   _activeLens() {
     const k = this._knob, r = k?.lens;
-    return r && r.watch === k.watch && r.model === k.modelKey && this._mapOn() ? r : null;
+    return r && r.watch === k.watch && (r.measure || '') === (k.measure || '') && r.model === k.modelKey && this._mapOn() ? r : null;
   }
 
   _openLens(r) {
@@ -147,13 +147,13 @@ class AppLens {
       const k = this._knob;
       if (!this._played() || k.sample != null || !this._wide) return;
       const step = Math.min(this._lookedAt() ?? k.after.last, k.after.last, k.before.last);
-      const before = k.before.values.get(k.watch), trial = k.after.values.get(k.watch);
+      const before = this._reading(k.before), trial = this._reading(k.after);
       if (!Number.isFinite(trial?.[step]) || !before) return;
       const saved = k.trail.readings ||= [];
       let r = this._keptReadings().find(x => x.step === step && x.trial.length === trial.length && x.trial.every((v,i) => readsSame(v, trial[i])));
       if (!r) {
         k.trail.readingSeq = (k.trail.readingSeq || 0) + 1;
-        r = { id:k.trail.readingSeq, model:k.modelKey, watch:k.watch, step, before:before.slice(), trial:trial.slice() };
+        r = { id:k.trail.readingSeq, model:k.modelKey, watch:k.watch, measure:k.measure || '', step, before:before.slice(), trial:trial.slice() };
         saved.push(r);
       }
       this._openLens(r);
@@ -329,7 +329,7 @@ class AppLens {
     $('knob-lens').hidden = !r;
     $('knob').classList.toggle('inspecting', !!r);
     if (!r) return;
-    const menu = $('lens-saved'), name = this.diagram.nodes.get(k.watch)?.label || 'Reading';
+    const menu = $('lens-saved'), name = this._readingName() || 'Reading';
     if (menu.card !== r || menu.children.length !== saved.length) {
       menu.replaceChildren(...saved.map((x,i) => {
         const b = document.createElement('button');
@@ -360,7 +360,7 @@ class AppLens {
   }
 
   _lensReached(run) {
-    const k = this._knob, values = run?.values.get(k.watch);
+    const k = this._knob, values = this._reading(run);
     return Number.isFinite(values?.[k.lens.step]) && (k.lensB == null || Number.isFinite(values[k.lensB]));
   }
 
@@ -400,16 +400,16 @@ class AppLens {
       return target[axis] == null ? null : target;
     };
     const two = k.lensB != null;
-    const sameAt = (a,b,t) => sameReading(a.values.get(k.watch)[t], b.values.get(k.watch)[t]);
-    const same = (a,b) => k.byPath ? samePath(a,b,k.watch) :
+    const sameAt = (a,b,t) => sameReading(this._reading(a)[t], this._reading(b)[t]);
+    const same = (a,b) => k.byPath ? samePath(a,b,k.watch,k.measure) :
       sameAt(a,b,lens.step) && (!two || sameAt(a,b,k.lensB));
     const describe = run => [lens.step, k.lensB].filter(t=>t != null)
-      .map(t => fmtStat(run.values.get(k.watch)[t]) + ' at step ' + t).join(', ');
+      .map(t => fmtStat(this._reading(run)[t]) + ' at step ' + t).join(', ');
     const comparing = held && held !== move;
     const destinations = [], histories = [], signatures = [], firstGroups = [], secondGroups = [];
     const mark = run => {
       if (!run) return '↗';
-      const value = run.values.get(k.watch)?.[lens.step];
+      const value = this._reading(run)?.[lens.step];
       if (!this._lensReached(run)) return 'n/a';
       if (!k.byPath && !two) return fmtStat(value);
       let i = histories.findIndex(r => same(r,run));
@@ -423,7 +423,7 @@ class AppLens {
       const run = target && this._cellRun(...target);
       const choices = { now:target, held:comparing ? targetOf(pair,held) : null };
       k.lensChoices.set(String(pair), choices);
-      const value = run?.values.get(k.watch)?.[lens.step];
+      const value = this._reading(run)?.[lens.step];
       let text, desc, kind;
       if (!this._lensReached(run)) {
         if (run) missing++; else outside++;
@@ -513,7 +513,7 @@ class AppLens {
       b.hidden = side === 'held' && (!move || move === k.lensShift);
       const pair = side ? choices?.[side] : k.inspect;
       const run = pair && this._cellRun(...pair);
-      const value = this._lensReached(run) ? run.values.get(k.watch)[k.lens.step] : null;
+      const value = this._lensReached(run) ? this._reading(run)[k.lens.step] : null;
       b.disabled = !choices || !Number.isFinite(value);
       b.setAttribute('aria-pressed',String(side === (k.lensSide || '')));
       const label = !choices ? (side ? arrows[move] || '' : 'Pick match') :
@@ -584,7 +584,7 @@ class AppLens {
     const preview = this._lensMove();
     const probe = preview?.both && k.lensProbe, watch = probe || k.watch;
     const follow = $('lens-follow'), home = $('lens-home');
-    const name = id => this.diagram.nodes.get(id)?.label || this.diagram.nodes.get(id)?.type || 'Node';
+    const name = id => this._readingName(id) || 'Node';
     $('knob-lens').classList.toggle('comparing', !!preview?.both);
     if (preview?.both && $('lens-mode').dataset.watched !== name(k.watch)) $('lens-mode').dataset.watched = name(k.watch);
     follow.hidden = !probe;
@@ -595,7 +595,7 @@ class AppLens {
       home.title = 'Return to ' + name(k.watch) + ' at the same step';
       home.setAttribute('aria-label',home.title);
     }
-    const a = preview ? preview.from.values.get(watch) : r.trial, b = (preview?.run || this._cellRun(...pair))?.values.get(watch), chart = $('lens-chart');
+    const a = preview ? this._reading(preview.from,watch) : r.trial, b = this._reading(preview?.run || this._cellRun(...pair),watch), chart = $('lens-chart');
     const last = Math.max(a.length, b?.length || 0) - 1, t = Math.min(k.lensCursor ?? (preview ? k.at : null) ?? r.step, last);
     const val = v => Number.isFinite(v) ? fmtStat(v) : 'n/a';
     const delta = a.map((v,i) => Number.isFinite(v) && Number.isFinite(b?.[i]) ? (sameReading(b[i],v) ? 0 : b[i]-v) : null);

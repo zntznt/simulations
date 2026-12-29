@@ -171,8 +171,8 @@ class AppWorkspace {
 
   // The watched node beside the strips: its name, which may be cut off, and its numbers, which may not. Pressed, it goes to where the two runs part.
   _showHeard() {
-    const { said, ends, split, after, before, watch } = this._knob, b = document.getElementById('knob-heard'), [name, last, first] = b.children, n = this.diagram.nodes.get(watch);
-    this._write(name, n?.label || n?.type || '');
+    const { said, ends, split, after, before } = this._knob, b = document.getElementById('knob-heard'), [name, last, first] = b.children;
+    this._write(name, this._readingName());
     this._write(last, ends);
     this._write(first, after === before ? '' : split === null ? (before.last === after.last ? 'No difference' : 'Match through step ' + Math.min(before.last,after.last)) : `Differs from ${split}`);
     b.title = [...said, ...(split === null ? [] : ['Go to the first step that differs'])].join('. ');

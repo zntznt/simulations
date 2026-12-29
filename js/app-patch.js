@@ -91,7 +91,7 @@ class AppPatch {
     for (const edits of choices) {
       if (!edits) { runs.push(null); continue; }
       const cut = new Set(edits.filter(r=>r.targetId === null).map(r=>r.id));
-      const run = traceRun(this._patchBase(k.base,edits),null,null,k.steps,id,turns.filter(t=>!cut.has(t.id)),parallel);
+      const run = traceRun(this._patchBase(k.base,edits),null,null,k.steps,id,turns.filter(t=>!cut.has(t.id)),parallel,true);
       for (;;) {
         const r = run.next();
         if (r.done) { runs.push(r.value); break; }
@@ -236,12 +236,12 @@ class AppPatch {
   _routeReadings(k,c,to,name) {
     const target = k.routeTargets?.get(c.id), ids = [c.targetId,target,null];
     const runs = k.routeTable?.id === c.id ? k.routeTable.runs : [];
-    const watch = k.watch, label = name(watch);
+    const watch = k.watch, label = this._readingName();
     ['patch-restore','patch-alternate','patch-cut'].forEach((id,i)=>{
       const btn = document.getElementById(id), run = runs[i], dest = ids[i];
       btn.setAttribute('aria-pressed',String(to === dest));
       const caption = dest === null ? 'No link' : dest == null ? 'Pick target' : name(dest);
-      const value = run?.values.has(watch) ? fmtStat(run.values.get(watch)[run.last]) : '…';
+      const value = run?.values.has(watch) ? fmtStat(this._reading(run)[run.last]) : '…';
       const moved = !run ? '' : run.moved ? fmtStat(run.moved.reduce((a,b)=>a+b,0)) + ' moved' : 'Absent';
       this._write(btn.children[0],caption);
       this._write(btn.children[1],dest === undefined ? '+' : value);
@@ -251,7 +251,7 @@ class AppPatch {
     const [,a,b] = runs;
     let message = label + ' · end of run';
     if (a?.values.has(watch) && b?.values.has(watch)) {
-      const diff = compareRuns(a,b,watch);
+      const diff = compareRuns(a,b,watch,k.measure);
       message = label + (diff.split === null ? ' · Redirect and Cut match through step ' + Math.min(a.last,b.last) :
         ' · Redirect and Cut first differ at ' + diff.split);
       if (a.last !== b.last) message += ' · End steps ' + a.last + ' / ' + b.last;
@@ -402,7 +402,7 @@ class AppPatch {
       return;
     }
     const $ = id=>document.getElementById(id);
-    const rows = [document.querySelector('#knob .knob-next'), $('knob-watch').closest('.knob-row'),
+    const rows = [document.querySelector('#knob .knob-next'), $('knob-watch').closest('.knob-row'), $('listen-metrics'),
       $('field-step').closest('.knob-row'), $('field-ref').parentElement, $('knob-chart')];
     this._listenPlaces = rows.map(node=>{
       const slot = document.createComment('listen');
@@ -465,7 +465,7 @@ class AppPatch {
       const amount = v => v === null ? 'absent' : fmtStat(v);
       this._write($('patch-moved'), !c ? '' : f ? 'Moved ' + amount(f.from) + ' → ' + amount(f.to) : this._flowOn() && this._flowWire() !== c.id ? 'Other link in Flow' : 'Measuring…');
       const done = this._played() && k.after.values.has(k.watch);
-      const end = run => fmtStat(run.values.get(k.watch)[run.last]);
+      const end = run => fmtStat(this._reading(run)[run.last]);
       this._write($('patch-result'),done ? 'End ' + end(k.before) + ' → ' + end(k.after) + (k.before.last !== k.after.last ? ' at ' + k.before.last + ' / ' + k.after.last : '') + (k.split != null ? ' · First t' + k.split : '') : 'Measuring…');
       $('patch-result').disabled = !done || k.split == null;
       $('patch-picking').hidden = !picking;

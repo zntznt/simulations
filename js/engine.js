@@ -3638,9 +3638,14 @@ function knobNear(knob, at = knob.value) {
   return near.slice(0, 5).sort((a, b) => a - b);
 }
 
+// An unrecorded counter is not a zero or a fallback to stock.
+function traceSeries(run, id, measure) {
+  return measure ? run?.losses?.get(id)?.[measure] : run?.values.get(id);
+}
+
 // Do two runs read the same on this node at every step?
-function samePath(a, b, id) {
-  const x = a.values.get(id), y = b.values.get(id);
+function samePath(a, b, id, measure) {
+  const x = traceSeries(a,id,measure), y = traceSeries(b,id,measure);
   return a === b || (a.last === b.last && x.every((v, i) => readsSame(v, y[i])));
 }
 
@@ -3661,8 +3666,8 @@ function runGap(a, b, id) {
 // Which played settings read closest to `at`, seen from one node at one step. `lines` maps a
 // setting to its trace; a run that ended earlier reads nothing there. All that tie are given,
 // the one closest to `near` first.
-function settingsAt(lines, id, step, at, near) {
-  const reads = [...lines].map(([v, t]) => [v, step <= t.last ? t.values.get(id)[step] : NaN]).filter(([, r]) => isFinite(r));
+function settingsAt(lines, id, step, at, near, measure) {
+  const reads = [...lines].map(([v, t]) => [v, step <= t.last ? traceSeries(t,id,measure)[step] : NaN]).filter(([, r]) => isFinite(r));
   if (!reads.length) return null;
   const best = reads.reduce((a, b) => Math.abs(b[1] - at) < Math.abs(a[1] - at) ? b : a)[1];
   return { reads: best, values: reads.filter(([, r]) => sameReading(r, best)).map(([v]) => v).sort((a, b) => Math.abs(a - near) - Math.abs(b - near) || a - b) };
@@ -3692,14 +3697,26 @@ function turnKnob(diagram, { id, key }, value) {
 // wire, also what it `moved` in each step: all transfers on it added up. Reset is null, no step yet.
 // `also` lists other knobs with their values, turned as well. Each writes a field of its own, so their order is free.
 // Optional parallel wires share the same run and clock, even when the selected wire is absent.
-function* traceRun(base, knob, value, steps, wire = null, also = [], parallel = null) {
+function* traceRun(base, knob, value, steps, wire = null, also = [], parallel = null, listen = false) {
   const d = new Diagram(), seq = _idSeq;
   // Loading builds nodes with throwaway ids first. Trying things must not use ids up.
   try { d.loadJSON(structuredClone(base)); } finally { _idSeq = seq; }
   for (const k of also) turnKnob(d, k, k.value);
   if (knob) turnKnob(d, knob, value);
   const eng = new SimEngine(d), values = new Map([...d.nodes.keys()].map(id => [id, []])), dice = [];
-  const note = () => { for (const [id, v] of values) v.push(d.nodes.get(id).chartValue); dice.push(eng._rng); };
+  // Queue losses are observations, not additional nodes. Sample by identity at
+  // the same instant as stock; labels and user formulas cannot shadow them.
+  const queues = listen ? [...d.nodes.values()].filter(n => n.type === NodeType.QUEUE) : [];
+  const losses = queues.length ? new Map(queues.map(n => [n.id, { balked: [], reneged: [] }])) : null;
+  const note = () => {
+    for (const [id, v] of values) v.push(d.nodes.get(id).chartValue);
+    if (losses) for (const n of queues) {
+      const row = losses.get(n.id);
+      row.balked.push(n.balked);
+      row.reneged.push(n.reneged);
+    }
+    dice.push(eng._rng);
+  };
   eng.reset();
   eng._beginRun();
   note();
@@ -3710,7 +3727,7 @@ function* traceRun(base, knob, value, steps, wire = null, also = [], parallel = 
     if (alongside) alongside[step] = transfers.reduce((t,m)=>t + (parallel.has(m.connId) ? m.amount : 0),0);
   };
   while (eng.step < steps && !eng.ended) { eng.doStep(); note(); yield eng.step; }
-  return { last: eng.step, values, dice, ended: eng.ended, moved, ...(alongside ? {alongside} : {}) };
+  return { last: eng.step, values, dice, ended: eng.ended, moved, ...(losses ? {losses} : {}), ...(alongside ? {alongside} : {}) };
 }
 
 // Play a run again from its log (runLog): the same luck, the same Run presses, clicks, amounts and changes
@@ -3760,8 +3777,8 @@ function sameRun(a, b) {
 // A shorter run is not a measured disagreement. `same`: the step from which they agree again to the end, if that is a tenth of the
 // run or more (a swinging value meets by chance now and then). `dice`: the first
 // step after which they have not drawn the same number of rolls, so luck differs too.
-function compareRuns(a, b, id) {
-  const x = a.values.get(id), y = b.values.get(id), end = Math.min(a.last, b.last), at = f => { for (let k = 0; k <= end; k++) if (f(k)) return k; return null; };
+function compareRuns(a, b, id, measure) {
+  const x = traceSeries(a,id,measure), y = traceSeries(b,id,measure), end = Math.min(a.last, b.last), at = f => { for (let k = 0; k <= end; k++) if (f(k)) return k; return null; };
   const differ = k => !readsSame(x[k], y[k]);
   let split = at(differ), same = null;
   if (split !== null && a.last === b.last) { let k = end; while (!differ(k)) k--; if (end - k >= Math.max(2, end / 10)) same = k + 1; }

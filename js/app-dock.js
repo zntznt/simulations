@@ -88,6 +88,9 @@ class AppDock {
     if (ANALYSES[this._tab]) this._noteAnalysis();
     const trace = $('knob-trace'), solo = this._tab === 'timeline' && !!k && this.timeline._soloNode === k.watch;
     trace.setAttribute('aria-pressed', String(solo));
+    const queue = this.diagram.nodes.get(k?.watch)?.type === NodeType.QUEUE;
+    this._write(trace.lastChild,queue ? ' Live stock' : ' Live trace');
+    trace.title = queue ? 'In system on the live Timeline, not queue losses' : 'Only the watched node in the timeline of the run on screen';
     this._showWay(solo);
   }
 
@@ -122,7 +125,7 @@ class AppDock {
     const after = $(line ? 'tl-cover' : 'mc-scope');
     if (way.previousElementSibling !== after) after.after(way);
     watch.hidden = !n || !(line ? !$('timeline').classList.contains('blank') : at);
-    this._write(watch.lastElementChild, n?.label || n?.type || '');
+    this._write(watch.lastElementChild, (n?.label || n?.type || '') + (k.measure ? ' · In system' : ''));
     if (line) watch.setAttribute('aria-pressed', String(solo)); else watch.removeAttribute('aria-pressed');
     watch.title = `${watch.textContent}. ${line ? (solo ? 'Show the lines that were there before' : 'Only this line') : 'Go to it in this result'}`;
     $('dock-back').hidden = !this._wide;

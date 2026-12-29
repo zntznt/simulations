@@ -346,6 +346,11 @@
               <label>Watch <select id="knob-watch"></select></label>
               <label>Steps <input type="number" id="knob-steps" value="50" min="1" max="1000"></label>
             </div>
+            <div id="listen-metrics" role="group" aria-label="Queue measure, model to trial" hidden>
+              <button class="btn" data-measure="" aria-pressed="true">In system<span></span></button>
+              <button class="btn" data-measure="balked" aria-pressed="false">Turned away<span></span></button>
+              <button class="btn" data-measure="reneged" aria-pressed="false">Gave up<span></span></button>
+            </div>
             <div class="knob-row knob-next">
               <b><svg class="field-mark" viewBox="0 0 18 18" aria-hidden="true"><path class="watched" d="M1 6V1h5M12 1h5v5M17 12v5h-5M6 17H1v-5"/></svg>Listen</b>
               <button class="btn" id="knob-take" title="Put the node you watch on the slider"></button>

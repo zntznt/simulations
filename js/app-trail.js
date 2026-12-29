@@ -71,7 +71,7 @@ class AppTrail {
   _experiment() {
     const k = this._knob, r = this._activeLens();
     return {
-      id: k.id, key: k.key, tried: [...k.tried.values()], pins: [...k.pins.values()], put: k.put, watch: k.watch,
+      id: k.id, key: k.key, tried: [...k.tried.values()], pins: [...k.pins.values()], put: k.put, watch: k.watch, measure: k.measure || '',
       // Save stop numbers, not a mutable slider or a recursive copy of earlier experiments.
       blend: k.blending && k.blend?.inputs ? { a:k.blend.a.n, b:k.blend.b.n, percent:k.blend.percent } : null,
       countBy: document.getElementById('knob-count').value, marks: this._marksOn(),
@@ -86,7 +86,7 @@ class AppTrail {
 
   _readingFor(e) {
     const k = this._knob;
-    return e.lens && k.trail.readings?.find(r => r.id === e.lens.id && r.model === k.modelKey && r.watch === e.watch);
+    return e.lens && k.trail.readings?.find(r => r.id === e.lens.id && r.model === k.modelKey && r.watch === e.watch && (r.measure || '') === (e.measure || ''));
   }
 
   _restore(e) {
@@ -95,6 +95,8 @@ class AppTrail {
     // Before a recall there can be an item that was deleted since. Then what is on the slider or watched now stays.
     if (knobsOf(this.diagram, e.id).length) Object.assign(k, { id: e.id, key: e.key });
     if (this.diagram.nodes.has(e.watch)) k.watch = e.watch;
+    k.measure = e.measure || '';
+    k.inspections = null;
     Object.assign(k, { tried: byRef(e.tried), pins: byRef(e.pins), put: e.put, at: e.at, jumps: [...e.jumps], wire: e.wire, two: e.two, flow: null, point: null, hover: null, held: null, cell: null, peek: null });
     Object.assign(k, { patchOpen: e.patchOpen, routeId: e.routeId, routeTargets: e.routeTargets, routeCandidate: null });
     const endpoint = n => k.trail.stops.find(s => s.kept && s.model === k.modelKey && s.n === n);
@@ -126,7 +128,7 @@ class AppTrail {
   // Two keys: what was played, and everything that is looked at. A stop with the first is not added again. The model
   // is not in them but compared first: it can be long, and these are made on every move of the mouse.
   _playedKey(e) { return JSON.stringify([e.steps, e.routes, e.tried.map(t => [t.id, t.key, t.value]).sort()]); }
-  _wholeKey(e) { return JSON.stringify([this._playedKey(e), e.id, e.key, e.pins.map(p => this._knobRef(p)).sort(), e.watch, e.at, e.fieldMode, e.countBy, e.marks, e.lens, e.blend,
+  _wholeKey(e) { return JSON.stringify([this._playedKey(e), e.id, e.key, e.pins.map(p => this._knobRef(p)).sort(), e.watch, e.measure || '', e.at, e.fieldMode, e.countBy, e.marks, e.lens, e.blend,
     e.patchOpen && [e.routeId, e.routeTargets?.get(e.routeId)], e.flow && (e.wire ?? this._flowWire()), e.map && [e.two, e.grid?.cols, e.grid?.rows]]); }
 
   // The stops of the model as it is now with this key.
@@ -160,7 +162,7 @@ class AppTrail {
   // What was turned and what the watched node read, both from the runs on screen now.
   _describeStop(e) {
     const k = this._knob, { before: a, after: b } = k, n = this.diagram.nodes.get(e.watch), turned = e.tried.map(t => { const x = k.all.get(this._knobRef(t)); return `${x.name}, ${x.label} ${this._knobText(x,x.value)} → ${this._knobText(x,t.value)}`; });
-    const step = t => Math.min(e.at ?? t.last, t.last), read = t => fmtStat(t.values.get(e.watch)[step(t)]), said = f => (a === b || f(a) === f(b) ? f(a) : `${f(a)} → ${f(b)}`);
+    const step = t => Math.min(e.at ?? t.last, t.last), read = t => fmtStat(traceSeries(t,e.watch,e.measure)[step(t)]), said = f => (a === b || f(a) === f(b) ? f(a) : `${f(a)} → ${f(b)}`);
     const label = id => this.diagram.nodes.get(id)?.label || this.diagram.nodes.get(id)?.type || '?';
     const link = e.patchOpen && (this.diagram.connections.get(e.routeId) || e.routes.find(r=>r.id === e.routeId));
     const target = e.routeTargets?.get(e.routeId);
@@ -170,7 +172,7 @@ class AppTrail {
       (e.blend.percent == null ? 'Custom' : e.blend.percent + '% B'));
     if (e.lens) detail.push('Lens · ' + (e.lens.byPath ? 'whole run' : e.lens.second != null ? 'steps ' + e.lens.step + ' & ' + e.lens.second : 'step ' + e.lens.step) +
       (e.lens.hold ? ' · held ' + e.lens.hold : '') + (e.lens.shift ? ' · nudge ' + e.lens.shift : '') + (e.lens.loop ? ' · loop ' + e.lens.loop.join('–') : '') + (e.lens.probe ? ' · tracing ' + label(e.lens.probe) : '') + (e.lens.side ? ' · preview ' + e.lens.side : '') + (e.lens.inspect ? ' · inspecting ' + e.lens.inspect.join(' × ') : ''));
-    const name = n.label || n.type, moved = said(read), result = `${name} ${moved}`, at = said(step);
+    const name = this._readingName(e.watch,e.measure), moved = said(read), result = `${name} ${moved}`, at = said(step);
     const says = [`${result} at step ${at}`, [...turned, ...(e.routes || []).map(t => t.add ? 'Link added' : t.targetId ? 'Link redirected' : 'Link cut')].join(', ') || 'As in the model', ...detail, ...(e.flow ? ['Compare flow'] : []), ...(e.map ? ['Map'] : [])].join('. ');
     return { says, reading: `${result} · t${at}`, name, values: `${moved} · t${at}` };
   }
@@ -341,7 +343,7 @@ class AppTrail {
         while (performance.now() < until && (run || queue.length)) {
           if (!run) {
             group = queue.shift();
-            run = traceRun(base, null, null, steps, null, group.turns);
+            run = traceRun(base, null, null, steps, null, group.turns, null, true);
           }
           const part = run.next();
           if (!part.done) continue;
@@ -362,17 +364,17 @@ class AppTrail {
     strip.setAttribute('aria-busy', String(!bank.ready));
     if (!bank.ready) return this._write(label, 'Measuring A → B…');
     const step = this._lookedAt(), p = bank.peek ?? bank.pair.percent;
-    const key = [k.watch, step, p, bank.peek, bank.pair.percent].join();
+    const key = [k.watch, k.measure, step, p, bank.peek, bank.pair.percent].join();
     if (key === bank.paint) return;
     bank.paint = key;
-    const values = bank.runs.map(r => r.values.get(k.watch)?.[step ?? r.last]);
+    const values = bank.runs.map(r => this._reading(r)?.[step ?? r.last]);
     const valid = values.filter(Number.isFinite), lo = Math.min(...valid), hi = Math.max(...valid);
     values.forEach((v,n) => {
       const bar = strip.children[n];
       bar.style.height = !Number.isFinite(v) ? '0' : (3 + (hi === lo ? 8 : 19*(v-lo)/(hi-lo))) + 'px';
       bar.className = n === bank.peek ? 'peek' : n === bank.pair.percent ? 'at' : '';
     });
-    const name = this.diagram.nodes.get(k.watch)?.label || 'Reading';
+    const name = this._readingName() || 'Reading';
     const value = n => Number.isFinite(values[n]) ? fmtStat(values[n]) : 'n/a';
     const now = p == null ? 'Custom' : (bank.peek == null ? '' : 'Peek ') + p + '% B: ' + value(p);
     const span = valid.length ? fmtStat(lo) + '–' + fmtStat(hi) : 'No readings';

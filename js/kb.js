@@ -446,10 +446,19 @@ const KB_ARTICLES = [
       ['setting-map', 'When does one setting change the effect of another? Map'],
       ['compare-flow', 'Did the same total arrive at different times? Compare flow'],
       ['try-trail', 'How do I get back or move between trials? Trail and Blend'],
+      ['listen-queue', 'Did customers leave or never get in? Queue readings'],
       ['lens', 'Which other settings give this reading? Lens'],
       ['patch', 'What if this link went elsewhere? Patch'],
       ['compare-diagrams', 'How do two different diagrams respond? Compare diagrams'],
     ],
+  },
+  {
+    id: 'listen-queue', category: 'Running and analysis', title: 'Listen to a queue',
+    keywords: 'fieldwork queue balked reneged losses turned away gave up patience max line',
+    body: 'Watch a queue in Fieldwork. In system counts everyone waiting or being served right now. Turned away counts arrivals refused by a full line since reset. Gave up counts customers who joined but ran out of patience. The last two are running totals.\n\n'
+      + 'The buttons compare the two readings at the step in view. Choose one to follow it in the chart, Mixer and Map. Keep reading remembers the measure too. Two queues can hold the same number of people while losing them in different ways.\n\n'
+      + 'Canvas marks and the live Timeline still show ordinary node values. Moved counts transfers along a link, not losses at the queue.',
+    related: [['node-queue', 'Queue rules'], ['lens', 'Find matching settings'], ['fieldwork', 'Back to Fieldwork']],
   },
   {
     id: 'compare-diagrams', category: 'Running and analysis', title: 'Compare diagrams',

@@ -42,6 +42,23 @@ class AppField {
     return rows;
   }
 
+  // Canvas reach still counts ordinary node values. Only the listener
+  // chart, split navigation and delta strip use a selected queue counter.
+  _listenerRow(a,b,id) {
+    const k = this._knob;
+    if (!k.measure || id !== k.watch) return this._fieldRows(a,b).find(row => row.id === id);
+    const x = this._reading(a), y = this._reading(b);
+    if (!x || !y) return null;
+    if (k.counterRow?.x === x && k.counterRow.y === y) return k.counterRow;
+    const row = { x, y, first:null, count:0, peak:0, delta:[] };
+    for (let i=0; i<Math.min(x.length,y.length); i++) {
+      const d = y[i]-x[i];
+      row.delta.push(d);
+      if (d) { row.first ??= i; row.count++; row.peak = Math.max(row.peak,Math.abs(d)); }
+    }
+    return k.counterRow = row;
+  }
+
   // The two runs that are compared: what is staged against the model, or a sample that is peeked at against what is staged.
   _fieldPair() {
     const k = this._knob, peek = k.sample != null && k.after ? k.lines.get(k.sample) : null;
@@ -71,7 +88,7 @@ class AppField {
     for (const x of $('field-modes').children) x.setAttribute('aria-pressed', String(x.dataset.mode === mode));
     this._write($('field-count'), `${n} / ${total}`);
     this._write($('field-key'), mode === 'time' ? `+${more}, −${now.length - more}, ${was.length} only earlier` : mode === 'onset' ? 'the step it first differs' : 'at some step');
-    this._write($('field-status'), !moved && k.after === k.before ? 'Nothing is turned' : `${differ.length} of ${total} nodes differ, steps 0 to ${end}`);
+    this._write($('field-status'), !moved && k.after === k.before ? 'Nothing is turned' : `${differ.length} of ${total} ${k.measure ? 'canvas values' : 'nodes'} differ, steps 0 to ${end}`);
     const range = $('field-step');
     range.max = String(end);
     if (range.value !== String(t)) range.value = String(t);
@@ -86,8 +103,8 @@ class AppField {
       $('event-list').source = null;
       $('event-prev').onclick = $('event-next').onclick = null;
     }
-    this._write($('field-message'), events ? (k.lensIntervals ? this.diagram.nodes.get(watch)?.label || 'Trace' : moved.source.join(' × ') + ' → ' + moved.to.join(' × ')) : !differ.length ? `${what}. ${!moved && k.sample == null && k.after === k.before ? 'Turn a setting · Click a node to listen' : 'No node differs'}` : mode === 'time' ? `${what}. Step ${t}: ${now.length} differ${was.length ? `, dashed ${was.length} only earlier` : ''}` : mode === 'onset' ? `${what}. The number is the step it first differs` : `${what}. The bars are the steps that differ, from 0 to ${end}`);
-    const row = rows.find(r => r.id === watch), read = r => r.values.get(watch)?.[t];
+    this._write($('field-message'), events ? (k.lensIntervals ? this._readingName(watch) || 'Trace' : moved.source.join(' × ') + ' → ' + moved.to.join(' × ')) : !differ.length ? `${what}. ${!moved && k.sample == null && k.after === k.before ? 'Turn a setting · Click a node to listen' : k.measure ? 'No canvas value differs' : 'No node differs'}` : mode === 'time' ? `${what}. Step ${t}: ${now.length} differ${was.length ? `, dashed ${was.length} only earlier` : ''}` : mode === 'onset' ? `${what}. The number is the step it first differs` : `${what}. The bars are the steps that differ, from 0 to ${end}`);
+    const row = this._listenerRow(a,b,watch), read = r => this._reading(r,watch)?.[t];
     this._write($('field-ref'), `${moved?.both ? 'Held' : moved ? 'Original' : k.response?.peek != null || k.sample != null ? 'Staged' : 'Model'} ${fmtStat(read(a))}`);
     this._write($('field-trial'), `${moved?.both ? 'Now' : moved ? 'Nudge' : k.response?.peek != null || k.sample != null ? 'Peek' : 'Tried'} ${fmtStat(read(b))}`);
     this._write($('field-delta'), `Δ ${row && at(row) > 0 ? '+' : ''}${fmtStat(row ? at(row) : 0)}`);
@@ -100,7 +117,7 @@ class AppField {
 
   // The difference at each step under the chart: up for more, down for less.
   _deltaBars(px, y) {
-    const k = this._knob, [a, b] = this._fieldPair(), row = this._fieldRows(a, b).find(r => r.id === k.watch), w = Math.max(1, 0.8 * (px(1) - px(0) || 4));
+    const k = this._knob, [a, b] = this._fieldPair(), row = this._listenerRow(a,b,k.watch), w = Math.max(1, 0.8 * (px(1) - px(0) || 4));
     if (!row?.count) return `<line class="mc-band-axis" x1="${px(0)}" y1="${y}" x2="${px(Math.max(a.last, b.last))}" y2="${y}"/>`;
     const path = sign => row.delta.map((d, t) => (d * sign > 0 ? `M${(px(t) - w / 2).toFixed(1)},${y} h${w.toFixed(1)} v${(-sign * Math.max(2, 18 * Math.min(1, Math.abs(d) / row.peak || 1))).toFixed(1)} h${(-w).toFixed(1)} Z` : '')).join('');
     return `<path class="field-more" d="${path(1)}"/><path class="field-less" d="${path(-1)}"/><line class="mc-band-axis" x1="${px(0)}" y1="${y}" x2="${px(row.delta.length - 1)}" y2="${y}"/>`;
@@ -240,7 +257,7 @@ class AppField {
     const loop = k.loopOverview && k.lensLoop || null;
     $('events-loop').hidden = !k.lensLoop;
     $('events-loop').setAttribute('aria-pressed',String(!!loop));
-    const intervals = !loop && !!k.lensIntervals, single = intervals ? watch : null;
+    const intervals = !loop && !!k.lensIntervals, single = intervals ? JSON.stringify([watch,k.measure]) : null;
     $('events-first').setAttribute('aria-pressed',String(!loop && !intervals));
     $('events-returns').setAttribute('aria-pressed',String(intervals));
     if (list.source !== rows || list.single !== single || list.loop !== loop) {
@@ -266,12 +283,12 @@ class AppField {
         changes.sort((a,b)=>a.first-b.first);
       } else if (intervals) {
         const {from,run} = this._lensMove();
-        const x = from.values.get(watch), y = run.values.get(watch);
+        const x = this._reading(from,watch), y = this._reading(run,watch);
         for (const event of readingTransitions(x, y)) changes.push({id:watch, ...event});
       } else {
         changes.push(...rows.filter(r => r.first !== null).sort((a,b) => a.first - b.first));
       }
-      const label = loop ? 'Nodes differing in steps ' + loop.join('–') : intervals ? 'Splits and returns for ' + this.diagram.nodes.get(watch).label : 'First differences';
+      const label = loop ? 'Nodes differing in steps ' + loop.join('–') : intervals ? 'Splits and returns for ' + this._readingName(watch) : 'First differences';
       list.setAttribute('aria-label',label + (changes.length ? ' by step' : ': none in shared steps'));
       $('event-prev').setAttribute('aria-label','Previous event · ' + label);
       $('event-next').setAttribute('aria-label','Next event · ' + label);
@@ -366,7 +383,7 @@ class AppField {
         this._stayAt(at);
         return;
       }
-      const [a,b] = this._fieldPair(), row = this._fieldRows(a,b).find(r => r.id === (moved?.both && k.lensProbe || k.watch));
+      const [a,b] = this._fieldPair(), row = this._listenerRow(a,b,moved?.both && k.lensProbe || k.watch);
       if (row?.first == null) return;
       if (moved && row.first !== (k.at ?? k.lens.step)) k.lensReturn = { at:k.at ?? null, step:k.at ?? k.lens.step };
       this._stayAt(row.first);

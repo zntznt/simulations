@@ -7419,6 +7419,48 @@ test('a fraction from a file is not rounded for turning something else', () => {
   turnKnob(d, { id: P, key: 'capacity' }, 2.5); eq(d.nodes.get(P).capacity, 2.5); turnKnob(d, { id: P, key: 'capacity' }, 3.4); eq(d.nodes.get(P).capacity, 3);
 });
 
+test('traceRun queue measurements: same stock, different losses, stable identities', () => {
+  const {d}=setup(), src=node(d,NodeType.SOURCE), q=node(d,NodeType.QUEUE), out=node(d,NodeType.DRAIN);
+  Object.assign(q,{label:'Desk',servers:1,processTime:5,maxLine:1,patience:0});
+  const wire=conn(d,src,q);
+  conn(d,q,out);
+  const trace=(tried,listen=true)=>runOut(traceRun(d.toJSON(),tried?{id:q.id,key:'maxLine'}:null,0,5,wire.id,
+    tried?[{id:q.id,key:'patience',value:1}]:[],null,listen));
+  const a=trace(false), b=trace(true), plain=trace(true,false);
+  eq(plain.losses,undefined);
+  eq(b.dice.join(),plain.dice.join());
+  eq(a.moved.join(),b.moved.join());
+  eq(b.values.size,d.nodes.size);
+  eq(a.values.get(q.id).join(),'0,1,2,2,2,2');
+  eq(compareRuns(a,b,q.id).split,null);
+  eq(compareRuns(a,b,q.id,'balked').split,3);
+  eq(compareRuns(a,b,q.id,'reneged').split,3);
+  eq(a.losses.get(q.id).balked.join(),'0,0,0,1,2,3');
+  eq(b.losses.get(q.id).reneged.join(),'0,0,0,1,2,3');
+  eq(a.losses.get(q.id).reneged.join(),'0,0,0,0,0,0');
+  eq(b.losses.get(q.id).balked.join(),'0,0,0,0,0,0');
+  for(const key of ['balked','reneged']){
+    const reg=node(d,NodeType.REGISTER);
+    reg.label='count_'+key; reg.formula='Desk_'+key;
+    for(const trial of [false,true]){
+      const r=trace(trial);
+      eq(r.values.get(reg.id).join(),r.losses.get(q.id)[key].join());
+    }
+  }
+  const idle=node(d,NodeType.QUEUE);
+  idle.label=q.label;
+  d.params.Desk_balked=99;
+  const collision=trace(false);
+  eq(collision.losses.get(idle.id).balked.join(),'0,0,0,0,0,0');
+  eq(collision.losses.get(q.id).balked[5],3);
+  const end=node(d,NodeType.POOL);
+  conn(d,src,end);
+  Object.assign(end,{endEnabled:true,endOperator:'>=',endValue:2});
+  const short=trace(false);
+  eq(short.last,2);
+  eq(short.losses.get(q.id).balked[3],undefined);
+});
+
 test('traceRun with a second knob: where one setting stops mattering, and what brings it back', () => {
   const d = buildDemo('_demoFactory'), base = { ...d.toJSON(), seed: 'perf' }, id = l => [...d.nodes.values()].find(n => n.label === l).id, lab = id('Circuit Lab'), out = id('Shipping'), time = { id: id('Assembly Station'), key: 'processTime' };
   const row = (from, ...also) => [2, 3, 4, 5].map(v => runOut(traceRun(from, time, v, 80, null, also))), ends = runs => runs.map(t => t.values.get(out).at(-1)).join(), ways = runs => runs.filter((t, i) => !runs.slice(0, i).some(u => samePath(t, u, out))).length;

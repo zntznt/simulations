@@ -665,6 +665,17 @@ body:not(.workspace) #field-hint { display: none; }
 .wide .knob-turn > .knob-row:has(#knob-watch) { order: 12; }
 .wide #knob-watch { max-width: none; flex: 1; font-weight: 600; }
 .wide .knob-row label:has(#knob-watch) { flex: 1; }
+#listen-metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 4px; order: 12; }
+#listen-metrics[hidden] { display: none; }
+#listen-metrics .btn {
+  display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; height: auto;
+  min-height: 44px; margin: 0; padding: 4px; font-size: 11px; line-height: 1.2; white-space: normal; text-align: center;
+}
+#listen-metrics span { font: 12px var(--mono); overflow-wrap: anywhere; }
+#listen-metrics [aria-pressed=true] { background: var(--canvas); color: var(--accent); border-color: currentColor; box-shadow: inset 0 -2px currentColor; }
+.wide #listen-metrics .btn { min-height: 38px; }
+#knob:not(.wide) #listen-metrics { order: 0; }
+.wide .knob-side:has(#patch-tools:not([hidden])) #listen-metrics { order: 4; }
 .wide .field-read { display: flex; order: 13; justify-content: space-between; font: 12px var(--mono); }
 .wide :is(#field-trial, #field-delta.more) { color: var(--more); }
 .wide #field-delta.less { color: var(--less); }
