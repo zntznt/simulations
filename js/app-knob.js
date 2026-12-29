@@ -171,7 +171,7 @@ class AppKnob {
     this._note();
     // Not turned: it follows an edit made elsewhere. Turned: it keeps what is being tried, until its item or
     // setting is gone, the model has that value itself or another diagram is opened.
-    if (k.doc !== this._doc) { k.doc = this._doc; k.tried.clear(); k.pins.clear(); k.put = null; this.renderer.setMarks(null); Object.assign(k, { past: [], drag: null, trail: this._trailOf(), trailSaid: '' }); this._noteAs(); this._sayTrail(''); }
+    if (k.doc !== this._doc) { k.doc = this._doc; k.tried.clear(); k.pins.clear(); k.put = null; this.renderer.setMarks(null); Object.assign(k, { past: [], jumps: [], drag: null, trail: this._trailOf(), trailSaid: '' }); this._noteAs(); this._sayTrail(''); }
     k.held = null;
     k.all = this._allKnobs();
     for (const tried of [k.tried, k.noted.tried]) for (const [ref, t] of tried) { const x = k.all.get(ref); if (!x || x.value === t.value) tried.delete(ref); }   // no edit made here: undo has no step for it
@@ -668,8 +668,14 @@ class AppKnob {
     // Which flow is asked for. Until k.flow is that one it is shown as waiting, and not read.
     // A removed preview link must be replaced before either measurement gets its key.
     if (k.patchOpen) k.routeId = this._patchSelected()?.id;
-    const wire = this._flowOn() ? this._flowWire() : k.patchOpen ? k.routeId ?? null : null, of = [k.modelKey, steps, wire].join();
-    k.flowKey = [set, value, wire].join();
+    const wire = this._flowOn() ? this._flowWire() : k.patchOpen ? k.routeId ?? null : null;
+    const second = this._wide && k.patchOpen && k.routeId !== wire ? k.routeId : null;
+    const keyFor = id => [set, value, id].join();
+    k.flowKey = keyFor(wire);
+    k.patchFlowKey = second ? keyFor(second) : null;
+    // A link already measured for one instrument may now be wanted by the other.
+    const previous = [k.flow, k.patchFlow].filter(Boolean);
+    k.patchFlow = second ? previous.find(f => f.key === k.patchFlowKey) : null;
     k.steps = steps;
     const plan = this._routePlan(k);
     this._showStep();
@@ -710,14 +716,29 @@ class AppKnob {
     k.after = after; k.played = value;
     this._drawKnob();
     this._settle();
-    // Two runs of their own: the others are not measured. Before stays while only the knob turns.
-    if (wire !== null && k.flow?.key !== k.flowKey) {
-      const a = k.flow?.of === of ? k.flow.a : await play(null, wire, [], true);
+    // Both instruments compare the authored model to the full trial. Patch's
+    // route alternatives hold other edits fixed, so aren't a model baseline.
+    const measure = async id => {
+      const key = keyFor(id), of = [k.modelKey, steps, id].join();
+      const prior = previous.find(f => f.of === of);
+      if (prior?.key === key) return prior;
+      const a = prior?.a ?? await play(null, id, [], true);
       if (!a || over()) return;
-      const b = !k.routeKey && !k.tried.size ? a : await play(value, wire);
+      const b = !k.routeKey && !k.tried.size ? a : await play(value, id);
       if (!b || over()) return;
-      k.flow = { key: k.flowKey, of, wire, a, b, changes: flowChanges(a, b), ...compareFlow(a, b) };
+      return { key, of, wire: id, a, b, changes: flowChanges(a, b), ...compareFlow(a, b) };
+    };
+    if (wire !== null && k.flow?.key !== k.flowKey) {
+      const flow = await measure(wire);
+      if (!flow || over()) return;
+      k.flow = flow;
       this._drawFlow();
+    }
+    if (second && !k.patchFlow) {
+      const flow = await measure(second);
+      if (!flow || over()) return;
+      k.patchFlow = flow;
+      this._showPatch();
     }
     if (plan) { await this._measureRoutes(k,plan,over); if (over()) return; }
     if (k.two) {
@@ -947,7 +968,10 @@ class AppKnob {
     $('knob-flow-on').onclick = () => {
       const k = this._knob, on = !this._flowOn();
       $('knob-flow-on').setAttribute('aria-pressed', String(on));
-      if (!on) Object.assign(k, { flow: null, at: null, hover: null, jumps: [] });
+      if (!on) {
+        k.hover = null;
+        if (!k.patchOpen) Object.assign(k, { flow: null, at: null, jumps: [] });
+      }
       this._listWires(); this._playKnob();
       const box = this._wide ? $('knob').firstElementChild : $('knob');
       box.scrollTop = box.scrollHeight;   // where the panel scrolls, what was asked for is below
@@ -972,7 +996,7 @@ class AppKnob {
         this._chooseFlowWire(automatic && this._flowWire() === wire ? null : wire);
       }
       this._watch(this.diagram.nodes.has(watch) ? watch : k.watch);
-      this._stayAt(at);
+      this._stayAt(at == null ? null : Math.min(at, k.steps));
       if (!k.jumps.length) chart.focus();   // the button is off now
     };
     // Pointing reads a step, a click or the arrow keys stay on it.

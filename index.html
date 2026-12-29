@@ -310,7 +310,14 @@
               <output id="patch-match"></output>
             </div>
             <button class="btn" id="patch-other" hidden><span></span><span></span></button>
-            <div class="knob-row" id="patch-readings"><span id="patch-moved"></span><button class="btn" id="patch-result"></button></div>
+            <div class="knob-row" id="patch-readings">
+              <div>
+                <span id="patch-moved" title="Whole run"></span>
+                <span id="patch-step" title="At the cursor" hidden></span>
+              </div>
+              <button class="btn" id="patch-result"></button>
+              <div id="patch-flow" hidden><b></b><span></span></div>
+            </div>
             <div class="knob-row" id="patch-picking" hidden><label id="patch-rate-label">Rate <input type="number" id="patch-rate" min="0" step="any" value="1"></label><button class="btn" id="patch-choose">Choose</button><button class="btn" id="patch-cancel">Cancel</button></div>
           </section>
           <select id="field-any" aria-label="Setting to turn"></select>

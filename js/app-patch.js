@@ -461,9 +461,30 @@ class AppPatch {
         $('patch-transfer').setAttribute('aria-label',(event.cut ? 'Original link, ' : '') + 'next transfer at step ' + event.next);
       }
       $('patch-readings').hidden = picking;
-      const f = k.flow?.key === k.flowKey && k.flow.wire === c?.id ? k.flow : null;
-      const amount = v => v === null ? 'absent' : fmtStat(v);
-      this._write($('patch-moved'), !c ? '' : f ? 'Moved ' + amount(f.from) + ' → ' + amount(f.to) : this._flowOn() && this._flowWire() !== c.id ? 'Other link in Flow' : 'Measuring…');
+      const pair = k.patchFlowKey ? k.patchFlow : k.flow;
+      const f = pair && pair.key === (k.patchFlowKey || k.flowKey) && pair.wire === c?.id ? pair : null;
+      const amount = v => v === null ? 'absent' : typeof v === 'string' ? v : fmtStat(v);
+      const cursor = this._lookedAt();
+      const total = p => p ? 'Moved ' + amount(p.from) + ' → ' + amount(p.to) : 'Measuring…';
+      const reading = p => {
+        if (!p || cursor == null) return '';
+        const t = Math.min(cursor, Math.max(p.a.last, p.b.last));
+        return 'Step ' + t + ' · ' + amount(flowAt(p.a, t)) + ' → ' + amount(flowAt(p.b, t));
+      };
+      this._write($('patch-moved'), c ? total(f) : '');
+      const here = reading(f);
+      $('patch-step').hidden = !here;
+      this._write($('patch-step'), here);
+      // The Flow chart can be below the fold. Echo its own wire, not the
+      // conditional Redirect vs Cut comparison from the other-link button.
+      const echo = $('patch-flow');
+      echo.hidden = !k.patchFlowKey || !this._flowOn();
+      if (!echo.hidden) {
+        const flow = k.flow?.key === k.flowKey ? k.flow : null;
+        const label = $('knob-wire').selectedOptions[0]?.text || 'No wire';
+        this._write(echo.firstElementChild, 'Flow · ' + label);
+        this._write(echo.lastElementChild, [total(flow), reading(flow)].filter(Boolean).join(' · '));
+      }
       const done = this._played() && k.after.values.has(k.watch);
       const end = run => fmtStat(this._reading(run)[run.last]);
       this._write($('patch-result'),done ? 'End ' + end(k.before) + ' → ' + end(k.after) + (k.before.last !== k.after.last ? ' at ' + k.before.last + ' / ' + k.after.last : '') + (k.split != null ? ' · First t' + k.split : '') : 'Measuring…');

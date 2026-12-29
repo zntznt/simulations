@@ -2521,8 +2521,15 @@ textarea.wide-input { height: auto; min-height: 60px; }
 #patch-name { font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #patch-cut { color:var(--less); }
 #patch-redirect, #patch-choose { color:var(--accent); }
-#patch-readings { font:11px var(--mono); color:var(--text-dim); flex-wrap:wrap; }
-#patch-readings #patch-result { color:var(--more); font:11px var(--mono); }
+#patch-readings { flex-wrap:nowrap; align-items:center; font:11px/14px var(--mono); color:var(--text-dim); }
+#patch-readings > div:first-child { flex:1 1 0; min-width:0; }
+#patch-readings span:not([hidden]) { display:block; overflow-wrap:anywhere; }
+#patch-step { color:var(--more); }
+#patch-tools #patch-readings:has(#patch-flow:not([hidden])) { flex-wrap:wrap; row-gap:2px; line-height:12px; }
+#patch-flow { flex:0 0 100%; min-width:0; box-sizing:border-box; padding-left:6px; border-left:2px solid var(--accent); color:var(--accent); overflow-wrap:anywhere; }
+#patch-flow b { font:600 11px/13px var(--font); }
+#patch-readings #patch-result { flex:0 1 auto; max-width:45%; height:auto; min-height:26px; padding:3px 6px; font:11px/14px var(--mono); color:var(--more); white-space:normal; overflow-wrap:anywhere; }
+#patch-readings #patch-result:focus-visible { outline:2px solid var(--more); outline-offset:1px; }
 #patch-options { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; }
 #patch-options .btn { display:grid; gap:2px; height:auto; padding:5px 2px; min-width:0; justify-items:center; grid-template-columns:minmax(0,1fr); }
 #patch-options .btn[aria-pressed=true] { border-color:var(--more); background:color-mix(in srgb,var(--more) 10%,transparent); }
@@ -2549,7 +2556,6 @@ textarea.wide-input { height: auto; min-height: 60px; }
 .wide .knob-side:has(#patch-tools:not([hidden])) :is(#knob-moves,#knob-same) { order:12; }
 #patch-compact:not([hidden]) { position:sticky; top:0; z-index:2; flex:1 0 100%; display:flex; align-items:center; flex-wrap:wrap; gap:6px; color:var(--more); background:var(--panel); }
 #patch-compact .btn { height:auto; min-height:26px; padding:3px 8px; font-size:12px; }
-#patch-readings #patch-result { height:auto; white-space:normal; min-height:26px; padding:3px 6px; }
 /* Keep the step under the hand when Patch is open, above the scrollable details. */
 .wide .knob-side:has(#patch-tools:not([hidden])) .field-marks { display:contents; }
 .wide .knob-side:has(#patch-tools:not([hidden])) .field-marks > * { order:7; flex:none; }
@@ -2557,6 +2563,8 @@ textarea.wide-input { height: auto; min-height: 60px; }
 @media (max-height:799px) {
   #knob.wide .knob-side:has(#patch-tools:not([hidden])) { gap:3px; }
   .wide #patch-tools:not([hidden]) { gap:3px; }
+  .wide #patch-tools:has(#patch-flow:not([hidden])) { gap:2px; }
+  #patch-tools:has(#patch-flow:not([hidden])) #patch-match { font-family:var(--font); }
 }
 #field-direct { display:inline-flex; gap:4px; }
 #field-direct .btn { height:26px; min-height:26px; padding:0 7px; font:600 12px var(--font); }

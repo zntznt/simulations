@@ -45,6 +45,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ['workspace: independent diagrams, cancellation and recall', require('./check-comparison.cjs')],
     ['workspace: blank editor to Mixer, mark, capture, recall and undo', require('./check-recovery.cjs')],
     ['workspace: redirect, cut, restore and undo with staged settings', require('./check-routing.cjs')],
+    ['workspace: Patch and Flow keep independent wire readings and shared navigation', require('./check-patch-flow.cjs')],
     ['workspace: Patch routes, batch selection, recall and unequal histories', require('./check-patch.cjs')],
     ['workspace: listen to queue losses without changing trials', require('./check-listen.cjs')],
     ['workspace: Lens joint observations and recovery', require('./check-moments.cjs')],
