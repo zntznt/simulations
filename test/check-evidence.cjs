@@ -43,10 +43,31 @@ module.exports = async function checkEvidence(page, assert) {
   });
   assert.deepEqual(cues,['No samples','Partial to 1','Through 1','Incomplete','Incomplete','Split 1','']);
   // A long source name may truncate, never the evidence inside the scrollable strip.
+  const name = await saved.first().locator('b').textContent();
   await saved.first().locator('b').evaluate(el => { el.textContent = 'Long name '.repeat(20); });
   assert.ok(await saved.first().evaluate(el => {
     const chip = el.getBoundingClientRect(), cue = el.querySelector('small').getBoundingClientRect();
     return cue.width > 0 && cue.left >= chip.left && cue.right <= chip.right;
   }));
+  await page.setViewportSize({width:1280,height:720});
+  await saved.first().locator('b').evaluate((el, text) => { el.textContent = text; }, name);
+  await turn(0,'8');
+  await dia('keep').click();
+  const labels = await saved.allInnerTexts();
+  assert.match(labels[3], /Split 7/);
+  assert.equal(await page.locator('.dia-head').evaluate(el => el.clientHeight), height);
+  assert.match(labels[0], /3→6/);
+  assert.match(labels[3], /3→8/);
+  assert.equal(labels[1], readings[1]);
+  await saved.first().press('Enter');
+  assert.equal(await field(0,'value').inputValue(),'6');
+  await dia('undo').click();
+  assert.equal(await field(0,'value').inputValue(),'8');
+  await page.setViewportSize({width:390,height:844});
+  await turn(0,'9');
+  await dia('keep').click();
+  assert.match(await saved.last().innerText(), /Delay steps 3→9/);
+  assert.deepEqual((await saved.allInnerTexts()).slice(0,4), labels);
+  assert.ok(await page.locator('#diagrams').evaluate(el => el.scrollWidth <= el.clientWidth+1));
   assert.equal(await live(),original);
 };

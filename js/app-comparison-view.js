@@ -6,6 +6,7 @@ class ComparisonView {
     this.root = root;
     this.timing = [];
     this.stops = [];
+    this.keptGroups = new Map();
   }
 
   stopChoosing() {
@@ -119,6 +120,7 @@ class ComparisonView {
     this.visibleSource = null;
     this.draft = null;
     this.stops = [];
+    this.keptGroups.clear();
     this.el('pairs').replaceChildren();
     this.el('sides').replaceChildren();
     this.entries = null;
@@ -161,6 +163,29 @@ class ComparisonView {
     const detail = control.owner + ' ' + control.label + ' ' + control.value + ' → ' + value + ' · ' +
       listener.label + ' at step ' + at + ': ' + model + ' → ' + tried + '; ' + history + '; ' + coverage;
     return { reading: model + '→' + tried + ' @' + at, cue, detail };
+  }
+
+  // Equal outcomes can hide different experiments. Expand only the fields
+  // that distinguish otherwise identical stops, including earlier ones.
+  distinguishStops(button, pair, name) {
+    const spans = [...button.querySelectorAll('span')];
+    const key = JSON.stringify([name, !!pair.link, ...[...button.querySelectorAll('span,small')].map(el => el.textContent)]);
+    const group = this.keptGroups.get(key) || [];
+    this.keptGroups.set(key, group);
+    group.push(pair.map(({control, value, listener}, i) => ({
+      span: spans[i], reading: spans[i].textContent,
+      fields: [control.owner, control.label, control.value + '→' + value, listener.label]
+    })));
+    if (group.length === 1) return;
+    group[0].forEach(({fields}, i) => {
+      const differs = fields.map((field, j) => group.some(stop => stop[i].fields[j] !== field));
+      if (differs[2]) differs[1] = true; // Label a setting change separately from the reading.
+      for (const stop of group) {
+        const side = stop[i];
+        const prefix = side.fields.filter((_, j) => differs[j]);
+        if (prefix.length) side.span.textContent = prefix.join(' ') + ' · ' + side.reading;
+      }
+    });
   }
 
   bind() {
@@ -208,6 +233,7 @@ class ComparisonView {
         button.title = linked + name + ': ' + details.join(' / ');
         button.setAttribute('aria-label', 'Recall ' + n + ': ' + button.title);
         button.onclick = () => this.restore(this.session.recall(pair));
+        this.distinguishStops(button, pair, name);
         get('pairs').append(li);
         get('pairs').scrollLeft = get('pairs').scrollWidth;
       }
