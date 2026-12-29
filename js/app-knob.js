@@ -1176,6 +1176,9 @@ class AppKnob {
     const look = c => { const k = this._knob; if (!k || String(k.cell) === String(c)) return; k.cell = c; this._pointKnob(null); this._showCell(); };
     const take = c => { const k = this._knob; if (!c || !k?.two) return; k.cell = null; this._turnTo(k, c[0]); this._turnTo(k.two, c[1]); turn(); };
     $('mix-prev').onclick = () => this._showBoundary(-1);
+    $('gap-prev').onclick = () => this._showGaps(-1);
+    $('gap-next').onclick = () => this._showGaps(1);
+    $('gap-check').onclick = () => this._checkGap();
     $('mix-next').onclick = () => this._showBoundary(1);
     $('mix-between').onclick = () => this._measureBetween();
     $('mix-wider').onclick = () => {
@@ -1232,6 +1235,118 @@ class AppKnob {
         if (this._activeLens()) select(pair); else look(pair);
       } else select(k.cell);
     };
+  }
+
+  // Find adjacent equal endings with room for at most five probes per
+  // request. Compare like steps only. Neither the map nor the trial expands.
+  _matchingGaps(m) {
+    const k = this._knob, gaps = [];
+    for (const vertical of [false,true]) {
+      const axis = vertical ? k.two : k, along = vertical ? m.rows : m.cols;
+      const whole = !WIRE_KNOBS.includes(axis.key);
+      for (const fixed of vertical ? m.cols : m.rows) {
+        const pair = v => vertical ? [fixed,v] : [v,fixed];
+        for (let i=1; i<along.length; i++) {
+          const lo = along[i-1], hi = along[i];
+          if (whole && hi-lo < 2) continue;
+          const a = this._cellRun(...pair(lo)), b = this._cellRun(...pair(hi));
+          const end = this._reading(a)?.[a.last];
+          if (!Number.isFinite(end) || a.last !== b.last || !readsSame(end,this._reading(b)?.[b.last])) continue;
+          const count = whole ? Math.min(5,hi-lo-1) : 5, points = [];
+          for (let j=1; j<=count; j++) {
+            const raw = lo + (hi-lo)*(j/(count+1));
+            const v = whole ? Math.round(raw) : Number(raw.toPrecision(12));
+            if (v>lo && v<hi && !points.includes(v)) points.push(v);
+          }
+          if (points.length) gaps.push({lo,hi,fixed,vertical,points,pair,a,b,end});
+        }
+      }
+    }
+    return gaps;
+  }
+
+  _showGaps(move = 0) {
+    const k = this._knob, m = k.map, $ = id => document.getElementById(id);
+    const box = $('map-gaps'), list = $('gap-points'), check = $('gap-check');
+    const grid = $('knob-grid');
+    for (const c of grid.querySelectorAll('[data-gap-end]')) c.removeAttribute('data-gap-end');
+    const ready = this._wide && k.two && m?.playPair && !this._activeLens() &&
+      this._cellRuns().length === m.cols.length*m.rows.length;
+    if (!ready) {
+      if (m) m.gaps = null;
+      box.hidden = true;
+      list.replaceChildren();
+      return;
+    }
+    const key = JSON.stringify([k.job,k.watch,k.measure]);
+    if (m.gaps?.key !== key) m.gaps = {key, items:this._matchingGaps(m), index:0};
+    const state = m.gaps, n = state.items.length;
+    box.hidden = !n;
+    if (!n) { list.replaceChildren(); return; }
+    state.index = (state.index+move+n)%n;
+    const g = state.items[state.index], axis = g.vertical ? k : k.two;
+    const range = `${g.lo}–${g.hi} · ${g.vertical ? 'col' : 'row'} ${this._knobText(axis,g.fixed,true)}`;
+    for (const id of ['gap-prev','gap-next']) $(id).disabled = n<2 || !!g.pending;
+    this._write(check, (g.pending ? 'Checking ' : g.results ? 'Hide ' : g.saved ? 'Show ' : 'Check ') + range);
+    if (g.results || g.pending) for (const v of [g.lo,g.hi]) {
+      const [x,y] = g.pair(v);
+      grid.rows[m.rows.indexOf(y)+1].cells[m.cols.indexOf(x)+1].toggleAttribute('data-gap-end',true);
+    }
+    check.setAttribute('aria-expanded',String(!!g.results));
+    const endpoint = `${this._readingName()} at step ${g.a.last}: ${fmtStat(g.end)} at both ends`;
+    check.title = `${state.index+1}/${n} · ${endpoint}`;
+    if (state.drawn === g && state.shown === g.results && !g.pending && !g.failed) return;
+    state.drawn = g;
+    state.shown = g.results;
+    list.replaceChildren();
+    const result = $('gap-result');
+    this._write(result, g.failed ? 'Missing reading · retry' : endpoint);
+    if (!g.results) return;
+    const inspect = i => {
+      const r = g.results[i];
+      for (const b of list.children) b.setAttribute('aria-pressed',String(b===list.children[i]));
+      const comparison = r.delta ? `vs ${g.lo} · ${r.delta}` : `same run as ${g.lo}`;
+      this._write(result, `${this._readingName()} at ${r.v}: ${fmtStat(r.end)} (ends: ${fmtStat(g.end)}) · ${comparison}`);
+    };
+    g.results.forEach((r,i)=>{
+      const b = document.createElement('button');
+      b.className = 'btn';
+      b.type = 'button';
+      b.dataset.change = r.change;
+      b.append(String(r.v),Object.assign(document.createElement('b'),{textContent:fmtStat(r.end)}));
+      b.setAttribute('aria-label',`${r.v}: ${this._readingName()} ends at ${fmtStat(r.end)}`);
+      b.onfocus = b.onpointerenter = b.onclick = () => inspect(i);
+      list.append(b);
+    });
+    const first = kind => g.results.findIndex(r=>r.change===kind);
+    inspect(first('end')>=0 ? first('end') : first('trace')>=0 ? first('trace') : 0);
+  }
+
+  async _checkGap() {
+    const k = this._knob, m = k.map, state = m?.gaps, g = state?.items[state.index];
+    if (!g || g.pending) return;
+    if (g.saved) { g.results = g.results ? null : g.saved; this._showGaps(); return; }
+    const {playPair} = m, results = [];
+    const current = () => this._knob===k && k.map===m && m.gaps===state && m.playPair===playPair && !this._activeLens();
+    g.pending = true;
+    g.failed = false;
+    this._showGaps();
+    try {
+      for (const v of g.points) {
+        const run = await playPair(...g.pair(v));
+        if (!current()) return;
+        const end = this._reading(run)?.[g.a.last];
+        if (!Number.isFinite(end) || run.last !== g.a.last) { g.failed = true; break; }
+        const delta = this._mixDelta(run,'path',0,g.a);
+        const change = !readsSame(end,g.end) ? 'end' : delta && this._mixDelta(run,'path',0,g.b) ? 'trace' : 'same';
+        results.push({v,end,delta,change});
+      }
+      if (!g.failed) g.saved = g.results = results;
+    } catch { g.failed = true; }
+    finally {
+      g.pending = false;
+      if (current()) this._showGaps();
+    }
   }
 
   // One measured pair at a time, outside the grid. Retain the half whose
@@ -1318,7 +1433,7 @@ class AppKnob {
     const two = !!lens && k.lensB != null;
     k.ties = k.paths = k.measuredSteps = k.measuredPaths = 0;
     k.tiesB = k.measuredB = k.measuredBoth = 0;
-    if (!t || !m) { grid.replaceChildren(); this._showBoundary(); return this._showCell(); }
+    if (!t || !m) { grid.replaceChildren(); this._showGaps(); this._showBoundary(); return this._showCell(); }
     const shape = [m.key, m.cols, m.rows].join('|');
     if (grid.dataset.shape !== shape || !grid.rows.length) {
       const row = (tag, list) => { const tr = document.createElement('tr'); tr.setAttribute('role', 'row'); tr.append(...list.map((v, i) => Object.assign(document.createElement(i ? tag : 'th'), { textContent: v }))); return tr; };
@@ -1397,6 +1512,7 @@ class AppKnob {
     }));
     if (impact) impact.edges = this._cellRuns().length === m.cols.length * m.rows.length ? edges : [];
     this._showBoundary();
+    this._showGaps();
     this._matchResponses(grid, lens, names);
     this._showCell();
   }

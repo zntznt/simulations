@@ -821,6 +821,17 @@ body:not(.workspace) #field-hint { display: none; }
 #mix-boundary section:not([hidden]) { display: flex; flex-basis: 100%; justify-content: center; gap: 5px; }
 #mix-boundary section .btn { width: auto; max-width: 66%; height: 26px; min-height: 26px; padding: 0 8px; font: 12px var(--mono); }
 #mix-between:enabled { color: var(--more); }
+#map-gaps:not([hidden]) { display: grid; grid-template-columns: 30px minmax(0,1fr) 30px; gap: 4px; padding: 5px 0; border-top: 1px solid var(--border); font: 11px var(--mono); }
+#map-gaps .btn { padding: 3px; min-height: 28px; height: auto; justify-content: center; font: inherit; white-space: normal; overflow-wrap: anywhere; }
+#knob-grid td[data-gap-end] { text-decoration: underline double var(--more); text-underline-offset: 3px; }
+#gap-check, #gap-points button[data-change=trace] { color: var(--more); }
+#gap-points, #gap-result { grid-column: 1 / -1; text-align: center; overflow-wrap: anywhere; }
+#gap-result { color: var(--text); }
+#gap-points { display: flex; gap: 3px; }
+#gap-points button { flex: 1; min-width: 0; flex-direction: column; }
+#gap-points b { font: bold 13px var(--mono); }
+#gap-points button[data-change=end] { color: var(--less); border-color: currentColor; }
+#gap-points button[aria-pressed=true] { outline: 1px solid var(--text-bright); }
 #mix-boundary b { display: block; color: var(--more); }
 #knob-grid th[data-mix-anchor] { color: var(--more); font-weight: 700; }
 .mix-near button { height: 24px; padding: 0 3px; background: var(--panel); color: var(--text-bright); border: 0; border-radius: 4px; cursor: pointer; }
