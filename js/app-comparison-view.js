@@ -13,6 +13,23 @@ class ComparisonView {
     this.el('chooser-progress').hidden = true;
   }
 
+  // Capture only what a single Compare control and listener can reproduce.
+  // Undefined: nothing staged. Null: preserve the trial in Fieldwork only.
+  fieldworkTrial(k, left) {
+    const { control, listener } = left;
+    if (k.routes?.length || k.measure || k.sample != null || k.response?.peek != null || k.inspect || k.blending) return null;
+    if (!k.tried.size) return;
+    const turn = k.tried.get(this.app._knobRef(k));
+    if (k.tried.size !== 1 || turn?.value !== k.value || !k.before || !k.after || k.played !== k.value ||
+        control.id !== k.id || control.key !== k.key || control.value !== k.start ||
+        listener.id !== k.watch || left.steps !== k.steps) return null;
+    const data = this.app.diagram.toJSON();
+    if (modelKey(data) + (data.seed || 'try') !== k.modelKey) return null;
+    const baseline = k.before.values.get(k.watch), trial = k.after.values.get(k.watch);
+    if (!baseline || !trial) return null;
+    return Object.freeze({ ...left, value: k.value, baseline: Object.freeze([...baseline]), trial: Object.freeze([...trial]) });
+  }
+
   async choose(entry) {
     this.stopChoosing();
     this.el('chooser-error').hidden = true;
@@ -36,6 +53,7 @@ class ComparisonView {
       const steps = anchor?.steps ?? (k.steps || 50);
       return { control, listener, value: control.value, steps, at: Math.min(k.at ?? steps, steps) };
     });
+    const offer = !anchor ? this.fieldworkTrial(k, draft[0]) : undefined;
     let pair;
     try {
       pair = await session.preview(...draft);
@@ -47,21 +65,22 @@ class ComparisonView {
     }
     if (!pair || session !== this.candidate) return;
     if (this.session) this.session.replace(session);
-    else this.session = session;
+    else { this.session = session; this.offer = offer; }
     this.candidate = null;
     this.el('chooser-progress').hidden = true;
     this.restore(pair);
   }
 
-  async preview() {
+  async preview(expected = null) {
     const session = this.session, pass = this.pass = {};
-    const pending = session.preview(...this.draft);
+    const pending = session.preview(...this.draft, expected);
     this.busy(true);
     try {
       const result = await pending;
       if (pass === this.pass && result) this.show(result);
     } catch (e) {
       if (pass !== this.pass) return;
+      if (expected) this.offer = null;
       if (session.current) this.show(session.current);
       this.status('Cannot preview: ' + e.message);
     } finally {
@@ -92,6 +111,7 @@ class ComparisonView {
     this.pass = null;
     this.session?.close();
     this.session = null;
+    this.offer = undefined;
     this.visibleSource = null;
     this.draft = null;
     this.stops = [];
@@ -239,6 +259,12 @@ class ComparisonView {
     side.setAttribute('aria-label', source.name);
     get('name').textContent = source.name;
     get('origin').textContent = i ? 'Library · frozen at reset' : 'Frozen at reset';
+    get('trial').onclick = () => {
+      if (!this.offer || this.session.busy) return;
+      this.draft[0] = { ...this.offer };
+      get('value').focus();
+      this.preview(this.offer);
+    };
     get('change').hidden = !i;
     get('change').onclick = () => this.library();
     const turn = v => {
@@ -352,7 +378,7 @@ class ComparisonView {
     this.el('undo').disabled = !this.session.canUndo;
     // Disabling the focused jump button would drop keyboard focus on every step.
     for (const b of this.root.querySelectorAll('[data-dia=first]')) b.setAttribute('aria-disabled', String(on));
-    for (const b of this.root.querySelectorAll('[data-dia=change]')) b.disabled = on;
+    for (const b of this.root.querySelectorAll('[data-dia=change], [data-dia=trial]')) b.disabled = on;
     if (on) this.status('Measuring…');
   }
 
@@ -379,6 +405,14 @@ class ComparisonView {
       if (cursorSide !== null && cursorSide !== i) return;
       const side = this.el('sides').children[i], get = k => this.el(k,side);
       if (cursorSide === null) {
+        if (!i) {
+          const offer = this.offer;
+          const available = offer && offer.control === c && offer.listener === listener &&
+            offer.steps === steps && value === c.value;
+          get('trial').hidden = !available;
+          if (available) get('trial').textContent = 'Use Fieldwork trial · ' + offer.value;
+          get('trial-note').hidden = offer !== null;
+        }
         get('setting-owner').textContent = c.owner;
         get('setting-label').textContent = c.label;
         get('listener-label').textContent = listener.label;

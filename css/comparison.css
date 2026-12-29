@@ -64,6 +64,10 @@ div.dia-empty:not([hidden]) { display: flex; flex-direction: column; align-items
 .dia-name { display: flex; align-items: center; gap: 8px; min-width: 0; height: 24px; }
 .dia-name h3 { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 13px var(--font); color: var(--text-bright); }
 .dia-name span { flex: 1 9999 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+#diagrams .dia-name .dia-trial:not([hidden]) {
+  display: block; flex: 0 1 auto; min-width: 0; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; font-size: 11px;
+}
 #diagrams .dia-name .btn { flex: none; height: 24px; min-height: 24px; font-size: 11px; }
 
 .dia-picks { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 6px; }

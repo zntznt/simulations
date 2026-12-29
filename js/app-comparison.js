@@ -88,13 +88,16 @@ class ComparisonSession {
     return Object.freeze({ ...selection, baseline, trial, events, first: events[0]?.first ?? null });
   }
 
+  #sameTrace(x, y) {
+    return x === y || (x.length === y.length && x.every((v,i) => Object.is(v, y[i])));
+  }
+
   // Scrubbing back should light the original stop, not create a duplicate.
   // Equal display values are insufficient: two histories can meet for one tick.
   #knownPair(a, b) {
-    const sameTrace = (x, y) => x === y || (x.length === y.length && x.every((v,i) => Object.is(v, y[i])));
     const sameSide = (x, y) => x.control === y.control && x.listener === y.listener &&
       x.at === y.at && x.steps === y.steps && x.value === y.value &&
-      sameTrace(x.baseline, y.baseline) && sameTrace(x.trial, y.trial);
+      this.#sameTrace(x.baseline, y.baseline) && this.#sameTrace(x.trial, y.trial);
     for (const [pair, sources] of this.#kept) {
       if (sources === this.#sources && sameSide(a, pair[0]) && sameSide(b, pair[1])) return pair;
     }
@@ -103,13 +106,16 @@ class ComparisonSession {
 
   // Always submit both desired selections together, including any in-flight
   // edits. A superseded request returns null. Only a complete pair is visible.
-  async preview(left, right) {
+  async preview(left, right, expected = null) {
     if (this.#closed) throw Error('Comparison closed');
     const job = this.#pending = {};
     try {
       const inputs = [left, right].map((input, i) => this.#selection(i, input));
       const a = await this.#measure(0, inputs[0], job);
       if (!a || job !== this.#pending) return null;
+      // Never publish a partial match, even when the selected step agrees.
+      if (expected && (!this.#sameTrace(a.baseline, expected.baseline) || !this.#sameTrace(a.trial, expected.trial)))
+        throw Error('The readings differ. Trial stayed in Fieldwork.');
       const b = await this.#measure(1, inputs[1], job);
       if (!b || job !== this.#pending) return null;
       return this.#current = this.#knownPair(a, b);

@@ -32,6 +32,14 @@ module.exports = async function checkComparison(page, assert) {
     const first = await s.preview(input(0, 3), input(1, 6));
     const kept = s.keep();
     check(first === kept && Object.isFrozen(kept[0].trial), 'mutable capture');
+    // Agreement at the cursor cannot stand in for the complete Fieldwork trace.
+    const wrong = [...first[0].trial];
+    wrong[wrong.length - 1]++;
+    for (const trial of [wrong, wrong.slice(0, -1)]) {
+      await reject(() => s.preview(input(0, 3), input(1, 8),
+        { baseline: first[0].baseline, trial }), 'readings differ');
+      check(s.current === first && !s.busy, 'failed handoff changed a completed pair');
+    }
     const other = await foreign.preview(pick(foreign, 0, 4), pick(foreign, 1, 6));
     foreign.keep();
     await reject(() => s.recall(other), 'unavailable');
