@@ -139,9 +139,17 @@ class AppWorkspace {
     this._selectKnob();
   }
 
+  _turnStrip(v) {
+    const k = this._knob;
+    k.held = null;
+    this._turnTo(k, v);
+    this._showKnob();
+    this._playKnob();
+  }
+
   _strip(ref) {
     const el = (tag, props) => Object.assign(document.createElement(tag), props), back = el('button', { className: 'btn' }), range = el('input', { type: 'range' }), field = el('input', { type: 'number', step: 'any' }), hand = el('div', { className: 'knob-hand' });
-    const turn = v => { const k = this._knob; k.held = null; this._turnTo(k, v); this._showKnob(); this._playKnob(); };
+    const turn = v => this._turnStrip(v);
     this._holdable(range, () => this._grab(ref));
     range.oninput = () => { this._grab(ref); if (this._knob.drag?.off) range.value = String(this._knob.value); else turn(range.valueAsNumber); };
     field.onchange = () => { if (!this._knob?.all.has(ref)) return; this._grab(ref); turn(this._typed(this._knob, field)); field.value = String(this._knob.value); };
@@ -161,6 +169,70 @@ class AppWorkspace {
     field.min = String(x.min);
     li.classList.toggle('turned', value !== x.value);
     li.lastChild.disabled = li.classList.contains('at') && value === x.value;   // the one on the slider stays
+  }
+
+  _nearStrip(ref) {
+    const box = document.createElement('div');
+    box.className = 'mix-near';
+    const target = () => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.disabled = true;
+      button.onclick = () => {
+        const value = Number(button.dataset.value);
+        if (!Number.isFinite(value) || !this._played()) return;
+        this._grab(ref);
+        this._turnStrip(value);
+        box.parentNode.querySelector('input[type=range]').focus();
+      };
+      return button;
+    };
+    box.append(target(), document.createElement('span'), target());
+    for (const button of box.querySelectorAll('button')) {
+      button.onpointerenter = button.onfocus = () => this._write(box.children[1], button.dataset.detail || box.dataset.summary);
+      button.onpointerleave = button.onblur = () => this._write(box.children[1], box.dataset.summary);
+    }
+    return box;
+  }
+
+  // Search only measured points at the current mix. A slim meter has no
+  // dice history, so compare the selected series directly, including ends.
+  _mixDelta(run, by, step) {
+    const staged = this._knob.after, a = this._reading(staged), b = this._reading(run);
+    if (!a || !b) return null;
+    const pair = (x,y) => fmtStat(x) + ' → ' + fmtStat(y);
+    if (by === 'end') return readsSame(a[staged.last], b[run.last]) ? null : 'Last: ' + pair(a[staged.last], b[run.last]);
+    if (by === 'path') {
+      for (step = 0; step <= Math.min(staged.last, run.last); step++) {
+        if (!readsSame(a[step], b[step])) break;
+      }
+    }
+    if (step > Math.max(staged.last, run.last)) return null;
+    if (step > Math.min(staged.last, run.last)) return `step ${step}: ${step > staged.last ? 'ended → ' + fmtStat(b[step]) : fmtStat(a[step]) + ' → ended'}`;
+    return readsSame(a[step], b[step]) ? null : `step ${step}: ${pair(a[step], b[step])}`;
+  }
+
+  _showNearStrip(li, m, ready) {
+    const box = li.querySelector('.mix-near'), ref = li.dataset.ref, k = this._knob;
+    const x = k.all.get(ref), value = k.tried.get(ref)?.value ?? x.value;
+    const {by, step} = this._counted(), [left, label, right] = box.children;
+    for (const button of [left, right]) {
+      const lower = button === left, points = lower ? [...m.points].reverse() : m.points;
+      let detail;
+      const v = ready ? points.find(p => (lower ? p < value : p > value) && (detail = this._mixDelta(m.now.get(p), by, step))) : undefined;
+      button.disabled = v === undefined;
+      const text = button.disabled ? '—' : this._knobText(x,v,true);
+      this._write(button, text);
+      if (button.disabled) delete button.dataset.value;
+      else button.dataset.value = String(v);
+      const action = button.disabled ? (ready ? 'No sampled change' : 'Measuring') : `Try ${text}`;
+      button.title = `${action} · ${x.name}, ${x.label} · ${this._readingName()}${detail ? ' · ' + detail : ''}`;
+      button.setAttribute('aria-label', button.title);
+      button.dataset.detail = detail || '';
+    }
+    box.dataset.summary = !ready ? 'Measuring…' : left.disabled && right.disabled ? 'No sampled Δ' : 'Nearest sampled Δ';
+    const active = box.querySelector('button:enabled:hover') || box.querySelector('button:enabled:focus');
+    this._write(label, active?.dataset.detail || box.dataset.summary);
   }
 
   // What a meter counts: whole runs, where they end, or what they read at the step looked at.

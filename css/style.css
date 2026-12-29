@@ -802,6 +802,12 @@ body:not(.workspace) #field-hint { display: none; }
 .wide #knob-held-list li > .btn:last-child:disabled { visibility: hidden; }
 .wide .knob-lights { flex: 0 1 64px; min-width: 36px; }
 .wide .knob-meter > span:last-child { flex: 0 0 auto; max-width: calc(100% - 44px); }
+.mix-near { display: grid; grid-template-columns: 1fr minmax(0, 3fr) 1fr; gap: 4px; align-items: center; padding: 1px 8px 0; text-align: center; }
+.mix-near span, .mix-near button { font: 11px var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mix-near span { color: var(--text); }
+.mix-near button { height: 24px; padding: 0 3px; background: var(--panel); color: var(--text-bright); border: 0; border-radius: 4px; cursor: pointer; }
+.mix-near button:disabled { background: none; color: var(--text-dim); cursor: default; }
+.mix-near button:enabled:is(:hover,:focus-visible) { outline: 1px solid var(--accent); color: var(--accent); }
 .knob-hand { display: flex; align-items: center; gap: 8px; padding: 0 8px; }
 .knob-hand input[type=range] { flex: 1; min-width: 60px; }
 #knob-held-list .knob-hand .btn { display: inline-flex; flex: none; width: auto; min-width: 28px; height: 26px; min-height: 26px; padding: 0 6px; justify-content: center; font: 12px var(--mono); color: var(--text-dim); border-color: var(--border); }

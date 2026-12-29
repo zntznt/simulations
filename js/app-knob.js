@@ -334,7 +334,7 @@ class AppKnob {
       this._refreshKnob();
       (li.isConnected ? (off.disabled ? li.querySelector('input') : off) : list.children[Math.min(at, list.children.length - 1)]?.lastChild || document.getElementById('knob-range')).focus();   // Safari leaves a pressed button without the focus
     };
-    li.append(pick, ...(this._wide ? [this._strip(ref)] : []), off);
+    li.append(pick, ...(this._wide ? [this._strip(ref), this._nearStrip(ref)] : []), off);
     return li;
   }
 
@@ -558,6 +558,7 @@ class AppKnob {
       const now = this._ways(m, m.now), was = this._ways(m, m.was), said = this._meterSays(m);
       li.querySelector('.knob-meter').classList.toggle('waiting', now === null);
       this._write(text, said);
+      if (this._wide) this._showNearStrip(li, m, now !== null && this._played());
       if (lights.children.length !== m.points.length - 1) lights.replaceChildren(...m.points.slice(1).map(() => document.createElement('i')));
       if (now !== null) [...lights.children].forEach((i, at) => { i.className = `${at < now - 1 ? 'on' : ''}${at < was - 1 ? ' was' : ''}`; });
     }
