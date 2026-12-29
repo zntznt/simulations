@@ -2585,6 +2585,10 @@ textarea.wide-input { height: auto; min-height: 60px; }
 #lens-shift #lens-hold { min-width: 56px; }   /* Hold or Release */
 #lens-shift .btn { height: 26px; min-height: 26px; min-width: 26px; padding: 0 6px; font-size: 11px; }
 #lens-shift [aria-pressed=true] { background: var(--accent); color: var(--accent-ink); }
+#lens-family[hidden], #lens-sequence[hidden] { display: none; }
+#lens-family { margin-top: 4px; }
+#lens-family .btn { flex: 1; }
+#lens-sequence { color: var(--accent); overflow-wrap: anywhere; margin-top: 4px; }
 #lens-response { color: var(--text); }
 #lens-response:not(:empty) { margin: 6px 0; }
 /* From the first nudge to Reset the buttons and the map keep their places. The summary has four lines, under the buttons,
@@ -2593,6 +2597,7 @@ textarea.wide-input { height: auto; min-height: 60px; }
 #lens-shift:has([data-move][aria-pressed=true]) #lens-response { order: 1; height: 64px; margin: 6px 0 0; line-height: 16px; overflow: auto; }
 #lens-shift:has([data-move][aria-pressed=true]) #lens-play[hidden] { display: flex; visibility: hidden; }
 #knob-grid.nudged td:not(.lens-hit) { color: var(--text-dim); background: color-mix(in srgb, var(--accent) calc(var(--heat, 0%) * .35), var(--canvas)); }
+#knob-grid.nudged td.lens-peer { text-decoration: underline 2px var(--accent); text-underline-offset: 3px; }
 #knob-grid.nudged td.lens-hit::before { content: none; }
 #knob-grid td[data-response=changed] { background: #21434b; color: #83ebef; }
 #knob-grid td[data-response=outside] { background: var(--panel); color: var(--text-dim); }

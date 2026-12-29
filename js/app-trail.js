@@ -79,7 +79,7 @@ class AppTrail {
       routes: k.routes || [], steps: k.steps, at: k.at ?? null, jumps: [...k.jumps],
       flow: this._flowOn(), wire: k.wire ?? null, map: this._mapOn(), two: k.two && { id: k.two.id, key: k.two.key },
       // An inspection is not a turn. Keep its coordinates, never a transient hover or a copy of a forgotten run.
-      lens: r ? { id:r.id, step:r.step, second:k.lensB ?? null, shift:k.lensShift || '', hold:k.lensHold || '', side:k.lensSide || '', overview:!!k.lensLoop && !!k.loopOverview, loop:k.lensSide === 'both' ? k.lensLoop || null : null, intervals:k.lensSide === 'both' && !!k.lensIntervals, probe:k.lensSide === 'both' ? k.lensProbe || null : null, back:k.lensSide ? k.lensReturn || null : null, byPath:!!k.byPath, openedMap:!!k.lensOpenedMap, inspect:k.inspect?.slice() || null } : null,
+      lens: r ? { id:r.id, step:r.step, second:k.lensB ?? null, family:k.family || null, shift:k.lensShift || '', hold:k.lensHold || '', side:k.lensSide || '', overview:!!k.lensLoop && !!k.loopOverview, loop:k.lensSide === 'both' ? k.lensLoop || null : null, intervals:k.lensSide === 'both' && !!k.lensIntervals, probe:k.lensSide === 'both' ? k.lensProbe || null : null, back:k.lensSide ? k.lensReturn || null : null, byPath:!!k.byPath, openedMap:!!k.lensOpenedMap, inspect:k.inspect?.slice() || null } : null,
       grid: k.map && { cols: k.map.cols, rows: k.map.rows },
     };
   }
@@ -113,7 +113,7 @@ class AppTrail {
     $('knob-count').value = e.countBy;
     $('knob-marks').setAttribute('aria-pressed', String(e.marks));
     this._patchSet(e.routes || []);
-    Object.assign(k, { lens:this._readingFor(e) || null, lensShift:e.lens?.shift || '', lensHold:e.lens?.hold || '', lensSide:e.lens?.side || '', loopOverview:!!e.lens?.overview, lensLoop:e.lens?.loop || null, loopStart:null, lensIntervals:!!e.lens?.intervals, lensReturn:e.lens?.back || null, lensProbe:e.lens?.probe || null, byPath:!!e.lens?.byPath, lensB:e.lens?.second ?? null, lensOpenedMap:!!e.lens?.openedMap, lensCursor:null, inspect:null });
+    Object.assign(k, { lens:this._readingFor(e) || null, family:e.lens?.family || null, lensShift:e.lens?.shift || '', lensHold:e.lens?.hold || '', lensSide:e.lens?.side || '', loopOverview:!!e.lens?.overview, lensLoop:e.lens?.loop || null, loopStart:null, lensIntervals:!!e.lens?.intervals, lensReturn:e.lens?.back || null, lensProbe:e.lens?.probe || null, byPath:!!e.lens?.byPath, lensB:e.lens?.second ?? null, lensOpenedMap:!!e.lens?.openedMap, lensCursor:null, inspect:null });
     if (e.grid) k.map = { ...e.grid, restoreInspect:e.lens?.inspect, key: null, axes: this._mapAxes(e.steps, e, e.two), runs: new Map() };   // the same cells
     if (k.steps !== e.steps) { $('knob-steps').value = String(e.steps); k.before = null; }
     $('knob-flow-on').setAttribute('aria-pressed', String(e.flow));
@@ -180,7 +180,7 @@ class AppTrail {
     if (e.blend) detail.push('Blend ' + e.blend.a + ' → ' + e.blend.b + ' · ' +
       (e.blend.percent == null ? 'Custom' : e.blend.percent + '% B'));
     if (e.lens) detail.push('Lens · ' + (e.lens.byPath ? 'whole run' : e.lens.second != null ? 'steps ' + e.lens.step + ' & ' + e.lens.second : 'step ' + e.lens.step) +
-      (e.lens.hold ? ' · held ' + e.lens.hold : '') + (e.lens.shift ? ' · nudge ' + e.lens.shift : '') + (e.lens.loop ? ' · loop ' + e.lens.loop.join('–') : '') + (e.lens.probe ? ' · tracing ' + label(e.lens.probe) : '') + (e.lens.side ? ' · preview ' + e.lens.side : '') + (e.lens.inspect ? ' · inspecting ' + e.lens.inspect.join(' × ') : ''));
+      (e.lens.hold ? ' · held ' + e.lens.hold : '') + (e.lens.shift ? ' · nudge ' + e.lens.shift : '') + (e.lens.family ? ' ×' + e.lens.family.distance + (e.lens.family.filters.length ? ' · group of ' + e.lens.family.filters.at(-1).ids.length : '') : '') + (e.lens.loop ? ' · loop ' + e.lens.loop.join('–') : '') + (e.lens.probe ? ' · tracing ' + label(e.lens.probe) : '') + (e.lens.side ? ' · preview ' + e.lens.side : '') + (e.lens.inspect ? ' · inspecting ' + e.lens.inspect.join(' × ') : ''));
     const name = this._readingName(e.watch,e.measure), moved = said(read), result = `${name} ${moved}`, at = said(step);
     const says = [`${result} at step ${at}`, [...turned, ...(e.routes || []).map(t => t.add ? 'Link added' : t.targetId ? 'Link redirected' : 'Link cut')].join(', ') || 'As in the model', ...detail, ...(e.flow ? ['Compare flow'] : []), ...(e.map ? ['Map'] : [])].join('. ');
     return { says, reading: `${result} · t${at}`, name, values: `${moved} · t${at}` };

@@ -434,12 +434,18 @@
               </div>
               <div id="lens-shift" hidden>
                 <div class="knob-row" role="group" aria-label="Nudge each match from its own starting pair">
-                  <span>Nudge matches</span>
+                  <span>Nudge</span>
                   <button class="btn" data-move="left">←</button><button class="btn" data-move="right">→</button>
                   <button class="btn" data-move="up">↑</button><button class="btn" data-move="down">↓</button>
                   <button class="btn" id="lens-hold" aria-pressed="false" title="Hold this nudge and compare another from the same starting pairs">Hold</button>
                   <button class="btn" data-move="">Reset</button>
                 </div>
+                <div id="lens-family" class="knob-row" role="group" aria-label="Explore response histories" hidden>
+                  <button class="btn" id="lens-retreat">Back</button>
+                  <button class="btn" id="lens-further">Further</button>
+                  <button class="btn" id="lens-follow-group" title="Follow only the matches with this response history">Follow</button>
+                </div>
+                <div id="lens-sequence" aria-live="polite" hidden></div>
                 <div id="lens-response" role="status"></div>
                 <div id="lens-play" role="group" aria-label="Inspect the selected match" hidden>
                   <button class="btn" data-side="">Original</button>
