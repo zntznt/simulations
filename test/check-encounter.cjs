@@ -26,6 +26,8 @@ module.exports = async function checkEncounter(page, assert, phone = false) {
   if (phone) await press('tour-fieldwork');
   else {
     await page.keyboard.press('Tab');
+    const tick = await page.evaluate(() => app.engine.step);
+    await page.waitForFunction(t => app.engine.step > t, tick);
     assert.equal(await page.evaluate(() => document.activeElement.id), 'tour-fieldwork');
     await page.keyboard.press('Enter');
   }

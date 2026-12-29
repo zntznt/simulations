@@ -505,7 +505,7 @@ class App {
     document.getElementById('knob-range').focus();
   }
 
-  _renderTourStep() {
+  _renderTourStep(entering = true) {
     if (!this._tour) return;
     const steps = this._tourSteps();
     const step = steps[this._tour.idx];
@@ -540,7 +540,7 @@ class App {
     // The coach is last in the page, so Skip tour sat 28 Tabs away. Focus it on
     // the opening card and on the cards that wait for Next. Action steps leave
     // focus where the user is working (the live region reads them the text).
-    else if (this._tour.idx === 0 || step.info || step.final) document.getElementById('tour-coach').focus();
+    else if (entering && (this._tour.idx === 0 || step.info || step.final)) document.getElementById('tour-coach').focus();
   }
 
   // Place the spotlight cut-out over the current target and the coach card
@@ -616,6 +616,7 @@ class App {
   // final cards have no done() so the loop stops there (they advance on click).
   _tourCheck() {
     if (!this._tour) return;
+    const previous = this._tour.idx;
     let steps = this._tourSteps();
     let step = steps[this._tour.idx];
     while (step && !step.final && step.done && step.done()) {
@@ -624,7 +625,8 @@ class App {
     }
     if (this._tour.idx >= steps.length) { this._endTour(true); return; }
     this._enterStep(step);
-    this._renderTourStep();
+    // Live ticks can refresh the same card while its buttons have focus.
+    this._renderTourStep(this._tour.idx !== previous);
   }
 
   // The "Next"/"Finish" button: close on the final card, else step forward
