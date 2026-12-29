@@ -1125,7 +1125,9 @@ class AppKnob {
     this._lensControls();
     const lens = this._activeLens();
     k.matches = [];
+    const two = !!lens && k.lensB != null;
     k.ties = k.paths = k.measuredSteps = k.measuredPaths = 0;
+    k.tiesB = k.measuredB = k.measuredBoth = 0;
     if (!t || !m) { grid.replaceChildren(); return this._showCell(); }
     const shape = [m.key, m.cols, m.rows].join('|');
     if (grid.dataset.shape !== shape || !grid.rows.length) {
@@ -1149,18 +1151,31 @@ class AppKnob {
       const path = tie && complete && values.every((v,i) => readsSame(v, lens.trial[i]));
       if (tie) k.ties++;
       if (path) k.paths++;
-      const hit = k.byPath ? path : tie;
-      c.classList.toggle('lens-tie', tie && !hit);
+      const hasB = two && Number.isFinite(values?.[k.lensB]);
+      const tieB = hasB && sameReading(lens.trial[k.lensB],values[k.lensB]);
+      if (hasB) k.measuredB++;
+      if (tieB) k.tiesB++;
+      if (measured && hasB) k.measuredBoth++;
+      const hit = two ? tie && tieB : k.byPath ? path : tie;
+      c.classList.toggle('lens-tie', !two && tie && !hit);
       if (hit) k.matches.push([v,w]);
       c.classList.toggle('lens-hit', hit);
       const reading = !r ? 'not played yet' : end(r) == null ? 'not reached' : fmtStat(end(r));
-      this._write(c, !r ? '' : end(r) == null ? 'n/a' : reading);
-      c.style.setProperty('--heat', r && hi > lo && isFinite(end(r)) ? `${Math.round((end(r) - lo) / (hi - lo) * 34)}%` : '0%');
+      const membership = !r ? 'not played yet' : !measured || !hasB ? 'not reached' :
+        hit ? 'both' : tie ? 'A only' : tieB ? 'B only' : 'neither';
+      const tag = !r ? '' : !measured || !hasB ? 'n/a' : hit ? 'A+B' : tie ? 'A' : tieB ? 'B' : '–';
+      this._write(c, two ? tag : !r ? '' : end(r) == null ? 'n/a' : reading);
+      c.classList.toggle('only-a', two && hasB && tie && !tieB);
+      c.classList.toggle('only-b', two && measured && tieB && !tie);
+      c.style.setProperty('--heat', !two && r && hi > lo && isFinite(end(r)) ? `${Math.round((end(r) - lo) / (hi - lo) * 34)}%` : '0%');
       c.classList.toggle('edge-x', !!(r && right && !samePath(r, right, watch)));
       c.classList.toggle('edge-y', !!(r && below && !samePath(r, below, watch)));
       c.classList.toggle('own', !k.routeKey && !held && v === k.start && w === t.start);   // the model as it is
       c.setAttribute('aria-selected', String(v === k.value && w === t.value));
-      c.setAttribute('aria-label', `${names[0]} ${this._knobText(k,v)}, ${names[1]} ${this._knobText(k.two,w)}: ${reading}${lens ? ', step ' + lens.step + (hit ? ', match' : tie ? ', step only' : '') : ''}`);
+      const observation = two ? membership + ', A at ' + lens.step + ': ' + reading +
+        ', B at ' + k.lensB + ': ' + (hasB ? fmtStat(values[k.lensB]) : r ? 'not reached' : 'not played yet') :
+        reading + (lens ? ', step ' + lens.step + (hit ? ', match' : tie ? ', step only' : '') : '');
+      c.setAttribute('aria-label', `${names[0]} ${this._knobText(k,v)}, ${names[1]} ${this._knobText(k.two,w)}: ${observation}`);
     }));
     this._matchResponses(grid, lens, names);
     this._showCell();
@@ -1191,6 +1206,7 @@ class AppKnob {
       if (values) {
         const split = lens.trial.findIndex((z,i) => i < values.length && !readsSame(z, values[i]));
         said.push(value == null ? 'Step not reached' : fmtStat(value) + ' at step ' + lens.step);
+        if (k.lensB != null) said.push(Number.isFinite(values[k.lensB]) ? fmtStat(values[k.lensB]) + ' at step ' + k.lensB : 'Step ' + k.lensB + ' not reached');
         said.push(split >= 0 ? 'First differs at ' + split : values.length === lens.trial.length ? 'Same trace' : 'Ends at ' + (lens.trial.length-1) + ' / ' + (values.length-1));
       }
     } else if (r?.values.has(k.watch) && n) said.push(`${n.label || n.type} ${fmtStat(r.values.get(k.watch)[r.last])} at step ${r.last}`);

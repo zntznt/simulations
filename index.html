@@ -397,9 +397,14 @@
                   </div>
                 <div id="lens-mode" role="group" aria-label="Match by">
                   <button class="btn" id="lens-step" aria-pressed="true">At step</button>
+                  <button class="btn" id="lens-two" aria-pressed="false" aria-controls="lens-moments" title="Match two steps of the same run">Two steps</button>
                   <button class="btn" id="lens-path" aria-pressed="false">Whole run</button>
                 </div>
                 <div id="lens-follow" hidden><strong></strong><button class="btn" id="lens-home"></button></div>
+                <div id="lens-moments" hidden>
+                  <span id="lens-a"></span><span id="lens-b"></span>
+                  <input id="lens-mark" type="range" min="0" step="1" aria-label="Move second observation B">
+                </div>
                 <div id="lens-values"><span id="lens-ref"></span><span id="lens-pair"></span><span id="lens-diff"></span></div>
                 <div id="lens-chart" tabindex="0" role="slider" aria-label="Compare kept and inspected readings" aria-valuemin="0"></div>
                 <div id="lens-split"></div>

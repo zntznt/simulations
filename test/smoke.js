@@ -45,6 +45,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ['workspace: blank editor to Mixer, mark, capture, recall and undo', require('./check-recovery.cjs')],
     ['workspace: redirect, cut, restore and undo with staged settings', require('./check-routing.cjs')],
     ['workspace: Patch routes, batch selection, recall and unequal histories', require('./check-patch.cjs')],
+    ['workspace: Lens joint observations and recovery', require('./check-moments.cjs')],
     ['workspace: Lens matches, nudges, loop timing, capture and recovery', require('./check-lens.cjs')]
   ]) {
     const context = await freshContext({ viewport: { width: 1280, height: 720 } });

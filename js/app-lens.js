@@ -13,6 +13,7 @@ class AppLens {
 
   _openLens(r) {
     const k = this._knob;
+    k.lensB = null;
     if (!k.lens) { k.lensOpenedMap = !this._mapOn(); k.byPath = false; }
     k.lensCursor = null;
     this._playField(false);
@@ -158,12 +159,55 @@ class AppLens {
       this._openLens(r);
     };
     $('lens-open').onclick = () => this._openLens(this._keptReadings().at(-1));
-    for (const mode of ['step','path']) $('lens-' + mode).onclick = () => {
+    // B filters already measured cells. Never turn a setting or move the inspection cursor.
+    const mark = $('lens-mark');
+    const setB = step => {
+      const k = this._knob;
+      if (!this._activeLens() || k.lensB == null || step === k.lensB) return;
+      this._clearLoop();
+      k.lensProbe = k.lensReturn = null;
+      k.lensSide = '';
+      k.lensB = step;
+      this._drawMap();
+      this._showField();
+      this._showTrail();
+    };
+    mark.oninput = () => setB(mark.valueAsNumber);
+    let slide = null;
+    const moveMark = e => {
+      if (slide?.id !== e.pointerId || slide.reading !== this._activeLens()) return;
+      const box = mark.getBoundingClientRect();
+      setB(Math.round(Number(mark.max) * Math.min(1,Math.max(0,(e.clientX-box.left)/box.width))));
+    };
+    const cancelMark = () => {
+      const saved = slide;
+      slide = null;
+      if (mark.hasPointerCapture(saved.id)) mark.releasePointerCapture(saved.id);
+      if (saved.reading === this._activeLens()) setB(saved.step);
+    };
+    mark.onpointerdown = e => {
+      if (e.button !== 0 || !e.isPrimary) return;
+      e.preventDefault();
+      mark.focus({preventScroll:true});
+      slide = {id:e.pointerId, step:this._knob.lensB, reading:this._activeLens()};
+      mark.setPointerCapture(e.pointerId);
+      moveMark(e);
+    };
+    mark.onpointermove = moveMark;
+    mark.onpointerup = e => { if (slide?.id === e.pointerId) slide = null; };
+    mark.onlostpointercapture = mark.onpointercancel = e => { if (slide?.id === e.pointerId) cancelMark(); };
+    mark.onkeydown = e => {
+      if (e.key === 'Escape' && slide) {
+        e.stopPropagation(); e.preventDefault(); cancelMark();
+      }
+    };
+    for (const mode of ['step','two','path']) $('lens-' + mode).onclick = () => {
       const k = this._knob;
       this._clearLoop();
       k.lensProbe = k.lensReturn = null;
       k.lensSide = '';
       k.byPath = mode === 'path';
+      k.lensB = mode === 'two' ? k.lensB ?? k.lens.step : null;
       k.cell = k.inspect;
       this._drawKnob();
     };
@@ -247,7 +291,7 @@ class AppLens {
       if (!r) return;
       $('knob-steps').value = r.trial.length - 1;
       $('knob-steps').dispatchEvent(new Event('change', { bubbles: true }));
-      $(this._knob.byPath ? 'lens-path' : 'lens-step').focus({ preventScroll: true });
+      $(this._knob.lensB != null ? 'lens-mark' : this._knob.byPath ? 'lens-path' : 'lens-step').focus({ preventScroll: true });
     };
     $('lens-back').onclick = () => this._leaveLens();
     $('lens-remove').onclick = () => {
@@ -302,8 +346,22 @@ class AppLens {
     }
     const target = $('lens-target'), reading = ' · ' + fmtStat(r.trial[r.step]) + ' at ' + r.step;
     if (target.textContent !== name + reading) target.replaceChildren(...this._named(name, reading));
-    $('lens-step').setAttribute('aria-pressed',String(!k.byPath));
+    const two = k.lensB != null;
+    $('lens-step').setAttribute('aria-pressed',String(!k.byPath && !two));
+    $('lens-two').setAttribute('aria-pressed',String(two));
+    $('lens-moments').hidden = !two;
+    if (two) {
+      const mark = $('lens-mark');
+      mark.max = r.trial.length-1;
+      mark.value = k.lensB;
+      mark.setAttribute('aria-valuetext','Step ' + k.lensB + ', ' + name + ' ' + fmtStat(r.trial[k.lensB]));
+    }
     $('lens-path').setAttribute('aria-pressed',String(!!k.byPath));
+  }
+
+  _lensReached(run) {
+    const k = this._knob, values = run?.values.get(k.watch);
+    return Number.isFinite(values?.[k.lens.step]) && (k.lensB == null || Number.isFinite(values[k.lensB]));
   }
 
   // Keep the source coordinates. Only use measured destinations, never clamp an edge
@@ -341,18 +399,22 @@ class AppLens {
       target[axis] = (axis ? m.rows : m.cols).find(x => x !== pair[axis] && sameReading(x,pair[axis]+amount));
       return target[axis] == null ? null : target;
     };
+    const two = k.lensB != null;
+    const sameAt = (a,b,t) => sameReading(a.values.get(k.watch)[t], b.values.get(k.watch)[t]);
     const same = (a,b) => k.byPath ? samePath(a,b,k.watch) :
-      sameReading(a.values.get(k.watch)[lens.step],b.values.get(k.watch)[lens.step]);
+      sameAt(a,b,lens.step) && (!two || sameAt(a,b,k.lensB));
+    const describe = run => [lens.step, k.lensB].filter(t=>t != null)
+      .map(t => fmtStat(run.values.get(k.watch)[t]) + ' at step ' + t).join(', ');
     const comparing = held && held !== move;
     const destinations = [], histories = [], signatures = [], firstGroups = [], secondGroups = [];
     const mark = run => {
       if (!run) return '↗';
       const value = run.values.get(k.watch)?.[lens.step];
-      if (!Number.isFinite(value)) return 'n/a';
-      if (!k.byPath) return fmtStat(value);
+      if (!this._lensReached(run)) return 'n/a';
+      if (!k.byPath && !two) return fmtStat(value);
       let i = histories.findIndex(r => same(r,run));
       if (i < 0) i = histories.push(run) - 1;
-      return String.fromCharCode(65+i);
+      return two ? String(i+1) : String.fromCharCode(65+i);
     };
     let kept = 0, outside = 0, missing = 0, complete = 0;
     for (const pair of k.matches) {
@@ -363,7 +425,7 @@ class AppLens {
       k.lensChoices.set(String(pair), choices);
       const value = run?.values.get(k.watch)?.[lens.step];
       let text, desc, kind;
-      if (!run || !Number.isFinite(value)) {
+      if (!this._lensReached(run)) {
         if (run) missing++; else outside++;
         kind = 'outside';
         text = run ? 'n/a' : '↗';
@@ -373,15 +435,15 @@ class AppLens {
         if (unchanged) kept++;
         if (!destinations.some(r => same(r,run))) destinations.push(run);
         kind = unchanged ? 'same' : 'changed';
-        text = (unchanged ? '=' : '≠') + fmtStat(value);
-        desc = target.join(' × ') + ': ' + fmtStat(value) + ' at step ' + lens.step +
+        text = (unchanged ? '=' : '≠') + (two ? mark(run) : fmtStat(value));
+        desc = target.join(' × ') + ': ' + describe(run) +
           (unchanged ? ', still matches' : k.byPath ? ', different trace' : ', different value');
       }
       if (comparing) {
         const prior = choices.held, first = prior && this._cellRun(...prior);
-        const both = Number.isFinite(first?.values.get(k.watch)?.[lens.step]) && Number.isFinite(value);
+        const both = this._lensReached(first) && this._lensReached(run);
         text = mark(first) + '│' + mark(run);
-        desc = label(held) + ' vs ' + label(move) + ': ' + text;
+        desc = label(held) + ' vs ' + label(move) + ': ' + text + (both && two ? ' · ' + describe(first) + ' vs ' + describe(run) : '');
         kind = !both ? 'outside' : same(first,run) ? 'same' : 'changed';
         if (both) {
           complete++;
@@ -397,7 +459,7 @@ class AppLens {
     }
     if (comparing) {
       const count = (n, unit) => n + ' ' + unit + (n === 1 ? '' : 's');
-      const result = n => count(n, k.byPath ? 'trace' : 'value');
+      const result = n => count(n, k.byPath ? 'trace' : two ? 'reading pair' : 'value');
       const coverage = complete + ' of ' + k.matches.length + (k.matches.length === 1 ? ' match' : ' matches') + ' compared';
       this._write(summary, 'Held: ' + label(held) + ' → ' + result(firstGroups.length) +
         ' · Now: ' + label(move) + ' → ' + result(secondGroups.length) +
@@ -407,7 +469,7 @@ class AppLens {
     }
     const measured = k.matches.length - outside - missing;
     this._write(summary, (held ? 'Held ' : 'After ') + label(move) + ' · ' + measured + '/' + k.matches.length + ' measured · ' +
-      destinations.length + (k.byPath ? ' trace' : ' value') + (destinations.length === 1 ? '' : 's') + ' · ' + kept + ' unchanged' +
+      destinations.length + (k.byPath ? ' trace' : two ? ' reading pair' : ' value') + (destinations.length === 1 ? '' : 's') + ' · ' + kept + ' unchanged' +
       (outside ? ' · ↗ ' + outside + ' outside map' : '') + (missing ? ' · n/a ' + missing + ' not reached' : ''));
   }
 
@@ -419,8 +481,7 @@ class AppLens {
     const to = choices?.[both ? 'now' : k.lensSide], source = both ? choices?.held : k.inspect;
     if (!to || !source || !k.map) return null;
     const from = this._cellRun(...source), run = this._cellRun(...to);
-    const reached = r => Number.isFinite(r?.values.get(k.watch)?.[k.lens.step]);
-    return reached(from) && reached(run) ? { from, run, source, to, both } : null;
+    return this._lensReached(from) && this._lensReached(run) ? { from, run, source, to, both } : null;
   }
 
   _lensPlayer(done, total) {
@@ -440,8 +501,8 @@ class AppLens {
         else for (const id of ['held','now']) {
           const pair = choices[id], name = id === 'held' ? 'Held' : 'Current';
           if (!pair) missing.push(name + ' nudge is outside the measured map');
-          else if (!Number.isFinite(this._cellRun(...pair)?.values.get(k.watch)?.[k.lens.step]))
-            missing.push(name + ' nudge did not reach step ' + k.lens.step);
+          else if (!this._lensReached(this._cellRun(...pair)))
+            missing.push(name + ' nudge did not reach step ' + Math.max(k.lens.step,k.lensB ?? 0));
         }
         b.disabled = missing.length > 0;
         b.title = b.disabled ? 'Cannot compare: ' + missing.join('; ') : 'Compare held nudge against current nudge';
@@ -451,7 +512,8 @@ class AppLens {
       }
       b.hidden = side === 'held' && (!move || move === k.lensShift);
       const pair = side ? choices?.[side] : k.inspect;
-      const value = pair && this._cellRun(...pair)?.values.get(k.watch)?.[k.lens.step];
+      const run = pair && this._cellRun(...pair);
+      const value = this._lensReached(run) ? run.values.get(k.watch)[k.lens.step] : null;
       b.disabled = !choices || !Number.isFinite(value);
       b.setAttribute('aria-pressed',String(side === (k.lensSide || '')));
       const label = !choices ? (side ? arrows[move] || '' : 'Pick match') :
@@ -476,8 +538,19 @@ class AppLens {
     const i = k.matches.findIndex(c => String(c) === String(k.inspect));
     // A map ending before the observation has not tested it. Count only
     // eligible readings, including numeric zero, not every simulated pair.
-    const measured = k.byPath ? k.measuredPaths : k.measuredSteps;
-    const end = k.lens.trial.length - 1, short = k.steps < (k.byPath ? end : k.lens.step);
+    const two = k.lensB != null;
+    const measured = k.byPath ? k.measuredPaths : two ? k.measuredBoth : k.measuredSteps;
+    if (two) {
+      const label = (id, step, count, tested) => {
+        const value = fmtStat(k.lens.trial[step]), el = $('lens-' + id.toLowerCase());
+        this._write(el, id + ' ' + step + ' → ' + value + ' · ' + (tested ? count : '—'));
+        el.title = 'Step ' + step + ', value ' + value + ' · ' + count + ' matches in ' + tested + ' measured pairs';
+      };
+      label('A',k.lens.step,k.ties,k.measuredSteps);
+      label('B',k.lensB,k.tiesB,k.measuredB);
+    }
+    this._write($('lens-two'), two ? 'Both · ' + (measured ? n : '—') : 'Two steps');
+    const end = k.lens.trial.length - 1, short = k.steps < (k.byPath ? end : Math.max(k.lens.step,k.lensB ?? 0));
     const restore = done === total && !measured && short;
     this._write($('lens-step'), 'Step ' + k.lens.step + ' · ' + (k.measuredSteps ? k.ties : '—'));
     this._write($('lens-path'), 'Whole run · ' + (k.measuredPaths ? k.paths : '—'));
@@ -495,8 +568,8 @@ class AppLens {
     this._lensPlayer(done,total);
     const preview = this._lensMove(), pair = preview?.to || k.inspect, button = $('lens-try');
     button.hidden = !!preview?.both;
-    button.disabled = !!preview?.both || !pair || !this._cellRun(...pair) || (pair[0] === k.value && pair[1] === k.two.value);
-    this._write(button, !pair ? 'Pick a cell' : (button.disabled ? 'Staged ' : k.lensShift && !preview ? 'Try original ' : 'Try ') + pair.map(fmtStat).join(' × '));
+    button.disabled = !!preview?.both || (two && (i < 0 || done < total)) || !pair || !this._cellRun(...pair) || (pair[0] === k.value && pair[1] === k.two.value);
+    this._write(button, two && i < 0 ? 'Pick match' : !pair ? 'Pick a cell' : (button.disabled ? 'Staged ' : k.lensShift && !preview ? 'Try original ' : 'Try ') + pair.map(fmtStat).join(' × '));
     button.title = pair ? this._axes().map((name,i) => name + ' ' + fmtStat(pair[i])).join(', ') : 'Select a cell or use the match arrows';
     button.setAttribute('aria-label', button.textContent + ': ' + button.title);
     for (const id of ['lens-next','lens-prev']) $(id).disabled = !n || done < total;
@@ -560,12 +633,15 @@ class AppLens {
     const marker = preview && held !== t && held <= last ?
       '<path stroke="currentColor" stroke-dasharray="2 3" opacity=".6" d="M'+x(held)+' 4V110"/>' : '';
     const band = bounds ? '<rect class="lens-loop-band" x="'+x(bounds[0])+'" width="'+(x(bounds[1])-x(bounds[0]))+'" height="114" fill="var(--accent)" opacity=".16"/>' : '';
+    const marks = k.lensB == null || preview ? '' : [r.step,k.lensB].map((step,i) =>
+      '<path stroke="var(--' + (i ? 'more' : 'kept') + ')" stroke-width="1.5" d="M' + x(step) + ' 4V110"/>' +
+      '<text x="' + x(step) + '" y="' + (i ? 27 : 14) + '" text-anchor="middle" fill="var(--text-bright)" stroke="var(--canvas)" stroke-width="3" paint-order="stroke">' + (i ? 'B' : 'A') + '</text>').join('');
     chart.innerHTML = '<svg aria-hidden="true" viewBox="0 0 310 114">' + band + marker +
       '<path stroke="var(--border)" d="M8 94H302"/><g stroke-width="'+Math.max(.6,222/(last||1))+'">'+bars+'</g>' +
       (first == null ? '' : '<path stroke="var(--less)" stroke-dasharray="2 2" d="M'+x(first)+' 4V110"/>') +
       '<path stroke="var(--more)" stroke-width="2" fill="none" d="'+line(b||[])+'"/>' +
       '<path class="lens-trace" d="'+line(a)+'"/><path stroke="currentColor" opacity=".5" d="M'+x(t)+' 4V110"/>' +
-      dot(a[t],'var(--kept)') + dot(b?.[t],'var(--more)') + '</svg>';
+      dot(a[t],'var(--kept)') + dot(b?.[t],'var(--more)') + marks + '</svg>';
   }
 }
 App._mixin(AppLens);

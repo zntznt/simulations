@@ -464,7 +464,7 @@ const KB_ARTICLES = [
     id: 'lens', category: 'Running and analysis', title: 'Lens: match a reading',
     keywords: 'fieldwork keep reading match map try pair nudge matches',
     body: 'Keep reading takes the tried values of the node you are watching as a target. Lens looks for pairs of settings on the Map that reproduce those values. It checks the sampled pairs, not every possible combination.\n\n'
-      + 'At step asks which pairs reach the same value at one moment. Whole run asks which follow the same path. If a pair disappears when you switch, inspect the traces to see where they disagree.\n\n'
+      + 'At step asks which pairs reach the same value at one moment. Two steps holds the kept moment A while you slide B along the same trial. Each mark shows the step, value and number of matches. A+B cells match both observations on one run. A or B matches just that mark, a dash matches neither, and n/a means a step was not reached. Escape cancels a drag. Choose the original step to remove B. Whole run asks which follow the same path. If a pair disappears when you switch, inspect the traces to see where they disagree.\n\n'
       + 'Use the arrows to inspect matches. Try pair turns both settings in your trial. To revisit a kept reading, watch the same node in the same version of the model and choose Lens.',
     related: [['fieldwork', 'Back to Fieldwork'], ['setting-map', 'Read the Map'], ['try-trail', 'Keep a whole trial instead: Trail']],
   },

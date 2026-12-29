@@ -2491,6 +2491,8 @@ textarea.wide-input { height: auto; min-height: 60px; }
 #lens-try { display:block; max-width:48%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 #knob-lens #lens-try { line-height:24px; }
 #knob-lens .knob-row { gap:5px; }
+#knob-grid td.only-a { color: #c6a2ff; }
+#knob-grid td.only-b { color: var(--more); }
 #knob-grid td.lens-tie::before { content:'○'; color:var(--kept,#c6a2ff); }
 #knob-grid td.lens-picked { outline:2px solid var(--more); outline-offset:-3px; }
 #knob-grid td.lens-picked.at { box-shadow:none; }
@@ -2589,13 +2591,19 @@ textarea.wide-input { height: auto; min-height: 60px; }
    map stay. Their place is there for as long as two nudges are compared: after Return the pointer is over nothing. */
 #knob-lens { display: grid; grid-template-columns: minmax(0, 1fr) 36%; column-gap: 6px; }
 #knob-lens > * { grid-column: 1 / -1; min-width: 0; }
-#knob-lens.comparing > #lens-mode { grid-column: 1; position: relative; }
+#knob-lens #lens-mode .btn { min-width: 0; padding-inline: 3px; white-space: nowrap; font-size: 11px; }
+#lens-moments:not([hidden]) { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 2px 6px; margin: 0 0 5px; color: var(--kept); }
+#lens-b { color: var(--more); text-align: right; }
+#lens-mark { grid-column: 1 / -1; width: 100%; min-width: 0; height: 24px; margin: 0; accent-color: var(--more); cursor: ew-resize; touch-action: pan-y; }
+#lens-mark:focus-visible { outline: 2px solid var(--more); outline-offset: 1px; }
+#knob-lens.comparing > #lens-mode { position: relative; margin-bottom: 0; }
+#knob-lens.comparing #lens-follow[hidden] { display: block; visibility: hidden; height: 37px; margin: 6px 0; }
 #knob-lens.comparing > #lens-follow { grid-column: 2; }
 #knob-lens.comparing #lens-mode .btn { min-width: 0; padding: 0 3px; font-size: 11px; }
 /* Nothing else traced: the watched name is there. It is said elsewhere, so it is only for the eye. */
 #knob-lens.comparing > #lens-mode:has(+ #lens-follow[hidden])::after {
   content: attr(data-watched); content: attr(data-watched) / "";
-  position: absolute; left: calc(100% + 6px); top: 0; max-width: calc(56.25% + 3px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  position: absolute; left: 0; top: calc(100% + 6px); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font: 600 11px/37px var(--font); color: var(--more); pointer-events: none;
 }
 #lens-follow:not([hidden]) { display: grid; grid-template: 13px 24px / minmax(0, 1fr); margin: 6px 0; color: var(--more); }
