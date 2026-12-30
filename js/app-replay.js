@@ -92,18 +92,18 @@ function measuredExperiment(data) {
 
 class AppReplay {
   // runs: the trial indices the arrows go through, in order. at: a step, or null for the end.
-  _openRun(base, res, runs, at = null) {
+  _openRun(base, res, runs, at = null, sweep = null) {
     const v = this._runView || (this._runView = this._buildRunView());
-    Object.assign(v, { base, res, runs, at, wire: '', fitted: false });
+    Object.assign(v, { base, res, runs, at, sweep, wire: '', fitted: false });
     document.getElementById('run-old').hidden = !document.getElementById('mc-outdated');
     const seed = document.getElementById('run-seed');
-    seed.textContent = seed.title = 'Batch seed ' + res.seed;
+    seed.textContent = seed.title = (sweep ? sweep.setting + ' · ' : '') + 'Batch seed ' + res.seed;
     v.no.max = String(res.runs);
     this._showModal('run-overlay');
     v.first = document.activeElement;
     // The open diagram's background, not the batch's: dark or light is shared by both canvases.
     v.renderer.setBackground(this.diagram.meta.bgColor);
-    return this._loadRun(runs[0]);
+    return this._loadRun(sweep?.index ?? runs[0]);
   }
 
   _buildRunView() {
@@ -425,7 +425,8 @@ class AppReplay {
     const rows = this._displayedRunRows();
     const entry = {
       number: ++this._experimentNumber, name: '', token: c.token, rows, wire, edits, moment, at: c.at,
-      model: c.base.meta?.name || 'Untitled', seed: String(c.run.res.seed), run: c.run.index + 1,
+      model: (c.base.meta?.name || 'Untitled') + (this._runView.sweep ? ' · ' + this._runView.sweep.setting : ''),
+      seed: String(c.run.res.seed), run: c.run.index + 1,
       recorded: new Date().toISOString(),
       last: Number(document.getElementById('run-scan').max), horizon: c.run.last
     };

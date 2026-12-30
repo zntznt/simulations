@@ -796,7 +796,7 @@ class AppAnalysis {
   async _sweepReplay(trace, pair, settings, base, name, id, i, current) {
     trace.textContent = 'Checking both runs…';
     try {
-      const paths = [];
+      const paths = [], snapshots = [];
       let start = performance.now();
       for (const [k,res] of pair.entries()) {
         const json = { ...base, params: { ...base.params, [name]: settings[k] } };
@@ -817,13 +817,28 @@ class AppAnalysis {
           }
         }
         paths.push(path);
+        snapshots.push(json);
       }
       const last = Math.max(...paths.map(p => p.length)) - 1;
       trace.innerHTML = `<input type="range" aria-label="Pair step" min="0" max="${last}" value="${last}">
         <output></output>`;
       const slider = trace.querySelector('input');
+      const open = pair.map((res, k) => {
+        const button = document.createElement('button');
+        button.className = 'btn';
+        button.textContent = 'Replay ' + settings[k];
+        button.setAttribute('aria-label', 'Replay ' + name + ' = ' + settings[k] + ', run ' + (i + 1));
+        button.onclick = () => {
+          button.focus({ preventScroll: true });
+          this._openRun(snapshots[k], res, res.endAt.map((_, j) => j), +slider.value,
+            { index: i, setting: name + ' = ' + settings[k] });
+        };
+        trace.append(button);
+        return button;
+      });
       slider.oninput = () => {
         const t = +slider.value;
+        open.forEach((b, k) => { b.disabled = t >= paths[k].length; });
         const readings = paths.map(p => t < p.length ? p[t] : 'ended at ' + (p.length - 1));
         trace.querySelector('output').textContent = 'Step ' + t + ' · ' + readings.join(' → ');
       };
