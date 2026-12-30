@@ -592,7 +592,7 @@
                 </button>
                 <button class="btn dia-pick" data-pick="listener" aria-expanded="false">
                   <svg class="field-mark" viewBox="0 0 18 18" aria-hidden="true"><path class="watched" d="M1 6V1h5M12 1h5v5M17 12v5h-5M6 17H1v-5"/></svg>
-                  <span class="sr-only">Listen to:</span><b data-dia="listener-label"></b>
+                  <span class="sr-only">Listen to:</span><b data-dia="listener-label"></b><small data-dia="differ-count" hidden></small>
                 </button>
               </div>
 
@@ -640,7 +640,7 @@
             <li><button class="btn" data-entry=""><span class="lib-thumb"></span><b></b><small></small></button></li>
           </template>
 
-          <!-- A listener has no <small>: leave it empty -->
+          <!-- Listener details compare a kept intervention with Tried. -->
           <template id="dia-choice">
             <li><button class="btn" data-choice="" aria-pressed="false"><span></span><b></b><small></small></button></li>
           </template>

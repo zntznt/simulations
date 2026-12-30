@@ -186,6 +186,52 @@ class ComparisonSession {
     }
   }
 
+  // The picker needs all readings, but kept pairs retain only one. Replay
+  // the two active interventions, never one simulation per menu item.
+  async overlayReadings(side, kept, stale) {
+    const source = this.#sources[side], current = this.#current[side];
+    const runs = [];
+    for (const x of [kept, current]) {
+      const {control,value,steps,listener} = this.#selection(side,x);
+      const trace = traceRun(source.data,control,value,steps,null,[],null,true);
+      let start = performance.now();
+      while (!this.#closed && !stale()) {
+        const next = trace.next();
+        if (next.done) {
+          const samples = traceSeries(next.value, listener.id, listener.measure);
+          if (!samples || !this.#sameTrace(samples,x.trial)) throw Error('Trial changed');
+          runs.push(next.value);
+          break;
+        }
+        if (performance.now()-start >= 8) {
+          await new Promise(done => setTimeout(done,0));
+          start = performance.now();
+        }
+      }
+      if (this.#closed || stale()) return null;
+    }
+    return new Map(source.info.listeners.map(listener => {
+      const [a,b] = runs.map(run => traceSeries(run,listener.id,listener.measure) || []);
+      return [listener, ComparisonSession.readingHistory(a,b)];
+    }));
+  }
+
+  static readingHistory(a,b) {
+    let first = null, gap = null;
+    for (let t=0; t<Math.min(a.length,b.length); t++) {
+      if (!Number.isFinite(a[t]) || !Number.isFinite(b[t])) gap ??= t;
+      else if (!readsSame(a[t],b[t])) { first = t; break; }
+    }
+    return { a, b, first, gap };
+  }
+
+  static readingState({a,b,first,gap},at) {
+    if (!Number.isFinite(a[at]) || !Number.isFinite(b[at])) return 'missing';
+    if (!readsSame(a[at],b[at])) return 'now';
+    if (first !== null && first < at) return 'earlier';
+    return gap !== null && gap < at ? 'partial' : 'same';
+  }
+
   // Change the observation, not either intervention. Publish neither result
   // until both are measured on the same frozen source. Never edit the stop.
   async followOverlay(stop, side, listener) {

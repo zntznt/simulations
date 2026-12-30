@@ -35,7 +35,13 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
   const fail = (m) => { console.log(`  \x1b[31m✗\x1b[0m ${m}`); process.exitCode = 1; };
   const ok = (m) => console.log(`  \x1b[32m✓\x1b[0m ${m}`);
 
-  await page.goto(URL, { waitUntil: 'networkidle' });
+  // Until DOMContentLoaded constructs App, window.app can be the named
+  // <div id="app">. Network quiet alone does not establish readiness.
+  const openEditor = async p => {
+    await p.goto(URL, { waitUntil: 'networkidle' });
+    await p.waitForFunction(() => typeof window.app?._dismissWelcome === 'function' && !!window.app.engine);
+  };
+  await openEditor(page);
 
   // Fresh session boots with the native workspace available, before compact preferences.
   for (const [label, check, welcome] of [
@@ -69,7 +75,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
       isolated.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
       await isolated.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
       if (!welcome) await isolated.addInitScript(() => localStorage.setItem('sim_seen_welcome', '1'));
-      await isolated.goto(URL, { waitUntil: 'networkidle' });
+      await openEditor(isolated);
       await check(isolated, require('node:assert/strict'));
       ok(label);
     } finally {

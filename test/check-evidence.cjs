@@ -105,12 +105,42 @@ module.exports = async function checkEvidence(page, assert) {
   await page.setViewportSize({width:1280,height:720});
   await field(0,'step').press('ArrowLeft');
   assert.equal(await field(0,'kept-values').innerText(),'#6 1 · Tried 1');
+  const pick=side(0).locator('[data-pick=listener]'), count=field(0,'differ-count');
+  await page.waitForFunction(()=>document.querySelector('[data-dia=differ-count]').textContent==='1 differs');
+  await pick.press('Enter');
+  const options=field(0,'choices').locator('button');
+  assert.equal(await options.first().getAttribute('aria-label'),'Shipping, step 8, #6 4, Tried 1');
+  assert.deepEqual(await options.locator('small').allTextContents(),
+    ['Now 4 / 1','Earlier · 3','Earlier · 3','Same so far','Same so far']);
+  await field(0,'find').fill('Market');
+  assert.equal(await options.first().getAttribute('data-difference'),'same');
+  await field(0,'find').press('Escape');
+  const scan=await page.evaluateHandle(()=>app._comparisonView.overlay.scan);
+  await field(0,'step').press('ArrowRight');
+  assert.equal(await count.textContent(),'4 differ');
+  await field(0,'step').press('ArrowLeft');
+  assert.equal(await count.textContent(),'1 differs');
+  assert.ok(await scan.evaluate(x=>x===app._comparisonView.overlay.scan));
+  assert.deepEqual(await page.evaluate(()=>{
+    const state=(a,b,t)=>ComparisonSession.readingState(ComparisonSession.readingHistory(a,b),t);
+    return [state([0],[0,0],1),state([0,1],[0,0],0),state([0,NaN,0],[0,1,0],2),
+      state([1,2],[0,2],1),state([0],[1],0)];
+  }),['missing','same','partial','earlier','now']);
   const listen = async label => {
     await side(0).locator('[data-pick=listener]').click();
     await field(0,'find').fill(label);
     await field(0,'choices').locator('button').first().press('Enter');
     await ready();
   };
+  // A cancelled or mismatching replay cannot populate the discovery list.
+  assert.ok(await page.evaluate(async()=>{
+    const {session,overlay}=app._comparisonView, {side,kept}=overlay;
+    if (await session.overlayReadings(side,kept,()=>true) !== null) return false;
+    try {
+      await session.overlayReadings(side,{...kept,trial:[]},()=>false);
+    } catch (error) { return error.message==='Trial changed'; }
+    return false;
+  }));
   const keptLabels = await saved.allInnerTexts();
   assert.ok(await page.evaluate(async () => {
     const view = app._comparisonView, session = view.session, original = session.current;
@@ -119,7 +149,12 @@ module.exports = async function checkEvidence(page, assert) {
     session.cancel();
     return await pending === null && session.current === original;
   }));
-  await listen('Shipping');
+  // Choose the differing reading without searching for its name.
+  await pick.click();
+  await options.first().press('Enter');
+  await ready();
+  assert.equal(await field(0,'listener-label').innerText(),'Shipping');
+  assert.ok(await scan.evaluate(x=>x===app._comparisonView.overlay.scan));
   assert.equal(await field(0,'kept-values').innerText(),'#6 4 · Tried 1');
   assert.equal(await field(0,'kept-jump').innerText(),'Trials split 4');
   await field(0,'kept-jump').click();
@@ -138,6 +173,7 @@ module.exports = async function checkEvidence(page, assert) {
   await field(0,'kept-close').press('Enter');
   assert.equal(await field(0,'step').inputValue(),'8');
   assert.equal(await page.locator('.dia-kept-line').count(),0);
+  assert.ok(await count.isHidden());
   await overlay.click();
   await turn(1,'6');
   assert.ok(await field(0,'overlay').isHidden());

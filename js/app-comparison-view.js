@@ -7,6 +7,7 @@ class ComparisonView {
     this.timing = [];
     this.stops = [];
     this.keptGroups = new Map();
+    this.choiceListeners = new WeakMap();
   }
 
   stopChoosing() {
@@ -534,12 +535,22 @@ class ComparisonView {
       find.oninput = () => {
         const list = get('choices');
         list.replaceChildren();
-        for (const c of setting ? source.controls : source.listeners) {
+        const scan = !setting && this.overlay?.side === i && this.overlay.scan;
+        const at = this.session.current[i].at;
+        let choices = setting ? source.controls : source.listeners;
+        if (scan?.rows) {
+          // Sort on opening or filtering only. Don't move a focused choice.
+          const order = {now:0, earlier:1, same:2, partial:3, missing:4};
+          const rank = c => order[ComparisonSession.readingState(scan.rows.get(c),at)];
+          choices = [...choices].sort((a,b)=>rank(a)-rank(b));
+        }
+        for (const c of choices) {
           if (!((c.owner || '') + ' ' + c.label).toLowerCase().includes(find.value.trim().toLowerCase())) continue;
           const li = this.clone('choice'), choose = li.firstElementChild;
           choose.querySelector('span').textContent = setting ? c.owner : c.label;
           choose.querySelector('b').textContent = setting ? c.label : '';
           choose.querySelector('small').textContent = setting ? c.value : '';
+          if (!setting) this.choiceListeners.set(choose,c);
           choose.setAttribute('aria-pressed',String(c === this.draft[i][setting ? 'control' : 'listener']));
           choose.onclick = () => {
             if (c === this.draft[i][setting ? 'control' : 'listener']) return close();
@@ -555,6 +566,7 @@ class ComparisonView {
           list.append(li);
         }
         get('no-choice').hidden = !!list.childElementCount;
+        if (!setting) this.drawNotice(side, this.overlay?.side === i ? this.overlay : null, at);
       };
       find.oninput();
       find.focus();
@@ -701,6 +713,71 @@ class ComparisonView {
     return { last: end-1 };
   }
 
+  scanReadings(overlay, pair) {
+    const {side, kept} = overlay, local = pair[side];
+    const scan = { kept, local };
+    // Coalesce rapid turns. Scrubs only read the active map; no stop owns it.
+    setTimeout(async () => {
+      const stale = () => this.overlay?.scan !== scan;
+      if (stale()) return;
+      try {
+        scan.rows = await this.session.overlayReadings(side, kept, stale);
+      } catch {
+        scan.failed = true;
+      }
+      if (!stale() && !this.holding) {
+        this.drawNotice(this.el('sides').children[side], this.overlay, this.session.current[side].at);
+      }
+    },80);
+    return scan;
+  }
+
+  drawNotice(side, overlay, at) {
+    const badge = this.el('differ-count',side), scan = overlay?.scan;
+    badge.hidden = !scan;
+    if (scan) {
+      let now = 0, missing = 0;
+      if (scan.rows) for (const row of scan.rows.values()) {
+        const state = ComparisonSession.readingState(row,at);
+        if (state === 'now') now++;
+        if (state === 'missing') missing++;
+      }
+      badge.toggleAttribute('data-now', now>0);
+      badge.textContent = scan.failed ? '—' : !scan.rows ? '…' :
+        (missing === scan.rows.size ? '—' : now + (now===1 ? ' differs' : ' differ') + (missing ? ' *' : ''));
+      badge.title = scan.failed ? 'Comparison unavailable' : !scan.rows ? 'Measuring readings' :
+        now + (now===1 ? ' reading differs' : ' readings differ') + ' at step ' + at + (missing ? ' · ' + missing + ' not measured' : '');
+    }
+    if (side.dataset.picking !== 'listener') return;
+    this.el('find',side).placeholder = scan ? 'Step ' + at + ' · #' + overlay.n + ' / Tried' : 'Find a reading';
+    for (const choice of this.el('choices',side).querySelectorAll('[data-choice]')) {
+      const c = this.choiceListeners.get(choice), row = scan?.rows?.get(c);
+      const detail = choice.querySelector('small');
+      if (!row) {
+        detail.textContent = scan?.failed ? 'Unavailable' : scan ? '…' : '';
+        delete choice.dataset.difference;
+        choice.removeAttribute('aria-label');
+        choice.removeAttribute('title');
+        continue;
+      }
+      const state = ComparisonSession.readingState(row,at);
+      choice.dataset.difference = state;
+      if (state === 'now') {
+        const a = document.createElement('strong'), b = document.createElement('em');
+        a.textContent = fmtStat(row.a[at]);
+        b.textContent = fmtStat(row.b[at]);
+        if (a.textContent === b.textContent) {
+          detail.textContent = 'Now Δ ' + fmtStat(row.b[at] - row.a[at]);
+        } else detail.replaceChildren('Now ',a,' / ',b);
+      } else {
+        detail.textContent = {earlier:'Earlier · ' + row.first,same:'Same so far',missing:'Not measured',partial:'Same now · gap'}[state];
+      }
+      const text = state === 'now' ? '#' + overlay.n + ' ' + row.a[at] + ', Tried ' + row.b[at] : detail.textContent;
+      choice.title = c.label + ', step ' + at + ', ' + text;
+      choice.setAttribute('aria-label',choice.title);
+    }
+  }
+
   updateOverlay(pair) {
     let active = this.overlay;
     // Back is a reading change, not an undo of subsequent edits or a recall.
@@ -726,6 +803,14 @@ class ComparisonView {
       if (selected) this.overlay = { stop, n:i+1, side, kept, follow,
         ...ComparisonView.overlayDifference(kept.trial, pair[side].trial) };
     });
+    if (this.overlay) {
+      const scan = active.scan, {side,kept} = this.overlay;
+      const row = scan?.rows?.get(kept.listener);
+      const same = (x,y,series) => x.control === y.control && x.value === y.value && x.steps === y.steps &&
+        (x.trial === y.trial || (series?.length === y.trial.length && y.trial.every((v,t)=>Object.is(v,series[t]))));
+      this.overlay.scan = scan && same(scan.kept, kept, row?.a) && same(scan.local, pair[side], row?.b)
+        ? scan : this.scanReadings(this.overlay,pair);
+    }
   }
 
   show(pair, cursorSide = null) {
@@ -800,6 +885,7 @@ class ComparisonView {
           back.setAttribute('aria-label',back.title);
         }
       }
+      this.drawNotice(side,overlay,at);
       get('overlay').hidden = !overlay;
       if (overlay) {
         const { n, kept, first, last } = overlay;

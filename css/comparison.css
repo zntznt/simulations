@@ -42,7 +42,7 @@ body:not([data-dock=diagrams]) .wide #diagrams { display: none; }
 .dia-overlay [data-dia=kept-jump] { color: var(--less); }
 .dia-side[data-picking] .dia-overlay { display: none; }
 .dia-plot .dia-kept-line { stroke: var(--less); stroke-dasharray: 7 3 1 3; stroke-width: 2; }
-#diagrams[aria-busy=true] .dia-overlay { visibility: hidden; }
+#diagrams[aria-busy=true] :is(.dia-overlay, [data-dia=differ-count], [data-difference] small) { visibility: hidden; }
 @container diagrams (min-width: 761px) {
   .dia-sides:has(.dia-overlay:not([hidden])) .dia-side:not([data-picking]) { grid-template-rows: auto auto auto minmax(72px, 1fr) auto auto 26px; }
   .dia-overlay { flex-wrap: nowrap; }
@@ -166,6 +166,13 @@ div.dia-empty:not([hidden]) { display: flex; flex-direction: column; align-items
 /* Picking takes the place of what is read on this side. The other side stays as it is. */
 .dia-side:not([data-picking]) .dia-picker, .dia-side[data-picking] :is(.dia-turn, .dia-plot, .dia-scrub, .dia-read) { display: none; }
 .dia-picker { grid-row: 3 / -1; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+#diagrams [data-dia=differ-count] { flex: none; margin-left: auto; padding-left: 5px; font: 11px var(--mono); color: var(--text); }
+#diagrams [data-dia=differ-count][data-now] { color: var(--less); font-weight: 700; }
+#diagrams [data-choice][data-difference=now] small { color: var(--text-bright); }
+#diagrams [data-difference=now] small strong { color: var(--less); }
+[data-difference=now] small em { color: var(--more); font-style: normal; }
+#diagrams [data-choice][data-difference=earlier] small { color: var(--text); }
+[data-choice][data-difference] small { max-width: 65%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dia-picker input { flex: none; width: 100%; }
 .dia-picker ul { flex: 1 1 150px; min-height: 0; max-height: 260px; margin: 0; padding: 2px; list-style: none; overflow-y: auto; scrollbar-width: thin; }
 .wide .dia-picker ul { flex-basis: 0; min-height: 96px; max-height: none; }
