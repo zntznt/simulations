@@ -89,5 +89,47 @@ module.exports = async function checkEvidence(page, assert) {
   assert.equal(await field(0,'tried').innerText(),'2');
   await dia('undo').click();
   assert.equal(await field(0,'tried').innerText(),'1');
+  // Overlay is a local view, not a recall. Start away from the first split.
+  const overlay = saved.nth(5).locator('..').locator('[data-overlay]');
+  await steps(0,5);
+  await overlay.press('Enter');
+  assert.equal(await field(0,'kept-values').innerText(),'#6 0 · Tried 0');
+  assert.equal(await field(0,'kept-jump').innerText(),'Trials split 9');
+  assert.equal(await field(0,'first').innerText(),'First Δ 7');
+  assert.ok(await field(1,'overlay').isHidden());
+  await field(0,'kept-jump').click();
+  assert.equal(await field(0,'kept-values').innerText(),'#6 2 · Tried 1');
+  assert.equal(await field(1,'step').inputValue(),'5');
+  assert.equal(await page.locator('.dia-kept-line').count(),1);
+  assert.ok(await page.locator('#diagrams').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await page.setViewportSize({width:1280,height:720});
+  await field(0,'step').press('ArrowLeft');
+  assert.equal(await field(0,'kept-values').innerText(),'#6 1 · Tried 1');
+  await field(0,'kept-close').press('Enter');
+  assert.equal(await field(0,'step').inputValue(),'8');
+  assert.equal(await page.locator('.dia-kept-line').count(),0);
+  await overlay.click();
+  await turn(1,'6');
+  assert.ok(await field(0,'overlay').isHidden());
+  assert.ok(await overlay.isHidden());
+  // The right-hand trial can be overlaid in turn, without crossing sides.
+  const other=saved.nth(6).locator('..').locator('[data-overlay]');
+  await other.click();
+  assert.ok(await field(1,'overlay').isVisible());
+  await dia('link').click();
+  await dia('hold').focus();
+  await page.keyboard.down('Space');
+  assert.ok(await field(1,'overlay').isHidden());
+  await page.keyboard.up('Space');
+  assert.ok(await field(1,'overlay').isVisible());
+  await field(1,'step').press('Escape');
+  assert.ok(await field(1,'overlay').isHidden());
+  assert.deepEqual(await page.evaluate(()=>{
+    const diff=ComparisonView.overlayDifference, side=ComparisonView.overlaySide;
+    const p=app._comparisonView.session.current, x=p[0];
+    const which=change=>side(p,[{...x,value:8,...change},p[1]]);
+    return [diff([], [1]),diff([0,2],[0]),diff([1,NaN,2],[1,3,4]),diff([1],[0]),
+      which({listener:{...x.listener}}),which({steps:x.steps-1}),which({})];
+  }),[{last:-1},{last:0},{last:0},{first:0},null,null,0]);
   assert.equal(await live(),original);
 };

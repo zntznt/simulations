@@ -30,7 +30,23 @@ body:not([data-dock=diagrams]) .wide #diagrams { display: none; }
 .dia-kept { display: flex; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; flex: 1 1 auto; }
 .dia-kept .btn { flex: none; }
 .dia-kept ol { display: flex; gap: 3px; min-width: 0; min-height: 30px; margin: 0 4px 0 0; padding: 2px; list-style: none; overflow-x: auto; scrollbar-width: thin; }
-.dia-kept li { flex: none; }
+.dia-kept li { flex: none; display: flex; align-items: center; }
+#diagrams [data-overlay] { padding: 0 5px; white-space: nowrap; color: var(--less); font-size: 11px; }
+#diagrams [data-overlay][aria-pressed=true] { border-color: var(--less); }
+#diagrams [data-overlay]:focus-visible { outline-offset: -2px; }
+.dia-overlay { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; font: 11px var(--mono); }
+.dia-overlay span { flex: 1 1 10ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--less); }
+.dia-overlay span::before { content: '◆ '; }
+.dia-overlay output { color: var(--text-bright); }
+#diagrams .dia-overlay .btn { padding: 0 5px; }
+.dia-overlay [data-dia=kept-jump] { color: var(--less); }
+.dia-side[data-picking] .dia-overlay { display: none; }
+.dia-plot .dia-kept-line { stroke: var(--less); stroke-dasharray: 7 3 1 3; stroke-width: 2; }
+#diagrams[aria-busy=true] .dia-overlay { visibility: hidden; }
+@container diagrams (min-width: 761px) {
+  .dia-sides:has(.dia-overlay:not([hidden])) .dia-side:not([data-picking]) { grid-template-rows: auto auto auto minmax(72px, 1fr) auto auto 26px; }
+  .dia-overlay { flex-wrap: nowrap; }
+}
 #diagrams [data-pair] { gap: 0; padding: 0 7px; background: transparent; border-color: var(--border); font: 11px var(--mono); color: var(--text-dim); }
 [data-pair] b { margin-right: 7px; max-width: 14ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 [data-pair] small { flex: none; margin-left: 3px; padding: 0 3px; border-radius: 3px; background: var(--border); color: var(--text-bright); font: 10px/14px var(--mono); white-space: nowrap; }

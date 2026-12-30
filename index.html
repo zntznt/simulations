@@ -619,6 +619,12 @@
                 <button class="btn" data-dia="first" title="Go to the first step where they differ" hidden></button>
                 <span class="dia-outcome" data-dia="outcome"></span>
               </div>
+              <div class="dia-overlay" data-dia="overlay" hidden>
+                <span data-dia="kept-name"></span>
+                <output data-dia="kept-values"></output>
+                <button class="btn" data-dia="kept-jump"></button>
+                <button class="btn" data-dia="kept-close" aria-label="Remove overlay">×</button>
+              </div>
 
               <!-- In place of the four rows above while data-picking is set -->
               <div class="dia-picker">
@@ -639,7 +645,8 @@
           </template>
 
           <template id="dia-pair">
-            <li><button class="btn" data-pair=""><b></b><span></span><span></span></button></li>
+            <li><button class="btn" data-pair=""><b></b><span></span><span></span></button>
+              <button class="btn" data-overlay hidden>Overlay</button></li>
           </template>
         </div>
         <div id="minimap" class="hidden" aria-hidden="true">

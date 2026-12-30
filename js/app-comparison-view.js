@@ -123,6 +123,7 @@ class ComparisonView {
     this.visibleSource = null;
     this.draft = null;
     this.stops = [];
+    this.overlay = null;
     this.keptGroups.clear();
     this.el('pairs').replaceChildren();
     this.el('sides').replaceChildren();
@@ -240,6 +241,19 @@ class ComparisonView {
         button.setAttribute('aria-label', 'Recall ' + n + ': ' + button.title);
         button.onclick = () => this.restore(this.session.recall(pair));
         this.distinguishStops(button, pair, name);
+        const toggle = li.querySelector('[data-overlay]');
+        li.prepend(toggle);
+        toggle.onclick = () => {
+          if (this.session.busy || this.holding) return;
+          this.root.querySelector('[data-picking] [aria-expanded=true]')?.click();
+          this.overlay = this.overlay?.stop === pair ? null : { stop: pair };
+          this.show(this.session.current);
+          if (this.overlay) {
+            const side = this.el('sides').children[this.overlay.side];
+            this.el('overlay', side).scrollIntoView({block:'nearest'});
+            this.app._announce(toggle.title + ', ' + this.el('kept-jump', side).textContent);
+          }
+        };
         get('pairs').append(li);
         get('pairs').scrollLeft = get('pairs').scrollWidth;
       }
@@ -258,6 +272,7 @@ class ComparisonView {
       if (side) side.querySelector('[aria-expanded=true]').click();
       else if (this.session?.busy) this.cancel();
       else if (this.root.dataset.view === 'choose' && this.session) get('back').click();
+      else if (this.overlay) this.el('kept-close',this.el('sides').children[this.overlay.side]).click();
       else this.hide();
     };
   }
@@ -438,6 +453,15 @@ class ComparisonView {
     get('first').onclick = () => {
       if (!this.session.busy) scrub(Number(get('first').dataset.step));
     };
+    get('kept-jump').onclick = () => {
+      if (!this.session.busy && this.overlay?.side === i && this.overlay.first != null)
+        scrub(this.overlay.first);
+    };
+    get('kept-close').onclick = () => {
+      this.overlay = null;
+      this.show(this.session.current);
+      step.focus({preventScroll:true});
+    };
     const move = e => {
       if (this.drag?.id !== e.pointerId || this.drag.plot !== plot) return;
       const r = plot.getBoundingClientRect();
@@ -614,12 +638,56 @@ class ComparisonView {
     hold.setAttribute('aria-label', hold.title);
   }
 
+  // Listener objects belong to a single frozen revision and measure. Compare
+  // one local trial only; the other experiment must stay fixed, not its cursor.
+  static overlaySide(pair, stop) {
+    let side = null;
+    for (const [i, x] of pair.entries()) {
+      const y = stop[i];
+      if (x.listener !== y.listener || x.steps !== y.steps) return null;
+      if (x.control !== y.control || x.value !== y.value) {
+        if (side !== null || x.value === x.control.value || y.value === y.control.value) return null;
+        side = i;
+      }
+    }
+    return side;
+  }
+
+  static overlayDifference(a, b) {
+    const end = Math.min(a.length,b.length);
+    for (let t=0; t<end; t++) {
+      if (!Number.isFinite(a[t]) || !Number.isFinite(b[t])) return { last: t-1 };
+      if (!readsSame(a[t],b[t])) return { first: t };
+    }
+    return { last: end-1 };
+  }
+
+  updateOverlay(pair) {
+    const active = this.overlay;
+    this.overlay = null;
+    this.el('pairs').querySelectorAll('[data-overlay]').forEach((button,i) => {
+      const stop = this.stops[i], side = ComparisonView.overlaySide(pair, stop);
+      button.hidden = side === null;
+      button.setAttribute('aria-pressed', String(!button.hidden && active?.stop === stop));
+      if (button.hidden) return;
+      const selected = active?.stop === stop;
+      button.textContent = 'Overlay #' + (i+1);
+      const kept = stop[side];
+      button.title = 'Overlay #' + (i+1) + ' · ' + kept.control.owner + ' ' + kept.control.label +
+        ' ' + kept.value + ' on ' + kept.listener.label;
+      button.setAttribute('aria-label',button.title);
+      if (selected) this.overlay = { stop, n:i+1, side, kept,
+        ...ComparisonView.overlayDifference(kept.trial, pair[side].trial) };
+    });
+  }
+
   show(pair, cursorSide = null) {
     this.updateLink(pair);
     this.status('');
     this.draft = pair.map(x => ({...x}));
     const list = this.el('pairs');
-    list.querySelectorAll('button').forEach((b,i) => {
+    if (cursorSide === null) this.updateOverlay(pair);
+    list.querySelectorAll('[data-pair]').forEach((b,i) => {
       const current = this.stops[i] === pair;
       b.setAttribute('aria-current',String(current));
       if (!current) return;
@@ -669,6 +737,21 @@ class ComparisonView {
       get('step').setAttribute('aria-valuetext', listener.label + ', step ' + at + ' of ' + steps +
         ', Model ' + get('model').textContent + ', Tried ' + get('tried').textContent +
         (ended ? '' : ', difference ' + get('gap').textContent.slice(2)));
+      const overlay = !this.holding && this.overlay?.side === i ? this.overlay : null;
+      get('overlay').hidden = !overlay;
+      if (overlay) {
+        const { n, kept, first, last } = overlay;
+        const name = get('kept-name'), action = get('kept-jump');
+        name.title = '#' + n + ' ' + kept.control.owner + ' ' + kept.control.label + ' ' + kept.value;
+        name.textContent = '#' + n + ' ' + (kept.control.owner === c.owner ? kept.control.label : kept.control.owner) + ' ' + kept.value;
+        const sample = v => Number.isFinite(v) ? fmtStat(v) : '—';
+        const values = '#' + n + ' ' + sample(kept.trial[at]) + ' · Tried ' + sample(b);
+        get('kept-values').textContent = values;
+        get('step').setAttribute('aria-valuetext',get('step').getAttribute('aria-valuetext') + ', ' + values);
+        action.disabled = first == null;
+        action.textContent = first != null ? 'Trials split ' + first : last < 0 ? 'No overlap' : 'Match to ' + last;
+        action.title = first != null ? 'First difference between kept and current trials' : 'Only shared recorded steps';
+      }
       const jump = get('first'), next = events.find(e => e.first > at) || events[0];
       jump.hidden = !next;
       if (next) {
@@ -692,11 +775,13 @@ class ComparisonView {
       // Keep each model's own scale steady across press and release.
       const current = this.session.current;
       const extent = current.link ? [...current[i].trial, ...current.link[i].trial] : trial;
-      const lo = Math.min(...baseline,...extent), hi = Math.max(...baseline,...extent);
+      const extra = this.overlay?.side === i ? this.overlay.kept.trial : [];
+      const lo = Math.min(...baseline,...extent,...extra), hi = Math.max(...baseline,...extent,...extra);
       const points = values => values.map((v,t) => (300*t/steps) + ',' + (hi === lo ? 50 : 94-88*(v-lo)/(hi-lo))).join(' ');
       get('plot').innerHTML = '<svg viewBox="0 0 300 100" preserveAspectRatio="none" aria-hidden="true" fill="none">' +
         '<polyline class="mc-band-median" vector-effect="non-scaling-stroke" stroke-width="2" points="' + points(trial) + '"/>' +
         '<polyline class="knob-before" vector-effect="non-scaling-stroke" stroke-width="1.5" points="' + points(baseline) + '"/>' +
+        (overlay ? '<polyline class="dia-kept-line" vector-effect="non-scaling-stroke" points="' + points(extra) + '"/>' : '') +
         '<path stroke="currentColor" vector-effect="non-scaling-stroke" d="M' + x + ' 0V100"/></svg>';
       this.drawTiming(i, pair[i]);
     });
