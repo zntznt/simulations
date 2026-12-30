@@ -712,8 +712,128 @@ class AppAnalysis {
     }).click();
   }
 
-  // Sweep results as CSV: one column per swept parameter value, one row per
-  // node (mean final value), matching the on-screen matrix.
+  // Keep the aggregate visible, but distinguish cancellation from no movement.
+  _sweepCell(a, b, n, col, setting) {
+    const x = a.nodes[n], y = b.nodes[n];
+    if (!x || !y || x.id !== y.id || !a.seed || a.seed !== b.seed || a.runs !== b.runs
+        || a.maxSteps !== b.maxSteps || !a.runs || x.samples?.length !== a.runs
+        || y.samples?.length !== a.runs || !x.samples.every(Number.isFinite)
+        || !y.samples.every(Number.isFinite)) return '<td>Unavailable</td>';
+    const pd = pairedDiff(x.samples, y.samples);
+    const [lower, same, higher] = this._sweepGroups(x, y).map(g => g.length);
+    const mean = (pd.mean > 0 ? '+' : '') + fmtStat(pd.mean) + (pd.sign ? ' *' : '');
+    const label = this._esc(x.label || x.type) + ', ' + this._esc(setting);
+    const counts = lower + ' lower, ' + same + ' same, ' + higher + ' higher';
+    const split = [lower && '↓ ' + lower, higher && '↑ ' + higher].filter(Boolean).join('  ');
+    return `<td><button class="sweep-pair" data-row="${n}" data-col="${col}" data-split="${split || 'all same'}"
+      aria-label="${label}: mean change ${mean}, ${counts}. Inspect runs"
+      title="95% interval ${fmtStat(pd.lo)} to ${fmtStat(pd.hi)} · ${counts}">${mean}</button></td>`;
+  }
+
+  _sweepGroups(x, y) {
+    const groups = [[], [], []];
+    x.samples.forEach((v, i) => groups[sameReading(v, y.samples[i]) ? 1 : y.samples[i] < v ? 0 : 2].push(i));
+    return groups;
+  }
+
+  _bindSweepPairs(out, base, { name, values, results }) {
+    const panel = document.createElement('section');
+    panel.className = 'sweep-detail';
+    panel.hidden = true;
+    const directions = ['Lower', 'Same', 'Higher'];
+    let origin, scroll, selected, generation = 0;
+    const close = () => {
+      generation++;
+      panel.hidden = true;
+      panel.replaceChildren();
+      origin.focus({ preventScroll: true });
+      for (const [el, top, left] of scroll) { el.scrollTop = top; el.scrollLeft = left; }
+    };
+    for (const button of out.querySelectorAll('.sweep-pair')) button.onclick = () => {
+      if (origin && !panel.hidden) close();
+      const n = +button.dataset.row, col = +button.dataset.col;
+      const pair = [results[0], results[col]], settings = [values[0], values[col]];
+      const [x, y] = pair.map(r => r.nodes[n]), groups = this._sweepGroups(x, y);
+      const pd = pairedDiff(x.samples, y.samples);
+      if (origin !== button) selected = { group: groups[0].length ? 0 : groups[2].length ? 2 : 1, offset: 0 };
+      origin = button;
+      scroll = [];
+      for (let el = button.parentElement; el; el = el.parentElement) scroll.push([el, el.scrollTop, el.scrollLeft]);
+      button.closest('.mc-table-wrap').before(panel);
+      panel.hidden = false;
+      panel.innerHTML = `<div><button class="btn sweep-back">← Sweep</button>
+        <strong>${this._esc(x.label || x.type)} · ${this._esc(name)} ${settings.join(' → ')}</strong>
+        <span>Mean Δ ${fmtStat(pd.mean)} · 95% interval ${fmtStat(pd.lo)} to ${fmtStat(pd.hi)}</span></div>
+        <div>${groups.map((g,k) => `<button class="btn sweep-group" ${g.length ? '' : 'disabled'}>${directions[k]} ${g.length}</button>`).join('')}
+        <span>${pair[0].runs} runs · same seed</span></div>
+        <div><button class="btn prev" aria-label="Previous run">‹</button>
+        <strong class="run"></strong><button class="btn next" aria-label="Next run">›</button>
+        <span class="final"></span></div><div class="trace" role="status"></div>`;
+      const get = s => panel.querySelector(s);
+      get('.sweep-back').onclick = close;
+      const buttons = panel.querySelectorAll('.sweep-group');
+      const show = () => {
+        const { group, offset } = selected, runs = groups[group], i = runs[offset];
+        buttons.forEach((b,k) => b.setAttribute('aria-pressed', k === group));
+        get('.prev').disabled = offset === 0;
+        get('.next').disabled = offset === runs.length - 1;
+        get('.run').textContent = 'Run ' + (i + 1) + ' · ' + (offset + 1) + '/' + runs.length;
+        get('.final').textContent = 'Final ' + x.samples[i] + ' → ' + y.samples[i];
+        const ticket = ++generation;
+        this._sweepReplay(get('.trace'), pair, settings, base, name, x.id, i, () => generation === ticket);
+      };
+      buttons.forEach((b,k) => { b.onclick = () => { selected = { group: k, offset: 0 }; show(); }; });
+      get('.prev').onclick = () => { selected.offset--; show(); };
+      get('.next').onclick = () => { selected.offset++; show(); };
+      show();
+      out.scrollLeft = 0;
+      buttons[selected.group].focus({ preventScroll: true });
+      panel.scrollIntoView({ block: 'start', inline: 'nearest' });
+    };
+  }
+
+  // Recreate only the requested pair from the sweep snapshot, never the editor.
+  async _sweepReplay(trace, pair, settings, base, name, id, i, current) {
+    trace.textContent = 'Checking both runs…';
+    try {
+      const paths = [];
+      let start = performance.now();
+      for (const [k,res] of pair.entries()) {
+        const json = { ...base, params: { ...base.params, [name]: settings[k] } };
+        const replay = new TrialReplay(json, res, i);
+        const read = () => replay.diagram.nodes.get(id).chartValue;
+        const path = [read()], play = replay.play();
+        for (;;) {
+          const step = play.next();
+          if (step.done) {
+            if (step.value !== null) throw new Error();
+            break;
+          }
+          path.push(read());
+          if (performance.now() - start > 12) {
+            await new Promise(resolve => requestAnimationFrame(resolve));
+            if (!current()) return;
+            start = performance.now();
+          }
+        }
+        paths.push(path);
+      }
+      const last = Math.max(...paths.map(p => p.length)) - 1;
+      trace.innerHTML = `<input type="range" aria-label="Pair step" min="0" max="${last}" value="${last}">
+        <output></output>`;
+      const slider = trace.querySelector('input');
+      slider.oninput = () => {
+        const t = +slider.value;
+        const readings = paths.map(p => t < p.length ? p[t] : 'ended at ' + (p.length - 1));
+        trace.querySelector('output').textContent = 'Step ' + t + ' · ' + readings.join(' → ');
+      };
+      slider.oninput();
+    } catch {
+      if (current()) trace.textContent = 'Could not verify both runs. Showing stored endings only.';
+    }
+  }
+
+  // Sweep results as CSV: one column per value, one row per node.
   _exportSweepCSV() {
     const s = this._sweepLast;
     if (!s) return;
@@ -776,7 +896,7 @@ class AppAnalysis {
       // drew fresh luck and the run-by-run comparison paired nothing.
       const seed = this._mcSeed() || Math.random().toString(36).slice(2, 10);
       if (name2) { await this._runSweepGrid(out, name, values, name2, runs, steps, seed); return; }
-      const base = this.diagram.toJSON();
+      const base = this._mcKept.base;
       const results = [];
       for (let i = 0; i < values.length; i++) {
         const json = typeof structuredClone === 'function'
@@ -871,7 +991,7 @@ class AppAnalysis {
         + rest.map((_, i) => `<th>${this._esc(name)}=${values[i + 1]}</th>`).join('') + '</tr></thead><tbody>';
       for (let n = 0; n < results[0].nodes.length; n++) {
         html += `<tr><td>${this._esc(results[0].nodes[n].label || results[0].nodes[n].type)}</td>`
-          + rest.map(r => cell(pairedDiff(results[0].nodes[n].samples, r.nodes[n].samples))).join('') + '</tr>';
+          + rest.map((r, j) => this._sweepCell(results[0], r, n, j + 1, name + '=' + values[j + 1])).join('') + '</tr>';
       }
       if (results.some(r => r.endStep)) {
         html += '<tr><td title="Change in the share of runs that reached the goal, in percentage points">Goal reached (points)</td>'
@@ -894,9 +1014,10 @@ class AppAnalysis {
       html += '</tbody></table></div>';
       html += '<p class="mc-actions"><button class="btn" id="mc-export-sweep">'
         + '<i class="fa-solid fa-download" aria-hidden="true"></i> Export sweep (CSV)</button></p>';
-      // Stash for export: param name, the swept values, and per-node means.
+      // Export and paired replay both use the completed sweep.
       this._sweepLast = { name, values, results };
       out.innerHTML = html;
+      this._bindSweepPairs(out, base, this._sweepLast);
       document.getElementById('mc-export-sweep')
         .addEventListener('click', () => this._exportSweepCSV());
       for (const b of out.querySelectorAll('.sweep-zoom')) b.addEventListener('click', () => {

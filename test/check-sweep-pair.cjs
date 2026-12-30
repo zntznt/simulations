@@ -1,0 +1,76 @@
+'use strict';
+
+module.exports = async function checkSweepPair(page, assert) {
+  const model = `economy v1
+param flip = 0
+register Draw @ 120,150 = "randomInt(0,8)"
+register Result @ 360,150 = "flip == 0 ? (Draw < 4 ? 0 : 1) : (Draw < 4 ? 1 : 0)"
+source Feed @ 120,250
+pool Stock @ 360,250 goal >= 4
+Feed -> Stock : (flip + 1)`;
+  await page.click('#btn-file-menu');
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('#btn-load')]);
+  await chooser.setFiles({name:'paired.econ', mimeType:'text/plain', buffer:Buffer.from(model)});
+  await page.locator('#canvas .node').filter({hasText:'Result'}).first().waitFor();
+  await page.click('[data-tab="sweep"]');
+  for (const [id, value] of Object.entries({runs:8, steps:1, seed:'case207', 'sweep-from':0, 'sweep-to':1, 'sweep-count':2})) {
+    await page.fill('#mc-' + id, String(value));
+  }
+  await page.click('#mc-sweep-run');
+  const button = page.locator('.sweep-pair[data-row="1"]');
+  await button.focus();
+  assert.equal(await button.textContent(), '0');
+  assert.equal(await button.getAttribute('data-split'), '↓ 4  ↑ 4');
+  await button.press('Enter');
+  const panel = page.locator('.sweep-detail');
+  assert.deepEqual(await panel.locator('.sweep-group').allTextContents(), ['Lower 4','Same 0','Higher 4']);
+  assert.ok(await panel.getByText('Same 0').isDisabled());
+  assert.match(await panel.locator('.run').textContent(), /Run 2 /);
+  assert.equal(await panel.locator('output').textContent(), 'Step 1 · 1 → 0');
+  await panel.getByText('Higher 4').click();
+  assert.match(await panel.locator('.run').textContent(), /Run 1 /);
+  assert.equal(await panel.locator('output').textContent(), 'Step 1 · 0 → 1');
+  await panel.locator('input').press('ArrowLeft');
+  assert.match(await panel.locator('output').textContent(), /^Step 0 /);
+  await panel.locator('.next').click();
+  await panel.locator('.sweep-back').click();
+  assert.ok(await button.evaluate(b => b === document.activeElement));
+  await button.click();
+  assert.match(await panel.locator('.run').textContent(), /Run 3 /);
+  await panel.locator('.sweep-back').click();
+  await page.locator('.sweep-pair[data-row="0"]').click();
+  assert.equal(await panel.locator('[aria-pressed=true]').textContent(), 'Same 8');
+  await page.click('[data-tab="batch"]');
+  await page.click('[data-tab="sweep"]');
+  assert.equal(await panel.locator('[aria-pressed=true]').textContent(), 'Same 8');
+  await page.fill('#mc-runs', '1000');
+  await page.fill('#mc-steps', '500');
+  await page.evaluate(() => {
+    document.querySelector('#mc-sweep-run').click();
+    document.querySelector('#mc-cancel').click();
+  });
+  await panel.waitFor();
+  await panel.locator('.sweep-back').click();
+  await button.click();
+  assert.equal(await panel.locator('output').textContent(), 'Step 1 · 1 → 0');
+  await panel.locator('.sweep-back').click();
+  await page.fill('#mc-runs', '1');
+  await page.fill('#mc-steps', '1');
+  await page.click('#mc-sweep-run');
+  await button.click();
+  assert.equal(await panel.locator('[aria-pressed=true]').textContent(), 'Higher 1');
+  // An inconsistent stored ending must never produce a scrubber.
+  await panel.locator('.sweep-back').click();
+  await page.evaluate(() => { window.app._sweepLast.results[1].nodes[1].samples[0] = 99; });
+  await button.click();
+  assert.match(await panel.locator('.trace').textContent(), /Could not verify/);
+  assert.equal(await panel.locator('input').count(), 0);
+  await panel.locator('.sweep-back').click();
+  await page.fill('#mc-steps', '5');
+  await page.click('#mc-sweep-run');
+  await page.locator('.sweep-pair[data-row="2"]').click();
+  assert.equal(await panel.locator('output').textContent(), 'Step 4 · 4 → ended at 2');
+  await panel.locator('input').press('ArrowLeft');
+  await panel.locator('input').press('ArrowLeft');
+  assert.equal(await panel.locator('output').textContent(), 'Step 2 · 2 → 4');
+};

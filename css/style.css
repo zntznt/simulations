@@ -2899,3 +2899,14 @@ textarea.wide-input { height: auto; min-height: 60px; }
 
 #lens-loop[hidden] { display:none; }
 #lens-loop[aria-pressed=true] { background:var(--accent-tint); border-color:var(--accent); color:var(--accent); }
+
+/* Paired sweep endings and the selected run, inside the existing results scroll. */
+.sweep-pair { font: inherit; color: var(--text-bright); background: transparent; border: 0; border-radius: 4px; padding: 4px 6px; cursor: pointer; white-space: nowrap; }
+.sweep-pair::after { content: attr(data-split); color: var(--accent); margin-left: 8px; font-size: 11px; }
+.sweep-pair[data-split="all same"]::after { color: var(--text-dim); }
+.sweep-pair:is(:hover,:focus-visible), .sweep-detail .btn[aria-pressed=true] { outline: 1px solid var(--accent); color: var(--accent); }
+.sweep-detail { border-left: 2px solid var(--accent); padding: 4px 10px; font-size: 12px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.sweep-detail > div { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; padding: 3px 0; }
+.sweep-detail .btn { font-size: 12px; padding: 3px 8px; min-height: 26px; }
+.sweep-detail input { accent-color: var(--accent); width: min(200px,100%); }
+.sweep-detail output { color: var(--text-bright); }
