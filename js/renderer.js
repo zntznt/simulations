@@ -2742,7 +2742,8 @@ class Renderer {
     // A delay can release part of a batch and accept another in the same step.
     // The live queue knows the split; a replay only knows the total.
     let delayNote = '';
-    if (T === NodeType.DELAY && this._flow && this._scrubAt == null && !this.still) {
+    // Restoring a checkpoint clears wire activity but preserves held units.
+    if (T === NodeType.DELAY && (this._flow || this.engine?.step) && this._scrubAt == null && !this.still) {
       let held = 0, pending = 0;
       for (const b of node._queue || []) {
         if (b.held) held += b.amount;

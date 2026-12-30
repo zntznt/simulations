@@ -1083,6 +1083,7 @@ class App {
     this._refreshTypeReadouts();
     this._updateSparklines();
     this._refreshScrubber();
+    if (this._activeFeature === 'branches') this._renderBranchDiff();
   }
 
   // Step and Run always continue the live run; replay is read-only. Say so,
@@ -1148,6 +1149,7 @@ class App {
       this._refreshResourceCount();
       this._refreshTypeReadouts();
       this._updateSparklines();
+      if (this._activeFeature === 'branches') this._renderBranchDiff();
       if (this._activeFeature === 'monitor' || this._activeFeature === 'sinks') this._renderProps();
     }
     this._refreshScrubber();

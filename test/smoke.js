@@ -48,6 +48,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ['groups: inspect a folded endpoint or warning and return', require('./check-fold-inspect.cjs')],
     ['canvas: manual deliveries and refusals without motion', require('./check-action.cjs')],
     ['canvas: distinguish held and incoming batches after partial release', require('./check-delay-split.cjs')],
+    ['branches: restore a held order and replay a reversing difference', require('./check-order-branch.cjs')],
     ['replay: save and reopen readings without running a model', require('./check-readings-file.cjs')],
     ['replay: keep evidence across trial and canvas changes', require('./check-keep-experiment.cjs')],
     ['replay: compare a change after the selected step', require('./check-replay-change.cjs')],

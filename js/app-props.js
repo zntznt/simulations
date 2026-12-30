@@ -764,13 +764,24 @@ class AppProps {
     const box = document.getElementById('branch-diff');
     const br = this._branches.at(-1);
     if (!box || !br) return;
-    const theirs = new Map(br.history.map(h => [h.step, h.snap]));
     const live = this.engine.history;
+    const replay = this._scrubIndex != null;
     let step = null, a = null, b = null;
-    for (let i = live.length - 1; i >= 0 && !b; i--) {
-      b = theirs.get(live[i].step); a = live[i].snap; step = live[i].step;
+    if (replay) {
+      // A nearby sample can reverse the sign of the comparison.
+      const entry = live[this._scrubIndex];
+      if (!entry) { box.textContent = 'Replay reading unavailable.'; return; }
+      step = entry.step;
+      a = entry.snap;
+      b = br.history.find(h => h.step === step)?.snap;
+      if (!b) { box.textContent = `Replay · No reading for "${br.name}" at step ${step}.`; return; }
+    } else {
+      const theirs = new Map(br.history.map(h => [h.step, h.snap]));
+      for (let i = live.length - 1; i >= 0 && !b; i--) {
+        b = theirs.get(live[i].step); a = live[i].snap; step = live[i].step;
+      }
+      if (!b || !step) { box.textContent = `Run to compare with "${br.name}".`; return; }
     }
-    if (!b || !step) { box.textContent = `Run to compare with "${br.name}".`; return; }
     const rows = [];
     for (const [id, v] of Object.entries(a)) {
       const node = this.diagram.nodes.get(id);
@@ -778,7 +789,7 @@ class AppProps {
       if (node && Number.isFinite(d) && d !== 0) rows.push([node.label || node.type, d]);
     }
     rows.sort((x, y) => Math.abs(y[1]) - Math.abs(x[1]));
-    box.replaceChildren(`Live vs "${br.name}" at step ${step}: `
+    box.replaceChildren(`${replay ? 'Replay' : 'Live'} vs "${br.name}" at step ${step}: `
       + (rows.length ? '' : 'no difference.'));
     for (const [label, d] of rows.slice(0, 8)) {
       const line = document.createElement('div');
@@ -859,6 +870,7 @@ class AppProps {
   // Another run took the place of the one on screen; `kept` is the branch it is compared with.
   // Redo passes no commit: it brings back a run of the model that is there.
   _showRestored(kept, commit = true) {
+    this._clearReceipt();
     this.renderer.clearStep();
     document.getElementById('step-counter').textContent = `Step ${this.engine.step}`;
     document.getElementById('sim-status').textContent = this.engine.ended ? this._endText(this.engine.ended) : '';
