@@ -74,7 +74,7 @@ module.exports = async function checkSweepReadings(page, assert) {
   await load(ordinary);
   await scan.waitFor();
   assert.equal(await scan.inputValue(), '4');
-  assert.match(await page.innerText('#experiment-source'), /From reset · dice 5 → 6 · batch seed pool · run 7 of 200 .*Lower 42 · Same 101 · Higher 57/);
+  assert.match(await page.innerText('#experiment-source'), /From reset · dice 5 → 6 · batch seed pool · run 7 of 200 .*Final values: Lower 42 · Same 101 · Higher 57/);
   assert.match(await page.innerText('#experiment-readings'), /1 → 0/);
   await page.locator('#experiment-readings .sweep-marks button').first().click();
   assert.equal(await scan.inputValue(), '0');

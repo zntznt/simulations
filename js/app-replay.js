@@ -586,13 +586,16 @@ class AppReplay {
     const label = document.createElement('b'), values = document.createElement('span');
     const row = document.createElement('div');
     label.textContent = entry.reading;
-    row.append(label, values);
+    const final = document.createElement('small');
+    final.textContent = 'Final ' + entry.paths.map(p => p[p.length - 1]).join(' → ');
+    row.append(label, values, final);
     list.replaceChildren(row);
     this._renderSweepMarks(row, scan, entry);
     scan.oninput = () => {
       const t = Number(scan.value);
       $('experiment-at').textContent = t;
       scan.setAttribute('aria-valuetext', 'Step ' + t);
+      final.hidden = entry.ends.every(end => t === end);
       values.textContent = entry.paths.map((p,k) => t <= entry.ends[k] ? p[t] : 'ended at ' + entry.ends[k]).join(' → ');
       this._markSweepStep(row, t);
     };
@@ -673,7 +676,7 @@ class AppReplay {
     $('experiment-sides').replaceChildren((sweep ? entry.settings[0] : 'Original') + ' → ', right);
     $('experiment-source').textContent = sweep
       ? `${entry.model} · From reset · ${entry.parameter} ${entry.settings.join(' → ')} · batch seed ${entry.seed} · run ${entry.run} of ${entry.runs}`
-        + ` · ${entry.horizon} steps · Lower ${entry.counts[0]} · Same ${entry.counts[1]} · Higher ${entry.counts[2]}`
+        + ` · ${entry.horizon} steps · Final values: Lower ${entry.counts[0]} · Same ${entry.counts[1]} · Higher ${entry.counts[2]}`
         + (entry.ends.some(t => t < entry.horizon) ? ' · Last steps ' + entry.ends.join(' → ') : '')
       : `${entry.model} · ${new Date(entry.recorded).toLocaleString()} · batch seed ${entry.seed} · run ${entry.run} · after step ${entry.at}: ${entry.edits}`
       + (entry.last < entry.horizon ? ` · Trial ended at ${entry.last}, original ran to ${entry.horizon}` : '');

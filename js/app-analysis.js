@@ -726,8 +726,8 @@ class AppAnalysis {
     const counts = lower + ' lower, ' + same + ' same, ' + higher + ' higher';
     const split = [lower && '↓ ' + lower, higher && '↑ ' + higher].filter(Boolean).join('  ');
     return `<td><button class="sweep-pair" data-row="${n}" data-col="${col}" data-split="${split || 'all same'}"
-      aria-label="${label}: mean change ${mean}, ${counts}. Inspect runs"
-      title="95% interval ${fmtStat(pd.lo)} to ${fmtStat(pd.hi)} · ${counts}">${mean}</button></td>`;
+      aria-label="${label}: mean change at end ${mean}, ${counts}. Inspect runs"
+      title="95% interval ${fmtStat(pd.lo)} to ${fmtStat(pd.hi)} · Final values: ${counts}">${mean}</button></td>`;
   }
 
   _sweepGroups(x, y) {
@@ -769,8 +769,9 @@ class AppAnalysis {
       panel.innerHTML = `<div><button class="btn sweep-back">← Sweep</button>
         <span class="sweep-stale">Model differs</span>
         <strong>${this._esc(x.label || x.type)} · ${this._esc(name)} ${settings.join(' → ')}</strong>
-        <span>Mean Δ ${fmtStat(pd.mean)} · 95% interval ${fmtStat(pd.lo)} to ${fmtStat(pd.hi)}</span></div>
-        <div>${groups.map((g,k) => `<button class="btn sweep-group" ${g.length ? '' : 'disabled'}>${directions[k]} ${g.length}</button>`).join('')}
+        <span>Final mean Δ ${fmtStat(pd.mean)} · 95% interval ${fmtStat(pd.lo)} to ${fmtStat(pd.hi)}</span></div>
+        <div role="group" aria-label="Runs by final value"><span>Final values</span>
+        ${groups.map((g,k) => `<button class="btn sweep-group" ${g.length ? '' : 'disabled'}>${directions[k]} ${g.length}</button>`).join('')}
         <span>${pair[0].runs} runs · same seed</span></div>
         <div><button class="btn prev" aria-label="Previous run">‹</button>
         <strong class="run"></strong><button class="btn next" aria-label="Next run">›</button>

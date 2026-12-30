@@ -23,6 +23,7 @@ Feed -> Stock : (flip + 1)`;
   assert.equal(await button.getAttribute('data-split'), '↓ 4  ↑ 4');
   await button.press('Enter');
   const panel = page.locator('.sweep-detail');
+  assert.ok(await panel.getByRole('group', { name: 'Runs by final value' }).isVisible());
   assert.deepEqual(await panel.locator('.sweep-group').allTextContents(), ['Lower 4','Same 0','Higher 4']);
   assert.ok(await panel.getByText('Same 0').isDisabled());
   assert.match(await panel.locator('.run').textContent(), /Run 2 /);
