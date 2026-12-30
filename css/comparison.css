@@ -106,6 +106,10 @@ div.dia-empty:not([hidden]) { display: flex; flex-direction: column; align-items
 .dia-picks { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 6px; }
 #diagrams .dia-pick { justify-content: flex-start; gap: 0; min-width: 0; height: 28px; background: var(--canvas); border-color: var(--border); color: var(--text); }
 #diagrams .dia-pick:hover { border-color: var(--text-faint); }
+#diagrams .dia-name [data-dia=listen-back] { flex: 0 1 auto; min-width: 0; color: var(--less); }
+[data-dia=listen-back] b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#diagrams [data-pick][data-both]::before { content: '◆'; color: var(--less); margin-right: 6px; }
+[data-pick][data-both] .field-mark { display: none; }
 .dia-pick .field-mark { flex: none; margin-right: 8px; vertical-align: 0; }
 .dia-pick :is(b, .dia-owner) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dia-pick .dia-owner { flex: 0 1 auto; min-width: 3ch; margin-right: 8px; }

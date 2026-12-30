@@ -94,6 +94,34 @@ class ComparisonView {
     }
   }
 
+  async listenBoth(listener) {
+    const { stop, side, follow } = this.overlay, session = this.session;
+    if (listener === stop[side].listener) return this.backToReading();
+    const pass = this.pass = {};
+    const pending = session.followOverlay(stop, side, listener);
+    this.busy(true);
+    try {
+      const result = await pending;
+      if (!result || pass !== this.pass) return;
+      this.overlay.follow = { ...result, back: follow?.back ?? result.back, reading: session.current[side] };
+      this.restore(session.current);
+      this.app._announce(listener.label + ' · Both trials measured');
+    } catch (e) {
+      if (pass !== this.pass) return;
+      this.restore(session.current);
+      this.status('Cannot measure both trials: ' + e.message);
+    }
+  }
+
+  backToReading() {
+    const pair = this.overlay?.follow?.back();
+    if (!pair) return;
+    const side = this.el('sides').children[this.overlay.side];
+    delete this.overlay.follow;
+    this.restore(pair);
+    side.querySelector('[data-pick=listener]').focus();
+  }
+
   restore(pair, clearTiming = true) {
     if (clearTiming) this.timing = [];
     this.drag = null;
@@ -487,8 +515,10 @@ class ComparisonView {
     plot.onpointercancel = plot.onlostpointercapture = e => {
       if (this.drag?.id === e.pointerId && this.drag.plot === plot) this.drag.cancel();
     };
+    get('listen-back').onclick = () => this.backToReading();
     const buttons = side.querySelectorAll('[data-pick]');
     for (const b of buttons) b.onclick = () => {
+      if (b.getAttribute('aria-disabled') === 'true') return;
       const kind = b.dataset.pick, setting = kind === 'setting', find = get('find');
       const close = () => {
         delete side.dataset.picking;
@@ -513,6 +543,10 @@ class ComparisonView {
           choose.setAttribute('aria-pressed',String(c === this.draft[i][setting ? 'control' : 'listener']));
           choose.onclick = () => {
             if (c === this.draft[i][setting ? 'control' : 'listener']) return close();
+            if (!setting && this.overlay?.side === i && !this.session.busy) {
+              close();
+              return this.listenBoth(c);
+            }
             if (setting) Object.assign(this.draft[i], {control:c, value:c.value});
             else this.draft[i].listener = c;
             close();
@@ -611,7 +645,12 @@ class ComparisonView {
     this.el('undo').disabled = !this.session.canUndo;
     // Disabling the focused jump button would drop keyboard focus on every step.
     for (const b of this.root.querySelectorAll('[data-dia=first]')) b.setAttribute('aria-disabled', String(on));
-    for (const b of this.root.querySelectorAll('[data-dia=change], [data-dia=trial]')) b.disabled = on;
+    for (const b of this.root.querySelectorAll('[data-dia=change], [data-dia=trial], [data-dia=listen-back], [data-overlay]')) b.disabled = on;
+    for (const pick of this.root.querySelectorAll('[data-pick=listener]')) {
+      // Keep focus on the picker but don't let a second click silently
+      // degrade a pending two-trial switch into a single-trial preview.
+      pick.setAttribute('aria-disabled', String(on && pick.hasAttribute('data-both')));
+    }
     for (const key of ['link', 'hold', 'unlink']) this.el(key).disabled = on;
     if (!on && this.session.current) this.updateLink(this.session.current);
     this.session.current?.forEach((reading,i) => this.drawTiming(i,reading));
@@ -663,20 +702,28 @@ class ComparisonView {
   }
 
   updateOverlay(pair) {
-    const active = this.overlay;
+    let active = this.overlay;
+    // Back is a reading change, not an undo of subsequent edits or a recall.
+    if (active?.follow) {
+      const before = active.follow.reading, now = pair[active.side];
+      if (now.control !== before.control || now.value !== before.value ||
+          now.listener !== before.listener || pair.link) active = null;
+    }
     this.overlay = null;
     this.el('pairs').querySelectorAll('[data-overlay]').forEach((button,i) => {
-      const stop = this.stops[i], side = ComparisonView.overlaySide(pair, stop);
+      const stop = this.stops[i], follow = active?.stop === stop ? active.follow : null;
+      const reference = follow ? stop.map((x,j) => j === active.side ? follow.kept : x) : stop;
+      const side = ComparisonView.overlaySide(pair, reference);
       button.hidden = side === null;
       button.setAttribute('aria-pressed', String(!button.hidden && active?.stop === stop));
       if (button.hidden) return;
       const selected = active?.stop === stop;
       button.textContent = 'Overlay #' + (i+1);
-      const kept = stop[side];
+      const kept = reference[side];
       button.title = 'Overlay #' + (i+1) + ' · ' + kept.control.owner + ' ' + kept.control.label +
         ' ' + kept.value + ' on ' + kept.listener.label;
       button.setAttribute('aria-label',button.title);
-      if (selected) this.overlay = { stop, n:i+1, side, kept,
+      if (selected) this.overlay = { stop, n:i+1, side, kept, follow,
         ...ComparisonView.overlayDifference(kept.trial, pair[side].trial) };
     });
   }
@@ -738,6 +785,21 @@ class ComparisonView {
         ', Model ' + get('model').textContent + ', Tried ' + get('tried').textContent +
         (ended ? '' : ', difference ' + get('gap').textContent.slice(2)));
       const overlay = !this.holding && this.overlay?.side === i ? this.overlay : null;
+      if (cursorSide === null) {
+        const pick = side.querySelector('[data-pick=listener]'), back = get('listen-back');
+        pick.toggleAttribute('data-both', !!overlay);
+        pick.title = overlay ? 'Listen to both trials · ' + listener.label : listener.label;
+        pick.querySelector('.sr-only').textContent = overlay ? 'Listen to both trials:' : 'Listen to:';
+        back.hidden = !overlay?.follow;
+        if (!back.hidden) {
+          const label = overlay.stop[i].listener.label;
+          const name = document.createElement('b');
+          name.textContent = label;
+          back.replaceChildren('← ',name);
+          back.title = 'Back to ' + label;
+          back.setAttribute('aria-label',back.title);
+        }
+      }
       get('overlay').hidden = !overlay;
       if (overlay) {
         const { n, kept, first, last } = overlay;

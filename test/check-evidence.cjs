@@ -105,6 +105,36 @@ module.exports = async function checkEvidence(page, assert) {
   await page.setViewportSize({width:1280,height:720});
   await field(0,'step').press('ArrowLeft');
   assert.equal(await field(0,'kept-values').innerText(),'#6 1 · Tried 1');
+  const listen = async label => {
+    await side(0).locator('[data-pick=listener]').click();
+    await field(0,'find').fill(label);
+    await field(0,'choices').locator('button').first().press('Enter');
+    await ready();
+  };
+  const keptLabels = await saved.allInnerTexts();
+  assert.ok(await page.evaluate(async () => {
+    const view = app._comparisonView, session = view.session, original = session.current;
+    const listener = session.source(0).listeners.find(x=>x.label==='Shipping');
+    const pending = session.followOverlay(view.overlay.stop,0,listener);
+    session.cancel();
+    return await pending === null && session.current === original;
+  }));
+  await listen('Shipping');
+  assert.equal(await field(0,'kept-values').innerText(),'#6 4 · Tried 1');
+  assert.equal(await field(0,'kept-jump').innerText(),'Trials split 4');
+  await field(0,'kept-jump').click();
+  assert.equal(await field(0,'kept-values').innerText(),'#6 1 · Tried 0');
+  await page.setViewportSize({width:390,height:844});
+  await listen('Ore');
+  assert.equal(await field(0,'listen-back').getAttribute('aria-label'),'Back to Market');
+  await field(1,'step').press('ArrowRight');
+  await field(0,'listen-back').press('Enter');
+  assert.equal(await field(0,'listener-label').innerText(),'Market');
+  assert.equal(await field(0,'step').inputValue(),'8');
+  assert.equal(await field(1,'step').inputValue(),'6');
+  assert.equal(await field(0,'kept-values').innerText(),'#6 1 · Tried 1');
+  assert.deepEqual(await saved.allInnerTexts(),keptLabels);
+  await page.setViewportSize({width:1280,height:720});
   await field(0,'kept-close').press('Enter');
   assert.equal(await field(0,'step').inputValue(),'8');
   assert.equal(await page.locator('.dia-kept-line').count(),0);
@@ -122,6 +152,14 @@ module.exports = async function checkEvidence(page, assert) {
   assert.ok(await field(1,'overlay').isHidden());
   await page.keyboard.up('Space');
   assert.ok(await field(1,'overlay').isVisible());
+  await side(1).locator('[data-pick=listener]').click();
+  await field(1,'find').fill('Turned away');
+  await field(1,'choices').locator('button').first().click();
+  await ready();
+  assert.ok(await field(1,'overlay').isVisible());
+  assert.equal(await field(1,'listen-back').getAttribute('aria-label'),'Back to Served');
+  await field(1,'listen-back').click();
+  assert.ok(await dia('hold').isVisible());
   await field(1,'step').press('Escape');
   assert.ok(await field(1,'overlay').isHidden());
   assert.deepEqual(await page.evaluate(()=>{

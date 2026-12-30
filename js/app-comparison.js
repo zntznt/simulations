@@ -92,9 +92,9 @@ class ComparisonSession {
     return Object.freeze({ control, listener, value, steps, at });
   }
 
-  async #measure(side, selection, job) {
+  async #measure(side, selection, job, prior = null) {
     const { control, listener, value, steps } = selection;
-    const previous = this.#current?.[side] ?? (side === 0 ? this.#anchor : null);
+    const previous = prior ?? this.#current?.[side] ?? (side === 0 ? this.#anchor : null);
     const reuse = samples => {
       if (!previous || previous.steps !== steps || previous.listener.id !== listener.id) return;
       if (previous.listener === listener) return samples;
@@ -178,6 +178,40 @@ class ComparisonSession {
       const b = await this.#measure(1, inputs[1], job);
       if (!b || job !== this.#pending) return null;
       return this.#current = this.#knownPair(a, b);
+    } catch (error) {
+      if (job === this.#pending) throw error;
+      return null;
+    } finally {
+      if (job === this.#pending) this.#pending = null;
+    }
+  }
+
+  // Change the observation, not either intervention. Publish neither result
+  // until both are measured on the same frozen source. Never edit the stop.
+  async followOverlay(stop, side, listener) {
+    const origin = this.#current, sources = this.#sources;
+    if (!origin || this.#kept.get(stop) !== sources) throw Error('Overlay unavailable');
+    const local = this.#selection(side, { ...origin[side], listener });
+    const other = this.#selection(side, { ...stop[side], listener, at: local.at });
+    const job = this.#pending = {};
+    try {
+      const reading = await this.#measure(side, local, job);
+      if (!reading || job !== this.#pending) return null;
+      const kept = await this.#measure(side, other, job, reading);
+      if (!kept || job !== this.#pending) return null;
+      const pair = [...origin];
+      pair[side] = reading;
+      this.#current = this.#knownPair(...pair);
+      // Restore the original samples, cursor and link without rewinding
+      // the independent cursor or adding an entry to recall history.
+      const back = () => {
+        if (this.busy || !this.#current || this.#sources !== sources || this.#current.some((x,i) =>
+          x.control !== origin[i].control || x.value !== origin[i].value || x.steps !== origin[i].steps)) return null;
+        const restored = [...this.#current];
+        restored[side] = origin[side];
+        return this.#current = this.#knownPair(...restored, origin.link ?? null);
+      };
+      return { kept, back };
     } catch (error) {
       if (job === this.#pending) throw error;
       return null;
