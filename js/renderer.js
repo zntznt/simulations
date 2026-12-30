@@ -1296,15 +1296,17 @@ class Renderer {
   foldReadout(group, el = this._groupEls.get(group.id) || {}) {
     const all = this._folds.get(group.id) || [], n = this.diagram.groupReading(group);
     if (!n) return null;
-    const words = new Map();
+    const words = new Map(), stops = new Map();
     for (const m of all) {
       // Switched off is a setting at work, not trouble. A trader's note is a stock against a
       // price, which changes every step, so it is put in words before asking whether it held.
       const note = this._stopNote(m), said = note === 'off' ? '' : note && m.type === NodeType.TRADER ? 'no trade' : note;
-      for (const w of this._holds(el, m.id, said).split(', ')) if (w) words.set(w, (words.get(w) || 0) + 1);
+      const held = this._holds(el, m.id, said);
+      if (held) stops.set(m.id, held);
+      for (const w of held.split(', ')) if (w) words.set(w, (words.get(w) || 0) + 1);
     }
     return { value: this._valueText(n), name: n.label || n.type, count: `${all.length} node${all.length === 1 ? '' : 's'}`,
-      stuck: [...words].map(([w, k]) => `${k} ${w}`).join(', ') };
+      stops, stuck: [...words].map(([w, k]) => `${k} ${w}`).join(', ') };
   }
 
   // The value a node shows: the live one, or the replayed step's.
@@ -1386,7 +1388,10 @@ class Renderer {
     lbl.setAttribute('y', String(group.y + 24));
     lbl.textContent = group.label || '';
     lbl.setAttribute('fill', mixHex(color, canvasIsLight ? '#14161b' : '#d5d8e0', 0.4));
-    const on = this.isFolded(group), said = on && group.w >= 60 && group.h >= 78 ? this.foldReadout(group, el) : null;
+    const on = this.isFolded(group), reading = on ? this.foldReadout(group, el) : null;
+    const said = group.w >= 60 && group.h >= 78 ? reading : null;
+    // The inspector names the very same held warnings, including on fast runs.
+    el._foldStops = reading?.stops;
     let card = el.querySelector('.grp-card');
     if (!said) card?.remove();
     else {

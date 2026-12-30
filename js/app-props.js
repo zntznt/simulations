@@ -11,6 +11,7 @@ class AppProps {
   // ── Selection ─────────────────────────────────────────────────────────────
 
   _onSelect(id, type, count = 1) {
+    if (this._foldVisit && this._foldVisit.node !== this.diagram.nodes.get(id)) this._foldVisit = null;
     const was = this._selectedId;
     this._selectedId = id;
     this._selectedType = type;
@@ -19,6 +20,8 @@ class AppProps {
     // empty canvas keeps whatever diagram feature is open).
     if (id && this._activeFeature) { this._activeFeature = null; this._syncRailButtons(); }
     this._renderProps();
+    // Inspecting a folded endpoint is navigation, not a turn or a new listener.
+    if (this._navigatingFold) { this._positionTour(); return; }
     // With the knob open, picking a wire or node turns that one instead.
     // Not by a right click: its menu can be opened to watch that node, and has a way to turn it.
     // In the workspace a node is listened to: a press on it comes by onPick, this is Tab on the canvas.
@@ -73,6 +76,7 @@ class AppProps {
   }
 
   _buildProps(panel) {
+    this._foldPanels = [];
     panel.innerHTML = '';
     this._clearSparklines();
 
@@ -1905,6 +1909,100 @@ class AppProps {
     }
   }
 
+  // A boundary names its endpoint. Warnings elsewhere in the group are
+  // observations, not a claim that this wire was blocked by those nodes.
+  _foldPanel(panel, group, endpoint = null) {
+    const box = document.createElement('div');
+    box.className = 'fold-inspect';
+    panel.append(box);
+    this._foldPanels.push({ box, group, endpoint });
+    this._refreshFoldPanels();
+  }
+
+  _refreshFoldPanels() {
+    for (const part of this._foldPanels) {
+      const { box, group, endpoint } = part;
+      const stops = this.renderer._groupEls.get(group.id)?._foldStops;
+      const sig = JSON.stringify([group.label, endpoint?.label, ...(stops || [])]);
+      if (part.sig === sig) continue;
+      part.sig = sig;
+      const focused = box.contains(document.activeElement) && document.activeElement.dataset.inspect;
+      box.replaceChildren();
+      const caption = text => { box.appendChild(document.createElement('small')).textContent = text; };
+      const link = node => {
+        const b = document.createElement('button'), action = document.createElement('span');
+        b.className = 'btn';
+        b.dataset.inspect = node.id;
+        const note = stops?.get(node.id);
+        action.textContent = 'Inspect ›';
+        b.append((node.label || node.type) + (note ? ' · ' + note : ''), action);
+        b.onclick = () => this._inspectFold(group, node);
+        box.append(b);
+      };
+      if (endpoint) {
+        caption('Endpoint in ' + (group.label || 'folded group'));
+        link(endpoint);
+      }
+      let first = true;
+      for (const id of stops?.keys() || []) {
+        if (id === endpoint?.id) continue;
+        const node = this.diagram.nodes.get(id);
+        if (!node) continue;
+        if (first) caption(endpoint ? 'Also inside' : 'Inside this group');
+        first = false;
+        link(node);
+      }
+      if (focused) (box.querySelector(`[data-inspect="${CSS.escape(focused)}"]`) ||
+        box.querySelector('button') || document.getElementById('group-fold'))?.focus({ preventScroll: true });
+    }
+  }
+
+  _inspectFold(group, node) {
+    const r = this.renderer;
+    if (r.foldOver(node.id) !== group) return;
+    const visit = { group, node, members: [...group.folded], id: this._selectedId, type: this._selectedType,
+      x: r._panX, y: r._panY, scale: r._scale, scroll: document.getElementById('props-content').scrollTop };
+    this._navigatingFold = true;
+    try {
+      this._toggleFold(group.id);
+      this._foldVisit = visit;
+      this.editor._select(node.id, 'node');
+    } finally { this._navigatingFold = false; }
+    if (r._scale < 0.4) r.zoomStep(0.7 / r._scale);
+    r.centerOn(node.x, node.y);
+    document.getElementById('fold-back')?.focus();
+    this._announce(this.editor._describeItem(node, 'node'));
+  }
+
+  _foldBack(panel, visit) {
+    const { group, node, id, type } = visit;
+    const button = document.createElement('button');
+    button.id = 'fold-back';
+    button.className = 'btn';
+    button.textContent = '‹ Back to ' + (type === 'conn' ? 'boundary wire' : group.label || 'group');
+    button.onclick = () => {
+      const d = this.diagram, r = this.renderer;
+      if (d.groups.get(group.id) !== group || r.isFolded(group)) return;
+      // Restore exactly the old membership, never sweep in new neighbours.
+      group.folded = visit.members.filter(key => d.nodes.has(key) && !r.isHidden(key));
+      this._foldVisit = null;
+      r.render();
+      r.zoomStep(visit.scale / r._scale);
+      r.setPan(visit.x, visit.y);
+      this._navigatingFold = true;
+      try {
+        const wire = type === 'conn' && d.connections.get(id);
+        if (wire && !r._putAway(wire)) this.editor._select(id, type);
+        else this.editor._select(group.id, 'group');
+      } finally { this._navigatingFold = false; }
+      this._keepFolds();
+      panel.scrollTop = visit.scroll;
+      (panel.querySelector(`[data-inspect="${CSS.escape(node.id)}"]`) ||
+        panel.querySelector('#group-fold, [data-inspect]'))?.focus();
+    };
+    panel.append(button);
+  }
+
   _groupProps(panel, group) {
     this._titleTyped(panel, 'Container group', group.label || '(unnamed)', group.color || '#4a9eff', 'groups-notes');
     const inside = this.diagram.groupMembers(group), folded = this.renderer.isFolded(group), row = document.createElement('div');
@@ -1915,6 +2013,7 @@ class AppProps {
     fold.onclick = () => { this._toggleFold(group.id); document.getElementById('group-fold')?.focus(); };
     row.appendChild(fold);
     panel.appendChild(row);
+    if (folded) this._foldPanel(panel, group);
     if (inside.length) {
       const line = document.createElement('div'), name = document.createElement('label'), pick = document.createElement('select');
       line.className = 'prop-row'; name.textContent = 'Reading'; name.htmlFor = pick.id = 'group-reading';
@@ -2108,6 +2207,7 @@ class AppProps {
   _nodeProps(panel, node) {
     const typeColor = (typeof NODE_STROKE !== 'undefined' && NODE_STROKE[node.type]) || 'var(--accent)';
     this._titleTyped(panel, node.type[0].toUpperCase() + node.type.slice(1), node.label || '(unnamed)', typeColor, `node-${node.type}`);
+    if (this._foldVisit?.node === node) this._foldBack(panel, this._foldVisit);
     // The same silhouette the palette and the canvas use, instead of a plain dot.
     const glyph = document.querySelector(`[data-tool="place-${node.type}"] svg`);
     if (glyph) panel.querySelector('.props-dot')?.replaceWith(glyph.cloneNode(true));
@@ -2539,6 +2639,10 @@ class AppProps {
     this._titleTyped(panel, `${isRes ? 'Resource' : 'State'} connection`,
       `${src?.label || '?'} → ${tgt?.label || '?'}`, isRes ? '#ffa726' : '#7f879c',
       isRes ? 'conn-resource' : 'conn-state');
+    for (const node of [src, tgt]) {
+      const group = node && this.renderer.foldOver(node.id);
+      if (group) this._foldPanel(panel, group, node);
+    }
 
     this._section(panel, 'Appearance', 'connecting');
 

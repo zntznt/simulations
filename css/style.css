@@ -976,6 +976,14 @@ input[type=range]:focus-visible { outline: 2px solid var(--accent); outline-offs
 .props-sec:has(.props-help) { display: flex; align-items: center; }
 .props-sec .props-help { margin-top: -5px; margin-bottom: -5px; }
 
+.fold-inspect:not(:empty) { display: grid; gap: 5px; margin-bottom: 12px; }
+.fold-inspect small { color: var(--text-dim); font-size: 12px; }
+.fold-inspect .btn, #fold-back.btn {
+  width: 100%; height: auto; padding: 7px 9px; white-space: normal;
+  text-align: left; overflow-wrap: anywhere; justify-content: space-between;
+}
+.fold-inspect .btn span { color: var(--text-dim); font-size: 12px; }
+#fold-back.btn { margin-bottom: 10px; justify-content: flex-start; }
 .props-info { color: var(--text-dim); font-size: 12px; margin-bottom: 12px; line-height: 1.45; }
 
 /* Fields read as label-over-input columns (4a); rows that pair a label with a

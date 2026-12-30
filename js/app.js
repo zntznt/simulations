@@ -26,7 +26,10 @@ class App {
       document.getElementById('minimap'), document.getElementById('minimap-canvas'),
       this.diagram, this.renderer);
     // Keep the minimap (content + viewport rect) in sync with renders and pans.
-    this.renderer.onRender = () => this._minimap.update();
+    this.renderer.onRender = () => {
+      this._minimap.update();
+      if (this._foldPanels?.length) this._refreshFoldPanels();
+    };
     this.editor = new Editor(
       document.getElementById('canvas'),
       this.diagram, this.renderer, this.engine,
@@ -878,6 +881,7 @@ class App {
     // Its settings change with it, and nothing out of sight stays selected.
     const R = this.renderer, wire = this.diagram.connections.get(this._selectedId);
     if (this._selectedId === id || [...this.editor.selection].some(n => R.isHidden(n)) || (wire && R._putAway(wire)) || R.isUnder(this._selectedId)) this.editor._select(id, 'group');
+    else if (wire && !this._activeFeature && (inside.includes(wire.sourceId) || inside.includes(wire.targetId))) this._renderProps();
     this._announce(this.editor._describeItem(g, 'group') + (g.folded.length ? '' : ', open'));
     this._keepFolds();
   }
