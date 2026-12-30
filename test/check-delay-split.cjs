@@ -39,4 +39,13 @@ Shelf -> Sales : 1`;
     await check(n, caption);
     assert.equal(await node('Shelf').locator('.n-count').textContent(), '15');
   }
+  const range = page.locator('#tl-range');
+  if (!await range.isVisible()) await page.click('[data-tab=timeline]');
+  await range.press('Home');
+  for (let i = 0; i < 4; i++) await range.press('ArrowRight');
+  await check(4, '');
+  assert.match(await page.innerText('#delay-batches'), /Replay · Step 4 · 4 in flight · Batch details not recorded/);
+  await page.click('#tl-live');
+  await check(0, '');
+  assert.equal(await page.innerText('#delay-batches'), 'Nothing in flight.');
 };

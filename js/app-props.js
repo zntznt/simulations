@@ -1884,6 +1884,17 @@ class AppProps {
   // the batch matures, and when it is due (room is not guaranteed).
   _fillDelayBatches(container, node) {
     container.innerHTML = '';
+    if (this._scrubIndex != null) {
+      // History contains totals, not the live queue's individual batches.
+      const entry = this.engine.history[this._scrubIndex];
+      const total = entry?.snap?.[node.id];
+      const info = document.createElement('p');
+      info.className = 'props-info';
+      info.textContent = total == null ? 'No recorded total for this step.'
+        : `Replay · Step ${entry.step} · ${total} in flight${total ? ' · Batch details not recorded.' : ''}`;
+      container.appendChild(info);
+      return;
+    }
     const q = node._queue || [];
     if (!q.length) { container.innerHTML = '<p class="props-info">Nothing in flight.</p>'; return; }
     for (const b of q) {
