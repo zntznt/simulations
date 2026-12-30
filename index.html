@@ -859,6 +859,7 @@
         <span class="mc-section-title">Batch run</span>
         <div style="display:flex;align-items:center;gap:6px">
           <button class="props-help" data-kb-article="monte-carlo" title="Learn about batch runs in the guide" aria-label="Learn about batch runs"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></button>
+          <button class="btn" id="mc-kept" hidden aria-haspopup="dialog">Kept experiments</button>
           <button class="btn btn-primary" id="mc-run">Run batch</button>
         </div>
       </div>
@@ -972,6 +973,7 @@
     <section id="run-change" aria-label="Compare a change" hidden>
       <div class="run-bar">
         <b id="run-anchor"></b>
+        <button class="btn" id="run-keep" disabled aria-haspopup="dialog" title="Keep in Monte Carlo until you close or reload this page">Keep experiment</button>
         <button class="btn" id="run-return">Back to replay</button>
       </div>
       <div class="run-bar" id="run-params"></div>
@@ -985,6 +987,31 @@
       </div>
     </section>
   </div>
+</div>
+
+<div id="experiments-overlay" class="hidden">
+  <section id="experiments-modal" role="dialog" aria-modal="true" aria-labelledby="experiments-title">
+    <div class="mc-head">
+      <span id="experiments-title">Kept experiments · this visit</span>
+      <button class="btn" id="experiments-close" aria-label="Close kept experiments"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+    </div>
+    <p id="experiments-note" role="status"></p>
+    <div id="experiments-list" role="group" aria-label="Choose an experiment"></div>
+    <div class="run-bar">
+      <label>Name <input type="text" id="experiment-name" maxlength="80" placeholder="Optional name"></label>
+      <button class="btn" id="experiment-remove">Remove</button>
+    </div>
+    <div id="experiment-source"></div>
+    <div class="run-bar">
+      <button class="btn" id="experiment-moment"></button>
+      <button class="btn" id="experiment-end"></button>
+      <span>Original → <strong>Trial</strong></span>
+    </div>
+    <label class="run-bar">Step <b id="experiment-at"></b>
+      <input id="experiment-scan" type="range" aria-label="Kept comparison step">
+    </label>
+    <div id="experiment-readings"></div>
+  </section>
 </div>
 
 <!-- Help / shortcuts modal -->

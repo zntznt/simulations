@@ -1639,7 +1639,7 @@ _scrollRails() {
 
   // Every overlay that takes the screen, topmost last. Used to keep diagram
   // shortcuts from firing at the canvas behind an open dialog.
-  static MODAL_IDS = ['lib-overlay', 'mc-overlay', 'run-overlay', 'help-overlay', 'kb-overlay',
+  static MODAL_IDS = ['lib-overlay', 'mc-overlay', 'run-overlay', 'experiments-overlay', 'help-overlay', 'kb-overlay',
     'welcome-overlay', 'guard-overlay'];
 
   _modalOpen() {
@@ -2316,6 +2316,7 @@ _scrollRails() {
       if (e.target.id === 'mc-overlay') closeMC();
     });
     this._modalize('mc-overlay');
+    this._initExperiments();
     document.getElementById('mc-run').addEventListener('click', () => this._runMonteCarlo());
     document.getElementById('mc-sweep-run').addEventListener('click', () => this._runSweep());
     // Re-seed the sweep range when the parameter changes, not just on open.

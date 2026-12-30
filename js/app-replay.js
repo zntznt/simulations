@@ -284,6 +284,7 @@ class AppReplay {
 
   async _previewRunChange(c) {
     const $ = id => document.getElementById(id), status = $('run-progress');
+    $('run-keep').disabled = true;
     const job = ++c.job, current = () => this._runView.change === c && job === c.job;
     const scan = $('run-scan');
     if (c.rows) c.cursor = Number(scan.value);
@@ -319,6 +320,8 @@ class AppReplay {
         return;
       }
       c.rows = r.value.rows;
+      c.token = {};
+      $('run-keep').disabled = false;
       scan.min = at + 1;
       scan.max = r.value.last;
       scan.value = c.cursor ?? r.value.last;
@@ -332,24 +335,128 @@ class AppReplay {
     }
   }
 
-  _drawRunChange() {
+  // Evidence belongs to this page, not to the current model. Retain just the
+  // displayed series from a completed comparison. Each new edit allocates new
+  // trial arrays; different moments can safely share the same measured series.
+  _initExperiments() {
+    const $ = id => document.getElementById(id);
+    this._experiments = [];
+    this._experimentNumber = 0;
+    this._modalize('experiments-overlay');
+    $('mc-kept').onclick = () => this._showExperiment(this._experiments[0]);
+    $('run-keep').onclick = () => this._keepExperiment();
+    const close = () => this._hideModal('experiments-overlay');
+    $('experiments-close').onclick = close;
+    $('experiments-overlay').onclick = e => { if (e.target === $('experiments-overlay')) close(); };
+  }
+
+  _displayedRunRows() {
     const { change: c, wire, wires } = this._runView;
+    return c.rows.filter(row => !row.wire || row.id === wire).map(row =>
+      row.wire ? { ...row, name: wires.selectedOptions[0].text + ' · moved' } : row);
+  }
+
+  _keepExperiment() {
+    const { change: c, wire } = this._runView;
     if (!c?.rows) return;
-    const list = document.getElementById('run-readings'), scan = document.getElementById('run-scan');
+    const shelf = this._experiments, moment = Number(document.getElementById('run-scan').value);
+    const same = shelf.find(s => s.token === c.token && s.wire === wire && s.moment === moment);
+    if (same) return this._showExperiment(same);
+    if (shelf.length >= 8) return this._showExperiment(shelf[0], 'Not kept. Remove one of the eight experiments first. ');
+    const edits = c.fields.filter(f => f.value !== f.input.valueAsNumber)
+      .map(f => `${f.key} ${f.value} → ${f.input.valueAsNumber}`).join(', ');
+    const rows = this._displayedRunRows();
+    const entry = {
+      number: ++this._experimentNumber, name: '', token: c.token, rows, wire, edits, moment, at: c.at,
+      model: c.base.meta?.name || 'Untitled', seed: c.run.res.seed, run: c.run.index + 1,
+      last: Number(document.getElementById('run-scan').max), horizon: c.run.last
+    };
+    shelf.unshift(entry);
+    this._showExperiment(entry, 'Kept. ');
+  }
+
+  _showExperiment(entry, notice = '') {
+    const shelf = this._experiments, $ = id => document.getElementById(id);
+    const list = $('experiments-list'), scan = $('experiment-scan'), name = $('experiment-name');
+    const open = $('mc-kept');
+    open.textContent = `Kept experiments (${shelf.length})`;
+    open.hidden = !shelf.length;
+    if (!entry) {
+      list.replaceChildren();
+      $('experiment-readings').replaceChildren();
+      $('experiment-source').textContent = name.value = '';
+      scan.oninput = name.oninput = $('experiment-remove').onclick = null;
+      $('experiment-moment').onclick = $('experiment-end').onclick = null;
+      this._hideModal('experiments-overlay');
+      if (!this._runView?.change) $('mc-run').focus();
+      return;
+    }
+    $('experiments-note').textContent = notice + 'In Monte Carlo until this page closes or reloads. Recorded values, not a rerun.';
+    list.replaceChildren();
+    let selected;
+    for (const item of shelf) {
+      const b = document.createElement('button'), title = document.createElement('b'), sub = document.createElement('small');
+      b.className = 'btn';
+      b.setAttribute('aria-pressed', String(item === entry));
+      title.textContent = item.name.trim() || item.edits;
+      sub.textContent = `#${item.number} · Run ${item.run} · step ${item.moment}`;
+      b.append(title, sub);
+      b.onclick = () => this._showExperiment(item);
+      list.append(b);
+      if (item === entry) selected = b;
+    }
+    name.value = entry.name;
+    name.oninput = () => {
+      entry.name = name.value;
+      selected.firstChild.textContent = entry.name.trim() || entry.edits;
+    };
+    $('experiment-source').textContent = `${entry.model} · batch seed ${entry.seed} · run ${entry.run} · after step ${entry.at}: ${entry.edits}`
+      + (entry.last < entry.horizon ? ` · Trial ended at ${entry.last}, original ran to ${entry.horizon}` : '');
+    $('experiment-remove').onclick = async () => {
+      const ok = await this._confirmGuard('Remove this kept comparison? The model and batch stay unchanged.',
+        'Remove experiment', { confirm: 'Remove' });
+      if (!ok) return;
+      const i = shelf.indexOf(entry);
+      if (i < 0) return;
+      shelf.splice(i, 1);
+      this._showExperiment(shelf[i] || shelf[0], 'Removed. ');
+    };
+    scan.min = entry.at + 1;
+    scan.max = entry.last;
+    scan.value = entry.moment;
+    for (const [id, text, step] of [['experiment-moment', 'Kept', entry.moment], ['experiment-end', 'End', entry.last]]) {
+      $(id).textContent = text + ' ' + step;
+      $(id).onclick = () => { scan.value = step; scan.oninput(); };
+    }
+    this._drawMeasuredRows(entry.rows, entry.at, 'experiment');
+    const opening = $('experiments-overlay').classList.contains('hidden');
+    if (opening) this._showModal('experiments-overlay');
+    selected.focus();
+    selected.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+
+  _drawRunChange() {
+    const { change: c } = this._runView;
+    if (!c?.rows) return;
+    const rows = this._displayedRunRows();
+    this._drawMeasuredRows(rows, c.at, 'run');
+  }
+
+  _drawMeasuredRows(rows, at, prefix) {
+    const list = document.getElementById(prefix + '-readings'), scan = document.getElementById(prefix + '-scan');
     list.replaceChildren();
     const show = [];
-    for (const row of c.rows) {
-      if (row.wire && row.id !== wire) continue;
+    for (const row of rows) {
       const el = document.createElement('div'), label = document.createElement('b');
       const pair = document.createElement('span'), trial = document.createElement('strong');
-      label.textContent = row.wire ? wires.selectedOptions[0].text + ' · moved' : row.name;
+      label.textContent = row.name;
       el.append(label, pair);
       const events = readingTransitions(row.a, row.b).slice(0, 2);
       const jumps = document.createElement('div');
       jumps.className = 'run-jumps';
       el.append(jumps);
       for (const event of events) {
-        const t = c.at + 1 + event.first, b = document.createElement('button');
+        const t = at + 1 + event.first, b = document.createElement('button');
         b.className = 'btn';
         b.textContent = event.kind + ' ' + t;
         b.setAttribute('aria-label', label.textContent + ' · ' + b.textContent);
@@ -367,9 +474,9 @@ class AppReplay {
     }
     scan.oninput = () => {
       const t = Number(scan.value);
-      document.getElementById('run-at').textContent = t;
+      document.getElementById(prefix + '-at').textContent = t;
       scan.setAttribute('aria-valuetext', 'Step ' + t);
-      for (const draw of show) draw(t - c.at - 1);
+      for (const draw of show) draw(t - at - 1);
     };
     scan.oninput();
   }
