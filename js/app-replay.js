@@ -2,6 +2,67 @@
 // own (TrialReplay in engine.js). It has its own diagram, engine and renderer, so
 // nothing here can touch the user's model, its history or the batch result below it.
 
+// Unlike traceRun (from reset, with a Play press), a batch trial uses doStep
+// alone. Verify the checkpoint against an independent replay before trying
+// edits. Cancellation drops the generator; only a complete check is cached.
+function* replayComparison(c, edits) {
+  const { run, at } = c;
+  const fork = () => {
+    const e = new SimEngine(new Diagram()), seq = _idSeq;
+    try { e.restoreState(c.state); } finally { _idSeq = seq; }
+    // The built-in clock flag isn't serialized in a checkpoint.
+    e._stepBuiltin = run.engine._stepBuiltin;
+    e.why = new Map();
+    return e;
+  };
+  const measure = e => {
+    let amounts;
+    e.onStep = (_, fired, transfers) => {
+      amounts = new Map();
+      for (const { connId, amount } of transfers)
+        amounts.set(connId, (amounts.get(connId) || 0) + amount);
+    };
+    return row => row.wire ? amounts.get(row.id) || 0 : e.diagram.nodes.get(row.id).chartValue;
+  };
+  if (!c.original) {
+    c.state = run.engine.captureState();
+    const rows = [];
+    for (const w of run.diagram.connections.values()) {
+      if (w.type === ConnectionType.RESOURCE) rows.push({ id: w.id, wire: true, a: [] });
+    }
+    for (const n of run.res.nodes) rows.push({ id: n.id, name: n.label || n.type, a: [] });
+    const ref = new TrialReplay(c.base, run.res, run.index), check = fork();
+    const original = measure(ref.engine), restored = measure(check);
+    const play = ref.play();
+    let r;
+    while (!(r = play.next()).done) {
+      if (r.value > at) {
+        if (check.ended) return null;
+        check.doStep();
+        if (check._rng !== ref.engine._rng) return null;
+        for (const row of rows) {
+          const value = original(row);
+          if (!Object.is(value, restored(row))) return null;
+          row.a.push(value);
+        }
+      }
+      yield;
+    }
+    if (r.value !== null || check.step !== run.last || check.ended?.nodeId !== ref.engine.ended?.nodeId
+        || !!check.ended !== !!ref.engine.ended || !!check.ended?.tied !== !!ref.engine.ended?.tied) return null;
+    c.original = rows;
+  }
+  const trial = fork(), read = measure(trial);
+  for (const f of edits) trial.diagram.params[f.key] = f.input.valueAsNumber;
+  const rows = c.original.map(row => ({ ...row, b: [] }));
+  while (trial.step < run.last && !trial.ended) {
+    trial.doStep();
+    for (const row of rows) row.b.push(read(row));
+    yield;
+  }
+  return { rows, last: trial.step };
+}
+
 class AppReplay {
   // runs: the trial indices the arrows go through, in order. at: a step, or null for the end.
   _openRun(base, res, runs, at = null) {
@@ -32,6 +93,8 @@ class AppReplay {
       const next = by > 0 ? (at < 0 ? 0 : at + (here ? 1 : 0)) : (at < 0 ? v.runs.length : at) - 1;
       this._loadRun(v.runs[(next + v.runs.length) % v.runs.length]);
     };
+    $('run-try').onclick = () => this._tryRunChange();
+    $('run-return').onclick = () => this._leaveRunChange(true);
     $('run-prev').onclick = () => go(-1);
     $('run-next').onclick = () => go(1);
     // Closing takes focus from a field being typed in, which commits it to no run at all.
@@ -71,6 +134,8 @@ class AppReplay {
   async _loadRun(i) {
     const v = this._runView, check = document.getElementById('run-check'), steps = document.getElementById('run-controls');
     this._stopRunPlay();
+    this._leaveRunChange(false);
+    document.getElementById('run-try').hidden = true;
     const run = v.run = new TrialReplay(v.base, v.res, i), k = v.runs.indexOf(i);
     v.no.value = String(i + 1);
     document.getElementById('run-of').textContent = `/${v.res.runs}`;
@@ -96,6 +161,7 @@ class AppReplay {
     v.range.max = v.step.max = String(run.last);
     document.getElementById('run-last').textContent = `/${run.last}`;
     document.getElementById('run-end').textContent = run.engine.ended ? this._endText(run.engine.ended) : `Ran all ${run.last} steps`;
+    v.matched = r.value === null && Object.values(run.diagram.params || {}).some(Number.isFinite);
     v.ready = true;
     v.renderer.diagram = run.diagram;
     v.renderer.engine = run.engine;
@@ -113,6 +179,7 @@ class AppReplay {
 
   // Show a step. Moving on by one sends the dots along the wires, as a live step does.
   _showRunStep(step, forward = false) {
+    if (this._runView.change) return;
     const v = this._runView, { run, renderer } = v, moved = run.seek(step), k = run.engine.step, ms = v.timer ? 1000 / this.engine.speed : 1000;
     v.at = k === run.last ? null : k;   // the end stays the end from one run to the next
     if (forward) this._sendFlows(renderer, run.diagram, moved, ms); else renderer.balls.clear();
@@ -121,6 +188,10 @@ class AppReplay {
     v.range.setAttribute('aria-valuetext', `Step ${k}`);
     renderer.svg.setAttribute('aria-label', `Run ${run.index + 1}, step ${k}. `
       + v.res.nodes.map(n => `${n.label || n.type} ${fmtStat(run.diagram.nodes.get(n.id).chartValue)}`).join(', '));
+    const turn = document.getElementById('run-try');
+    turn.hidden = !v.matched || run.last < 2;
+    turn.disabled = !k || k === run.last;
+    turn.textContent = !k ? 'Step forward to try a change' : k === run.last ? 'Step back to try a change' : 'Try after step ' + k;
     if (k === run.last) this._stopRunPlay();
     this._sayRunWire();
   }
@@ -143,6 +214,7 @@ class AppReplay {
     v.renderer.selectedId = v.wire || null;
     v.renderer.render();
     this._sayRunWire();
+    this._drawRunChange();
   }
 
   // What the picked wire did in the step on screen, as the engine wrote it down.
@@ -153,6 +225,153 @@ class AppReplay {
     out.setAttribute('aria-live', timer ? 'off' : 'polite');
     const el = (tag, textContent, className = '') => Object.assign(document.createElement(tag), { textContent, className });
     out.replaceChildren(...(wire ? [el('b', head || ''), ...rest.flatMap(t => [el('i', ', ', 'sr-only'), el('span', t)])] : []));
+  }
+
+  // Leave the replay renderer and cursor alone. A new attempt gets a private
+  // engine, never the live diagram or the engine driving the replay.
+  _tryRunChange() {
+    const v = this._runView, { run } = v, $ = id => document.getElementById(id);
+    if (!v.ready || !v.matched || v.change || !run || run.engine.step >= run.last || !run.engine.step) return;
+    this._stopRunPlay();
+    const at = run.engine.step;
+    const c = v.change = { at, wire: v.wire, run, base: v.base, fields: [], job: 0 };
+    for (const id of ['run-no', 'run-prev', 'run-next']) $(id).disabled = true;
+    $('run-controls').hidden = $('run-try').hidden = true;
+    $('run-change').hidden = false;
+    $('run-result').hidden = true;
+    $('run-anchor').textContent = `Canvas at step ${at} · Change settings from here`;
+    const panel = $('run-params');
+    panel.replaceChildren();
+    for (const [key, value] of Object.entries(run.diagram.params)) {
+      if (!Number.isFinite(value)) continue;
+      const label = document.createElement('label'), input = document.createElement('input');
+      input.type = 'number';
+      input.step = 'any';
+      input.value = value;
+      input.setAttribute('aria-label', 'Trial ' + key);
+      label.append(key + ' · ' + value + ' → ', input);
+      panel.append(label);
+      c.fields.push({ key, value, input });
+      input.oninput = () => this._previewRunChange(c);
+    }
+    const { _scale, _minScale, _panX, _panY } = v.renderer;
+    c.view = { _scale, _minScale, _panX, _panY };
+    c.resize = new ResizeObserver(() => { if (v.change === c) v.renderer.fitView(40); });
+    c.resize.observe($('run-stage'));
+    $('run-change').scrollTop = 0;
+    c.fields[0].input.focus();
+    this._previewRunChange(c);
+  }
+
+  _leaveRunChange(back) {
+    const v = this._runView, c = v.change, $ = id => document.getElementById(id);
+    if (!c) return;
+    v.change = null;
+    c.resize.disconnect();
+    for (const id of ['run-no', 'run-prev', 'run-next']) $(id).disabled = false;
+    $('run-change').hidden = true;
+    $('run-controls').hidden = $('run-try').hidden = false;
+    $('run-params').replaceChildren();
+    $('run-readings').replaceChildren();
+    $('run-scan').oninput = null;
+    if (back) {
+      Object.assign(v.renderer, c.view);
+      v.renderer.setPan(c.view._panX, c.view._panY);
+      this._pickRunWire(c.wire);
+      $('run-try').focus();
+    }
+  }
+
+  async _previewRunChange(c) {
+    const $ = id => document.getElementById(id), status = $('run-progress');
+    const job = ++c.job, current = () => this._runView.change === c && job === c.job;
+    const scan = $('run-scan');
+    if (c.rows) c.cursor = Number(scan.value);
+    scan.oninput = null;
+    $('run-readings').replaceChildren();
+    $('run-result').hidden = true;
+    c.rows = null;
+    const edits = c.fields.filter(f => f.input.valueAsNumber !== f.value);
+    if (!edits.length || edits.some(f => !Number.isFinite(f.input.valueAsNumber))) {
+      status.textContent = edits.length ? 'Enter a number for each change.' : 'Change a number to compare. The original stays on the canvas.';
+      return;
+    }
+    const { run, at } = c;
+    const count = run.res.nodes.length + run.diagram.connections.size;
+    if ((run.last - at) * Math.max(count, 1) > 250000) {
+      status.textContent = 'Too much history to compare. Choose a later step in replay.';
+      return;
+    }
+    status.textContent = c.original ? 'Comparing…' : 'Checking the unchanged continuation…';
+    await new Promise(done => requestAnimationFrame(done));
+    if (!current()) return;
+    try {
+      const work = replayComparison(c, edits);
+      let r;
+      do {
+        const start = performance.now();
+        do r = work.next(); while (!r.done && performance.now() - start < 10);
+        if (!r.done) await new Promise(done => setTimeout(done, 0));
+        if (!current()) return;
+      } while (!r.done);
+      if (!r.value) {
+        status.textContent = 'The unchanged continuation did not match. No comparison shown.';
+        return;
+      }
+      c.rows = r.value.rows;
+      scan.min = at + 1;
+      scan.max = r.value.last;
+      scan.value = c.cursor ?? r.value.last;
+      status.textContent = r.value.last < run.last ? 'Trial ended at step ' + r.value.last
+        : 'Comparing through original step ' + run.last;
+      $('run-result').hidden = false;
+      this._drawRunChange();
+    } catch (err) {
+      status.textContent = 'Could not continue this run. No comparison shown.';
+      console.error(err);
+    }
+  }
+
+  _drawRunChange() {
+    const { change: c, wire, wires } = this._runView;
+    if (!c?.rows) return;
+    const list = document.getElementById('run-readings'), scan = document.getElementById('run-scan');
+    list.replaceChildren();
+    const show = [];
+    for (const row of c.rows) {
+      if (row.wire && row.id !== wire) continue;
+      const el = document.createElement('div'), label = document.createElement('b');
+      const pair = document.createElement('span'), trial = document.createElement('strong');
+      label.textContent = row.wire ? wires.selectedOptions[0].text + ' · moved' : row.name;
+      el.append(label, pair);
+      const events = readingTransitions(row.a, row.b).slice(0, 2);
+      const jumps = document.createElement('div');
+      jumps.className = 'run-jumps';
+      el.append(jumps);
+      for (const event of events) {
+        const t = c.at + 1 + event.first, b = document.createElement('button');
+        b.className = 'btn';
+        b.textContent = event.kind + ' ' + t;
+        b.setAttribute('aria-label', label.textContent + ' · ' + b.textContent);
+        b.onclick = () => { scan.value = t; scan.oninput(); };
+        jumps.append(b);
+      }
+      show.push(i => {
+        const a = row.a[i], b = row.b[i], same = readsSame(a, b);
+        el.className = same ? 'same' : 'different';
+        const exact = !same && fmtStat(a) === fmtStat(b);
+        trial.textContent = exact ? String(b) : fmtStat(b);
+        pair.replaceChildren((exact ? String(a) : fmtStat(a)) + ' → ', trial);
+      });
+      list.append(el);
+    }
+    scan.oninput = () => {
+      const t = Number(scan.value);
+      document.getElementById('run-at').textContent = t;
+      scan.setAttribute('aria-valuetext', 'Step ' + t);
+      for (const draw of show) draw(t - c.at - 1);
+    };
+    scan.oninput();
   }
 
   _playRun() {
@@ -178,6 +397,7 @@ class AppReplay {
   // Closed: stop playing, drop the run (or its check, if that was still going) and
   // empty its canvas, so no second set of nodes stays on the page.
   _closeRun() {
+    this._leaveRunChange(false);
     this._stopRunPlay();
     const { renderer } = this._runView;
     this._runView.run = null;

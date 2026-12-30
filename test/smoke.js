@@ -45,6 +45,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
 
   // Fresh session boots with the native workspace available, before compact preferences.
   for (const [label, check, welcome] of [
+    ['replay: compare a change after the selected step', require('./check-replay-change.cjs')],
     ['parameters: distinguish edited values from next-step rates', require('./check-param-timing.cjs')],
     ['tour: explore the economy in Fieldwork', require('./check-encounter.cjs'), true],
     ['workspace: carry a single Fieldwork trial into Compare', require('./check-trial-entry.cjs')],

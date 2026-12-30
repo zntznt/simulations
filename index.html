@@ -948,6 +948,7 @@
       <span id="run-end"></span>
       <span id="run-old" hidden>Model from before your changes</span>
       <span id="run-check" role="status"></span>
+      <button class="btn" id="run-try" hidden>Try a change</button>
     </div>
     <div id="run-stage">
       <svg id="run-canvas" role="img"></svg>
@@ -968,6 +969,21 @@
       <input type="range" id="run-range" min="0" max="0" value="0" aria-label="Step">
       <label>Step <input type="number" id="run-step" min="0" value="0"></label><span id="run-last"></span>
     </fieldset>
+    <section id="run-change" aria-label="Compare a change" hidden>
+      <div class="run-bar">
+        <b id="run-anchor"></b>
+        <button class="btn" id="run-return">Back to replay</button>
+      </div>
+      <div class="run-bar" id="run-params"></div>
+      <div id="run-progress" role="status"></div>
+      <div id="run-result" hidden>
+        <label class="run-bar">Compare at <b id="run-at"></b>
+          <input id="run-scan" type="range" aria-label="Comparison step">
+          <span>Original → <strong>Trial</strong></span>
+        </label>
+        <div id="run-readings"></div>
+      </div>
+    </section>
   </div>
 </div>
 
