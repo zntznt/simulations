@@ -222,10 +222,16 @@ module.exports = async function checkEvidence(page, assert) {
   const history=field(1,'differ-count'), jump=field(1,'kept-jump');
   const meet=field(1,'meet'), marks=side(1).locator('.dia-meetings i:not([data-gap])');
   assert.equal(await marks.count(),2);
-  assert.equal(await meet.innerText(),'All match › 18');
+  assert.equal(await meet.innerText(),'Nodes match › 18');
   await meet.press('Enter');
   assert.equal(await field(1,'step').inputValue(),'18');
-  assert.equal(await meet.innerText(),'All match › 30');
+  assert.equal(await meet.innerText(),'Nodes match › 30');
+  const movement=field(1,'movement');
+  assert.equal(await movement.textContent(),'Moved Service Desk → Served #8 0 / Tried 1');
+  assert.ok(await field(0,'movement').isHidden());
+  await field(1,'step').press('ArrowRight');
+  assert.match(await movement.innerText(),/#8 1\s*\/\s*Tried 0/);
+  await field(1,'step').press('ArrowLeft');
   await meet.click();
   assert.equal(await field(1,'step').inputValue(),'30');
   assert.equal(await jump.innerText(),'Back to 5');
@@ -244,6 +250,8 @@ module.exports = async function checkEvidence(page, assert) {
   assert.equal(await field(1,'tried').innerText(),'2');
   assert.equal(await jump.innerText(),'Trials split 4');
   await page.setViewportSize({width:390,height:844});
+  await page.waitForFunction(()=>!app._wide);
+  await jump.waitFor({state:'visible'});
   await jump.press('Enter');
   assert.equal(await jump.innerText(),'Back to 18');
   assert.equal(await field(1,'step').inputValue(),'4');
@@ -258,7 +266,10 @@ module.exports = async function checkEvidence(page, assert) {
   await jump.press('Enter');
   assert.equal(await field(1,'step').inputValue(),'5');
   assert.equal(await field(0,'step').inputValue(),'7');
+  await steps(7,0);
+  assert.match(await movement.innerText(),/Reset/);
   await steps(7,3);
+  assert.equal(await movement.innerText(),'Wire amounts match');
   assert.equal(await history.innerText(),'0 differ');
   await steps(7,19);
   assert.equal(await history.innerText(),'2 differ');
@@ -268,6 +279,12 @@ module.exports = async function checkEvidence(page, assert) {
   ]),8)),{matches:[{start:2,end:3},{start:7,end:7}],gaps:[{start:4,end:4},{start:8,end:8}]});
   await field(1,'kept-close').click();
   assert.ok(await meet.isHidden());
+  assert.ok(await movement.isHidden());
+  assert.deepEqual(await page.evaluate(()=>{
+    const wires=new Map([['a',{order:0}],['b',{order:1}]]);
+    const a=ComparisonSession.wireTotals(wires,[{connId:'b',amount:1},{connId:'b',amount:2},{connId:'state',amount:5}]);
+    return ComparisonSession.wireChanges(wires,a,new Map([['a',1]])).map(x=>[x.wire.order,x.kept,x.tried]);
+  }),[[0,0,1],[1,3,0]]);
   assert.equal(await marks.count(),0);
   assert.equal(await live(),original);
 };

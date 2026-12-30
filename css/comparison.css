@@ -140,6 +140,12 @@ div.dia-empty:not([hidden]) { display: flex; flex-direction: column; align-items
 .dia-plot .knob-before { stroke: #b9bcc8; stroke-dasharray: 4 3; }
 .dia-plot:empty::after { content: 'Measuring…'; position: absolute; inset: 0; display: grid; place-items: center; font: 11px var(--mono); }
 [data-outcome=missing] .dia-plot:empty::after { content: 'No reading'; color: var(--less); }
+.dia-movement:not([hidden]) { display: flex; gap: 6px; align-items: center; height: 20px; white-space: nowrap; font: 11px var(--mono); }
+.dia-movement span { min-width: 3ch; overflow: hidden; text-overflow: ellipsis; }
+.dia-movement :is(b,strong) { min-width: 0; max-width: 30%; overflow: hidden; text-overflow: ellipsis; }
+#diagrams .dia-movement b { color: var(--less); }
+#diagrams .dia-movement strong { color: var(--more); }
+#diagrams[aria-busy=true] .dia-movement { visibility: hidden; }
 .dia-scrub { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 26px; }
 .dia-hop:not([hidden]) { display: flex; align-items: center; gap: 3px; flex: 0 1 auto; min-width: 0; }
 #diagrams .dia-hop .btn { flex: none; min-width: 28px; padding: 0 5px; font: 11px var(--mono); }
@@ -177,7 +183,7 @@ div.dia-empty:not([hidden]) { display: flex; flex-direction: column; align-items
 #diagrams[aria-busy=true] :is(.dia-plot svg, .dia-read) { opacity: 0.35; }
 
 /* Picking takes the place of what is read on this side. The other side stays as it is. */
-.dia-side:not([data-picking]) .dia-picker, .dia-side[data-picking] :is(.dia-turn, .dia-plot, .dia-scrub, .dia-read) { display: none; }
+.dia-side:not([data-picking]) .dia-picker, .dia-side[data-picking] :is(.dia-turn, .dia-plot, .dia-position, .dia-read) { display: none; }
 .dia-picker { grid-row: 3 / -1; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
 #diagrams [data-dia=differ-count] { flex: none; margin-left: auto; padding-left: 5px; font: 11px var(--mono); color: var(--text); }
 #diagrams [data-dia=differ-count][data-now] { color: var(--less); font-weight: 700; }

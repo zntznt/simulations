@@ -70,7 +70,15 @@ class ComparisonSession {
       }
       if (!controls.length || !listeners.length) throw Error(name + ': needs a setting and a reading');
       const info = Object.freeze({ name, seed: data.seed, controls: Object.freeze(controls), listeners: Object.freeze(listeners) });
-      return { data, info };
+      const wires = new Map(), counts = new Map();
+      for (const c of d.connections.values()) {
+        if (c.type !== ConnectionType.RESOURCE) continue;
+        const route = label(d.nodes.get(c.sourceId)) + ' → ' + label(d.nodes.get(c.targetId));
+        const n = (counts.get(route) || 0) + 1;
+        counts.set(route,n);
+        wires.set(c.id,{ name: n === 1 ? route : route + ' (' + n + ')', order:wires.size });
+      }
+      return { data, info, wires };
     });
   }
 
@@ -190,10 +198,20 @@ class ComparisonSession {
   // the two active interventions, never one simulation per menu item.
   async overlayReadings(side, kept, stale) {
     const source = this.#sources[side], current = this.#current[side];
-    const runs = [];
+    const runs = [], left = [], movement = [];
+    // Observe the same two replays as the picker, never the live canvas.
+    // An empty map is a recorded idle step. No callback means no evidence.
+    const observe = (step, transfers) => {
+      const totals = ComparisonSession.wireTotals(source.wires,transfers);
+      if (!runs.length) left[step] = totals;
+      else if (left[step]) {
+        movement[step] = ComparisonSession.wireChanges(source.wires,left[step],totals);
+        left[step] = null;
+      }
+    };
     for (const x of [kept, current]) {
       const {control,value,steps,listener} = this.#selection(side,x);
-      const trace = traceRun(source.data,control,value,steps,null,[],null,true);
+      const trace = traceRun(source.data,control,value,steps,null,[],null,true,observe);
       let start = performance.now();
       while (!this.#closed && !stale()) {
         const next = trace.next();
@@ -210,10 +228,29 @@ class ComparisonSession {
       }
       if (this.#closed || stale()) return null;
     }
-    return new Map(source.info.listeners.map(listener => {
+    const rows = new Map(source.info.listeners.map(listener => {
       const [a,b] = runs.map(run => traceSeries(run,listener.id,listener.measure) || []);
       return [listener, ComparisonSession.readingHistory(a,b)];
     }));
+    return { rows, movement: source.wires.size ? movement : null };
+  }
+
+  static wireTotals(wires, transfers) {
+    const sums = new Map();
+    for (const {connId,amount} of transfers) {
+      if (wires.has(connId)) sums.set(connId,(sums.get(connId) ?? 0) + amount);
+    }
+    return sums;
+  }
+
+  static wireChanges(wires,a,b) {
+    const changes = [];
+    for (const id of new Set([...a.keys(), ...b.keys()])) {
+      const kept = a.get(id) ?? 0, tried = b.get(id) ?? 0;
+      if (!readsSame(kept,tried)) changes.push({wire:wires.get(id),kept,tried});
+    }
+    // Stable diagram order, not a ranking across unlike resources.
+    return changes.sort((x,y)=>x.wire.order-y.wire.order);
   }
 
   // Only mark returns to agreement across *all* recorded listeners.

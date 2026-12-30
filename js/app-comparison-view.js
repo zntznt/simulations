@@ -749,8 +749,11 @@ class ComparisonView {
       const stale = () => this.overlay?.scan !== scan;
       if (stale()) return;
       try {
-        scan.rows = await this.session.overlayReadings(side, kept, stale);
-        if (scan.rows) scan.meetings = ComparisonSession.meetings(scan.rows,local.steps);
+        const result = await this.session.overlayReadings(side, kept, stale);
+        if (!result || stale()) return;
+        scan.rows = result.rows;
+        scan.movement = result.movement;
+        scan.meetings = ComparisonSession.meetings(scan.rows,local.steps);
       } catch {
         scan.failed = true;
       }
@@ -763,9 +766,42 @@ class ComparisonView {
     return scan;
   }
 
+  drawMovement(side,overlay,at) {
+    const out = this.el('movement',side), step = this.el('step',side);
+    const movement = overlay?.scan?.movement;
+    out.hidden = !movement;
+    if (!movement) {
+      step.removeAttribute('aria-describedby');
+      return;
+    }
+    out.id = 'dia-movement-' + side.dataset.side;
+    step.setAttribute('aria-describedby',out.id);
+    const changes = movement[at];
+    if (!changes?.length) {
+      out.textContent = !at ? 'Reset · no transfers yet' : !changes ? 'Flow not measured' : 'Wire amounts match';
+      out.title = out.textContent;
+      out.removeAttribute('aria-label');
+      return;
+    }
+    const {wire,kept,tried} = changes[0];
+    const label = document.createElement('span'), a = document.createElement('b'), b = document.createElement('strong');
+    label.textContent = wire.name;
+    // Rounding should not make a differing transfer look equal.
+    const rounded = fmtStat(kept) === fmtStat(tried);
+    a.textContent = ' #' + overlay.n + ' ' + (rounded ? kept : fmtStat(kept));
+    b.textContent = 'Tried ' + (rounded ? tried : fmtStat(tried));
+    out.replaceChildren('Moved ',label,a,' / ',b);
+    if (changes.length > 1) out.append(' +' + (changes.length-1));
+    out.title = 'Step ' + at + ' · #' + overlay.n + ' / Tried · ' +
+      changes.map(x=>x.wire.name + ': ' + x.kept + ' / ' + x.tried).join('; ');
+    out.setAttribute('aria-label',out.title);
+  }
+
   drawMeetings(i, {at,steps}) {
     const side = this.el('sides').children[i], button = this.el('meet',side);
-    const intervals = !this.holding && this.overlay?.side === i ? this.overlay.scan?.meetings : null;
+    const overlay = !this.holding && this.overlay?.side === i ? this.overlay : null;
+    this.drawMovement(side,overlay,at);
+    const intervals = overlay?.scan?.meetings;
     button.hidden = !intervals?.matches.length;
     if (button.hidden) return;
     const {matches,gaps} = intervals, plot = this.el('plot',side);
@@ -795,9 +831,9 @@ class ComparisonView {
     button.toggleAttribute('data-here',!!here);
     const settled = next.start === at;
     button.setAttribute('aria-disabled', String(settled || this.session.busy));
-    button.textContent = (settled ? 'All match · ' : 'All match › ') + label(next);
-    button.title = (here ? 'All readings match at ' + label(here) + '. ' : '') +
-      (settled ? '' : 'Go to ' + label(next) + ' where all recorded readings in these trials agree again');
+    button.textContent = (settled ? 'Nodes match · ' : 'Nodes match › ') + label(next);
+    button.title = (here ? 'All node readings match at ' + label(here) + '. ' : '') +
+      (settled ? '' : 'Go to ' + label(next) + ' where all recorded node readings in these trials agree again');
     button.setAttribute('aria-label',button.title);
   }
 

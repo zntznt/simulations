@@ -603,16 +603,19 @@
                 <input type="number" data-dia="value" step="any" aria-label="Value to try">
               </div>
               <div class="dia-plot" data-dia="plot"></div>
-              <div class="dia-scrub">
-                <input type="range" data-dia="step" min="0" step="1" aria-label="Step looked at">
-                <button class="btn" data-dia="meet" hidden></button>
-                <output data-dia="tick"></output>
-                <div class="dia-hop" data-dia="hop" role="group" aria-label="Trace changes" hidden>
-                  <button type="button" class="btn" data-dia="prev-change" aria-label="Previous change">‹</button>
-                  <output data-dia="since"></output>
-                  <button type="button" class="btn" data-dia="next-change" aria-label="Next change">›</button>
-                  <button type="button" class="btn" data-dia="return-step">Done</button>
+              <div class="dia-position">
+                <div class="dia-scrub">
+                  <input type="range" data-dia="step" min="0" step="1" aria-label="Step looked at">
+                  <button class="btn" data-dia="meet" hidden></button>
+                  <output data-dia="tick"></output>
+                  <div class="dia-hop" data-dia="hop" role="group" aria-label="Trace changes" hidden>
+                    <button type="button" class="btn" data-dia="prev-change" aria-label="Previous change">‹</button>
+                    <output data-dia="since"></output>
+                    <button type="button" class="btn" data-dia="next-change" aria-label="Next change">›</button>
+                    <button type="button" class="btn" data-dia="return-step">Done</button>
+                  </div>
                 </div>
+                <div class="dia-movement" data-dia="movement" role="group" hidden></div>
               </div>
               <div class="dia-read">
                 <button type="button" class="dia-model" data-trace="model" aria-pressed="false" title="Follow changes in Model">Model <b data-dia="model"></b></button>
