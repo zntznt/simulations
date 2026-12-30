@@ -431,7 +431,11 @@ const KB_ARTICLES = [
       + 'a parameter and every formula that uses it updates, so you can balance a '
       + 'design without hunting through individual nodes. Parameters are the dials '
       + 'of your model. With a parameter and a measurable node, choose Try settings '
-      + 'to compare seeded runs from reset. Mark outside conditions as Assumptions. '
+      + 'to compare seeded runs from reset. Fine moves the slider in small relative steps. '
+      + 'For whole numbers, choose Whole to move one unit at a time. For 0 or 1, '
+      + 'choose 0/1 to switch between them. The new scale must include both your '
+      + 'starting and preview values. These choices only affect this slider, not the '
+      + 'model’s rules. Mark outside conditions as Assumptions. '
       + 'Apply to model keeps only Control edits, in the model, and takes the run back to step 0. A parameter cannot be '
       + 'changed for one run only: Try a change does that for a wire. Discard or leave '
       + 'the panel to drop the preview. Roles apply to this preview only.',

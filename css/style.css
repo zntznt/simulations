@@ -2508,7 +2508,7 @@ body.embed .sim-controls { flex-shrink: 0; }
 .param-diff li { padding: 4px 0; border-top: 1px solid var(--border-soft); }
 .param-diff strong { font: 600 12px var(--mono); color: var(--text-bright); }
 .param-preview .inline-row span { font: 12px var(--mono); overflow-wrap: anywhere; max-width: 48%; }
-.param-preview input[type="range"] { padding: 0; accent-color: var(--accent); }
+.param-preview input[type="range"] { width: 100%; min-height: 24px; margin: 0; padding: 0; accent-color: var(--accent); }
 
 /* ── Canvas text and wires ── */
 
@@ -2916,3 +2916,11 @@ textarea.wide-input { height: auto; min-height: 60px; }
 /* The main warning can be scrolled out of view while inspecting a pair. */
 .sweep-stale { display: none; color: var(--accent2); }
 #mc-outdated ~ .sweep-detail .sweep-stale { display: inline; }
+
+.param-preview .trial-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; overflow-wrap: anywhere; }
+.trial-steps { margin-left: auto; display: flex; gap: 2px; }
+.trial-steps button { color: var(--text); background: var(--canvas); font: 12px var(--font); min-height: 26px; padding: 2px 6px; border: 1px solid var(--border); border-radius: 5px; cursor: pointer; }
+.trial-steps button[aria-pressed=true] { background: var(--accent-tint); color: var(--accent); border-color: currentColor; }
+.trial-steps button:hover:not(:disabled) { border-color: var(--accent); }
+.trial-steps button:disabled { opacity: .45; cursor: default; }
+.param-preview .trial-heading + .prop-row > .inline-row { margin-bottom: 0; }

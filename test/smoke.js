@@ -55,6 +55,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ['sweep: distinguish retained results through formula undo and redo', require('./check-sweep-history.cjs')],
     ['sweep: jump to the first decision, draw position and reading differences', require('./check-sweep-order.cjs')],
     ['sweep: inspect opposing changes and return', require('./check-sweep-pair.cjs')],
+    ['preview: choose exact steps without changing the model', require('./check-trial-steps.cjs')],
     ['preview: compare scheduled and held delay units', require('./check-trial-due.cjs')],
     ['preview: inspect transfers at the trial cursor', require('./check-trial-movement.cjs')],
     ['preview: keep the canvas replay during parameter trials', require('./check-preview-source.cjs')],

@@ -1250,6 +1250,76 @@ class AppProps {
     };
   }
 
+  // Stepping is a local way to play this slider, never a type or a clamp
+  // on the authored parameter. Changing modes must not change the trial.
+  _trialSlider(header, slider, key, start, onValue) {
+    const radius = Math.abs(start) || 10;
+    const fine = tick => {
+      const v = tick ? Number((start + radius * (tick / 100)).toPrecision(12)) : start;
+      return Math.max(-Number.MAX_VALUE, Math.min(Number.MAX_VALUE, v));
+    };
+    let value = start, mode = 'Fine', stops;
+    const buttons = [];
+    const show = () => {
+      slider.setAttribute('aria-valuetext', String(value));
+      for (const button of buttons) {
+        const kind = button.dataset.mode;
+        button.setAttribute('aria-pressed', String(kind === mode));
+        button.disabled = kind === 'Whole' ? !Number.isInteger(value)
+          : kind === '0/1' && value !== 0 && value !== 1;
+      }
+      onValue(value);
+    };
+    const choose = kind => {
+      if (mode === kind) return;
+      mode = kind;
+      if (mode === 'Fine') {
+        // A whole number can fall between two original fine ticks (e.g.
+        // 8 from a start of 7). Keep that exact extra stop until we leave.
+        stops = Array.from({ length: 201 }, (_, i) => fine(i - 100));
+        if (!stops.includes(value)) {
+          stops.push(value);
+          stops.sort((a, b) => a - b);
+        }
+        slider.min = -100;
+        slider.max = stops.length - 101;
+        slider.value = stops.indexOf(value) - 100;
+      } else {
+        slider.min = mode === 'Whole' ? start - radius : 0;
+        slider.max = mode === 'Whole' ? start + radius : 1;
+        slider.value = value;
+      }
+      show();
+    };
+    // Offer only grids that include the original setting and remain exact
+    // within the preview's twelve significant digits.
+    if (Number.isInteger(start) && radius * 2 < 1e12) {
+      const group = document.createElement('div');
+      group.className = 'trial-steps';
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', 'Slider steps for ' + key);
+      for (const kind of ['Fine', 'Whole', '0/1']) {
+        if (kind === '0/1' && start !== 0 && start !== 1) continue;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.mode = kind;
+        button.textContent = kind;
+        button.setAttribute('aria-label', key + ': ' + (kind === '0/1' ? '0 or 1' : kind + ' steps'));
+        button.onclick = () => choose(kind);
+        buttons.push(button);
+        group.append(button);
+      }
+      header.classList.add('trial-heading');
+      header.append(group);
+    }
+    slider.addEventListener('input', () => {
+      const tick = slider.valueAsNumber;
+      value = mode === 'Fine' ? (stops ? stops[tick + 100] : fine(tick)) : tick;
+      show();
+    });
+    show();
+  }
+
   // A preview lives only in this panel. No parameter edits reach the diagram
   // until Apply, and navigating away cancels any pending work.
   _previewParams(panel, outcomes, fromCanvas = false) {
@@ -1329,15 +1399,10 @@ class AppProps {
       const slider = row.querySelector('input');
       const label = row.querySelector('span');
       slider.setAttribute('aria-label', 'Try ' + key);
-      const update = () => {
-        const fraction = slider.valueAsNumber / 100;
-        const v = fraction ? Number((start + (Math.abs(start) || 10) * fraction).toPrecision(12)) : start;
-        values[key] = Math.max(-Number.MAX_VALUE, Math.min(Number.MAX_VALUE, v));
-        slider.setAttribute('aria-valuetext', String(values[key]));
-        label.textContent = start + ' → ' + values[key];
-      };
-      slider.addEventListener('input', update);
-      update();
+      this._trialSlider(box.lastElementChild, slider, key, start, value => {
+        values[key] = value;
+        label.textContent = start + ' → ' + value;
+      });
       box.appendChild(row);
     }
 
