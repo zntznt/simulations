@@ -51,6 +51,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ['branches: restore a held order and replay a reversing difference', require('./check-order-branch.cjs')],
     ['player: distinguish the decision reading from actual wire movement', require('./check-rule-timing.cjs')],
     ['preview: carry the selected outcome and clock into Try settings', require('./check-outcome-preview.cjs')],
+    ['preview: keep the canvas replay during parameter trials', require('./check-preview-source.cjs')],
     ['preview: inspect other measured outcomes without changing the listener', require('./check-other-outcomes.cjs')],
     ['replay: save and reopen readings without running a model', require('./check-readings-file.cjs')],
     ['replay: keep evidence across trial and canvas changes', require('./check-keep-experiment.cjs')],

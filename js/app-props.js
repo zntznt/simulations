@@ -60,7 +60,9 @@ class AppProps {
       else if (data) key = `${a.tagName}[${data.name}="${CSS.escape(data.value)}"]`;
       else if (a.getAttribute('aria-label')) key = `${a.tagName}[aria-label="${CSS.escape(a.getAttribute('aria-label'))}"]`;
     }
+    const hadTrial = !!document.getElementById('try-canvas');
     this._buildProps(panel);
+    if (hadTrial) this._showDock();
     if (pos === -1 && !key) return;
     if (panel.contains(document.activeElement)) return;   // a caller already placed it
     const list = focusables();
@@ -1075,6 +1077,8 @@ class AppProps {
     box.className = 'param-preview';
     box.addEventListener('change', e => e.stopPropagation());
     this._readout(box, [['Seed', () => base.seed]]);
+    if (this._docked) box.querySelector('.sim-meta').insertAdjacentHTML('beforeend',
+      '<div class="sim-meta-row"><span>Canvas</span><b id="try-canvas"></b></div>');
     box.insertAdjacentHTML('beforeend', `
       <div class="prop-row"><label for="try-outcome">Outcome</label><select id="try-outcome"></select></div>
       <div class="prop-row inline-row"><label for="try-steps">Steps from reset</label>
@@ -1204,6 +1208,7 @@ class AppProps {
       this._closeFeature();
       document.getElementById('dock-preview').focus();
     };
+    this._showDock();
     outcome.focus();
     preview();
   }

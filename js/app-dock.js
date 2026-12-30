@@ -77,10 +77,19 @@ class AppDock {
       b.classList.toggle('busy', busy);
       b.title = busy ? `${b.dataset.title}. Running` : b.dataset.title;
     }
-    this._write($('dock-live'), entry ? `Replay ${entry.step}` : `Live ${step}`);
-    this._write($('dock-preview'), k ? `Preview ${Math.min(this._lookedAt() ?? k.view?.last ?? 0, k.view?.last ?? 0)}` : 'Preview');
+    const trial = $('try-canvas'), preview = $('dock-preview'), panelOnly = trial && !k;
+    const run = entry ? `Replay ${entry.step}` : `Live ${step}`;
+    const last = k?.view?.last ?? 0;
+    const field = k ? `${trial ? 'Fieldwork' : 'Preview'} ${Math.min(this._lookedAt() ?? last, last)}` : 'Preview';
+    this._write($('dock-live'), run);
+    this._write(preview, panelOnly ? 'View trial' : field);
     $('dock-live').setAttribute('aria-pressed', String(!k || !!this._runShown));
-    $('dock-preview').setAttribute('aria-pressed', String(!!k && !this._runShown));
+    if (trial) this._write(trial, !k || this._runShown ? run : field);
+    // A parameter trial belongs to the inspector, not the canvas.
+    $('dock-source').setAttribute('aria-label', panelOnly ? 'Canvas and parameter trial' : 'Shown on the canvas');
+    preview.title = panelOnly ? 'Focus the trial in the side panel without changing the canvas' : 'What you try, against the model';
+    if (panelOnly) preview.removeAttribute('aria-pressed');
+    else preview.setAttribute('aria-pressed', String(!!k && !this._runShown));
     $('dock-focus').hidden = !this._tab || this._tab === 'mixer';
     $('knob-size').hidden = !this._tab || !!this._focused;
     if (this._tab === 'timeline') this._showClock(entry);
@@ -348,7 +357,10 @@ class AppDock {
     const $ = i => document.getElementById(i), bar = $('knob-size'), modal = $('mc-modal');
     for (const b of $('dock-bar').querySelectorAll('[data-tab]')) { b.dataset.title = b.title; b.onclick = e => this._dockTab(b.dataset.tab === this._tab ? null : b.dataset.tab, { pointer: e.detail > 0 }); }
     $('dock-live').onclick = () => { if ((this._runShown || !this._knob) && this._scrubIndex != null) this._exitScrub(); else this._showSource(false); };
-    $('dock-preview').onclick = () => this._showSource(true);
+    $('dock-preview').onclick = () => {
+      if (!this._knob && $('try-canvas')) return $('try-outcome').focus();
+      this._showSource(true);
+    };
     $('dock-focus').onclick = () => this._focusDock(!this._focused);
     $('knob-trace').onclick = () => this._traceLive();
     $('dock-watch').onclick = () => this._toWatched();
