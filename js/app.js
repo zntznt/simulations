@@ -39,6 +39,7 @@ class App {
     // Keep the toolbar's active-tool highlight in sync when the editor reverts
     // its own tool (e.g. auto-revert to Select after placing a node).
     this.editor.onToolChange = (tool) => this._syncToolButtons(tool);
+    this.editor.onReceipt = (...args) => this._showReceipt(...args);
     this.editor.onHint = (msg) => this._toast(msg);
     this.editor.onFold = (id) => this._toggleFold(id);
     this.editor.onMark = (ids) => this._watchMark(ids);
@@ -111,6 +112,7 @@ class App {
     this._initDiagramRail();
 
     this.engine.onStep = (step, fired, transfers) => {
+      if (!step) this._clearReceipt();
       document.getElementById('step-counter').textContent = `Step ${step}`;
       this._showDock();
 
@@ -1068,6 +1070,7 @@ class App {
 
   // Preview history entry i on the canvas, chart, and properties panel.
   _scrubTo(i) {
+    this._clearReceipt();
     const hist = this.engine.history;
     if (hist.length < 2) return;
     i = Math.max(0, Math.min(hist.length - 1, i));
@@ -1195,7 +1198,29 @@ class App {
     if (this._activeFeature === 'branches') this._renderProps();
   }
 
+  _clearReceipt() {
+    clearTimeout(this._receiptTimer);
+    document.getElementById('action-receipt').textContent = '';
+  }
+
+  _showReceipt(node, target, reason, sent, clicks) {
+    this._clearReceipt();
+    const chip = document.getElementById('action-receipt'), wrap = chip.parentElement;
+    const limited = reason.why === 'room';
+    const note = limited ? (sent ? ' · limited room' : ' · no room') : '';
+    const transit = sent && target.type === NodeType.DELAY ? ' · in transit' : '';
+    chip.classList.toggle('limited', limited);
+    chip.textContent = `Step ${this.engine.step} · Click ${clicks} · ${sent}/${reason.need} → ${target.label || target.type}${note}${transit}`;
+    const r = this.renderer, x = r._panX + node.x * r._scale, y = r._panY + node.y * r._scale;
+    const below = y + 64 * r._scale + 6;
+    const top = below + chip.offsetHeight <= wrap.clientHeight ? below : y - 40 * r._scale - chip.offsetHeight - 6;
+    chip.style.left = Math.max(0, Math.min(x - chip.offsetWidth / 2, wrap.clientWidth - chip.offsetWidth)) + 'px';
+    chip.style.top = Math.max(0, top) + 'px';
+    this._receiptTimer = setTimeout(() => this._clearReceipt(), 3500);
+  }
+
   _clearAll() {
+    this._clearReceipt();
     this._closeKnob();
     this.editor.letGo();
     this.diagram.nodes.clear();
@@ -2231,6 +2256,7 @@ _scrollRails() {
     const zoomLabel = document.getElementById('btn-zoom-level');
     zoomLabel.addEventListener('click', () => this.renderer.zoomTo(1));
     this.renderer.onViewChange = (scale) => {
+      this._clearReceipt();
       const pct = Math.round(scale * 100);
       zoomLabel.textContent = `${pct}%`;
       // The visible readout is live but the accessible name was markup, so it

@@ -915,7 +915,7 @@ class SimEngine {
     if (last?.clicks) last.clicks++;
     else this.moves.push({ step: this.step, id: nodeId, clicks: 1, plays: this.plays.length });
     this.acts++;
-    this._withRng(() => this._fireInteractive(nodeId));
+    return this._withRng(() => this._fireInteractive(nodeId));
   }
 
   // The line of the log that something done to this node now would continue, if any.
@@ -987,6 +987,7 @@ class SimEngine {
     this._tallyMarks(false);
     if (this.onStep) this.onStep(this.step, fired, ctx.transfers);
     this._checkEnd();
+    return ctx.transfers;
   }
 
   // ── Core tick ───────────────────────────────────────────────────────────

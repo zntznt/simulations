@@ -274,6 +274,7 @@
         <!-- Keyboard selection moves inside the SVG, so DOM focus never leaves the
              canvas and a screen reader has nothing to announce. Tab and Shift+Tab
              write what they landed on here instead. -->
+        <div id="action-receipt" role="status" aria-live="polite" aria-atomic="true"></div>
         <div id="canvas-live" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
         <div class="zoom-cluster" role="group" aria-label="Zoom controls">
           <button class="btn zoom-btn" id="btn-zoom-out" title="Zoom out" aria-label="Zoom out"><i class="fa-solid fa-minus" aria-hidden="true"></i></button>

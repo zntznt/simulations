@@ -681,7 +681,7 @@ class Editor {
       // drag-to-reposition does not fire a stray shot.
       if (this.engine.running && srcId && dist < 5) {
         const node = this.diagram.nodes.get(srcId);
-        if (node && node.activation === ActivationMode.INTERACTIVE) { this.renderer.tap(srcId); this.engine.fireInteractive(srcId); }
+        if (node && node.activation === ActivationMode.INTERACTIVE) this._fireByHand(node);
       }
       return;
     }
@@ -1017,6 +1017,27 @@ class Editor {
     this.renderer.render();
   }
 
+  _fireByHand(node) {
+    this.renderer.tap(node.id);
+    const e = this.engine;
+    const outs = node.type === NodeType.SOURCE && !node.limited && this.onReceipt
+      ? this.diagram.outgoing(node.id).filter(c => c.type === ConnectionType.RESOURCE) : [];
+    // Read the actual request and transfer, never evaluate a random rate twice.
+    const previous = e.why;
+    if (outs.length === 1 && !previous) e.why = new Map();
+    try {
+      const transfers = e.fireInteractive(node.id);
+      if (outs.length !== 1 || !transfers) return;
+      const wire = outs[0], target = this.diagram.nodes.get(wire.targetId);
+      const reason = e.why.get(wire.id);
+      if (!target || !['sent', 'room'].includes(reason?.why) || !(reason.need > 0)) return;
+      const sent = transfers.reduce((n, t) => t.connId === wire.id ? n + t.amount : n, 0);
+      this.onReceipt(node, target, reason, sent, e.moves.at(-1).clicks);
+    } finally {
+      e.why = previous;
+    }
+  }
+
   // Enter is "do the current tool here", the keyboard's stand-in for a click.
   _keyboardActivate() {
     const tool = this.tool;
@@ -1072,8 +1093,7 @@ class Editor {
     // Select tool: mirror what a click does mid-run, which is to fire an
     // interactive node (see the click path in _onUp).
     if (selected && this.engine.running && selected.activation === ActivationMode.INTERACTIVE) {
-      this.renderer.tap(selected.id);
-      this.engine.fireInteractive(selected.id);
+      this._fireByHand(selected);
       return true;
     }
     return false;
