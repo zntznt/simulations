@@ -762,6 +762,7 @@ class AppAnalysis {
       button.closest('.mc-table-wrap').before(panel);
       panel.hidden = false;
       panel.innerHTML = `<div><button class="btn sweep-back">← Sweep</button>
+        <span class="sweep-stale">Model differs</span>
         <strong>${this._esc(x.label || x.type)} · ${this._esc(name)} ${settings.join(' → ')}</strong>
         <span>Mean Δ ${fmtStat(pd.mean)} · 95% interval ${fmtStat(pd.lo)} to ${fmtStat(pd.hi)}</span></div>
         <div>${groups.map((g,k) => `<button class="btn sweep-group" ${g.length ? '' : 'disabled'}>${directions[k]} ${g.length}</button>`).join('')}
@@ -1102,6 +1103,7 @@ class AppAnalysis {
       this._sweepLast = { name, values, results };
       out.innerHTML = html;
       this._bindSweepPairs(out, base, this._sweepLast);
+      this._markMCStale();
       document.getElementById('mc-export-sweep')
         .addEventListener('click', () => this._exportSweepCSV());
       for (const b of out.querySelectorAll('.sweep-zoom')) b.addEventListener('click', () => {

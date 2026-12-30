@@ -2913,3 +2913,6 @@ textarea.wide-input { height: auto; min-height: 60px; }
 .sweep-marks { display: flex; flex: 1 0 100%; align-items: center; flex-wrap: wrap; gap: 5px 8px; color: var(--text-dim); }
 .sweep-marks .btn { white-space: normal; overflow-wrap: anywhere; }
 .sweep-marks [aria-current=step] { color: var(--accent); border-color: var(--accent); }
+/* The main warning can be scrolled out of view while inspecting a pair. */
+.sweep-stale { display: none; color: var(--accent2); }
+#mc-outdated ~ .sweep-detail .sweep-stale { display: inline; }

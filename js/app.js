@@ -842,15 +842,22 @@ class App {
     this._updateUndoButtons();
     this._persistAutosave();
     this._refreshKnob();
-    // Only Find a setting edits the model with its result on screen. Any other edit is
-    // checked when the window opens again.
-    if (this._docked ? ANALYSES[this._tab] : !document.getElementById('mc-overlay').classList.contains('hidden')) { if (this._docked) this._fillAnalysis(); this._markMCStale(); }
+    this._refreshVisibleAnalysis();
     // Any edit may change what a register's formula reads (a parameter, a
     // variable, a connection into it), so show its new value at rest.
     if (this._refreshRegistersAtRest()) this.renderer.render();
     // A structural edit may satisfy the current tour step (placed a node / drew
     // a connection).
     this._tourCheck();
+  }
+
+  // A docked analysis stays on screen through edits and history travel.
+  _refreshVisibleAnalysis() {
+    if (this._docked) {
+      if (!ANALYSES[this._tab]) return;
+      this._fillAnalysis();
+    } else if (document.getElementById('mc-overlay').classList.contains('hidden')) return;
+    this._markMCStale();
   }
 
   _markMCStale() {
@@ -1002,6 +1009,7 @@ class App {
     this.renderer.render();
     if (this._timelineVisible) this.timeline.update();
     this._refreshKnob();
+    this._refreshVisibleAnalysis();
   }
 
   _updateUndoButtons() {
