@@ -781,7 +781,7 @@ class AppAnalysis {
         get('.run').textContent = 'Run ' + (i + 1) + ' · ' + (offset + 1) + '/' + runs.length;
         get('.final').textContent = 'Final ' + x.samples[i] + ' → ' + y.samples[i];
         const ticket = ++generation;
-        this._sweepReplay(get('.trace'), pair, settings, base, name, x.id, i, () => generation === ticket);
+        this._sweepReplay(get('.trace'), pair, settings, base, name, x.id, i, groups.map(g => g.length), () => generation === ticket);
       };
       buttons.forEach((b,k) => { b.onclick = () => { selected = { group: k, offset: 0 }; show(); }; });
       get('.prev').onclick = () => { selected.offset--; show(); };
@@ -806,23 +806,17 @@ class AppAnalysis {
     return { attempts, draw: engine._rng == null ? null : engine._rng >>> 0 };
   }
 
-  _sweepMarks(trace, slider, paths, moments, diagram, id) {
+  _sweepEvents(paths, moments, diagram, id) {
     const end = Math.min(paths[0].length, paths[1].length) - 1;
-    const marks = [];
     const nodeName = key => {
       const node = diagram.nodes.get(key);
       return node?.label || node?.type || key;
     };
-    const reading = paths[0].findIndex((v, t) => t <= end && !readsSame(v, paths[1][t]));
-    if (reading >= 0) marks.push([reading, nodeName(id)]);
-    let decision = false, draw = false, used = false;
+    let decision = null, drawStep = null, used = false;
     for (let t = 0; t <= end; t++) {
       const a = moments[0][t], b = moments[1][t];
       if (a.draw !== null && b.draw !== null) {
-        if (!draw && a.draw !== b.draw) {
-          marks.push([t, 'Random draw position']);
-          draw = true;
-        }
+        if (drawStep === null && a.draw !== b.draw) drawStep = t;
         if (a.draw !== moments[0][0].draw) used = true;
       }
       if (decision || a.attempts === b.attempts) continue;
@@ -831,15 +825,24 @@ class AppAnalysis {
         if (x === y || !y || x === '-' || y === '-') continue;
         const rule = diagram.playerRules[j];
         const label = nodeName(rule.nodeId) + (diagram.playerRules.length > 1 ? ' rule ' + (j + 1) : '');
-        marks.push([t, label + (x === '1' ? ': attempt → wait' : ': wait → attempt')]);
-        decision = true;
+        decision = { step: t, label: label + (x === '1' ? ': attempt → wait' : ': wait → attempt') };
         break;
       }
     }
-    if (!marks.length) return;
+    return { reading: nodeName(id), decision, drawStep, drawsMatched: used && drawStep === null };
+  }
+
+  _renderSweepMarks(trace, slider, { paths, reading, decision, drawStep, drawsMatched }) {
+    const end = Math.min(paths[0].length, paths[1].length) - 1;
+    const marks = [];
+    const split = paths[0].findIndex((v, t) => t <= end && !readsSame(v, paths[1][t]));
+    if (split >= 0) marks.push([split, reading]);
+    if (drawStep !== null) marks.push([drawStep, 'Random draw position']);
+    if (decision) marks.push([decision.step, decision.label]);
+    if (!marks.length && !drawsMatched) return;
     const row = document.createElement('div');
     row.className = 'sweep-marks';
-    row.append('First differences');
+    if (marks.length) row.append('First differences');
     for (const [step, label] of marks.sort((a, b) => a[0] - b[0])) {
       const button = document.createElement('button');
       button.className = 'btn';
@@ -849,12 +852,18 @@ class AppAnalysis {
       button.onclick = () => { slider.value = step; slider.oninput(); };
       row.append(button);
     }
-    if (used && !draw) row.append('Random draw positions match through step ' + end);
+    if (drawsMatched) row.append('Random draw positions match through step ' + end);
     trace.append(row);
   }
 
+  _markSweepStep(trace, step) {
+    for (const b of trace.querySelectorAll('.sweep-marks button')) {
+      b.setAttribute('aria-current', +b.dataset.step === step ? 'step' : 'false');
+    }
+  }
+
   // Recreate only the requested pair from the sweep snapshot, never the editor.
-  async _sweepReplay(trace, pair, settings, base, name, id, i, current) {
+  async _sweepReplay(trace, pair, settings, base, name, id, i, counts, current) {
     trace.textContent = 'Checking both runs…';
     try {
       const paths = [], snapshots = [], moments = [];
@@ -902,12 +911,25 @@ class AppAnalysis {
         trace.append(button);
         return button;
       });
-      this._sweepMarks(trace, slider, paths, moments, diagram, id);
+      const evidence = {
+        origin: 'sweep-reset', name: '', model: base.meta?.name || 'Untitled',
+        parameter: name, settings, seed: pair[0].seed, runs: pair[0].runs, run: i + 1,
+        horizon: pair[0].maxSteps, ends: paths.map(p => p.length - 1), paths, counts,
+        ...this._sweepEvents(paths, moments, diagram, id)
+      };
+      const keep = document.createElement('button'), token = {};
+      keep.className = 'btn sweep-keep';
+      keep.textContent = 'Keep pair';
+      keep.onclick = () => {
+        if (!current()) return;
+        keep.focus({ preventScroll: true });
+        this._keepSweep({ ...evidence, recorded: new Date().toISOString(), moment: +slider.value }, token);
+      };
+      trace.append(keep);
+      this._renderSweepMarks(trace, slider, evidence);
       slider.oninput = () => {
         const t = +slider.value;
-        for (const b of trace.querySelectorAll('.sweep-marks button')) {
-          b.setAttribute('aria-current', +b.dataset.step === t ? 'step' : 'false');
-        }
+        this._markSweepStep(trace, t);
         open.forEach((b, k) => { b.disabled = t >= paths[k].length; });
         const readings = paths.map(p => t < p.length ? p[t] : 'ended at ' + (p.length - 1));
         trace.querySelector('output').textContent = 'Step ' + t + ' · ' + readings.join(' → ');

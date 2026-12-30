@@ -90,6 +90,32 @@ function measuredExperiment(data) {
   return { name, model, seed, run, at, moment, last, horizon, edits, recorded, rows: readings };
 }
 
+// Version 2 compares two settings from reset. Unlike a continuation, either
+// side can end first and step zero is a real, selectable measurement.
+function measuredSweep(data) {
+  const check = ok => { if (!ok) throw Error('Invalid or incomplete sweep readings.'); };
+  const text = v => typeof v === 'string' && v.length > 0 && v.length <= 1024;
+  const pair = v => Array.isArray(v) && v.length === 2;
+  const { origin, name, model, recorded, seed, runs, run, horizon, moment, parameter,
+    settings, reading, counts, ends, paths, drawStep, drawsMatched, decision } = data;
+  check(origin === 'sweep-reset' && typeof name === 'string' && name.length <= 80);
+  check([model, seed, parameter, reading].every(text) && text(recorded) && Number.isFinite(Date.parse(recorded)));
+  check([runs, run, horizon, moment].every(Number.isSafeInteger));
+  check(run >= 1 && run <= runs && runs <= 1000 && horizon >= 1 && horizon <= 5000);
+  check(pair(settings) && settings.every(Number.isFinite) && settings[0] !== settings[1]);
+  check(pair(ends) && ends.every(t => Number.isSafeInteger(t) && t >= 0 && t <= horizon));
+  check(moment >= 0 && moment <= Math.max(...ends));
+  check(pair(paths) && paths.every((p,k) => Array.isArray(p) && p.length === ends[k] + 1 && p.every(Number.isFinite)));
+  check(Array.isArray(counts) && counts.length === 3 && counts.every(n => Number.isSafeInteger(n) && n >= 0));
+  const a = paths[0].at(-1), b = paths[1].at(-1);
+  check(counts[0] + counts[1] + counts[2] === runs && counts[readsSame(a,b) ? 1 : a > b ? 0 : 2] > 0);
+  const shared = t => Number.isSafeInteger(t) && t >= 0 && t <= Math.min(...ends);
+  check(typeof drawsMatched === 'boolean' && (drawStep === null || (!drawsMatched && shared(drawStep))));
+  check(decision === null || (decision && shared(decision.step) && decision.step > 0 && text(decision.label)));
+  return { origin, name, model, recorded, seed, runs, run, horizon, moment, parameter, settings, reading,
+    counts, ends, paths, drawStep, drawsMatched, decision: decision && { step: decision.step, label: decision.label } };
+}
+
 class AppReplay {
   // runs: the trial indices the arrows go through, in order. at: a step, or null for the end.
   _openRun(base, res, runs, at = null, sweep = null) {
@@ -368,7 +394,9 @@ class AppReplay {
   _saveReadings(entry) {
     const note = document.getElementById('experiments-note');
     try {
-      const data = { format: 'simulations.readings', version: 1, ...measuredExperiment(entry) };
+      const data = entry.origin === 'sweep-reset'
+        ? { format: 'simulations.readings', version: 2, ...measuredSweep(entry) }
+        : { format: 'simulations.readings', version: 1, ...measuredExperiment(entry) };
       const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
       if (blob.size > READINGS_BYTES) throw Error('Readings exceed 16 MiB.');
       const href = URL.createObjectURL(blob);
@@ -383,8 +411,8 @@ class AppReplay {
 
   _openReadings(data, file) {
     if (file.size > READINGS_BYTES) throw Error('Readings exceed 16 MiB.');
-    if (data?.format !== 'simulations.readings' || data.version !== 1) throw Error('Unsupported readings file or version.');
-    const entry = measuredExperiment(data);
+    if (data?.format !== 'simulations.readings' || ![1, 2].includes(data.version)) throw Error('Unsupported readings file or version.');
+    const entry = data.version === 2 ? measuredSweep(data) : measuredExperiment(data);
     if (this._experiments.length >= 8) {
       this._showExperiment(this._experiments[0], 'Not opened. Remove one of the eight experiments first. ');
       return;
@@ -411,6 +439,42 @@ class AppReplay {
     const { change: c, wire, wires } = this._runView;
     return c.rows.filter(row => !row.wire || row.id === wire).map(row =>
       row.wire ? { ...row, name: wires.selectedOptions[0].text + ' · moved' } : row);
+  }
+
+  _keepSweep(data, token) {
+    const shelf = this._experiments;
+    const same = shelf.find(s => s.token === token && s.moment === data.moment);
+    if (same) return this._showExperiment(same);
+    if (shelf.length >= 8) {
+      this._showExperiment(shelf[0], 'Not kept. Remove one of the eight experiments first. ');
+      return;
+    }
+    let entry;
+    try { entry = measuredSweep(data); }
+    catch (err) { this._toast('Could not keep this pair. ' + err.message); return; }
+    entry.token = token;
+    entry.number = ++this._experimentNumber;
+    shelf.unshift(entry);
+    this._showExperiment(entry, 'Kept. ');
+  }
+
+  _drawSweepRecord(entry) {
+    const $ = id => document.getElementById(id);
+    const scan = $('experiment-scan'), list = $('experiment-readings');
+    const label = document.createElement('b'), values = document.createElement('span');
+    const row = document.createElement('div');
+    label.textContent = entry.reading;
+    row.append(label, values);
+    list.replaceChildren(row);
+    this._renderSweepMarks(row, scan, entry);
+    scan.oninput = () => {
+      const t = Number(scan.value);
+      $('experiment-at').textContent = t;
+      scan.setAttribute('aria-valuetext', 'Step ' + t);
+      values.textContent = entry.paths.map((p,k) => t <= entry.ends[k] ? p[t] : 'ended at ' + entry.ends[k]).join(' → ');
+      this._markSweepStep(row, t);
+    };
+    scan.oninput();
   }
 
   _keepExperiment() {
@@ -450,6 +514,10 @@ class AppReplay {
       if (!this._runView?.change) $('mc-run').focus();
       return;
     }
+    const sweep = entry.origin === 'sweep-reset';
+    const last = sweep ? Math.max(...entry.ends) : entry.last;
+    const titleOf = item => item.name.trim() || (item.origin === 'sweep-reset'
+      ? item.reading + ' · ' + item.parameter + ' ' + item.settings.join(' → ') : item.edits);
     $('experiments-note').textContent = notice + (entry.file
       ? 'Read-only · ' + entry.file + ' · Imported measurements, not a rerun.'
       : 'Kept until close or reload. Save readings to reopen with File → Open file.');
@@ -461,7 +529,7 @@ class AppReplay {
       const b = document.createElement('button'), title = document.createElement('b'), sub = document.createElement('small');
       b.className = 'btn';
       b.setAttribute('aria-pressed', String(item === entry));
-      title.textContent = item.name.trim() || item.edits;
+      title.textContent = titleOf(item);
       sub.textContent = `#${item.number} · Run ${item.run} · step ${item.moment}`;
       b.append(title, sub);
       b.onclick = () => this._showExperiment(item);
@@ -471,9 +539,16 @@ class AppReplay {
     name.value = entry.name;
     name.oninput = () => {
       entry.name = name.value;
-      selected.firstChild.textContent = entry.name.trim() || entry.edits;
+      selected.firstChild.textContent = titleOf(entry);
     };
-    $('experiment-source').textContent = `${entry.model} · ${new Date(entry.recorded).toLocaleString()} · batch seed ${entry.seed} · run ${entry.run} · after step ${entry.at}: ${entry.edits}`
+    const right = document.createElement('strong');
+    right.textContent = sweep ? entry.settings[1] : 'Trial';
+    $('experiment-sides').replaceChildren((sweep ? entry.settings[0] : 'Original') + ' → ', right);
+    $('experiment-source').textContent = sweep
+      ? `${entry.model} · From reset · ${entry.parameter} ${entry.settings.join(' → ')} · batch seed ${entry.seed} · run ${entry.run} of ${entry.runs}`
+        + ` · ${entry.horizon} steps · Lower ${entry.counts[0]} · Same ${entry.counts[1]} · Higher ${entry.counts[2]}`
+        + (entry.ends.some(t => t < entry.horizon) ? ' · Last steps ' + entry.ends.join(' → ') : '')
+      : `${entry.model} · ${new Date(entry.recorded).toLocaleString()} · batch seed ${entry.seed} · run ${entry.run} · after step ${entry.at}: ${entry.edits}`
       + (entry.last < entry.horizon ? ` · Trial ended at ${entry.last}, original ran to ${entry.horizon}` : '');
     $('experiment-remove').onclick = async () => {
       const ok = await this._confirmGuard(entry.file ? 'Remove from this visit? The file stays on disk.'
@@ -485,14 +560,15 @@ class AppReplay {
       shelf.splice(i, 1);
       this._showExperiment(shelf[i] || shelf[0], 'Removed. ');
     };
-    scan.min = entry.at + 1;
-    scan.max = entry.last;
+    scan.min = sweep ? 0 : entry.at + 1;
+    scan.max = last;
     scan.value = entry.moment;
-    for (const [id, text, step] of [['experiment-moment', 'Kept', entry.moment], ['experiment-end', 'End', entry.last]]) {
+    for (const [id, text, step] of [['experiment-moment', 'Kept', entry.moment], ['experiment-end', 'End', last]]) {
       $(id).textContent = text + ' ' + step;
       $(id).onclick = () => { scan.value = step; scan.oninput(); };
     }
-    this._drawMeasuredRows(entry.rows, entry.at, 'experiment');
+    if (sweep) this._drawSweepRecord(entry);
+    else this._drawMeasuredRows(entry.rows, entry.at, 'experiment');
     const opening = $('experiments-overlay').classList.contains('hidden');
     if (opening) this._showModal('experiments-overlay');
     selected.focus();

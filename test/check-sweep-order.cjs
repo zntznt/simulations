@@ -24,6 +24,9 @@ module.exports = async function checkSweepOrder(page, assert) {
   await marks.first().waitFor();
   assert.deepEqual(await marks.allTextContents(), ['18 · Restock: attempt → wait', '21 · Random draw position', '28 · Sales']);
   await move(0, 18, '36 → 36');
+  await panel.locator('.sweep-keep').click();
+  assert.deepEqual(await page.locator('#experiment-readings .sweep-marks button').allTextContents(), await marks.allTextContents());
+  await page.click('#experiments-close');
   await move(1, 21, '42 → 42');
   await panel.getByRole('button', {name:'Replay delivery = 6, run 18'}).click();
   await page.getByText('Matches the batch', {exact:true}).waitFor();

@@ -1038,7 +1038,7 @@ const KB_ARTICLES = [
   // ── Running and analysis (additions) ──────────────────────────────────────
   {
     id: 'sweep', category: 'Running and analysis', title: 'Parameter sweeps',
-    keywords: 'sweep parameter range vary compare column table side-by-side balance tune inflection a/b ab test design significance difference paired common random numbers noise chance grid two parameters heatmap interaction together',
+    keywords: 'sweep keep pair save readings replay first differences parameter range vary compare column table side-by-side balance tune inflection a/b ab test design significance difference paired common random numbers noise chance grid two parameters heatmap interaction together',
     body: 'A parameter sweep varies one diagram parameter across a range of values '
       + 'and runs a Monte Carlo batch for each value, then shows the results side '
       + 'by side so you can see the effect at a glance. Pick the parameter to vary, '
@@ -1048,8 +1048,14 @@ const KB_ARTICLES = [
       + 'where the model tips from one behavior to another. A second table shows '
       + 'each value\'s difference from the first with its 95% interval. Every value '
       + 'reuses the same seeds, so run 7 at one value is compared with run 7 at the '
-      + 'first: the luck both runs share cancels out, and a change far smaller than '
-      + 'the spread between runs still shows. A star marks a difference clear at 95%; '
+      + 'first. A shared seed does not guarantee the same events: one setting may '
+      + 'use more random draws. Select a node difference to see how many runs ended '
+      + 'lower, the same or higher. Even identical endings can hide earlier differences. '
+      + 'Pick a run and jump to a first difference or replay either setting. '
+      + 'Keep pair holds the selected reading from reset at both settings, including '
+      + 'your chosen step. Save readings downloads it for File → Open file without '
+      + 'rerunning or replacing your model. Save the model separately to edit it. '
+      + 'A star marks a difference clear at 95%; '
       + 'with many cells, about 1 in 20 unchanged ones gets a star by chance. To '
       + 'compare two designs, sweep with two values. A milestone gets three rows: how '
       + 'many runs reached it, how much of a run it held and its longest stretch, so '
