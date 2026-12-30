@@ -1101,7 +1101,7 @@ class Editor {
 
   _onKey(e) {
     const tag = e.target.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || e.target.isContentEditable) return;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON' || tag === 'SUMMARY' || e.target.isContentEditable) return;
     // A dialog is up: Delete and the pan/space gesture must not reach the
     // canvas behind it. The host decides what counts as modal.
     if (this.isKeyboardBlocked && this.isKeyboardBlocked()) return;

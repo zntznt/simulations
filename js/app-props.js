@@ -1041,6 +1041,28 @@ class AppProps {
   }
 
 
+  // A match here says nothing about other nodes, or about earlier steps.
+  _otherOutcomes(box, outcomes, watched, original, preview) {
+    const a = original.values, b = preview.values;
+    if (original.step !== preview.step || !Number.isFinite(a.get(watched)) || a.get(watched) !== b.get(watched)) return;
+    const changed = outcomes.filter(({ id }) => Number.isFinite(a.get(id)) && Number.isFinite(b.get(id)) && a.get(id) !== b.get(id));
+    if (!changed.length) return;
+    const name = n => n.label || n.type;
+    const what = changed.length === 1 ? name(changed[0]) + ' differs' : changed.length + ' other outcomes differ';
+    box.querySelector('summary').textContent = what + ' at step ' + original.step;
+    box.querySelector('ul').replaceChildren(...changed.map(n => {
+      const li = document.createElement('li');
+      li.textContent = name(n) + ': ';
+      const value = document.createElement('strong');
+      const x = a.get(n.id), y = b.get(n.id);
+      const left = +x.toPrecision(7), right = +y.toPrecision(7);
+      value.textContent = left === right ? x + ' → ' + y : left + ' → ' + right;
+      li.appendChild(value);
+      return li;
+    }));
+    box.hidden = false;
+  }
+
   // A preview lives only in this panel. No parameter edits reach the diagram
   // until Apply, and navigating away cancels any pending work.
   _previewParams(panel, outcomes, fromCanvas = false) {
@@ -1058,6 +1080,11 @@ class AppProps {
       <div class="prop-row inline-row"><label for="try-steps">Steps from reset</label>
         <input id="try-steps" type="number" value="50" min="1" max="1000"></div>
       <output aria-live="polite"></output>
+      <details class="param-diff" hidden>
+        <summary aria-live="polite"></summary>
+        <div>Original → Preview</div>
+        <ul></ul>
+      </details>
       <div class="prop-row inline-row">
         <button class="btn btn-primary" title="Keeps the controls, not the assumptions. The run goes back to step 0." disabled>Apply to model</button>
         <button class="btn">Discard</button>
@@ -1073,6 +1100,7 @@ class AppProps {
       if (at !== 0) steps.value = at > 0 && at <= Number(steps.max) ? String(at) : '';
     }
     const result = box.querySelector('output');
+    const diff = box.querySelector('.param-diff');
     const [apply, discard] = box.querySelectorAll('button');
     const values = { ...base.params };
     const roles = new Map();
@@ -1105,6 +1133,7 @@ class AppProps {
     let frame;
     const preview = () => {
       cancelAnimationFrame(frame);
+      diff.hidden = true;
       apply.disabled = true;
       if (!steps.value || !steps.validity.valid) {
         result.textContent = 'Choose 1 to 1000 steps.';
@@ -1116,7 +1145,7 @@ class AppProps {
       if (controls.length && controls.length < changed.length) {
         cases.push(['Controls only', { ...base.params, ...Object.fromEntries(controls) }]);
       }
-      const readings = [];
+      const readings = [], endpoints = [];
       const limit = steps.valueAsNumber;
       result.textContent = 'Comparing…';
       let engine;
@@ -1137,6 +1166,11 @@ class AppProps {
           engine.doStep();
           if (performance.now() > until) { frame = requestAnimationFrame(advance); return; }
         }
+        // Reuse the completed runs; Controls only is not the staged preview.
+        if (endpoints.length < 2) endpoints.push({
+          step: engine.step,
+          values: new Map(outcomes.map(n => [n.id, engine.diagram.nodes.get(n.id).chartValue])),
+        });
         const v = engine.diagram.nodes.get(outcome.value).chartValue;
         const reading = Number(v.toPrecision(7)) + ' at step ' + engine.step;
         readings.push(cases[readings.length][0] + ': ' + reading);
@@ -1146,6 +1180,7 @@ class AppProps {
           return;
         }
         result.textContent = readings.join('\n');
+        this._otherOutcomes(diff, outcomes, outcome.value, ...endpoints);
         apply.disabled = !controls.length;
         apply.onclick = () => {
           if (base.meta.modified !== this.diagram.meta.modified) {
