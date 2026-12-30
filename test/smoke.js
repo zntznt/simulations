@@ -7638,7 +7638,9 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     const cap = n => r._nodeEls.get(n.id).querySelector('.n-caption').textContent, steps = n => { for (let i = 0; i < n; i++) e.doStep(); };
     fresh(); let s = add(NodeType.SOURCE, 0), c = add(NodeType.CONVERTER, 150, { inputAmount: 2 }), p = add(NodeType.POOL, 300, { capacity: 6 });
     link(s, c, { rate: 2 }); link(c, p, { rate: 3 }); r.render(); out.ratio = cap(c) === '2:3'; steps(8); out.converter = cap(c) === 'blocked' && cap(p) === 'full';
-    fresh(); s = add(NodeType.SOURCE, 0); let b = add(NodeType.DELAY, 150, { delay: 2 }); p = add(NodeType.POOL, 300, { capacity: 1 }); link(s, b); link(b, p); r.render(); steps(8); out.delay = cap(b) === 'blocked';
+    fresh(); s = add(NodeType.SOURCE, 0); let b = add(NodeType.DELAY, 150, { delay: 2 }); p = add(NodeType.POOL, 300, { capacity: 1 }); link(s, b); link(b, p); r.render(); steps(8);
+    // Eight entered, one left, and the two most recent arrivals are not due.
+    out.delay = cap(b) === '5 held · 2 not due';
     fresh(); s = add(NodeType.SOURCE, 0, { limited: true }, 2); p = add(NodeType.POOL, 150); link(s, p); r.render(); steps(4); out.empty = cap(s) === 'empty';
     fresh(); const key = add(NodeType.POOL, 0); s = add(NodeType.SOURCE, 150); p = add(NodeType.POOL, 300); link(s, p); const act = d.addConnection(new MConnection(key.id, s.id, ConnectionType.STATE)); act.activator = true; act.actOperator = '>='; act.actValue = 5; r.render(); steps(2); out.off = cap(s) === 'off';
     fresh(); const A = add(NodeType.POOL, 0, { label: 'Granary' }, 1), T = add(NodeType.TRADER, 150), B = add(NodeType.POOL, 300, {}, 9); link(A, T, { rate: 5 }); link(T, B); r.render(); steps(1); out.missing = cap(T) === 'Granary 1/5';
