@@ -17,6 +17,7 @@ class AppLibrary {
       // tier: 'start' templates teach one idea in a handful of nodes; 'full'
       // ones are whole economies. `shows` names the building blocks on display.
       { tier: 'start', name: 'Predator & Prey', desc: 'Two populations settle into a steady cycle, with no target set.', shows: 'Registers, modifiers, phase chart', load: () => this._demoEcosystem() },
+      { tier: 'start', name: 'When does the shelf run dry?', desc: 'A shop sells two units per step. Compare low-sales runs in Monte Carlo to see when restocking falls short.', shows: 'Parameters, player decisions, run replay', load: () => this._demoRestock() },
       { tier: 'start', name: 'Epidemic (SIR)', desc: 'Infections peak as Rₑ falls through 1, then fade.', shows: 'Formula rates, end condition', load: () => this._demoEpidemic() },
       { tier: 'start', name: 'Supply Chain', desc: 'A 2:1 smelter and a shipping delay: a slow start, then steady output.', shows: 'Converter, delay', load: () => this._demoSupplyChain() },
       { tier: 'start', name: 'Barter Economy', desc: 'Two towns swap grain for timber through a trader. Watch the colors mix.', shows: 'Trader, color filters', load: () => this._demoTradeNetwork() },

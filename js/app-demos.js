@@ -8,6 +8,26 @@
 // by construction time.
 
 class AppDemos {
+  // Bundle the documented model so the Library also works offline. The
+  // restock parity test checks the result against docs/restock.econ.
+  _demoRestock() {
+    this.diagram.loadJSON(dslParse(`economy v1
+name: When does the shelf run dry?
+seed: stock
+param delivery = 5
+param demand = 2
+player enabled rules=[{"nodeId":"n1","mode":"interval","every":2}] profiles=[{"name":"Top up","rules":[{"nodeId":"n1","mode":"goal","goalId":"n2","target":15,"chance":95}]}] active=1
+
+source Restock @ 100,160 interactive
+pool Shelf @ 360,160 = 7 cap=15
+drain Sales @ 620,160
+register EmptySteps @ 360,350 = "prev(EmptySteps, 0) + (Shelf_value == 0 ? 1 : 0)"
+Restock -> Shelf : (delivery)
+Shelf -> Sales : (demand)
+assert "always Shelf >= 0 and Shelf <= 15"
+assert "at end: Sales > 0"`));
+  }
+
   // ── Example diagrams ──────────────────────────────────────────────────────
   //
   // Each demo is a self-contained systems model that produces genuinely

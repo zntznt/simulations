@@ -61,7 +61,8 @@ thousands of Monte‑Carlo trials, and share the whole diagram in a URL.
 
 ## Try an experiment
 
-Open [restock.econ](docs/restock.econ) in the editor. The shop sells two units
+In **Library → Templates**, load **When does the shelf run dry?** You can also
+open [restock.econ](docs/restock.econ) via **File → Open file**. The shop sells two units
 per step. The emptier the shelf, the more likely the shop is to order a delivery.
 
 1. In **Parameters → Try settings**, choose **EmptySteps** as the outcome.
@@ -69,7 +70,8 @@ per step. The emptier the shelf, the more likely the shop is to order a delivery
    preview with the controls-only run. **Discard** leaves the live model alone.
    To turn any other setting, select a wire or node and choose **Try a change**.
    **Apply to run** uses a wire's new rate, chance or weight from the next step on, in the run on screen only.
-2. Run a **Monte Carlo** batch of 100 runs for 50 steps. Select a bar for low
+2. Run a **Monte Carlo** batch of 200 runs for 50 steps with seed `stock`.
+   Select a bar for low
    **Sales**, then choose an earlier step under **At**. The statistics and spread chart
    follow those same runs, and every bar shows their part in lime. Clear **To** to
    take that value and up, or select a bar on another node to keep only runs that
@@ -77,7 +79,13 @@ per step. The emptier the shelf, the more likely the shop is to order a delivery
    step by step, and **Export selected** saves just those runs. Goals, net flows and
    **Export all runs** still cover the whole batch. Very large batches offer final
    values only.
-3. In **Artificial player**, switch from **Top up** to **Default** to order
+3. In replay, check **Restock → Shelf** and **Shelf → Sales** around an empty
+   step. Did the missed sale happen when the shelf emptied, or later?
+   Choose **Try after step** and change `delivery`. Compare when stock and sales
+   first differ. **Keep experiment** holds that comparison for this visit.
+   **Save readings** downloads both measured outcomes. **File → Open file**
+   reopens them without rerunning the model or replacing the canvas.
+4. In **Artificial player**, switch from **Top up** to **Default** to order
    every other step instead. Run the batch again. Which policy leaves the
    shelf empty more often?
 

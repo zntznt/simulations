@@ -85,5 +85,3 @@ module.exports = async function checkKeepExperiment(page, assert) {
   assert.ok(await page.isHidden('#mc-kept'));
   assert.equal(await state(), changed);
 };
-
-module.exports.trialAtReturn = trialAtReturn;

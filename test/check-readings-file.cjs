@@ -1,9 +1,38 @@
 'use strict';
 
-const { trialAtReturn } = require('./check-keep-experiment.cjs');
-
 module.exports = async function checkReadingsFile(page, assert) {
-  await trialAtReturn(page, assert);
+  // Start where the model is found. Don't inject a diagram, batch or cursor.
+  await page.click('#btn-library');
+  await page.click('#lib-tab-templates');
+  await page.getByRole('button', { name: 'Load When does the shelf run dry?' }).click();
+  await page.click('#guard-confirm');
+  if (await page.isVisible('[data-tab=batch]')) await page.click('[data-tab=batch]');
+  else {
+    await page.click('#btn-analysis-menu');
+    await page.click('#btn-batch');
+  }
+  await page.fill('#mc-runs', '200');
+  await page.fill('#mc-steps', '50');
+  await page.fill('#mc-seed', 'stock');
+  await page.click('#mc-run');
+  await page.locator('#mc-outcomes tbody tr').filter({ hasText: 'Sales' }).locator('button').first().click();
+  await page.selectOption('#mc-at', { label: 'step 11' });
+  await page.click('#mc-open-run');
+  await page.getByText('Matches the batch', { exact: true }).waitFor();
+  assert.equal(await page.inputValue('#run-no'), '110');
+  const wire = async (label, reason) => {
+    await page.selectOption('#run-wire', { label });
+    assert.match(await page.innerText('#run-why-text'), reason);
+  };
+  await wire('Restock → Shelf', /chance missed/);
+  await wire('Shelf → Sales', /Sent 2\/2/);
+  await page.click('#run-forward');
+  await wire('Shelf → Sales', /Stock 0/);
+  await wire('Restock → Shelf', /Sent 5\/5/);
+  await page.click('#run-back');
+  await page.getByRole('button', { name: 'Try after step 11' }).click();
+  await page.getByLabel('Trial delivery', { exact: true }).fill('6');
+  await page.getByRole('button', { name: 'Shelf · Return 36', exact: true }).click();
   await page.click('#run-keep');
   await page.fill('#experiment-name', 'Shelf meets again');
   const rows = () => page.evaluate(() => app._experiments[0].rows);

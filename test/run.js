@@ -6247,6 +6247,13 @@ test("diagramFormulaProblems lists every formula a run would evaluate", () => {
     ['register bad: unknown function pick', 'S -> P condition: not defined: nope', 'variable r: not defined: typo'].sort().join(' | '));
 });
 
+test('restock template matches the documented shop, including its seed and player', () => {
+  const text = fs.readFileSync(path.join(__dirname, '..', 'docs', 'restock.econ'), 'utf8');
+  const expected = new Diagram();
+  expected.loadJSON(API.dslParse(text));
+  eq(API.dslSerialize(buildDemo('_demoRestock').toJSON()), API.dslSerialize(expected.toJSON()));
+});
+
 test("no built-in demo has a broken formula", () => {
   const names = Object.getOwnPropertyNames(API.demos).filter(k => /^_demo[A-Z]/.test(k));
   assert(names.length > 5, `found the demos (${names.length})`);
