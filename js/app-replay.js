@@ -438,12 +438,14 @@ class AppReplay {
       return () => {
         const decisions = rules.map(rule => engine.playerDecisions.get(rule));
         const count = decisions.filter(x => x?.attempt).length;
+        const attempted = decisions.length && decisions.every(x => x?.step === engine.step && typeof x.attempt === 'boolean')
+          ? count > 0 : null;
         const action = !rules.length ? 'No rule'
-          : decisions.some(x => x?.step !== engine.step || typeof x.attempt !== 'boolean') ? 'Decision unavailable'
+          : attempted == null ? 'Decision unavailable'
           : !count ? 'Player waited'
           : rules.length === 1 ? 'Player attempted' : count + '/' + rules.length + ' rules attempted';
         const why = this._wireDetails({ engine, diagram: d }, wire).filter(Boolean).join(' · ');
-        return { action, fired, moved, why };
+        return { action, fired, moved, why, attempted };
       };
     };
     const left = track(ref.engine), right = track(trial);
@@ -457,7 +459,8 @@ class AppReplay {
     const paired = a && b && a.goalId === b.goalId && Number(a.target) === Number(b.target)
       && Number(a.chance) === Number(b.chance);
     const differ = (x, y) => x != null && y != null && x !== y;
-    let firstRule, firstEnd;
+    let firstRule, firstEnd, firstAttempt, firstFire, firstAmount;
+    let comparable = true;
     const play = ref.play(), rows = [];
     for (;;) {
       const step = play.next();
@@ -467,7 +470,13 @@ class AppReplay {
       }
       if (!trial.ended) {
         trial.doStep();
-        rows.push([left(), right()]);
+        const original = left(), alternate = right();
+        rows.push([original, alternate]);
+        // Compare any attempt on the mover, not the number or order of its rules.
+        if (original.attempted == null || alternate.attempted == null) comparable = false;
+        if (comparable && !firstAttempt && original.attempted !== alternate.attempted) firstAttempt = trial.step;
+        if (!firstFire && original.fired !== alternate.fired) firstFire = trial.step;
+        if (!firstAmount && original.moved !== alternate.moved) firstAmount = trial.step;
         if (!firstEnd && differ(ref.engine._rng, trial._rng)) firstEnd = trial.step;
         if (paired && !firstRule && differ(ref.engine.playerDecisions.get(a)?.drawPosition,
             trial.playerDecisions.get(b)?.drawPosition)) firstRule = trial.step;
@@ -479,7 +488,8 @@ class AppReplay {
       trial.doStep();
       yield;
     }
-    return { rows, ends: [ref.last, trial.step], firstRule, firstEnd };
+    return { rows, ends: [ref.last, trial.step], firstRule, firstEnd,
+      firstAttempt, comparable, firstFire, firstAmount };
   }
 
   async _previewProfile(p) {
@@ -520,14 +530,25 @@ class AppReplay {
       const draws = $('profile-draws');
       draws.replaceChildren();
       draws.hidden = !firstRule && !firstEnd;
-      const jump = (label, step) => {
+      const jumps = $('profile-first');
+      jumps.replaceChildren('First difference');
+      const jump = (label, step, target = draws) => {
         if (!step) return;
         const button = document.createElement('button');
         button.className = 'btn';
         button.textContent = label + step;
         button.onclick = () => { scan.value = step; scan.oninput(); scan.focus(); };
-        draws.append(button);
+        target.append(button);
       };
+      const reading = (label, step) => {
+        if (step) return jump(label + ' · step ', step, jumps);
+        const match = document.createElement('span');
+        match.textContent = label + ' · same';
+        jumps.append(match);
+      };
+      if (r.value.comparable || r.value.firstAttempt) reading('Attempt', r.value.firstAttempt);
+      reading('Firing', r.value.firstFire);
+      reading('Amount', r.value.firstAmount);
       jump('Rule draw position first differs at step ', firstRule);
       jump('Random draws first out of sync after step ', firstEnd);
       scan.oninput();

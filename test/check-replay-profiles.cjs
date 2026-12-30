@@ -33,7 +33,10 @@ Load -> Store : 1`;
   assert.equal(await scan.getAttribute('max'), '2');
   assert.match(await page.innerText('#profile-status'), /Mover: Load .*last steps 2 \/ 3/);
   assert.match(await page.innerText('#profile-sides'), /Original · Fast[\s\S]*Trial · Default/);
-  await scan.press('End');
+  const first = page.locator('#profile-first');
+  assert.deepEqual(await first.locator('button').allTextContents(), ['Attempt · step 2', 'Firing · step 2', 'Amount · step 2']);
+  await first.getByText('Amount · step 2').click();
+  assert.equal(await scan.inputValue(), '2');
   const lines = page.locator('#profile-sides strong');
   assert.match(await lines.first().innerText(), /attempted · Fired · Moved 1/);
   assert.match(await lines.last().innerText(), /waited · Did not fire · Moved 0/);
@@ -41,6 +44,7 @@ Load -> Store : 1`;
     el.children[1].click(); el.children[0].click(); el.children[1].click();
   });
   await scan.waitFor();
+  assert.doesNotMatch(await first.innerText(), /Attempt/);
   assert.match(await lines.last().innerText(), /No rule · Did not fire · Moved 0/);
   assert.equal(await scan.inputValue(), '2');
   assert.match(await page.innerText('#profile-status'), /last steps 2 \/ 6/);
@@ -97,6 +101,8 @@ Load -> Exit : 1`;
     await page.locator('#profile-choices').getByRole('button', {name, exact:true}).click();
     await scan.waitFor();
     assert.ok(await page.isHidden('#profile-draws'));
+    if (name === 'Same') assert.deepEqual(await first.locator('span').allTextContents(),
+      ['Attempt · same', 'Firing · same', 'Amount · same']);
   }
   await page.click('#run-close');
 };
