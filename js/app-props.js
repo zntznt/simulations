@@ -1065,6 +1065,81 @@ class AppProps {
     box.hidden = false;
   }
 
+  // A private cursor into the two completed runs. Moving it never changes
+  // the comparison horizon, canvas replay or parameters.
+  _trialPaths(box) {
+    const toggle = box.querySelector('#try-paths'), chart = box.querySelector('#try-chart');
+    const plot = chart.querySelector('#try-plot'), cursor = plot.querySelector('line');
+    const labels = chart.querySelectorAll('span');
+    let runs, limit, at, expanded = false;
+    const xAt = step => 4 + 232 * step / limit;
+    const inspect = step => {
+      if (!runs) return;
+      at = Math.max(0, Math.min(limit, step));
+      const x = xAt(at);
+      cursor.setAttribute('x1', x);
+      cursor.setAttribute('x2', x);
+      labels[0].textContent = 'Step ' + at;
+      runs.forEach(({ trace }, i) => {
+        const value = at < trace.length ? Number(trace[at].toPrecision(7)) : 'ended at ' + (trace.length - 1);
+        labels[i + 1].textContent = (i ? 'Preview ' : 'Original ') + value;
+      });
+      plot.setAttribute('aria-valuenow', at);
+      plot.setAttribute('aria-valuetext', Array.from(labels, l => l.textContent).join(', '));
+    };
+    const draw = () => {
+      // Keep the controls below the chart still during a new comparison.
+      chart.hidden = !expanded;
+      chart.style.visibility = runs ? '' : 'hidden';
+      toggle.setAttribute('aria-expanded', String(expanded));
+      if (chart.hidden || !runs) return;
+      const all = runs.flatMap(r => r.trace);
+      const lo = Math.min(...all), hi = Math.max(...all);
+      const scale = Number.isFinite(hi - lo) ? 1 : 2;
+      const y = v => hi === lo ? 40 : 74 - 68 * ((v / scale - lo / scale) / (hi / scale - lo / scale));
+      plot.querySelectorAll('polyline').forEach((line, i) => {
+        const { trace, step } = runs[i];
+        line.setAttribute('points', trace.map((v, j) => xAt(j) + ',' + y(v)).join(' '));
+        const end = line.nextElementSibling;
+        end.setAttribute('cx', xAt(step));
+        end.setAttribute('cy', y(trace[step]));
+      });
+      plot.setAttribute('aria-valuemax', limit);
+      inspect(at);
+    };
+    toggle.onclick = () => { expanded = !expanded; draw(); };
+    const point = e => {
+      const rect = plot.getBoundingClientRect();
+      const x = 240 * (e.clientX - rect.left) / rect.width;
+      inspect(Math.round(limit * (x - 4) / 232));
+    };
+    plot.onpointerdown = e => {
+      if (e.button !== 0) return;
+      plot.focus();
+      plot.setPointerCapture(e.pointerId);
+      point(e);
+    };
+    plot.onpointermove = e => { if (plot.hasPointerCapture(e.pointerId)) point(e); };
+    plot.onkeydown = e => {
+      const next = { Home: 0, End: limit, ArrowLeft: at - 1, ArrowRight: at + 1,
+        ArrowDown: at - 1, ArrowUp: at + 1, PageDown: at - 10, PageUp: at + 10 }[e.key];
+      if (typeof next !== 'number') return;
+      e.preventDefault();
+      e.stopPropagation();
+      inspect(next);
+    };
+    return (pair, horizon) => {
+      runs = pair;
+      toggle.disabled = !runs && !horizon;
+      if (runs) {
+        if (at == null || at === limit) at = horizon;
+        limit = horizon;
+      }
+      draw();
+      if (runs && expanded && document.activeElement === toggle) plot.focus();
+    };
+  }
+
   // A preview lives only in this panel. No parameter edits reach the diagram
   // until Apply, and navigating away cancels any pending work.
   _previewParams(panel, outcomes, fromCanvas = false) {
@@ -1084,6 +1159,16 @@ class AppProps {
       <div class="prop-row inline-row"><label for="try-steps">Steps from reset</label>
         <input id="try-steps" type="number" value="50" min="1" max="1000"></div>
       <output aria-live="polite"></output>
+      <button type="button" id="try-paths" aria-expanded="false" aria-controls="try-chart">Trial over time</button>
+      <div id="try-chart" hidden>
+        <div><span></span><span></span><span></span></div>
+        <svg id="try-plot" tabindex="0" role="slider" aria-label="Inspect trial step" aria-valuemin="0"
+             viewBox="0 0 240 80" preserveAspectRatio="none">
+          <g><polyline/><circle r="3"/></g>
+          <g><polyline/><circle r="3"/></g>
+          <line y1="0" y2="80"/>
+        </svg>
+      </div>
       <details class="param-diff" hidden>
         <summary aria-live="polite"></summary>
         <div>Original → Preview</div>
@@ -1105,7 +1190,8 @@ class AppProps {
     }
     const result = box.querySelector('output');
     const diff = box.querySelector('.param-diff');
-    const [apply, discard] = box.querySelectorAll('button');
+    const paths = this._trialPaths(box);
+    const [apply, discard] = box.querySelectorAll('button.btn');
     const values = { ...base.params };
     const roles = new Map();
     for (const [key, start] of Object.entries(values)) {
@@ -1137,6 +1223,7 @@ class AppProps {
     let frame;
     const preview = () => {
       cancelAnimationFrame(frame);
+      paths(null, steps.validity.valid && steps.valueAsNumber);
       diff.hidden = true;
       apply.disabled = true;
       if (!steps.value || !steps.validity.valid) {
@@ -1152,7 +1239,7 @@ class AppProps {
       const readings = [], endpoints = [];
       const limit = steps.valueAsNumber;
       result.textContent = 'Comparing…';
-      let engine;
+      let engine, valuesByStep;
       const advance = () => {
         if (!box.isConnected) return;
         if (!engine) {
@@ -1164,15 +1251,19 @@ class AppProps {
           engine = new SimEngine(copy);
           engine.reset();
           engine._checkEnd();
+          // Engine history thins long runs. Keep just the watched value at
+          // full resolution, including reset, for Original and Preview.
+          valuesByStep = readings.length < 2 ? [engine.diagram.nodes.get(outcome.value).chartValue] : null;
         }
         const until = performance.now() + 10;
         while (!engine.ended && engine.step < limit) {
           engine.doStep();
+          valuesByStep?.push(engine.diagram.nodes.get(outcome.value).chartValue);
           if (performance.now() > until) { frame = requestAnimationFrame(advance); return; }
         }
         // Reuse the completed runs; Controls only is not the staged preview.
         if (endpoints.length < 2) endpoints.push({
-          step: engine.step,
+          step: engine.step, trace: valuesByStep,
           values: new Map(outcomes.map(n => [n.id, engine.diagram.nodes.get(n.id).chartValue])),
         });
         const v = engine.diagram.nodes.get(outcome.value).chartValue;
@@ -1184,6 +1275,7 @@ class AppProps {
           return;
         }
         result.textContent = readings.join('\n');
+        paths(endpoints, limit);
         this._otherOutcomes(diff, outcomes, outcome.value, ...endpoints);
         apply.disabled = !controls.length;
         apply.onclick = () => {

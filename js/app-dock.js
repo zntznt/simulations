@@ -87,7 +87,7 @@ class AppDock {
     if (trial) this._write(trial, !k || this._runShown ? run : field);
     // A parameter trial belongs to the inspector, not the canvas.
     $('dock-source').setAttribute('aria-label', panelOnly ? 'Canvas and parameter trial' : 'Shown on the canvas');
-    preview.title = panelOnly ? 'Focus the trial in the side panel without changing the canvas' : 'What you try, against the model';
+    preview.title = panelOnly ? 'Inspect the trial over time without changing the canvas' : 'What you try, against the model';
     if (panelOnly) preview.removeAttribute('aria-pressed');
     else preview.setAttribute('aria-pressed', String(!!k && !this._runShown));
     $('dock-focus').hidden = !this._tab || this._tab === 'mixer';
@@ -358,7 +358,12 @@ class AppDock {
     for (const b of $('dock-bar').querySelectorAll('[data-tab]')) { b.dataset.title = b.title; b.onclick = e => this._dockTab(b.dataset.tab === this._tab ? null : b.dataset.tab, { pointer: e.detail > 0 }); }
     $('dock-live').onclick = () => { if ((this._runShown || !this._knob) && this._scrubIndex != null) this._exitScrub(); else this._showSource(false); };
     $('dock-preview').onclick = () => {
-      if (!this._knob && $('try-canvas')) return $('try-outcome').focus();
+      if (!this._knob && $('try-canvas')) {
+        const toggle = $('try-paths');
+        if (toggle.disabled) return $('try-steps').focus();
+        if ($('try-chart').hidden) toggle.click();
+        return ($('try-chart').style.visibility === 'hidden' ? toggle : $('try-plot')).focus();
+      }
       this._showSource(true);
     };
     $('dock-focus').onclick = () => this._focusDock(!this._focused);

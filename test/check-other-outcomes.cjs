@@ -7,7 +7,7 @@ param extra = 0
 register Water @ 150,180 = "step % 2"
 register Alarm @ 340,180 = "reverse == 1 ? 1 - Water : Water"
 register Pump @ 530,180 = "reverse == 1 ? 1 - Alarm : Alarm"
-register Spare @ 340,340 = "extra"
+register Spare @ 340,340 = "extra + reverse * Water"
 register Stop @ 150,340 = "extra > 1 and step >= 2 ? 1 : 0" goal >= 1`;
   await page.click('#btn-file-menu');
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('#btn-load')]);
@@ -49,14 +49,26 @@ register Stop @ 150,340 = "extra > 1 and step >= 2 ? 1 : 0" goal >= 1`;
   await turn('extra',1);
   assert.match(await output.innerText(), /Preview: 0 at step 2/);
   assert.ok(!await cue.isVisible(), 'different end steps');
+  await page.click('#dock-preview');
+  const plot = page.locator('#try-plot');
+  assert.match(await plot.getAttribute('aria-valuetext'), /Step 4, Original 0, Preview ended at 2/);
   await turn('extra',-11);
   assert.ok(await cue.isVisible());
+  await page.selectOption('#try-outcome',{label:'4. Spare'});
+  await page.fill('#try-steps','1000');
+  await output.filter({ hasText:'Preview: 0 at step 1000' }).waitFor();
+  await plot.waitFor();
+  await plot.press('End');
+  await plot.press('ArrowLeft');
+  assert.equal(await plot.getAttribute('aria-valuetext'), 'Step 999, Original 0, Preview 1');
+  await page.fill('#try-steps','4');
   await page.selectOption('#try-outcome',{label:'2. Alarm'});
   await output.filter({ hasText:'Preview: 1 at step 4' }).waitFor();
   assert.ok(!await cue.isVisible(), 'the watched value differs');
   await page.selectOption('#try-outcome',{label:'3. Pump'});
   await cue.waitFor();
   await page.fill('#try-steps','');
+  assert.ok(!await plot.isVisible());
   assert.ok(!await cue.isVisible(), 'invalid edit clears the previous comparison');
   await page.getByRole('button',{name:'Discard',exact:true}).click();
   assert.equal(await snapshot(),before);
