@@ -17,6 +17,10 @@ class FieldOverlay {
     this.tuned = svgEl('g', { ...layer, class: 'field-tuned', visibility: 'hidden' });
     this.tuned.append(svgEl('rect', { x: -13, y: -18, width: 26, height: 18, rx: 5 }), svgEl('path', { d: 'M-8 -9h16' }), svgEl('circle', { cx: 3, cy: -9, r: 4 }));
     r.root.insertBefore(this.tuned, r.chartLayer);
+    // Parameter trials annotate the run. Unlike field-comparing, this layer
+    // never hides live counts or labels a live wire as trial activity.
+    this.trial = svgEl('g', { ...layer, class: 'field-trial-values' });
+    r.root.insertBefore(this.trial, r.chartLayer);
 
     // The stock renderer continues updating behind the comparison. Scope
     // styling to this SVG; exports clone the original content layers only.
@@ -37,6 +41,7 @@ class FieldOverlay {
         if (!node || m.type !== node.type || r.isHidden(id)) this._remove(id, m);
         else this._position(m, node);
       }
+      if (this.sample) this._positionTrial();
       this.tune(this.tunedId);
       if (this.transfer) this.showTransfer(this.transfer);
     };
@@ -50,6 +55,7 @@ class FieldOverlay {
   _resize(scale) {
     if (this.scale === scale) return;
     this.scale = scale;
+    if (this.sample) this._positionTrial();
     const size = (key, target, lo, hi) =>
       this.renderer.svg.style.setProperty('--field-' + key, Math.min(hi, Math.max(lo, target/scale)) + 'px');
     // Grow type on fit, but cap world-space size on tightly packed diagrams.
@@ -57,6 +63,43 @@ class FieldOverlay {
     size('value', 13, 16, 24);
     size('sign', 11, 14, 21);
     this.tune(this.tunedId);
+  }
+
+  showTrial(sample) {
+    if (this.sample?.series === sample?.series && this.sample?.at === sample?.at) return;
+    const rebuild = this.sample?.series !== sample?.series;
+    this.sample = sample;
+    if (rebuild) this.trial.replaceChildren();
+    if (!sample) return;
+    if (rebuild) for (const id of sample.series.keys()) {
+      const chip = svgEl('g', { 'data-trial-node': id });
+      const label = svgEl('text', { x: 0, y: 0, fill: 'var(--accent)', 'text-anchor': 'middle',
+        'dominant-baseline': 'central', 'font-family': 'var(--mono)', 'font-size': 16, 'font-weight': 600 });
+      chip.append(svgEl('rect', { y: -12, height: 24, rx: 9,
+        fill: '#10151a', stroke: 'var(--accent)', 'stroke-dasharray': '4 2', 'stroke-width': 1.5 }), label);
+      this.trial.appendChild(chip);
+    }
+    for (const chip of this.trial.children) {
+      const value = sample.series.get(chip.dataset.trialNode)[sample.at];
+      const text = 'T ' + Number(value.toPrecision(7));
+      const width = 14 + text.length * 10;
+      setAttr(chip.firstChild, 'width', width);
+      setAttr(chip.firstChild, 'x', -width / 2);
+      setText(chip.lastChild, text);
+    }
+    this._positionTrial();
+  }
+
+  _positionTrial() {
+    const r = this.renderer, scale = Math.min(1.4, Math.max(0.85, 0.78 / this.scale));
+    for (const chip of this.trial.children) {
+      const id = chip.dataset.trialNode, node = r.diagram.nodes.get(id);
+      const visible = node && !r.isHidden(id) && Number.isFinite(this.sample.series.get(id)[this.sample.at]);
+      setAttr(chip, 'visibility', visible ? 'visible' : 'hidden');
+      if (!visible) continue;
+      const radius = NODE_R[node.type] || 32;
+      setAttr(chip, 'transform', `translate(${node.x + radius} ${node.y - radius - 5}) scale(${scale})`);
+    }
   }
 
   clear() {

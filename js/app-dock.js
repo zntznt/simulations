@@ -26,6 +26,7 @@ class AppDock {
     const open = on ? (!$('mc-overlay').classList.contains('hidden') ? this._pane : this._timelineVisible ? 'timeline' : null) : null, shown = this._tab;
     if (!on) { this._focusDock(false); this._dockTab(null, { keep: true }); if (this._runPane) this._swapPane(this._runPane); }
     this._docked = on;
+    if (!on) this._showSources();
     document.body.classList.toggle('docked', on);
     if (on) { $('mc-overlay').classList.add('hidden'); $('dock-bar').before(modal); modal.setAttribute('role', 'region'); modal.removeAttribute('aria-modal'); modal.hidden = true; }
     else { $('mc-overlay').append(modal); modal.setAttribute('role', 'dialog'); modal.setAttribute('aria-modal', 'true'); modal.hidden = false; for (const s of modal.querySelectorAll('.mc-section')) s.hidden = false; $('mc-title').replaceChildren(this._faIcon('dice'), ' Monte Carlo batch runs'); this._fillKey = null; if (shown === 'timeline') this._showTimeline(true); this._runShown = false; }
@@ -66,30 +67,55 @@ class AppDock {
       active ? 'Switch Fieldwork to the small panel' : 'Open Fieldwork and Mixer';
   }
 
+  _showSources() {
+    const $ = i => document.getElementById(i), k = this._knob;
+    const trial = $('try-canvas'), preview = $('dock-preview'), panelOnly = trial && !k;
+    if (!this._docked || !panelOnly) this._trialOnNodes = false;
+    const point = panelOnly && this._trialPoint;
+    const shown = point && this._trialOnNodes;
+    const ended = shown && point.at > point.end;
+    if (shown && !ended) this._overlay ||= new FieldOverlay(this.renderer);
+    this._overlay?.showTrial(shown && !ended ? point : null);
+    if (!this._docked) return;
+
+    const at = this._scrubIndex ?? this._replayAt;
+    const entry = at == null ? null : this.engine.history[at];
+    const run = entry ? `Replay ${entry.step}` : `Live ${this.engine.step}`;
+    const last = k?.view?.last ?? 0;
+    const field = k ? `${trial ? 'Fieldwork' : 'Preview'} ${Math.min(this._lookedAt() ?? last, last)}` : 'Preview';
+    this._write($('dock-live'), run);
+    $('dock-live').setAttribute('aria-pressed', String(!k || !!this._runShown));
+    $('dock-source').setAttribute('aria-label', panelOnly ? 'Canvas and parameter trial' : 'Shown on the canvas');
+    if (trial) {
+      const note = ended ? ' · Trial ended at ' + point.end : shown ? ' · Trial ' + point.at : '';
+      this._write(trial, (!k || this._runShown ? run : field) + note);
+    }
+    if (point) {
+      const partial = point.series.size < $('try-outcome').options.length;
+      this._write(preview, shown ? (ended ? 'Trial ended' : 'Trial ' + point.at) : 'Show on nodes');
+      preview.title = shown ? 'Hide trial readings' : 'Show trial readings at this step. Counts and wires stay on the run.';
+      if (partial) preview.title += ' Limited to the selection and nearby nodes.';
+      preview.setAttribute('aria-pressed', String(!!shown));
+    } else {
+      this._write(preview, panelOnly ? 'View trial' : field);
+      preview.title = panelOnly ? 'Inspect the trial over time without changing the canvas' : 'What you try, against the model';
+      if (panelOnly) preview.removeAttribute('aria-pressed');
+      else preview.setAttribute('aria-pressed', String(!!k && !this._runShown));
+    }
+  }
+
   // What the bar says.
   _showDock() {
     this._fieldEntryState();
     if (!this._docked) return;
-    const $ = i => document.getElementById(i), k = this._knob, { history, step } = this.engine, at = this._scrubIndex ?? this._replayAt, entry = at == null ? null : history[at];
+    const $ = i => document.getElementById(i), k = this._knob, { history } = this.engine, at = this._scrubIndex ?? this._replayAt, entry = at == null ? null : history[at];
     for (const b of $('dock-bar').querySelectorAll('[data-tab]')) {
       const busy = this._runPane === b.dataset.tab;
       b.setAttribute('aria-expanded', String(b.dataset.tab === this._tab));
       b.classList.toggle('busy', busy);
       b.title = busy ? `${b.dataset.title}. Running` : b.dataset.title;
     }
-    const trial = $('try-canvas'), preview = $('dock-preview'), panelOnly = trial && !k;
-    const run = entry ? `Replay ${entry.step}` : `Live ${step}`;
-    const last = k?.view?.last ?? 0;
-    const field = k ? `${trial ? 'Fieldwork' : 'Preview'} ${Math.min(this._lookedAt() ?? last, last)}` : 'Preview';
-    this._write($('dock-live'), run);
-    this._write(preview, panelOnly ? 'View trial' : field);
-    $('dock-live').setAttribute('aria-pressed', String(!k || !!this._runShown));
-    if (trial) this._write(trial, !k || this._runShown ? run : field);
-    // A parameter trial belongs to the inspector, not the canvas.
-    $('dock-source').setAttribute('aria-label', panelOnly ? 'Canvas and parameter trial' : 'Shown on the canvas');
-    preview.title = panelOnly ? 'Inspect the trial over time without changing the canvas' : 'What you try, against the model';
-    if (panelOnly) preview.removeAttribute('aria-pressed');
-    else preview.setAttribute('aria-pressed', String(!!k && !this._runShown));
+    this._showSources();
     $('dock-focus').hidden = !this._tab || this._tab === 'mixer';
     $('knob-size').hidden = !this._tab || !!this._focused;
     if (this._tab === 'timeline') this._showClock(entry);
@@ -359,6 +385,11 @@ class AppDock {
     $('dock-live').onclick = () => { if ((this._runShown || !this._knob) && this._scrubIndex != null) this._exitScrub(); else this._showSource(false); };
     $('dock-preview').onclick = () => {
       if (!this._knob && $('try-canvas')) {
+        if (this._trialPoint) {
+          this._trialOnNodes = !this._trialOnNodes;
+          this._showSources();
+          return $('try-plot').focus();
+        }
         const toggle = $('try-paths');
         if (toggle.disabled) return $('try-steps').focus();
         if ($('try-chart').hidden) toggle.click();

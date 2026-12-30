@@ -62,7 +62,11 @@ class AppProps {
     }
     const hadTrial = !!document.getElementById('try-canvas');
     this._buildProps(panel);
-    if (hadTrial) this._showDock();
+    if (hadTrial) {
+      this._trialPoint = null;
+      this._trialOnNodes = false;
+      this._showDock();
+    }
     if (pos === -1 && !key) return;
     if (panel.contains(document.activeElement)) return;   // a caller already placed it
     const list = focusables();
@@ -1084,6 +1088,10 @@ class AppProps {
         const value = at < trace.length ? Number(trace[at].toPrecision(7)) : 'ended at ' + (trace.length - 1);
         labels[i + 1].textContent = (i ? 'Preview ' : 'Original ') + value;
       });
+      if (box.querySelector('#try-canvas')) {
+        this._trialPoint = { at, series: runs[1].series, end: runs[1].step };
+        this._showSources();
+      }
       plot.setAttribute('aria-valuenow', at);
       plot.setAttribute('aria-valuetext', Array.from(labels, l => l.textContent).join(', '));
     };
@@ -1092,7 +1100,12 @@ class AppProps {
       chart.hidden = !expanded;
       chart.style.visibility = runs ? '' : 'hidden';
       toggle.setAttribute('aria-expanded', String(expanded));
-      if (chart.hidden || !runs) return;
+      if (chart.hidden || !runs) {
+        this._trialPoint = null;
+        if (chart.hidden || toggle.disabled) this._trialOnNodes = false;
+        this._showSources();
+        return;
+      }
       const all = runs.flatMap(r => r.trace);
       const lo = Math.min(...all), hi = Math.max(...all);
       const scale = Number.isFinite(hi - lo) ? 1 : 2;
@@ -1239,7 +1252,30 @@ class AppProps {
       const readings = [], endpoints = [];
       const limit = steps.valueAsNumber;
       result.textContent = 'Comparing…';
+      // Bound the extra preview samples to 128 × 1001 numbers, even on a
+      // large diagram. Prefer the watched node and its immediate neighbours.
+      const series = new Map();
+      if (box.querySelector('#try-canvas')) {
+        const maxSeries = 128;
+        let ids = outcomes.map(n => n.id);
+        if (ids.length > maxSeries) {
+          const nearby = new Set();
+          for (const wire of this.diagram.connections.values()) {
+            if (wire.sourceId === outcome.value) nearby.add(wire.targetId);
+            if (wire.targetId === outcome.value) nearby.add(wire.sourceId);
+          }
+          nearby.delete(outcome.value);
+          ids = [outcome.value, ...ids.filter(id => nearby.has(id))].slice(0, maxSeries);
+        }
+        for (const id of ids) series.set(id, new Float64Array(limit + 1));
+      }
       let engine, valuesByStep;
+      const record = () => {
+        valuesByStep?.push(engine.diagram.nodes.get(outcome.value).chartValue);
+        if (readings.length === 1) {
+          for (const [id, trace] of series) trace[engine.step] = engine.diagram.nodes.get(id).chartValue;
+        }
+      };
       const advance = () => {
         if (!box.isConnected) return;
         if (!engine) {
@@ -1253,17 +1289,18 @@ class AppProps {
           engine._checkEnd();
           // Engine history thins long runs. Keep just the watched value at
           // full resolution, including reset, for Original and Preview.
-          valuesByStep = readings.length < 2 ? [engine.diagram.nodes.get(outcome.value).chartValue] : null;
+          valuesByStep = readings.length < 2 ? [] : null;
+          record();
         }
         const until = performance.now() + 10;
         while (!engine.ended && engine.step < limit) {
           engine.doStep();
-          valuesByStep?.push(engine.diagram.nodes.get(outcome.value).chartValue);
+          record();
           if (performance.now() > until) { frame = requestAnimationFrame(advance); return; }
         }
         // Reuse the completed runs; Controls only is not the staged preview.
         if (endpoints.length < 2) endpoints.push({
-          step: engine.step, trace: valuesByStep,
+          step: engine.step, trace: valuesByStep, series: endpoints.length === 1 ? series : null,
           values: new Map(outcomes.map(n => [n.id, engine.diagram.nodes.get(n.id).chartValue])),
         });
         const v = engine.diagram.nodes.get(outcome.value).chartValue;
