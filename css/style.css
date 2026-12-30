@@ -1543,6 +1543,10 @@ input[type="range"] {
 #experiments-list [aria-pressed=true] { color: var(--accent); border-color: currentColor; background: var(--accent-tint); }
 #experiment-name { width: min(220px, 52vw); color: var(--text-bright); background: var(--canvas); padding: 6px; border: 1px solid var(--border); border-radius: 6px; }
 #experiment-remove { margin-left: auto; }
+#experiment-save { order: 1; margin-left: auto; }
+@media (max-width: 540px) {
+  #experiment-save { width: 100%; }
+}
 #experiments-modal .run-bar { padding-block: 6px; }
 #run-keep { margin-left: auto; }
 #run-change #run-return { margin-left: 0; }

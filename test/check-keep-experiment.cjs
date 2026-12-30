@@ -1,6 +1,6 @@
 'use strict';
 
-module.exports = async function checkKeepExperiment(page, assert) {
+async function trialAtReturn(page, assert) {
   const model = require('node:fs').readFileSync(require('node:path').join(__dirname, '../docs/restock.econ'), 'utf8');
   await page.evaluate(async text => {
     const $ = id => document.getElementById(id);
@@ -16,14 +16,18 @@ module.exports = async function checkKeepExperiment(page, assert) {
     await app._runMonteCarlo();
     await app._openRun(app._mcKept.base, app._mcLast, [109], 11);
   }, model);
-  const shelf = page.locator('#experiments-list button');
-  const sales = page.locator('#experiment-readings > div').filter({ hasText: 'Sales' }).locator('span');
-  const state = () => page.evaluate(() => JSON.stringify([app.engine.captureState(), app._undoStack, app._mcLast, localStorage]));
   await page.selectOption('#run-wire', { index: 1 });
   await page.click('#run-try');
   assert.ok(await page.isDisabled('#run-keep'));
   await page.getByLabel('Trial delivery', { exact: true }).fill('6');
   await page.getByRole('button', { name: 'Shelf · Return 36', exact: true }).click();
+}
+
+module.exports = async function checkKeepExperiment(page, assert) {
+  await trialAtReturn(page, assert);
+  const shelf = page.locator('#experiments-list button');
+  const sales = page.locator('#experiment-readings > div').filter({ hasText: 'Sales' }).locator('span');
+  const state = () => page.evaluate(() => JSON.stringify([app.engine.captureState(), app._undoStack, app._mcLast, localStorage]));
   const before = await state();
   await page.click('#run-keep');
   assert.equal(await page.inputValue('#experiment-scan'), '36');
@@ -81,3 +85,5 @@ module.exports = async function checkKeepExperiment(page, assert) {
   assert.ok(await page.isHidden('#mc-kept'));
   assert.equal(await state(), changed);
 };
+
+module.exports.trialAtReturn = trialAtReturn;

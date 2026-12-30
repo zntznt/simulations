@@ -2101,7 +2101,10 @@ _scrollRails() {
       inp.onchange = e => {
         const file = e.target.files[0];
         if (!file) return;
+        const readingsFile = /\.readings\.json$/i.test(file.name);
+        if (readingsFile && file.size > READINGS_BYTES) return this._toast('Readings exceed 16 MiB.');
         const reader = new FileReader();
+        reader.onerror = () => this._toast('Could not read the file. Your current diagram is unchanged.');
         reader.onload = async ev => {
           // Parse + validate on a throwaway Diagram BEFORE touching the current
           // one: loadJSON clears everything first, so a corrupt file would
@@ -2110,7 +2113,11 @@ _scrollRails() {
           let data;
           try {
             const text = String(ev.target.result);
-            data = /^\s*[{[]/.test(text) ? JSON.parse(text) : dslParse(text);
+            data = (readingsFile || /^\s*[{[]/.test(text)) ? JSON.parse(text) : dslParse(text);
+            if (readingsFile || data?.format === 'simulations.readings') {
+              this._openReadings(data, file);
+              return;
+            }
             new Diagram().loadJSON(data);
           } catch (err) {
             this._toast(`Invalid file: ${err.message}. Your current diagram is unchanged.`);

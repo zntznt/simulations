@@ -63,6 +63,33 @@ function* replayComparison(c, edits) {
   return { rows, last: trial.step };
 }
 
+// A readings file is evidence, never a model or a request to run one. Use
+// the same projection in both directions. Series start one step after the edit; a trial
+// may end early, but neither side can have a gap or an invented tail.
+const READINGS_BYTES = 16 * 1024 * 1024;
+function measuredExperiment(data) {
+  const check = ok => { if (!ok) throw Error('Invalid or incomplete experiment readings.'); };
+  const text = (s, max = 1024) => typeof s === 'string' && s.length <= max;
+  const { name, model, seed, run, at, moment, last, horizon, edits, rows, recorded } = data;
+  check(text(name, 80) && text(model) && text(seed) && text(edits, 8192) && edits.length);
+  check(text(recorded, 32) && Number.isFinite(Date.parse(recorded)));
+  check([run, at, moment, last, horizon].every(Number.isSafeInteger));
+  check(run > 0 && at >= 1 && at < moment && moment <= last && last <= horizon && horizon <= 5000);
+  check(Array.isArray(rows) && rows.length && rows.length <= 4096 && rows.length * (horizon - at) <= 250000);
+  const ids = new Set();
+  let wire = false;
+  const series = (values, end) => Array.isArray(values) && values.length === end - at && values.every(Number.isFinite);
+  const readings = rows.map(row => {
+    check(row && text(row.id) && row.id && !ids.has(row.id) && text(row.name) && row.name);
+    ids.add(row.id);
+    check(row.wire === undefined || (row.wire === true && !wire));
+    if (row.wire) wire = true;
+    check(series(row.a, horizon) && series(row.b, last));
+    return { id: row.id, name: row.name, ...(row.wire ? { wire: true } : {}), a: row.a, b: row.b };
+  });
+  return { name, model, seed, run, at, moment, last, horizon, edits, recorded, rows: readings };
+}
+
 class AppReplay {
   // runs: the trial indices the arrows go through, in order. at: a step, or null for the end.
   _openRun(base, res, runs, at = null) {
@@ -335,9 +362,39 @@ class AppReplay {
     }
   }
 
-  // Evidence belongs to this page, not to the current model. Retain just the
+  // The shelf belongs to this page, not to the current model. Retain just the
   // displayed series from a completed comparison. Each new edit allocates new
   // trial arrays; different moments can safely share the same measured series.
+  _saveReadings(entry) {
+    const note = document.getElementById('experiments-note');
+    try {
+      const data = { format: 'simulations.readings', version: 1, ...measuredExperiment(entry) };
+      const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+      if (blob.size > READINGS_BYTES) throw Error('Readings exceed 16 MiB.');
+      const href = URL.createObjectURL(blob);
+      const download = this._exportFilename('readings.json', entry.name.trim() || 'Run ' + entry.run + ' step ' + entry.moment);
+      Object.assign(document.createElement('a'), { href, download }).click();
+      setTimeout(() => URL.revokeObjectURL(href), 30000);
+      note.textContent = 'Download requested. Use File → Open file to read both outcomes without running the model.';
+    } catch (err) {
+      note.textContent = 'Could not save readings. ' + err.message;
+    }
+  }
+
+  _openReadings(data, file) {
+    if (file.size > READINGS_BYTES) throw Error('Readings exceed 16 MiB.');
+    if (data?.format !== 'simulations.readings' || data.version !== 1) throw Error('Unsupported readings file or version.');
+    const entry = measuredExperiment(data);
+    if (this._experiments.length >= 8) {
+      this._showExperiment(this._experiments[0], 'Not opened. Remove one of the eight experiments first. ');
+      return;
+    }
+    entry.file = file.name || 'Readings file';
+    entry.number = ++this._experimentNumber;
+    this._experiments.unshift(entry);
+    this._showExperiment(entry);
+  }
+
   _initExperiments() {
     const $ = id => document.getElementById(id);
     this._experiments = [];
@@ -368,7 +425,8 @@ class AppReplay {
     const rows = this._displayedRunRows();
     const entry = {
       number: ++this._experimentNumber, name: '', token: c.token, rows, wire, edits, moment, at: c.at,
-      model: c.base.meta?.name || 'Untitled', seed: c.run.res.seed, run: c.run.index + 1,
+      model: c.base.meta?.name || 'Untitled', seed: String(c.run.res.seed), run: c.run.index + 1,
+      recorded: new Date().toISOString(),
       last: Number(document.getElementById('run-scan').max), horizon: c.run.last
     };
     shelf.unshift(entry);
@@ -385,13 +443,17 @@ class AppReplay {
       list.replaceChildren();
       $('experiment-readings').replaceChildren();
       $('experiment-source').textContent = name.value = '';
-      scan.oninput = name.oninput = $('experiment-remove').onclick = null;
+      scan.oninput = name.oninput = $('experiment-save').onclick = $('experiment-remove').onclick = null;
       $('experiment-moment').onclick = $('experiment-end').onclick = null;
       this._hideModal('experiments-overlay');
       if (!this._runView?.change) $('mc-run').focus();
       return;
     }
-    $('experiments-note').textContent = notice + 'In Monte Carlo until this page closes or reloads. Recorded values, not a rerun.';
+    $('experiments-note').textContent = notice + (entry.file
+      ? 'Read-only · ' + entry.file + ' · Imported measurements, not a rerun.'
+      : 'Kept until close or reload. Save readings to reopen with File → Open file.');
+    name.readOnly = !!entry.file;
+    $('experiment-save').onclick = () => this._saveReadings(entry);
     list.replaceChildren();
     let selected;
     for (const item of shelf) {
@@ -410,10 +472,11 @@ class AppReplay {
       entry.name = name.value;
       selected.firstChild.textContent = entry.name.trim() || entry.edits;
     };
-    $('experiment-source').textContent = `${entry.model} · batch seed ${entry.seed} · run ${entry.run} · after step ${entry.at}: ${entry.edits}`
+    $('experiment-source').textContent = `${entry.model} · ${new Date(entry.recorded).toLocaleString()} · batch seed ${entry.seed} · run ${entry.run} · after step ${entry.at}: ${entry.edits}`
       + (entry.last < entry.horizon ? ` · Trial ended at ${entry.last}, original ran to ${entry.horizon}` : '');
     $('experiment-remove').onclick = async () => {
-      const ok = await this._confirmGuard('Remove this kept comparison? The model and batch stay unchanged.',
+      const ok = await this._confirmGuard(entry.file ? 'Remove from this visit? The file stays on disk.'
+        : 'Remove this kept comparison? The model and batch stay unchanged.',
         'Remove experiment', { confirm: 'Remove' });
       if (!ok) return;
       const i = shelf.indexOf(entry);
