@@ -25,17 +25,26 @@ function* replayComparison(c, edits) {
     return row => row.wire ? amounts.get(row.id) || 0 : e.diagram.nodes.get(row.id).chartValue;
   };
   if (!c.original) {
-    c.state = run.engine.captureState();
+    // Keep the canvas pinned. For another start, checkpoint the independent
+    // replay at the end of the last unchanged step, not the visible cursor.
+    const pinned = at === run.engine.step;
+    if (pinned) c.state = run.engine.captureState();
     const rows = [];
     for (const w of run.diagram.connections.values()) {
       if (w.type === ConnectionType.RESOURCE) rows.push({ id: w.id, wire: true, a: [] });
     }
     for (const n of run.res.nodes) rows.push({ id: n.id, name: n.label || n.type, a: [] });
-    const ref = new TrialReplay(c.base, run.res, run.index), check = fork();
-    const original = measure(ref.engine), restored = measure(check);
+    const ref = new TrialReplay(c.base, run.res, run.index);
+    let check, restored;
+    const original = measure(ref.engine);
     const play = ref.play();
     let r;
     while (!(r = play.next()).done) {
+      if (r.value === at) {
+        if (!pinned) c.state = ref.engine.captureState();
+        check = fork();
+        restored = measure(check);
+      }
       if (r.value > at) {
         if (check.ended) return null;
         check.doStep();
@@ -48,7 +57,7 @@ function* replayComparison(c, edits) {
       }
       yield;
     }
-    if (r.value !== null || check.step !== run.last || check.ended?.nodeId !== ref.engine.ended?.nodeId
+    if (!check || r.value !== null || check.step !== run.last || check.ended?.nodeId !== ref.engine.ended?.nodeId
         || !!check.ended !== !!ref.engine.ended || !!check.ended?.tied !== !!ref.engine.ended?.tied) return null;
     c.original = rows;
   }
@@ -324,7 +333,22 @@ class AppReplay {
     $('run-controls').hidden = $('run-try').hidden = true;
     $('run-change').hidden = false;
     $('run-result').hidden = true;
-    $('run-anchor').textContent = `Canvas at step ${at} · Change settings from here`;
+    $('run-anchor').textContent = `Canvas at step ${at}`;
+    const start = $('run-start');
+    start.max = run.last;
+    start.value = at + 1;
+    start.disabled = run.last === 2;
+    const showStart = () => {
+      $('run-first').textContent = c.at + 1;
+      start.setAttribute('aria-valuetext', `Step ${c.at + 1}, unchanged through step ${c.at}`);
+    };
+    start.oninput = () => {
+      c.at = Number(start.value) - 1;
+      c.original = c.state = null;
+      showStart();
+      this._previewRunChange(c);
+    };
+    showStart();
     const panel = $('run-params');
     panel.replaceChildren();
     for (const [key, value] of Object.entries(run.diagram.params)) {
@@ -358,6 +382,7 @@ class AppReplay {
     $('run-controls').hidden = $('run-try').hidden = false;
     $('run-params').replaceChildren();
     $('run-readings').replaceChildren();
+    $('run-start').oninput = null;
     $('run-scan').oninput = null;
     if (back) {
       Object.assign(v.renderer, c.view);
@@ -385,7 +410,7 @@ class AppReplay {
     const { run, at } = c;
     const count = run.res.nodes.length + run.diagram.connections.size;
     if ((run.last - at) * Math.max(count, 1) > 250000) {
-      status.textContent = 'Too much history to compare. Choose a later step in replay.';
+      status.textContent = 'Too much history to compare. Move the change to a later step.';
       return;
     }
     status.textContent = c.original ? 'Comparing…' : 'Checking the unchanged continuation…';
