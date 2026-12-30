@@ -447,6 +447,17 @@ class AppReplay {
       };
     };
     const left = track(ref.engine), right = track(trial);
+    // Only compare the same unambiguous goal decision, never rule indices.
+    const singleGoal = d => {
+      const mover = moverOf(d, d.connections.get(wire));
+      const rules = d.playerRules.filter(r => r.nodeId === mover.id && r.mode === 'goal');
+      return rules.length === 1 ? rules[0] : null;
+    };
+    const a = singleGoal(ref.diagram), b = singleGoal(diagram);
+    const paired = a && b && a.goalId === b.goalId && Number(a.target) === Number(b.target)
+      && Number(a.chance) === Number(b.chance);
+    const differ = (x, y) => x != null && y != null && x !== y;
+    let firstRule, firstEnd;
     const play = ref.play(), rows = [];
     for (;;) {
       const step = play.next();
@@ -457,6 +468,9 @@ class AppReplay {
       if (!trial.ended) {
         trial.doStep();
         rows.push([left(), right()]);
+        if (!firstEnd && differ(ref.engine._rng, trial._rng)) firstEnd = trial.step;
+        if (paired && !firstRule && differ(ref.engine.playerDecisions.get(a)?.drawPosition,
+            trial.playerDecisions.get(b)?.drawPosition)) firstRule = trial.step;
       }
       yield;
     }
@@ -465,7 +479,7 @@ class AppReplay {
       trial.doStep();
       yield;
     }
-    return { rows, ends: [ref.last, trial.step] };
+    return { rows, ends: [ref.last, trial.step], firstRule, firstEnd };
   }
 
   async _previewProfile(p) {
@@ -485,7 +499,7 @@ class AppReplay {
         const start = performance.now();
         do r = work.next(); while (!r.done && performance.now() - start < 10);
       } while (!r.done);
-      const { rows, ends } = r.value;
+      const { rows, ends, firstRule, firstEnd } = r.value;
       const d = v.run.diagram, mover = moverOf(d, d.connections.get(v.wire));
       if (!rows.length) { status.textContent = 'No shared action steps.'; return; }
       status.textContent = 'Mover: ' + (mover.label || mover.type) + ' · From reset · run ' + (v.run.index + 1) + ' · same seed'
@@ -503,6 +517,19 @@ class AppReplay {
           side.querySelector('div').textContent = why;
         });
       };
+      const draws = $('profile-draws');
+      draws.replaceChildren();
+      draws.hidden = !firstRule && !firstEnd;
+      const jump = (label, step) => {
+        if (!step) return;
+        const button = document.createElement('button');
+        button.className = 'btn';
+        button.textContent = label + step;
+        button.onclick = () => { scan.value = step; scan.oninput(); scan.focus(); };
+        draws.append(button);
+      };
+      jump('Rule draw position first differs at step ', firstRule);
+      jump('Random draws first out of sync after step ', firstEnd);
       scan.oninput();
       $('profile-result').hidden = false;
     } catch {

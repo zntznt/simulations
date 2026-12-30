@@ -29,6 +29,7 @@ Load -> Store : 1`;
   const open = page.locator('#run-profiles'), scan = page.locator('#profile-step');
   await open.click();
   await scan.waitFor();
+  assert.ok(await page.isHidden('#profile-draws'));
   assert.equal(await scan.getAttribute('max'), '2');
   assert.match(await page.innerText('#profile-status'), /Mover: Load .*last steps 2 \/ 3/);
   assert.match(await page.innerText('#profile-sides'), /Original · Fast[\s\S]*Trial · Default/);
@@ -52,4 +53,50 @@ Load -> Store : 1`;
   await page.getByText('Matches the batch', {exact:true}).waitFor();
   assert.ok(await scan.isHidden());
   assert.ok(await open.isVisible());
+  await page.click('#run-close');
+
+  // Equal draw counts need not mean the selected mover got the same draw.
+  const goal = nodeId => ({ nodeId, mode: 'goal', goalId: 'n5', target: 10, chance: 40 });
+  const a = goal('n1'), b = goal('n3');
+  const alternatives = [{ name: 'Swap', rules: [b, a] }, { name: 'Solo', rules: [a] },
+    { name: 'Duplicate', rules: [a, a] }, { name: 'Same', rules: [a, b] }];
+  const stochastic = `economy v1
+player enabled rules=${JSON.stringify([a,b])} profiles=${JSON.stringify(alternatives)}
+source Fill @ 120,160 interactive
+drain Out @ 380,160
+source Load @ 120,360 interactive
+drain Exit @ 380,360
+pool Target @ 640,160 = 0
+Fill -> Out : 1
+Load -> Exit : 1`;
+  await page.click('#btn-file-menu');
+  const [file] = await Promise.all([page.waitForEvent('filechooser'), page.click('#btn-load')]);
+  await file.setFiles({ name: 'draw.econ', mimeType: 'text/plain', buffer: Buffer.from(stochastic) });
+  await page.click('#guard-confirm');
+  await page.locator('#canvas .node').filter({ hasText: 'Fill' }).waitFor();
+  if (await page.isHidden('#mc-runs')) await page.click('[data-tab=batch]');
+  await page.fill('#mc-runs','2');
+  await page.fill('#mc-steps','4');
+  await page.fill('#mc-seed','draw');
+  await page.click('#mc-run');
+  await page.click('#mc-open-run');
+  await page.getByText('Matches the batch', {exact:true}).waitFor();
+  await page.selectOption('#run-wire', { label: 'Fill → Out' });
+  await open.click();
+  await scan.waitFor();
+  const markers = page.locator('#profile-draws button');
+  assert.deepEqual(await markers.allTextContents(), ['Rule draw position first differs at step 1']);
+  await page.click('#profile-choices button:text-is("Solo")');
+  await scan.waitFor();
+  assert.equal(await markers.count(), 2);
+  await markers.first().click();
+  assert.equal(await scan.inputValue(), '2');
+  await markers.last().click();
+  assert.equal(await scan.inputValue(), '1');
+  for (const name of ['Duplicate', 'Same']) {
+    await page.locator('#profile-choices').getByRole('button', {name, exact:true}).click();
+    await scan.waitFor();
+    assert.ok(await page.isHidden('#profile-draws'));
+  }
+  await page.click('#run-close');
 };

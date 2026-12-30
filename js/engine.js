@@ -2953,8 +2953,12 @@ class SimEngine {
       const percent = Math.max(0, Math.min(100, chance)) * gap;
       // Certain decisions do not consume randomness. Record attempts, not
       // transfers: contention can still block an action.
+      // A reordered rule may draw earlier even when both steps end in sync.
+      const decision = { step: this.step, value, percent };
+      if (this.why && percent > 0 && percent < 100) decision.drawPosition = SimRandom.getState();
       const attempt = percent === 100 || (percent > 0 && SimRandom.random() * 100 < percent);
-      this.playerDecisions.set(rule, { step: this.step, value, percent, attempt });
+      decision.attempt = attempt;
+      this.playerDecisions.set(rule, decision);
       return attempt;
     }
     if (rule.mode === 'condition') {
