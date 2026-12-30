@@ -35,6 +35,7 @@ function* replayComparison(c, edits) {
     }
     for (const n of run.res.nodes) rows.push({ id: n.id, name: n.label || n.type, a: [] });
     const ref = new TrialReplay(c.base, run.res, run.index);
+    const reasons = [];
     let check, restored;
     const original = measure(ref.engine);
     const play = ref.play();
@@ -49,6 +50,7 @@ function* replayComparison(c, edits) {
         if (check.ended) return null;
         check.doStep();
         if (check._rng !== ref.engine._rng) return null;
+        if (c.describe) reasons.push(c.describe(ref.engine));
         for (const row of rows) {
           const value = original(row);
           if (!Object.is(value, restored(row))) return null;
@@ -60,16 +62,19 @@ function* replayComparison(c, edits) {
     if (!check || r.value !== null || check.step !== run.last || check.ended?.nodeId !== ref.engine.ended?.nodeId
         || !!check.ended !== !!ref.engine.ended || !!check.ended?.tied !== !!ref.engine.ended?.tied) return null;
     c.original = rows;
+    c.reasons = reasons;
   }
   const trial = fork(), read = measure(trial);
   for (const f of edits) trial.diagram.params[f.key] = f.input.valueAsNumber;
   const rows = c.original.map(row => ({ ...row, b: [] }));
+  const reasons = [];
   while (trial.step < run.last && !trial.ended) {
     trial.doStep();
+    if (c.describe) reasons.push(c.describe(trial));
     for (const row of rows) row.b.push(read(row));
     yield;
   }
-  return { rows, last: trial.step };
+  return { rows, last: trial.step, reasons };
 }
 
 // A readings file is evidence, never a model or a request to run one. Use
@@ -271,13 +276,21 @@ class AppReplay {
   _pickRunWire(id) {
     const v = this._runView;
     if (!v.run) return;
-    if (v.change) this._clearStartMap(v.change);
+    const before = v.wire;
     v.wires.value = id;
     v.wire = v.wires.value;   // a state wire is not on the list, so it picks nothing
     v.renderer.selectedId = v.wire || null;
     v.renderer.render();
     this._sayRunWire();
-    this._drawRunChange();
+    if (v.change && before !== v.wire) {
+      this._clearStartMap(v.change);
+      v.change.original = null;
+      // Numeric rows already cover every wire. Switch instantly while the
+      // selected wire's details are verified, without showing the old ones.
+      v.change.describe = null;
+      this._drawRunChange();
+      this._previewRunChange(v.change, !!v.change.rows);
+    } else this._drawRunChange();
   }
 
   // The canvas shows the end of the step. Read the mover's recorded decision,
@@ -306,17 +319,20 @@ class AppReplay {
     return details;
   }
 
-  // What the picked wire did in the step on screen, as the engine wrote it down.
-  _sayRunWire() {
-    const { run, wire, timer, ready } = this._runView, out = document.getElementById('run-why-text');
-    if (!ready) return;   // still being played through for the check
+  _wireDetails(run, wire) {   // still being played through for the check
     const evidence = run.engine.why.get(wire);
     const [head, ...rest] = run.engine.step ? flowReadout(evidence, run.diagram) : ['Nothing moves before step 1'];
     const decisions = this._runDecision(run, wire, evidence?.why);
     // Replace the duplicate condition line only when it is the sole reason.
     if (evidence?.why === 'player' && evidence.rules.length === 1
         && evidence.rules[0].why === 'cond' && decisions.length === 1) rest.shift();
-    rest.push(...decisions);
+    return [head, ...rest, ...decisions];
+  }
+
+  _sayRunWire() {
+    const { run, wire, timer, ready } = this._runView, out = document.getElementById('run-why-text');
+    if (!ready) return;
+    const [head, ...rest] = this._wireDetails(run, wire);
     out.setAttribute('aria-live', timer ? 'off' : 'polite');
     const el = (tag, textContent, className = '') => Object.assign(document.createElement(tag), { textContent, className });
     out.replaceChildren(...(wire ? [el('b', head || ''), ...rest.flatMap(t => [el('i', ', ', 'sr-only'), el('span', t)])] : []));
@@ -410,23 +426,31 @@ class AppReplay {
     return r;
   }
 
-  async _previewRunChange(c) {
+  async _previewRunChange(c, wireOnly = false) {
     const $ = id => document.getElementById(id), status = $('run-progress');
     $('run-keep').disabled = true;
     const job = ++c.job, current = () => this._runView.change === c && job === c.job;
     const scan = $('run-scan');
     if (c.jump != null || c.rows) c.cursor = c.jump ?? Number(scan.value);
     c.jump = null;
-    scan.oninput = null;
-    $('run-readings').replaceChildren();
-    $('run-result').hidden = true;
-    c.rows = null;
-    c.map?.show();
+    const clear = () => {
+      scan.oninput = null;
+      $('run-readings').replaceChildren();
+      $('run-result').hidden = true;
+      c.rows = null;
+      c.map?.show();
+    };
+    if (!wireOnly) clear();
     const edits = c.fields.filter(f => f.input.valueAsNumber !== f.value);
     if (!edits.length || edits.some(f => !Number.isFinite(f.input.valueAsNumber))) {
       status.textContent = edits.length ? 'Enter a number for each change.' : 'Change a number to compare. The original stays on the canvas.';
       return;
     }
+    // Capture only the picked wire, from each engine before its next tick.
+    // Start maps and exported numeric readings do not carry explanations.
+    const wire = this._runView.wire;
+    const describe = wire ? engine => this._wireDetails({ engine, diagram: engine.diagram }, wire)
+      .filter(Boolean).join(' · ') || 'No recorded detail' : null;
     const { run, at } = c;
     const count = run.res.nodes.length + run.diagram.connections.size;
     if ((run.last - at) * Math.max(count, 1) > 250000) {
@@ -437,14 +461,22 @@ class AppReplay {
     await new Promise(done => requestAnimationFrame(done));
     if (!current()) return;
     try {
-      const r = await this._checkedChange(c, edits, current);
+      const work = { run, base: c.base, at, describe, original: c.original, state: c.state, reasons: c.reasons };
+      const r = await this._checkedChange(work, edits, current);
       if (!current()) return;
       if (!r.value) {
+        clear();
         status.textContent = 'The unchanged continuation did not match. No comparison shown.';
         return;
       }
+      c.describe = describe;
+      c.original = work.original;
+      c.state = work.state;
+      c.reasons = work.reasons;
+      if (wireOnly) c.cursor = Number(scan.value);
       c.rows = r.value.rows;
-      c.token = {};
+      c.trialReasons = r.value.reasons;
+      if (!wireOnly) c.token = {};
       $('run-keep').disabled = false;
       scan.min = at + 1;
       scan.max = r.value.last;
@@ -454,6 +486,8 @@ class AppReplay {
       $('run-result').hidden = false;
       this._drawRunChange();
     } catch (err) {
+      if (!current()) return;
+      clear();
       status.textContent = 'Could not continue this run. No comparison shown.';
       console.error(err);
     }
@@ -797,7 +831,17 @@ class AppReplay {
       document.getElementById(prefix + '-at').textContent = t;
       scan.setAttribute('aria-valuetext', 'Step ' + t);
       for (const draw of show) draw(t - at - 1);
-      if (prefix === 'run') this._runView.change?.map?.show();
+      if (prefix === 'run') {
+        const c = this._runView.change, i = t - at - 1;
+        const evidence = document.getElementById('run-evidence');
+        evidence.hidden = !c.describe;
+        if (c.describe) {
+          const [original, trial] = evidence.querySelectorAll('span');
+          original.textContent = c.reasons[i];
+          trial.textContent = c.trialReasons[i];
+        }
+        c.map?.show();
+      }
     };
     scan.oninput();
   }

@@ -50,6 +50,9 @@ module.exports = async function checkReplayChange(page, assert) {
   assert.ok(await map.isHidden());
   await row('Restock').getByText('Split 13').click();
   assert.equal(await read('Restock'), '5 → 6');
+  const evidence = page.locator('#run-evidence span');
+  assert.match(await evidence.first().innerText(), /Sent 5\/5/);
+  assert.match(await evidence.last().innerText(), /Sent 6\/6/);
   await page.locator('#run-scan').press('ArrowLeft');
   assert.equal(await read('Restock'), '5 → 5');
   await row('Sales').getByText('Split 27').click();
@@ -59,6 +62,9 @@ module.exports = async function checkReplayChange(page, assert) {
   assert.equal(await row('Shelf').filter({ hasNotText: 'Restock' }).locator('span').innerText(), '0 → 0');
   await page.selectOption('#run-wire', { index: 2 });
   assert.ok(await row('Shelf → Sales').isVisible());
+  await evidence.last().waitFor();
+  assert.doesNotMatch(await evidence.last().innerText(), /Player attempted/);
+  assert.equal(await page.inputValue('#run-scan'), '36');
   const start = page.locator('#run-start');
   assert.equal(await start.inputValue(), '12');
   await start.press('ArrowLeft');
