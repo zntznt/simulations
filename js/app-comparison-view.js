@@ -168,11 +168,14 @@ class ComparisonView {
     return { reading: model + '→' + tried + ' @' + at, cue, detail };
   }
 
-  // Equal outcomes can hide different experiments. Expand only the fields
-  // that distinguish otherwise identical stops, including earlier ones.
+  // At the same cursors, identify which setting produced each result,
+  // even when the outcomes differ. Keep distinct history cues compact.
   distinguishStops(button, pair, name) {
     const spans = [...button.querySelectorAll('span')];
-    const key = JSON.stringify([name, !!pair.link, ...[...button.querySelectorAll('span,small')].map(el => el.textContent)]);
+    const key = JSON.stringify([name, !!pair.link, ...pair.map(({at}, i) => {
+      const cue = spans[i].nextElementSibling;
+      return [at, cue?.matches('small') ? cue.textContent : null];
+    })]);
     const group = this.keptGroups.get(key) || [];
     this.keptGroups.set(key, group);
     group.push(pair.map(({control, value, listener}, i) => ({

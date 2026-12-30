@@ -69,5 +69,25 @@ module.exports = async function checkEvidence(page, assert) {
   assert.match(await saved.last().innerText(), /Delay steps 3→9/);
   assert.deepEqual((await saved.allInnerTexts()).slice(0,4), labels);
   assert.ok(await page.locator('#diagrams').evaluate(el => el.scrollWidth <= el.clientWidth+1));
+  // Different outcomes at the same cursors still need their settings.
+  await page.setViewportSize({width:1280,height:720});
+  await saved.first().click();
+  await turn(0,'4');
+  await steps(9,5);
+  await dia('keep').click();
+  await side(0).locator('[data-pick=setting]').click();
+  await field(0,'find').fill('Consumes');
+  await field(0,'choices').locator('button').first().click();
+  await ready();
+  await turn(0,'4');
+  await steps(9,5);
+  await dia('keep').click();
+  assert.match(await saved.nth(5).innerText(), /Shipping Delay steps 3→4 · 3→2 @9/);
+  assert.match(await saved.nth(6).innerText(), /Smelter Consumes 2→4 · 3→1 @9/);
+  await page.setViewportSize({width:390,height:844});
+  await saved.nth(5).press('Enter');
+  assert.equal(await field(0,'tried').innerText(),'2');
+  await dia('undo').click();
+  assert.equal(await field(0,'tried').innerText(),'1');
   assert.equal(await live(),original);
 };
