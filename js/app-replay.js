@@ -170,6 +170,8 @@ class AppReplay {
       const next = by > 0 ? (at < 0 ? 0 : at + (here ? 1 : 0)) : (at < 0 ? v.runs.length : at) - 1;
       this._loadRun(v.runs[(next + v.runs.length) % v.runs.length]);
     };
+    $('run-profiles').onclick = () => this._compareProfiles();
+    $('profile-return').onclick = () => this._leaveProfiles(true);
     $('run-try').onclick = () => this._tryRunChange();
     $('run-return').onclick = () => this._leaveRunChange(true);
     $('run-prev').onclick = () => go(-1);
@@ -212,6 +214,8 @@ class AppReplay {
     const v = this._runView, check = document.getElementById('run-check'), steps = document.getElementById('run-controls');
     this._stopRunPlay();
     this._leaveRunChange(false);
+    this._leaveProfiles(false);
+    document.getElementById('run-profiles').hidden = true;
     document.getElementById('run-try').hidden = true;
     const run = v.run = new TrialReplay(v.base, v.res, i), k = v.runs.indexOf(i);
     v.no.value = String(i + 1);
@@ -245,6 +249,9 @@ class AppReplay {
     if (!v.fitted) v.wires.replaceChildren(new Option('(click one)', ''), ...this._runWires(run.diagram));
     // A chart redraws when its data looks new, and two runs can end alike.
     for (const el of v.renderer._chartEls.values()) el._plotSig = null;
+    v.canCompare = r.value === null && !v.sweep && !!v.res.seed && run.last > 0
+      && v.base.aiPlayer?.enabled && !!v.base.aiPlayer.profiles?.length && v.wires.options.length > 1;
+    document.getElementById('run-profiles').hidden = !v.canCompare;
     const at = v.at;
     this._showRunStep(at ?? run.last);
     v.at = at;   // a shorter run in between does not lose the step being compared
@@ -256,7 +263,7 @@ class AppReplay {
 
   // Show a step. Moving on by one sends the dots along the wires, as a live step does.
   _showRunStep(step, forward = false) {
-    if (this._runView.change) return;
+    if (this._runView.change || this._runView.profile) return;
     const v = this._runView, { run, renderer } = v, moved = run.seek(step), k = run.engine.step, ms = v.timer ? 1000 / this.engine.speed : 1000;
     v.at = k === run.last ? null : k;   // the end stays the end from one run to the next
     if (forward) this._sendFlows(renderer, run.diagram, moved, ms); else renderer.balls.clear();
@@ -292,6 +299,10 @@ class AppReplay {
     v.renderer.selectedId = v.wire || null;
     v.renderer.render();
     this._sayRunWire();
+    if (v.profile) {
+      if (before !== v.wire && v.profile.other != null) this._previewProfile(v.profile);
+      return;
+    }
     if (v.change && before !== v.wire) {
       this._clearStartMap(v.change);
       v.change.original = null;
@@ -350,6 +361,155 @@ class AppReplay {
     out.replaceChildren(...(wire ? [el('b', head || ''), ...rest.flatMap(t => [el('i', ', ', 'sr-only'), el('span', t)])] : []));
   }
 
+  _compareProfiles() {
+    const v = this._runView, $ = id => document.getElementById(id);
+    if (!v.ready || !v.canCompare || v.change || v.profile) return;
+    this._stopRunPlay();
+    const ai = v.base.aiPlayer, original = ai.active || 0;
+    const labels = ['Default', ...ai.profiles.map((p, i) => p.name || 'Profile ' + (i + 1))];
+    const names = labels.map((label, i) => labels.indexOf(label) === labels.lastIndexOf(label)
+      ? label : label + (i ? ' · ' + i : ' · default'));
+    const choices = $('profile-choices');
+    const p = v.profile = { wire: v.wire, step: v.run.engine.step, names, original, job: 0 };
+    for (const id of ['run-no', 'run-prev', 'run-next']) $(id).disabled = true;
+    for (const id of ['run-controls', 'run-try', 'run-profiles', 'run-why-text']) $(id).hidden = true;
+    $('profile-compare').hidden = false;
+    $('profile-source').textContent = 'Canvas: ' + names[original] + ' · step ' + p.step;
+    names.forEach((name, i) => {
+      if (i === original) return;
+      const b = document.createElement('button');
+      b.className = 'btn';
+      b.textContent = name;
+      b.onclick = () => {
+        for (const item of choices.children) item.setAttribute('aria-pressed', item === b);
+        p.other = i;
+        this._previewProfile(p);
+      };
+      choices.append(b);
+    });
+    if (!v.wire) {
+      const d = v.run.diagram;
+      const match = [...v.wires.options].find(o => {
+        const conn = d.connections.get(o.value);
+        return conn && d.playerRules.some(rule => rule.nodeId === moverOf(d, conn)?.id);
+      });
+      this._pickRunWire((match || v.wires.options[1]).value);
+    }
+    choices.firstChild.focus();
+    choices.firstChild.click();
+  }
+
+  _leaveProfiles(back) {
+    const v = this._runView, p = v.profile, $ = id => document.getElementById(id);
+    if (!p) return;
+    v.profile = null;
+    $('profile-compare').hidden = $('profile-result').hidden = true;
+    $('profile-choices').replaceChildren();
+    $('profile-step').oninput = null;
+    for (const id of ['run-no', 'run-prev', 'run-next']) $(id).disabled = false;
+    $('run-controls').hidden = $('run-profiles').hidden = $('run-why-text').hidden = false;
+    $('run-try').hidden = !v.matched || v.run.last < 2;
+    if (back) {
+      this._pickRunWire(p.wire);
+      $('run-profiles').focus();
+    }
+  }
+
+  // One private alternate from reset, not a mid-run edit or a new batch sample.
+  // Rules belong to each side; the wire and mover, not rule positions, align.
+  *_profilePair(v, wire, other) {
+    const { base, res, run } = v;
+    const ref = new TrialReplay(base, res, run.index);
+    const diagram = Diagram.analysisCopy(base);
+    diagram.aiPlayer.active = other;
+    diagram.seed = ref.diagram.seed;
+    const trial = new SimEngine(diagram);
+    trial.why = new Map();
+    trial.reset();
+    trial._checkEnd();
+    const track = engine => {
+      const d = engine.diagram, mover = moverOf(d, d.connections.get(wire));
+      const rules = d.playerRules.filter(r => r.nodeId === mover.id);
+      let fired, moved;
+      engine.onStep = (_, nodes, transfers) => {
+        fired = nodes.includes(mover.id);
+        moved = transfers.reduce((sum, t) => t.connId === wire ? sum + t.amount : sum, 0);
+      };
+      return () => {
+        const decisions = rules.map(rule => engine.playerDecisions.get(rule));
+        const count = decisions.filter(x => x?.attempt).length;
+        const action = !rules.length ? 'No rule'
+          : decisions.some(x => x?.step !== engine.step || typeof x.attempt !== 'boolean') ? 'Decision unavailable'
+          : !count ? 'Player waited'
+          : rules.length === 1 ? 'Player attempted' : count + '/' + rules.length + ' rules attempted';
+        const why = this._wireDetails({ engine, diagram: d }, wire).filter(Boolean).join(' · ');
+        return { action, fired, moved, why };
+      };
+    };
+    const left = track(ref.engine), right = track(trial);
+    const play = ref.play(), rows = [];
+    for (;;) {
+      const step = play.next();
+      if (step.done) {
+        if (step.value !== null) throw Error('Batch mismatch');
+        break;
+      }
+      if (!trial.ended) {
+        trial.doStep();
+        rows.push([left(), right()]);
+      }
+      yield;
+    }
+    // A later alternate ending cannot extend the shared comparison.
+    while (!trial.ended && trial.step < res.maxSteps) {
+      trial.doStep();
+      yield;
+    }
+    return { rows, ends: [ref.last, trial.step] };
+  }
+
+  async _previewProfile(p) {
+    const v = this._runView, $ = id => document.getElementById(id);
+    const job = ++p.job, current = () => v.profile === p && job === p.job;
+    const status = $('profile-status'), scan = $('profile-step');
+    scan.oninput = null;
+    $('profile-result').hidden = true;
+    if (!v.wire) { status.textContent = 'Select a wire to compare.'; return; }
+    status.textContent = 'Checking from reset…';
+    const work = this._profilePair(v, v.wire, p.other);
+    try {
+      let r;
+      do {
+        await new Promise(done => requestAnimationFrame(done));
+        if (!current()) return;
+        const start = performance.now();
+        do r = work.next(); while (!r.done && performance.now() - start < 10);
+      } while (!r.done);
+      const { rows, ends } = r.value;
+      const d = v.run.diagram, mover = moverOf(d, d.connections.get(v.wire));
+      if (!rows.length) { status.textContent = 'No shared action steps.'; return; }
+      status.textContent = 'Mover: ' + (mover.label || mover.type) + ' · From reset · run ' + (v.run.index + 1) + ' · same seed'
+        + (ends[0] === ends[1] ? ' · through step ' + ends[0] : ' · last steps ' + ends.join(' / '));
+      scan.max = rows.length;
+      scan.value = Math.min(rows.length, Math.max(1, p.step));
+      scan.oninput = () => {
+        p.step = Number(scan.value);
+        $('profile-at').textContent = p.step;
+        scan.setAttribute('aria-valuetext', 'Step ' + p.step);
+        rows[p.step - 1].forEach(({ action, fired, moved, why }, i) => {
+          const side = $('profile-sides').children[i];
+          side.querySelector('b').textContent = (i ? 'Trial · ' : 'Original · ') + p.names[i ? p.other : p.original];
+          side.querySelector('strong').textContent = action + ' · ' + (fired ? 'Fired' : 'Did not fire') + ' · Moved ' + moved;
+          side.querySelector('div').textContent = why;
+        });
+      };
+      scan.oninput();
+      $('profile-result').hidden = false;
+    } catch {
+      if (current()) status.textContent = 'Could not verify the comparison. No results shown.';
+    }
+  }
+
   // Leave the replay renderer and cursor alone. A new attempt gets a private
   // engine, never the live diagram or the engine driving the replay.
   _tryRunChange() {
@@ -359,6 +519,7 @@ class AppReplay {
     const at = run.engine.step;
     const c = v.change = { at, wire: v.wire, run, base: v.base, fields: [], job: 0 };
     for (const id of ['run-no', 'run-prev', 'run-next']) $(id).disabled = true;
+    $('run-profiles').hidden = true;
     $('run-controls').hidden = $('run-try').hidden = true;
     $('run-change').hidden = false;
     $('run-result').hidden = true;
@@ -419,6 +580,7 @@ class AppReplay {
     $('run-attempt').onclick = null;
     $('run-start').oninput = null;
     $('run-scan').oninput = null;
+    $('run-profiles').hidden = !v.canCompare;
     if (back) {
       Object.assign(v.renderer, c.view);
       v.renderer.setPan(c.view._panX, c.view._panY);
@@ -930,6 +1092,7 @@ class AppReplay {
   // Closed: stop playing, drop the run (or its check, if that was still going) and
   // empty its canvas, so no second set of nodes stays on the page.
   _closeRun() {
+    this._leaveProfiles(false);
     this._leaveRunChange(false);
     this._stopRunPlay();
     const { renderer } = this._runView;

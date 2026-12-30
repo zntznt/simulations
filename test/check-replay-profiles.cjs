@@ -1,0 +1,55 @@
+'use strict';
+
+module.exports = async function checkReplayProfiles(page, assert) {
+  // No numeric parameters: the profile action must not depend on Try a change.
+  const rule = every => ({ nodeId: 'n1', mode: 'interval', every });
+  const profiles = [{ name: 'Fast', rules: [rule(1)] }, { name: 'Manual', rules: [] }];
+  const model = `economy v1
+player enabled rules=${JSON.stringify([rule(2)])} profiles=${JSON.stringify(profiles)} active=1
+source Load @ 120,160 interactive
+pool Store @ 380,160 = 0 goal >= 2
+Load -> Store : 1`;
+  await page.click('#btn-file-menu');
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('#btn-load')]);
+  await chooser.setFiles({ name: 'profiles.econ', mimeType: 'text/plain', buffer: Buffer.from(model) });
+  await page.locator('#canvas .node').filter({ hasText: 'Load' }).waitFor();
+  await page.click('[data-tab=batch]');
+  await page.fill('#mc-runs','2');
+  await page.fill('#mc-steps','6');
+  await page.fill('#mc-seed','shift');
+  await page.click('#mc-run');
+  await page.click('#mc-open-run');
+  await page.getByText('Matches the batch', {exact:true}).waitFor();
+  const state = () => page.evaluate(() => {
+    const v = app._runView;
+    return JSON.stringify([app.diagram.toJSON(), app.engine.captureState(), app._undoStack,
+      v.base, v.res, v.run.engine.captureState(), v.wire, v.at]);
+  });
+  const before = await state();
+  const open = page.locator('#run-profiles'), scan = page.locator('#profile-step');
+  await open.click();
+  await scan.waitFor();
+  assert.equal(await scan.getAttribute('max'), '2');
+  assert.match(await page.innerText('#profile-status'), /Mover: Load .*last steps 2 \/ 3/);
+  assert.match(await page.innerText('#profile-sides'), /Original · Fast[\s\S]*Trial · Default/);
+  await scan.press('End');
+  const lines = page.locator('#profile-sides strong');
+  assert.match(await lines.first().innerText(), /attempted · Fired · Moved 1/);
+  assert.match(await lines.last().innerText(), /waited · Did not fire · Moved 0/);
+  await page.locator('#profile-choices').evaluate(el => {
+    el.children[1].click(); el.children[0].click(); el.children[1].click();
+  });
+  await scan.waitFor();
+  assert.match(await lines.last().innerText(), /No rule · Did not fire · Moved 0/);
+  assert.equal(await scan.inputValue(), '2');
+  assert.match(await page.innerText('#profile-status'), /last steps 2 \/ 6/);
+  await page.click('#profile-return');
+  assert.equal(await state(), before);
+  assert.ok(await open.evaluate(el => document.activeElement === el));
+  await open.click();
+  await page.click('#run-close');
+  await page.click('#mc-open-run');
+  await page.getByText('Matches the batch', {exact:true}).waitFor();
+  assert.ok(await scan.isHidden());
+  assert.ok(await open.isVisible());
+};

@@ -950,6 +950,7 @@
       <span id="run-end"></span>
       <span id="run-old" hidden>Model from before your changes</span>
       <span id="run-check" role="status"></span>
+      <button class="btn" id="run-profiles" hidden>Compare profile</button>
       <button class="btn" id="run-try" hidden>Try a change</button>
     </div>
     <div id="run-stage">
@@ -971,6 +972,23 @@
       <input type="range" id="run-range" min="0" max="0" value="0" aria-label="Step">
       <label>Step <input type="number" id="run-step" min="0" value="0"></label><span id="run-last"></span>
     </fieldset>
+    <section id="profile-compare" aria-label="Compare Player profiles" hidden>
+      <div class="run-bar">
+        <b id="profile-source"></b>
+        <div id="profile-choices" role="group" aria-label="Trial profile"></div>
+        <button class="btn" id="profile-return">Back to replay</button>
+      </div>
+      <div id="profile-status" role="status"></div>
+      <div id="profile-result" hidden>
+        <label class="run-bar">Compare at <b id="profile-at"></b>
+          <input type="range" id="profile-step" min="1" aria-label="Profile comparison step">
+        </label>
+        <div id="profile-sides" aria-live="polite">
+          <div><b></b><strong></strong><div></div></div>
+          <div><b></b><strong></strong><div></div></div>
+        </div>
+      </div>
+    </section>
     <section id="run-change" aria-label="Compare a change" hidden>
       <div class="run-bar">
         <b id="run-anchor"></b>
