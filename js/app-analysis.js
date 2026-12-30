@@ -741,7 +741,7 @@ class AppAnalysis {
     panel.className = 'sweep-detail';
     panel.hidden = true;
     const directions = ['Lower', 'Same', 'Higher'];
-    let origin, scroll, selected, generation = 0;
+    let origin, scroll, selected, cursor, generation = 0;
     const close = () => {
       generation++;
       panel.hidden = true;
@@ -755,7 +755,12 @@ class AppAnalysis {
       const pair = [results[0], results[col]], settings = [values[0], values[col]];
       const [x, y] = pair.map(r => r.nodes[n]), groups = this._sweepGroups(x, y);
       const pd = pairedDiff(x.samples, y.samples);
-      if (origin !== button) selected = { group: groups[0].length ? 0 : groups[2].length ? 2 : 1, offset: 0 };
+      // A reading can put the same pair in a different group and position.
+      // Follow the batch index, only within this sweep and settings pair.
+      if (origin?.dataset.col !== button.dataset.col) cursor = null;
+      const group = cursor ? groups.findIndex(g => g.includes(cursor.index)) : -1;
+      selected = group >= 0 ? { group, offset: groups[group].indexOf(cursor.index) }
+        : { group: groups[0].length ? 0 : groups[2].length ? 2 : 1, offset: 0 };
       origin = button;
       scroll = [];
       for (let el = button.parentElement; el; el = el.parentElement) scroll.push([el, el.scrollTop, el.scrollLeft]);
@@ -781,7 +786,8 @@ class AppAnalysis {
         get('.run').textContent = 'Run ' + (i + 1) + ' · ' + (offset + 1) + '/' + runs.length;
         get('.final').textContent = 'Final ' + x.samples[i] + ' → ' + y.samples[i];
         const ticket = ++generation;
-        this._sweepReplay(get('.trace'), pair, settings, base, name, x.id, i, groups.map(g => g.length), () => generation === ticket);
+        if (cursor?.index !== i) cursor = { index: i };
+        this._sweepReplay(get('.trace'), pair, settings, base, name, x.id, cursor, groups.map(g => g.length), () => generation === ticket);
       };
       buttons.forEach((b,k) => { b.onclick = () => { selected = { group: k, offset: 0 }; show(); }; });
       get('.prev').onclick = () => { selected.offset--; show(); };
@@ -863,7 +869,8 @@ class AppAnalysis {
   }
 
   // Recreate only the requested pair from the sweep snapshot, never the editor.
-  async _sweepReplay(trace, pair, settings, base, name, id, i, counts, current) {
+  async _sweepReplay(trace, pair, settings, base, name, id, cursor, counts, current) {
+    const i = cursor.index;
     trace.textContent = 'Checking both runs…';
     try {
       const paths = [], snapshots = [], moments = [];
@@ -898,6 +905,7 @@ class AppAnalysis {
       trace.innerHTML = `<input type="range" aria-label="Pair step" min="0" max="${last}" value="${last}">
         <output></output>`;
       const slider = trace.querySelector('input');
+      slider.value = cursor.step ?? last;
       const open = pair.map((res, k) => {
         const button = document.createElement('button');
         button.className = 'btn';
@@ -929,6 +937,8 @@ class AppAnalysis {
       this._renderSweepMarks(trace, slider, evidence);
       slider.oninput = () => {
         const t = +slider.value;
+        if (!current()) return;
+        cursor.step = t;
         this._markSweepStep(trace, t);
         open.forEach((b, k) => { b.disabled = t >= paths[k].length; });
         const readings = paths.map(p => t < p.length ? p[t] : 'ended at ' + (p.length - 1));
