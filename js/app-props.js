@@ -1086,6 +1086,33 @@ class AppProps {
     return wires;
   }
 
+  // Retain only the earliest unheld cohort and the amount already blocked.
+  // A held batch's countdown is a retry, not a new due date.
+  _trialDue(node, step) {
+    let due = null, amount = 0, held = 0;
+    for (const batch of node._queue || []) {
+      if (batch.held) { held += batch.amount; continue; }
+      const when = step + batch.stepsLeft;
+      if (due == null || when < due) { due = when; amount = batch.amount; }
+      else if (when === due) amount += batch.amount;
+    }
+    return { due, amount, held };
+  }
+
+  _showTrialDue(table, runs, at) {
+    table.hidden = !runs[0].schedule;
+    if (table.hidden) return;
+    this._write(table.tHead.rows[0].cells[0], at ? 'After step ' + at : 'At reset');
+    const rows = table.tBodies[0].rows;
+    runs.forEach(({ schedule, step }, i) => {
+      const sample = schedule[at];
+      const missing = at > step ? 'Ended' : 'Not recorded';
+      const next = sample?.due == null ? '—' : sample.amount + '\nstep ' + sample.due;
+      this._write(rows[0].cells[i + 1], sample ? next : missing);
+      this._write(rows[1].cells[i + 1], sample ? String(sample.held) : missing);
+    });
+  }
+
   _trialMovement(table, runs) {
     const body = table.tBodies[0], rows = [];
     body.replaceChildren();
@@ -1117,7 +1144,7 @@ class AppProps {
   _trialPaths(box) {
     const toggle = box.querySelector('#try-paths'), chart = box.querySelector('#try-chart');
     const plot = chart.querySelector('#try-plot'), cursor = plot.querySelector('line');
-    const labels = chart.querySelectorAll('span');
+    const labels = chart.querySelectorAll('span'), due = chart.querySelector('#try-due');
     let runs, limit, at, movement, expanded = false;
     const xAt = step => 4 + 232 * step / limit;
     const inspect = step => {
@@ -1136,6 +1163,7 @@ class AppProps {
         this._showSources();
       }
       movement(at);
+      this._showTrialDue(due, runs, at);
       plot.setAttribute('aria-valuenow', at);
       plot.setAttribute('aria-valuetext', Array.from(labels, l => l.textContent).join(', '));
     };
@@ -1227,8 +1255,15 @@ class AppProps {
           <g><polyline/><circle r="3"/></g>
           <line y1="0" y2="80"/>
         </svg>
+        <table id="try-due" class="try-readings" aria-label="Delay batches at trial cursor" hidden>
+          <thead><tr><th scope="col">In transit</th><th scope="col">Original</th><th scope="col">Preview</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Next due</th><td></td><td></td></tr>
+            <tr><th scope="row">Waiting for room</th><td></td><td></td></tr>
+          </tbody>
+        </table>
         <section class="try-transfers" aria-label="Transfers">
-          <table id="try-movement" aria-label="Resource transfers at trial cursor" hidden>
+          <table id="try-movement" class="try-readings" aria-label="Resource transfers at trial cursor" hidden>
             <thead><tr><th scope="col">Moved</th><th scope="col">Original</th><th scope="col">Preview</th></tr></thead>
             <tbody></tbody>
           </table>
@@ -1322,9 +1357,11 @@ class AppProps {
         for (const id of ids) series.set(id, new Float64Array(limit + 1));
       }
       const wires = this._trialWires(outcome.value);
-      let engine, valuesByStep, movement;
+      let engine, valuesByStep, movement, schedule;
       const record = () => {
-        valuesByStep?.push(engine.diagram.nodes.get(outcome.value).chartValue);
+        const watched = engine.diagram.nodes.get(outcome.value);
+        valuesByStep?.push(watched.chartValue);
+        if (schedule) schedule[engine.step] = this._trialDue(watched, engine.step);
         if (readings.length === 1) {
           for (const [id, trace] of series) trace[engine.step] = engine.diagram.nodes.get(id).chartValue;
         }
@@ -1346,9 +1383,10 @@ class AppProps {
           };
           engine.reset();
           engine._checkEnd();
-          // Engine history thins long runs. Keep just the watched value at
-          // full resolution, including reset, for Original and Preview.
+          // Keep the watched value and delay summary before history thinning.
+          // Controls only is not a third cursor reading.
           valuesByStep = readings.length < 2 ? [] : null;
+          schedule = valuesByStep && copy.nodes.get(outcome.value).type === NodeType.DELAY ? [] : null;
           record();
         }
         const until = performance.now() + 10;
@@ -1359,7 +1397,7 @@ class AppProps {
         }
         // Reuse the completed runs; Controls only is not the staged preview.
         if (endpoints.length < 2) endpoints.push({
-          step: engine.step, trace: valuesByStep, wires, movement, series: endpoints.length === 1 ? series : null,
+          step: engine.step, trace: valuesByStep, wires, movement, schedule, series: endpoints.length === 1 ? series : null,
           values: new Map(outcomes.map(n => [n.id, engine.diagram.nodes.get(n.id).chartValue])),
         });
         const v = engine.diagram.nodes.get(outcome.value).chartValue;

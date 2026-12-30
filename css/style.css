@@ -2487,15 +2487,16 @@ body.embed .sim-controls { flex-shrink: 0; }
 #try-plot g:first-child polyline { stroke-dasharray: 4 3; }
 #try-plot line { stroke: var(--text); }
 .try-transfers { max-height: 9rem; overflow: auto; }
-#try-movement {
+.try-readings {
   width: 100%; table-layout: fixed; border-spacing: 0; font-size: 12px;
   text-align: right; overflow-wrap: anywhere;
 }
-#try-movement :is(th, td) { padding: 4px 2px; font-weight: 500; border-bottom: 1px solid var(--border-soft); }
-#try-movement thead th { position: sticky; top: 0; background: var(--panel); color: var(--text-dim); }
-#try-movement th:first-child { text-align: left; width: 46%; }
-#try-movement td { font: 12px var(--mono); }
-#try-movement tr > :last-child { color: var(--accent); }
+.try-readings :is(th, td) { padding: 4px 2px; font-weight: 500; border-bottom: 1px solid var(--border-soft); }
+.try-readings thead th { position: sticky; top: 0; background: var(--panel); color: var(--text-dim); }
+.try-readings th:first-child { text-align: left; width: 46%; }
+.try-readings td { font: 12px var(--mono); }
+.try-readings tr > :last-child { color: var(--accent); }
+#try-due td { white-space: pre-line; }
 .param-diff { margin: 0 0 10px; overflow-wrap: anywhere; }
 .param-diff summary { cursor: pointer; color: var(--accent); padding: 5px 2px; font-weight: 600; }
 .param-diff summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

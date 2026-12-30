@@ -36,10 +36,12 @@ module.exports = async function checkTrialMovement(page, assert) {
   assert.equal(await plot.getAttribute('aria-valuetext'), 'Step 12, Original 800, Preview 800');
   assert.equal(await table.locator('thead th').first().innerText(), 'Moved at 12');
   assert.deepEqual(await amounts(), ['0','0','114','200']);
+  assert.deepEqual(await page.locator('#try-due td').allInnerTexts(), ['200\nstep 13','200\nstep 13','0','0']);
   await plot.press('ArrowRight');
   assert.deepEqual(await amounts(), ['150','102','200','200']);
   await page.selectOption('#try-outcome', { label: '1. gdp' });
   await output.filter({hasText:'Preview: 135 at step 40'}).waitFor();
+  assert.ok(!await page.isVisible('#try-due'));
   assert.ok(!await table.isVisible(), 'state wires are not transfers');
   assert.equal(await page.innerText('#step-counter'), 'Step 40');
   await page.getByRole('button', { name: 'Discard', exact: true }).click();
