@@ -119,11 +119,38 @@ module.exports = async function checkMixPreview(p,assert) {
  assert.match(await p.locator('#gap-result').innerText(),/5.*2.*4.*0/);
  assert.equal(await staged(),gear);
  assert.equal(await p.evaluate(()=>app._cellRuns().length),25);
+ // Crossing another cell on the way to Try must not change the chosen pair.
+ const take=p.locator('#gap-try'), undo=p.locator('#knob-undo');
+ await area.locator('button').last().hover();
+ assert.match(await p.locator('#gap-result').innerText(),/Preview/);
+ assert.match(await take.innerText(),/Try pair.*5.*2/);
+ const trial=()=>p.evaluate(()=>{const k=app._knob;return [k.value,k.two.value,k.past.length,app._reading(k.after).at(-1)];});
+ const depth=JSON.parse(gear)[1];
+ await take.click();await ready();
+ assert.deepEqual(await trial(),[5,2,depth+1,2]);
+ assert.equal(await undo.innerText(),'Undo pair');
+ assert.equal(await p.evaluate(()=>JSON.stringify(app.diagram.toJSON())),start);
+ await undo.click();await ready();
+ await p.waitForFunction(()=>document.querySelectorAll('#gap-area button').length===20);
+ assert.equal(await staged(),gear);
+ assert.match(await take.innerText(),/Try pair.*5.*2/);
+ assert.equal(await selected.innerText(),'2');
  await follow.click();assert.equal(await points.first().isVisible(),true);
+ await points.nth(1).press('Enter');
+ assert.match(await take.innerText(),/Try pair.*5.*1/);
+ await take.press('Enter');await ready();
+ assert.deepEqual(await trial(),[5,1,depth+1,2]);
+ await undo.press('Enter');await ready();
+ await p.waitForFunction(()=>document.querySelectorAll('#gap-points button').length===4);
+ assert.equal(await staged(),gear);
  await follow.click();assert.equal(await area.isVisible(),true);
  await check.click();assert.equal(await points.count(),0);
  await check.press('Enter');assert.equal(await points.count(),4);
+ // Undo respects a newer listener instead of restoring incompatible samples.
+ await take.click();await ready();
  await p.evaluate(()=>app._watch([...app.diagram.nodes.values()].find(n=>n.label==='Shipping').id));
+ await undo.click();await ready();
+ assert.equal(await take.isVisible(),false);
  assert.equal(await staged(),beforeMap);
  assert.equal(await p.evaluate(()=>app._cellRuns().length),25);
  await p.click('#knob-map-on');await ready();

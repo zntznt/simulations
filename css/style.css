@@ -829,7 +829,10 @@ body:not(.workspace) #field-hint { display: none; }
 #gap-result { color: var(--text); }
 #gap-points:not([hidden]) { display: flex; gap: 3px; }
 #gap-follow, #gap-area { grid-column: 1 / -1; }
-#map-gaps #gap-follow[hidden] { display: none; }
+#map-gaps :is(#gap-follow,#gap-try)[hidden] { display: none; }
+#map-gaps #gap-try { grid-column: 1 / -1; color: var(--accent); height: 32px; border-color: currentColor; font-size: 12px; }
+#map-gaps #gap-try:hover { background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
+#map-gaps [data-change]:hover:not([aria-pressed=true]) { box-shadow: inset 0 0 0 1px var(--text-dim); }
 #gap-area table { width: 100%; table-layout: fixed; border-spacing: 2px; text-align: center; }
 #gap-area th, #gap-area td { padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #gap-area th { font-weight: normal; color: var(--text); }

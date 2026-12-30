@@ -1139,6 +1139,8 @@ class AppKnob {
   // The values around both knobs. They stay while the turned ones are among them.
   _setMap(steps) {
     const k = this._knob, t = k.two;
+    const restore = k.restoreGap;
+    k.restoreGap = null;
     if (!t) { k.map = k.cell = null; return this._drawMap(); }
     const axes = this._mapAxes(steps, k, t), key = [axes, k.routeKey, ...this._tried(k, t).map(x => [x.id, x.key, x.value])].join(), same = k.map?.axes === axes;
     // Other held values give other runs, at the same places.
@@ -1149,6 +1151,15 @@ class AppKnob {
     }
     const m = k.map, near = (old, x, value, start) => { if (old.includes(value)) return old; const own = knobNear({ ...x, value: start }); return own.includes(value) ? own : knobNear({ ...x, value: start }, value); };
     m.cols = near(m.cols, k, k.value, k.start); m.rows = near(m.rows, t, t.value, t.start);
+    // Undo the turn, but never overwrite a later choice of listener or axes.
+    m.restoreGap = null;
+    if (restore && this._wide && !k.lens && restore.key === key &&
+        restore.watch === k.watch && restore.measure === k.measure &&
+        restore.cols.includes(k.value) && restore.rows.includes(t.value)) {
+      m.cols = restore.cols;
+      m.rows = restore.rows;
+      m.restoreGap = restore;
+    }
     if (k.openImpact) {
       // Keep the grid bounded, but include both ends of the turn and a
       // witness of each kind of change even if outside the local window.
@@ -1179,6 +1190,25 @@ class AppKnob {
     $('gap-prev').onclick = () => this._showGaps(-1);
     $('gap-next').onclick = () => this._showGaps(1);
     $('gap-follow').onclick = () => this._followGap();
+    $('gap-try').onclick = () => {
+      const k = this._knob, m = k?.map, state = m?.gaps, g = state?.items[state.index];
+      if (!g?.pick || !g.results || g.following || k.drag || k.lens || !this._played() ||
+          state.key !== JSON.stringify([k.job,k.watch,k.measure])) return;
+      // Save compact readings, not the run objects or simulation closures.
+      const {lo,hi,fixed,vertical,selected,pick,results,area,expanded} = g;
+      const discovery = {key:m.key, cols:m.cols, rows:m.rows, watch:k.watch, measure:k.measure,
+        lo,hi,fixed,vertical,selected,pick,results,area,expanded};
+      const last = k.past.at(-1);
+      k.sample = k.peek = k.held = null;
+      take(pick);
+      const entry = k.past.at(-1);
+      if (entry && entry !== last) {
+        entry.discovery = discovery;
+        this._showTrail();
+      }
+      grid.focus({preventScroll:true});
+      grid.scrollIntoView({block:'nearest'});
+    };
     $('gap-check').onclick = () => this._checkGap();
     $('mix-next').onclick = () => this._showBoundary(1);
     $('mix-between').onclick = () => this._measureBetween();
@@ -1282,7 +1312,17 @@ class AppKnob {
       return;
     }
     const key = JSON.stringify([k.job,k.watch,k.measure]);
-    if (m.gaps?.key !== key) m.gaps = {key, items:this._matchingGaps(m), index:0};
+    if (m.gaps?.key !== key) {
+      const items = this._matchingGaps(m), restore = m.restoreGap;
+      m.restoreGap = null;
+      const at = restore && restore.watch === k.watch && restore.measure === k.measure ?
+        items.findIndex(g => g.vertical===restore.vertical && g.fixed===restore.fixed && g.lo===restore.lo && g.hi===restore.hi) : -1;
+      if (at >= 0) {
+        const {selected,pick,results,area,expanded} = restore;
+        Object.assign(items[at], {selected,pick,results,saved:results,area,expanded});
+      }
+      m.gaps = {key, items, index:Math.max(0,at)};
+    }
     const state = m.gaps, n = state.items.length;
     box.hidden = !n;
     if (!n) { list.replaceChildren(); area.replaceChildren(); return; }
@@ -1300,6 +1340,8 @@ class AppKnob {
     check.title = `${state.index+1}/${n} · ${endpoint}`;
     check.disabled = !!g.following;
     follow.hidden = !g.results;
+    $('gap-try').hidden = !g.results;
+    $('gap-try').disabled = !!g.following;
     follow.setAttribute('aria-expanded',String(!!g.expanded && !!g.results));
     this._write(follow, g.following ? 'Measuring…' : g.expanded ? 'Back to samples' : 'Follow across ' + (g.vertical ? 'columns' : 'rows'));
     if (state.drawn === g && state.shown === g.results && state.expanded === g.expanded && !g.pending && !g.failed) return;
@@ -1317,6 +1359,7 @@ class AppKnob {
     const inspect = i => {
       g.selected = i;
       const r = g.results[i];
+      this._pickGap(g,g.pair(r.v));
       for (const b of list.children) b.setAttribute('aria-pressed',String(b===list.children[i]));
       const comparison = r.delta ? `vs ${g.lo} · ${r.delta}` : `same run as ${g.lo}`;
       this._write(result, `${this._readingName()} at ${r.v}: ${fmtStat(r.end)} (ends: ${fmtStat(g.end)}) · ${comparison}`);
@@ -1328,11 +1371,24 @@ class AppKnob {
       b.dataset.change = r.change;
       b.append(String(r.v),Object.assign(document.createElement('b'),{textContent:fmtStat(r.end)}));
       b.setAttribute('aria-label',`${r.v}: ${this._readingName()} ends at ${fmtStat(r.end)}`);
-      b.onfocus = b.onpointerenter = b.onclick = () => inspect(i);
+      b.onfocus = b.onclick = () => inspect(i);
+      b.onpointerenter = () => { if (i !== g.selected) this._write(result,'Preview · '+b.title); };
+      b.onpointerleave = () => inspect(g.selected);
+      b.title = `${r.v}: ${fmtStat(r.end)} · ${r.delta || 'same as '+g.lo}`;
       list.append(b);
     });
     const first = kind => g.results.findIndex(r=>r.change===kind);
     inspect(g.selected ?? (first('end')>=0 ? first('end') : first('trace')>=0 ? first('trace') : 0));
+  }
+
+  // Crossing another cell on the way to Try must not retarget the action.
+  _pickGap(g,pair) {
+    const k = this._knob, button = document.getElementById('gap-try');
+    g.pick = pair;
+    const [x,y] = pair, [a,b] = this._axes();
+    this._write(button,`Try pair · (${this._knobText(k,x)}, ${this._knobText(k.two,y)})`);
+    button.title = `Stage ${a} ${x} and ${b} ${y} together. The model stays as it is.`;
+    button.setAttribute('aria-description',button.title);
   }
 
   // Compare to the two local endpoints at the original step. A changed
@@ -1397,7 +1453,7 @@ class AppKnob {
     const head = table.createTHead().insertRow(), body = table.createTBody();
     header(head,'↓ →',false,'col');
     for (const x of xs) header(head,this._knobText(k,x,true),g.vertical && x===g.fixed,'col');
-    let selectStart;
+    let selectStart, selectedDetail;
     ys.forEach((y,j)=>{
       const tr = body.insertRow();
       header(tr,this._knobText(k.two,y,true),!g.vertical && y===g.fixed,'row');
@@ -1423,6 +1479,8 @@ class AppKnob {
             t.setAttribute('aria-pressed',String(t===b));
           }
           g.selected = at-1;
+          this._pickGap(g,[x,y]);
+          selectedDetail = detail;
           this._write(result,detail);
         };
         b.onkeydown = e => {
@@ -1431,8 +1489,11 @@ class AppKnob {
           e.preventDefault(); e.stopPropagation();
           body.rows[j+d[1]]?.cells[i+1+d[0]]?.querySelector('button')?.focus();
         };
-        b.onfocus = b.onpointerenter = b.onclick = inspect;
-        if (row.fixed===g.fixed && at-1===g.selected) selectStart = inspect;
+        b.title = detail;
+        b.onfocus = b.onclick = inspect;
+        b.onpointerenter = () => { if (detail !== selectedDetail) this._write(result,'Preview · '+detail); };
+        b.onpointerleave = () => this._write(result,selectedDetail);
+        if (g.pick?.[0]===x && g.pick?.[1]===y) selectStart = inspect;
         cell.append(b);
       });
     });

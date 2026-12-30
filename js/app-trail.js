@@ -59,6 +59,7 @@ class AppTrail {
       Object.assign(k, { tried, put: e.put });
       if (e.blend && e.blend.pair === k.blend) k.blend.percent = e.blend.percent;
       this._noteAs();
+      k.restoreGap = e.discovery;
       this._refreshKnob();
       break;
     }
@@ -519,7 +520,7 @@ class AppTrail {
     if (at && k.inSight !== at && list.clientWidth) { k.inSight = at; if (at.offsetLeft < list.scrollLeft || at.offsetLeft + at.offsetWidth > list.scrollLeft + list.clientWidth) list.scrollLeft = at.offsetLeft - list.clientWidth / 2; }
     $('knob-capture').disabled = !this._played();
     $('knob-undo').disabled = !last;
-    this._write($('knob-undo'), last?.whole ? 'Undo recall' : last?.routes ? 'Undo patch' : 'Undo turn');
+    this._write($('knob-undo'), last?.whole ? 'Undo recall' : last?.routes ? 'Undo patch' : last?.discovery ? 'Undo pair' : 'Undo turn');
     $('knob-undo').title = last ? `Undo ${last.says}. The model stays as it is.` : 'Undo what you turned here, not the model';
     $('knob-unstay').hidden = k.at == null;
     this._write($('knob-unstay').firstChild, `Step ${k.at}`);
