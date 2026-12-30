@@ -274,6 +274,8 @@ class Editor {
     // on the canvas, Delete would take the selected item and not the node just clicked.
     const at = this.renderer.svgPoint(e.clientX, e.clientY), marked = this.tool === 'select' && this.renderer.markAt(at.x, at.y);
     if (marked && this.onMark) { this.onMark(marked); e.preventDefault(); return; }
+    const trial = this.tool === 'select' && !e.shiftKey && this.trialAt?.(at, e.target || this._touchEl);
+    if (trial) { this.onTrialPick(trial); e.preventDefault(); return; }
     const forMenu = this._forMenu;
     if (this.tool === 'select') this._forMenu = false;
 
@@ -758,7 +760,7 @@ class Editor {
 
   _onDbl(e) {
     const pt = this.renderer.svgPoint(e.clientX, e.clientY);
-    if (this.tool === 'select' && this.renderer.markAt(pt.x, pt.y)) return;   // two clicks on a mark, not on the node under it
+    if (this.tool === 'select' && (this.renderer.markAt(pt.x, pt.y) || this.trialAt?.(pt, e.target))) return;   // two clicks on a mark, not on the node under it
     const hit = this.renderer.hitTest(pt.x, pt.y);
     if (hit && hit.type === 'node') {
       const node = this.diagram.nodes.get(hit.id);

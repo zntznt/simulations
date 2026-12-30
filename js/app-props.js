@@ -1086,6 +1086,29 @@ class AppProps {
     return wires;
   }
 
+  // While the trial is drawn on the canvas, follow a reading without
+  // changing the editor selection. A running interactive node still fires.
+  _trialNodeAt(pt, target) {
+    if (!this._trialOnNodes || !this._overlay?.sample) return null;
+    const badge = target?.closest?.('[data-trial-node]');
+    if (badge) return badge.dataset.trialNode;
+    const hit = this.renderer.hitTest(pt.x, pt.y);
+    if (hit?.type !== 'node') return null;
+    const node = this.diagram.nodes.get(hit.id);
+    if (this.engine.running && node.activation === ActivationMode.INTERACTIVE) return null;
+    const { series, at } = this._overlay.sample;
+    return Number.isFinite(series.get(hit.id)?.[at]) ? hit.id : null;
+  }
+
+  _pickTrialOutcome(id) {
+    const outcome = document.getElementById('try-outcome');
+    if (outcome.value === id) return document.getElementById('try-plot').focus();
+    outcome.value = id;
+    // The path renderer transfers focus to the cursor when the run is ready.
+    document.getElementById('try-paths').focus({ preventScroll: true });
+    outcome.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
   // Retain only the earliest unheld cohort and the amount already blocked.
   // A held batch's countdown is a retry, not a new due date.
   _trialDue(node, step) {

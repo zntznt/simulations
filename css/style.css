@@ -2472,6 +2472,9 @@ body.embed .sim-controls { flex-shrink: 0; }
 #try-paths[aria-expanded=true]::before { content: '▾ '; }
 #try-paths:disabled { color: var(--text-dim); }
 #try-chart { margin-bottom: 10px; }
+/* Reduced motion sets a tiny duration on every element. Never transition
+   inherited visibility: the cursor must be focusable as soon as it returns. */
+#try-chart, #try-chart * { transition-property: none; }
 #try-chart > div {
   display: flex; flex-wrap: wrap; gap: 3px 8px; justify-content: space-between;
   font: 11px var(--mono); margin-bottom: 4px; overflow-wrap: anywhere;

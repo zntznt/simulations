@@ -72,7 +72,7 @@ class FieldOverlay {
     if (rebuild) this.trial.replaceChildren();
     if (!sample) return;
     if (rebuild) for (const id of sample.series.keys()) {
-      const chip = svgEl('g', { 'data-trial-node': id });
+      const chip = svgEl('g', { 'data-trial-node': id, 'pointer-events': 'visiblePainted', cursor: 'pointer' });
       const label = svgEl('text', { x: 0, y: 0, fill: 'var(--accent)', 'text-anchor': 'middle',
         'dominant-baseline': 'central', 'font-family': 'var(--mono)', 'font-size': 16, 'font-weight': 600 });
       chip.append(svgEl('rect', { y: -12, height: 24, rx: 9,

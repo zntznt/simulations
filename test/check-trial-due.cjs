@@ -1,6 +1,7 @@
 'use strict';
 
 module.exports = async function checkTrialDue(page, assert) {
+  await page.emulateMedia({reducedMotion:'reduce'});
   const model = `economy v1
 param dispatch = 1
 param early = 0
@@ -49,7 +50,25 @@ Mixed -> Full : 5`;
   await plot.press('ArrowLeft');
   await check(5, ['—', '5\nstep 6', '5', '0']);
   assert.deepEqual(await page.locator('#try-movement td').allTextContents(), ['0','0','0','0']);
-  await page.selectOption('#try-outcome', {label:'5. Mixed'});
+  // Follow the shipment through the canvas without trading the trial for
+  // the live inspector. Returning to the selected node must work too.
+  await page.click('#dock-preview');
+  const shelf = page.locator('#canvas .node').filter({hasText:'Shelf'});
+  await shelf.click();
+  assert.equal(await page.innerText('#try-outcome option:checked'), '3. Shelf');
+  await page.locator('#try-movement th').filter({hasText:'In · Transit'}).waitFor();
+  assert.equal(await plot.getAttribute('aria-valuenow'), '5');
+  await page.waitForFunction(() => document.activeElement.id === 'try-plot');
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await plot.getAttribute('aria-valuenow'), '4');
+  await page.keyboard.press('ArrowRight');
+  await transit.click();
+  await check(5, ['—', '5\nstep 6', '5', '0']);
+  assert.equal(await page.inputValue('#try-steps'), '8');
+  assert.equal(await page.getByLabel('Try dispatch', {exact:true}).getAttribute('aria-valuetext'), '2');
+  const mixed = await page.getByRole('option', {name:'5. Mixed', exact:true}).getAttribute('value');
+  await page.locator(`[data-trial-node="${mixed}"]`).click();
+  assert.equal(await page.innerText('#try-outcome option:checked'), '5. Mixed');
   await output.filter({hasText:'Preview: 5 at step 8'}).waitFor();
   // Two batches due together count once as three units; the held two are separate.
   await check(5, ['3\nstep 7', '3\nstep 7', '2', '2']);
