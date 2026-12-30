@@ -104,7 +104,8 @@ class ComparisonView {
     try {
       const result = await pending;
       if (!result || pass !== this.pass) return;
-      this.overlay.follow = { ...result, back: follow?.back ?? result.back, reading: session.current[side] };
+      this.overlay.follow = { ...result, back: follow?.back ?? result.back, reading: session.current[side],
+        origin: follow ? follow.origin : this.overlay.origin };
       this.restore(session.current);
       this.app._announce(listener.label + ' · Both trials measured');
     } catch (e) {
@@ -118,6 +119,8 @@ class ComparisonView {
     const pair = this.overlay?.follow?.back();
     if (!pair) return;
     const side = this.el('sides').children[this.overlay.side];
+    // A listener detour may itself have started from a chart jump.
+    this.overlay.resumeAt = this.overlay.follow.origin;
     delete this.overlay.follow;
     this.restore(pair);
     side.querySelector('[data-pick=listener]').focus();
@@ -482,15 +485,23 @@ class ComparisonView {
     get('first').onclick = () => {
       if (!this.session.busy) scrub(Number(get('first').dataset.step));
     };
+    const visit = t => {
+      if (this.session.busy || this.overlay?.side !== i || this.holding) return;
+      const at = this.session.current[i].at;
+      if (at === t) return;
+      this.overlay.origin ??= at;
+      scrub(t);
+    };
+    get('meet').onclick = () => visit(Number(get('meet').dataset.step));
     get('kept-jump').onclick = () => {
       const overlay = this.overlay;
-      if (this.session.busy || overlay?.side !== i || overlay.first == null) return;
+      if (this.session.busy || overlay?.side !== i) return;
       const at = this.session.current[i].at;
       if (overlay.origin != null) {
         const origin = overlay.origin;
         delete overlay.origin;
         scrub(origin);
-      } else if (at !== overlay.first) {
+      } else if (overlay.first != null && at !== overlay.first) {
         overlay.origin = at;
         scrub(overlay.first);
       }
@@ -509,6 +520,13 @@ class ComparisonView {
       if (e.button !== 0 || this.drag || this.session.busy) return;
       e.preventDefault();
       step.focus({ preventScroll: true });
+      if (e.target.closest('.dia-meetings') && !e.target.hasAttribute('data-gap')) {
+        const rect = plot.getBoundingClientRect(), t = (e.clientX-rect.left)*this.draft[i].steps/rect.width;
+        const distance = m => Math.max(m.start-t,t-m.end,0);
+        const near = this.overlay.scan.meetings.matches.reduce((best,m) =>
+          !best || distance(m)<distance(best) ? m : best, null);
+        if (near && distance(near)*rect.width/this.draft[i].steps <= 9) return visit(near.start);
+      }
       const at = this.draft[i].at, id = e.pointerId;
       this.drag = { id, plot, cancel: () => {
         this.drag = null;
@@ -619,6 +637,7 @@ class ComparisonView {
   drawTiming(i, reading) {
     const side = this.el('sides').children[i], get = key => this.el(key,side);
     const { baseline, trial, at, steps } = reading;
+    this.drawMeetings(i,reading);
     let nav = this.timing[i];
     if (this.holding || this.session.busy) nav = null;
     else if (nav && (nav.reading.baseline !== baseline || nav.reading.trial !== trial ||
@@ -731,14 +750,55 @@ class ComparisonView {
       if (stale()) return;
       try {
         scan.rows = await this.session.overlayReadings(side, kept, stale);
+        if (scan.rows) scan.meetings = ComparisonSession.meetings(scan.rows,local.steps);
       } catch {
         scan.failed = true;
       }
       if (!stale() && !this.holding) {
-        this.drawNotice(this.el('sides').children[side], this.overlay, this.session.current[side].at);
+        const reading = this.session.current[side];
+        this.drawNotice(this.el('sides').children[side], this.overlay, reading.at);
+        this.drawMeetings(side,reading);
       }
     },80);
     return scan;
+  }
+
+  drawMeetings(i, {at,steps}) {
+    const side = this.el('sides').children[i], button = this.el('meet',side);
+    const intervals = !this.holding && this.overlay?.side === i ? this.overlay.scan?.meetings : null;
+    button.hidden = !intervals?.matches.length;
+    if (button.hidden) return;
+    const {matches,gaps} = intervals, plot = this.el('plot',side);
+    const label = m => m.start === m.end ? String(m.start) : m.start + '–' + m.end;
+    let rail = plot.querySelector('.dia-meetings');
+    if (!rail) {
+      rail = document.createElement('div');
+      rail.className = 'dia-meetings';
+      rail.setAttribute('aria-hidden','true');
+      const mark = (m,gap) => {
+        const el = document.createElement('i');
+        el.toggleAttribute('data-gap',gap);
+        el.toggleAttribute('data-single',m.start===m.end);
+        el.style.left = 'clamp(0px, calc(' + (100*m.start/steps) + '% - 1px), 100% - 3px)';
+        el.style.width = (100*(m.end-m.start)/steps) + '%';
+        el.title = (gap ? 'Missing readings: ' : 'All readings match: ') + label(m);
+        rail.append(el);
+      };
+      gaps.forEach(m=>mark(m,true));
+      matches.forEach(m=>mark(m,false));
+      plot.append(rail);
+    }
+    rail.style.setProperty('--at','min(' + (100*at/steps) + '%, 100% - 1px)');
+    const here = matches.find(m=>m.start<=at && at<=m.end);
+    const next = matches.find(m=>m.start>at) || matches[0];
+    button.dataset.step = next.start;
+    button.toggleAttribute('data-here',!!here);
+    const settled = next.start === at;
+    button.setAttribute('aria-disabled', String(settled || this.session.busy));
+    button.textContent = (settled ? 'All match · ' : 'All match › ') + label(next);
+    button.title = (here ? 'All readings match at ' + label(here) + '. ' : '') +
+      (settled ? '' : 'Go to ' + label(next) + ' where all recorded readings in these trials agree again');
+    button.setAttribute('aria-label',button.title);
   }
 
   drawNotice(side, overlay, at) {
@@ -813,7 +873,7 @@ class ComparisonView {
       button.title = 'Overlay #' + (i+1) + ' · ' + kept.control.owner + ' ' + kept.control.label +
         ' ' + kept.value + ' on ' + kept.listener.label;
       button.setAttribute('aria-label',button.title);
-      if (selected) this.overlay = { stop, n:i+1, side, kept, follow,
+      if (selected) this.overlay = { stop, n:i+1, side, kept, follow, origin: active.resumeAt,
         ...ComparisonView.overlayDifference(kept.trial, pair[side].trial) };
     });
     if (this.overlay) {
@@ -911,7 +971,7 @@ class ComparisonView {
         get('step').setAttribute('aria-valuetext',get('step').getAttribute('aria-valuetext') + ', ' + values);
         if (at === overlay.origin) delete overlay.origin;
         const returning = overlay.origin != null;
-        action.disabled = first == null;
+        action.disabled = !returning && first == null;
         action.textContent = returning ? 'Back to ' + overlay.origin :
           first != null ? 'Trials split ' + first : last < 0 ? 'No overlap' : 'Match to ' + last;
         action.title = returning ? 'Return to the step before the jump' :

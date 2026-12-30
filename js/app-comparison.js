@@ -216,6 +216,29 @@ class ComparisonSession {
     }));
   }
 
+  // Only mark returns to agreement across *all* recorded listeners.
+  // Neither the opening prefix nor a gap establishes a previous split.
+  static meetings(rows, steps) {
+    const matches = [], gaps = [];
+    let split = false;
+    const add = (list,t) => {
+      const last = list.at(-1);
+      if (last && last.end === t-1) last.end = t;
+      else list.push({ start:t, end:t });
+    };
+    for (let t=0; t<=steps; t++) {
+      let complete = rows.size > 0, same = true;
+      for (const {a,b} of rows.values()) {
+        if (!Number.isFinite(a[t]) || !Number.isFinite(b[t])) { complete = false; break; }
+        if (!readsSame(a[t],b[t])) same = false;
+      }
+      if (!complete) { add(gaps,t); split = false; }
+      else if (!same) split = true;
+      else if (split) add(matches,t);
+    }
+    return { matches, gaps };
+  }
+
   static readingHistory(a,b) {
     let first = null, gap = null;
     for (let t=0; t<Math.min(a.length,b.length); t++) {

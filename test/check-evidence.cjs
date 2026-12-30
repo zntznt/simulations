@@ -216,10 +216,23 @@ module.exports = async function checkEvidence(page, assert) {
   await turn(1,'1');
   await dia('keep').click();
   await turn(1,'3');
-  await steps(7,18);
+  await steps(7,5);
   await saved.last().locator('..').locator('[data-overlay]').click();
   await page.waitForFunction(()=>app._comparisonView.overlay?.scan?.rows);
   const history=field(1,'differ-count'), jump=field(1,'kept-jump');
+  const meet=field(1,'meet'), marks=side(1).locator('.dia-meetings i:not([data-gap])');
+  assert.equal(await marks.count(),2);
+  assert.equal(await meet.innerText(),'All match › 18');
+  await meet.press('Enter');
+  assert.equal(await field(1,'step').inputValue(),'18');
+  assert.equal(await meet.innerText(),'All match › 30');
+  await meet.click();
+  assert.equal(await field(1,'step').inputValue(),'30');
+  assert.equal(await jump.innerText(),'Back to 5');
+  await jump.click();
+  assert.equal(await field(1,'step').inputValue(),'5');
+  await marks.first().click();
+  assert.equal(await field(1,'step').inputValue(),'18');
   assert.equal(await history.innerText(),'2 earlier');
   assert.match(await history.getAttribute('title'),/0 differ now.*2 differed earlier/);
   await listener.press('Enter');
@@ -241,10 +254,20 @@ module.exports = async function checkEvidence(page, assert) {
   assert.equal(await jump.innerText(),'Trials split 4');
   await field(1,'listen-back').click();
   assert.match(await field(1,'listener-label').innerText(),/Gave up/);
+  assert.equal(await jump.innerText(),'Back to 5');
+  await jump.press('Enter');
+  assert.equal(await field(1,'step').inputValue(),'5');
   assert.equal(await field(0,'step').inputValue(),'7');
   await steps(7,3);
   assert.equal(await history.innerText(),'0 differ');
   await steps(7,19);
   assert.equal(await history.innerText(),'2 differ');
+  assert.deepEqual(await page.evaluate(()=>ComparisonSession.meetings(new Map([
+    ['a',{a:[0,1,0,0,0,0,1,0,0],b:[0,0,0,0,0,0,0,0,0]}],
+    ['b',{a:[0,0,0,0,NaN,0,0,0],b:[0,0,0,0,0,0,0,0,0]}]
+  ]),8)),{matches:[{start:2,end:3},{start:7,end:7}],gaps:[{start:4,end:4},{start:8,end:8}]});
+  await field(1,'kept-close').click();
+  assert.ok(await meet.isHidden());
+  assert.equal(await marks.count(),0);
   assert.equal(await live(),original);
 };

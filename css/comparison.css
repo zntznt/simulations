@@ -126,6 +126,16 @@ div.dia-empty:not([hidden]) { display: flex; flex-direction: column; align-items
 /* The model as a dashed gray line, what is tried in cyan. Drawn at the size of the box, each side on its own scale. */
 .dia-plot { position: relative; min-height: 72px; overflow: hidden; background: var(--canvas); border-radius: 6px; cursor: ew-resize; touch-action: pan-y; }
 .dia-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.dia-plot:has(.dia-meetings) svg { height: calc(100% - 14px); }
+.dia-meetings { position: absolute; inset: auto 0 0; height: 14px; background: var(--panel2); }
+.dia-meetings i { position: absolute; top: 4px; height: 6px; min-width: 3px; border-radius: 2px; background: var(--more); }
+.dia-meetings i[data-single] { top: 2px; height: 10px; }
+.dia-meetings i[data-gap] { background: repeating-linear-gradient(120deg,var(--text-dim) 0 1px,transparent 1px 3px); }
+.dia-meetings::after { content: ''; position: absolute; inset: 0 auto 0 var(--at); border-left: 1px solid var(--text-bright); }
+#diagrams [data-dia=meet] { flex: none; padding: 0 5px; font: 11px var(--mono); color: var(--more); }
+#diagrams [data-dia=meet][data-here] { border-color: var(--more); }
+.dia-scrub:has(.dia-hop:not([hidden])) [data-dia=meet] { display: none; }
+#diagrams[aria-busy=true] .dia-meetings { visibility: hidden; }
 .dia-plot .mc-band-median { stroke: var(--more); }
 .dia-plot .knob-before { stroke: #b9bcc8; stroke-dasharray: 4 3; }
 .dia-plot:empty::after { content: 'Measuring…'; position: absolute; inset: 0; display: grid; place-items: center; font: 11px var(--mono); }
