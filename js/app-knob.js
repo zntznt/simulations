@@ -697,9 +697,9 @@ class AppKnob {
     let t0 = performance.now();
     // No value: the model as it is.
     const preview = this._patchBase(base), cut = new Set((k.routes || []).filter(x => x.targetId === null).map(x => x.id));
-    const play = async (v, wire = null, also = v === null ? [] : others, original = false) => {
+    const play = async (v, wire = null, also = v === null ? [] : others, original = false, observe = null) => {
       const run = traceRun(original ? base : preview, v === null || (!original && cut.has(knob.id)) ? null : knob,
-        v, steps, wire, original || !cut.size ? also : also.filter(t => !cut.has(t.id)), null, true);
+        v, steps, wire, original || !cut.size ? also : also.filter(t => !cut.has(t.id)), null, true, observe);
       for (;;) {
         const r = run.next();
         if (r.done) return r.value;
@@ -751,7 +751,7 @@ class AppKnob {
       // Lens can request a neighbouring strip using this exact job's setup.
       // Unlike ordinary cells, those results never enter the source grid.
       const {id, key} = k.two;
-      const playPair = k.map.playPair = (v,w) => play(v, null, [...held, { id, key, value:w }]);
+      const playPair = k.map.playPair = (v,w,observe) => play(v, null, [...held, { id, key, value:w }], false, observe);
       for (const w of rows) for (const v of cols) {
         if (this._cellRun(v, w)) continue;
         const run = await playPair(v,w);
@@ -1189,6 +1189,13 @@ class AppKnob {
     $('mix-prev').onclick = () => this._showBoundary(-1);
     $('gap-prev').onclick = () => this._showGaps(-1);
     $('gap-next').onclick = () => this._showGaps(1);
+    $('gap-trace').onclick = () => this._traceGap();
+    $('link-prev').onclick = () => this._stepLink(-1);
+    $('link-next').onclick = () => this._stepLink(1);
+    $('link-close').onclick = () => {
+      this._closeLinkTrace();
+      $('gap-trace').focus({preventScroll:true});
+    };
     $('gap-follow').onclick = () => this._followGap();
     $('gap-try').onclick = () => {
       const k = this._knob, m = k?.map, state = m?.gaps, g = state?.items[state.index];
@@ -1341,6 +1348,9 @@ class AppKnob {
     check.disabled = !!g.following;
     follow.hidden = !g.results;
     $('gap-try').hidden = !g.results;
+    $('gap-trace').hidden = !g.results || !!k.routeKey;
+    $('gap-trace').disabled = !!g.following;
+    if (k.linkTrace && (k.linkTrace.g !== g || !g.results || g.following)) this._closeLinkTrace();
     $('gap-try').disabled = !!g.following;
     follow.setAttribute('aria-expanded',String(!!g.expanded && !!g.results));
     this._write(follow, g.following ? 'Measuring…' : g.expanded ? 'Back to samples' : 'Follow across ' + (g.vertical ? 'columns' : 'rows'));
@@ -1384,7 +1394,10 @@ class AppKnob {
   // Crossing another cell on the way to Try must not retarget the action.
   _pickGap(g,pair) {
     const k = this._knob, button = document.getElementById('gap-try');
+    if (k.linkTrace && String(pair) !== String(k.linkTrace.pair)) this._closeLinkTrace();
     g.pick = pair;
+    const start = g.vertical ? [pair[0],g.lo] : [g.lo,pair[1]];
+    document.getElementById('gap-trace').title = `Compare resource transfers: (${start.join(', ')}) → (${pair.join(', ')})`;
     const [x,y] = pair, [a,b] = this._axes();
     this._write(button,`Try pair · (${this._knobText(k,x)}, ${this._knobText(k.two,y)})`);
     button.title = `Stage ${a} ${x} and ${b} ${y} together. The model stays as it is.`;

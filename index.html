@@ -492,7 +492,10 @@
                 <button class="btn" id="gap-follow" aria-controls="gap-area" hidden></button>
                 <div id="gap-area" hidden></div>
                 <div id="gap-result" role="status"></div>
-                <button class="btn" id="gap-try" hidden></button>
+                <div id="gap-actions">
+                  <button class="btn" id="gap-trace" aria-pressed="false" hidden>Trace links</button>
+                  <button class="btn" id="gap-try" hidden></button>
+                </div>
               </div>
               <p id="knob-map-said" role="status"></p>
             </div>
@@ -681,6 +684,12 @@
       </div>
       <!-- The workspace: what the marks say now, in a row of its own so no node is under it -->
       <div id="field-hint" hidden><span id="field-message"></span>
+        <div id="field-links" hidden>
+          <button id="link-prev" aria-label="Previous changed link">‹</button>
+          <button id="link-next" aria-label="Next changed link">›</button>
+          <div role="status" aria-atomic="true"><small></small><b></b><span></span><strong></strong></div>
+          <button id="link-close" aria-label="Close link trace">×</button>
+        </div>
         <div id="field-events" hidden>
           <button id="events-first" aria-pressed="true" title="First difference for each node">First Δ</button>
           <button id="events-returns" aria-pressed="false" title="Every split and return on the traced node">Splits &amp; returns</button>

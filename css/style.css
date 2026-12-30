@@ -703,6 +703,24 @@ body:not(.workspace) #field-hint { display: none; }
 /* The canvas while it shows what is tried. */
 #canvas.field-pending { opacity: 0.55; }
 .field-wires path { fill: none; stroke: #c3acff; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.field-wires path.transfer-rim { stroke: var(--canvas); stroke-width: 11; }
+.field-wires path.transfer { stroke: var(--more); stroke-width: 7; }
+.field-wires path.transfer.less { stroke: var(--less); stroke-dasharray: 9 6; }
+#field-hint:has(#field-links:not([hidden])) #field-message { display: none; }
+#field-links:not([hidden]), #field-links [role=status] { display: flex; align-items: center; gap: 6px; font: 11px var(--mono); height: 25px; }
+#field-links [role=status] { min-width: 0; flex: 1; }
+#field-links small { font: inherit; color: var(--more); max-width: 28%; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1199px) {
+  .workspace #field-hint:has(#field-links:not([hidden])) { height: 52px; }
+  #field-links:not([hidden]), #field-links [role=status] { height: 50px; }
+  #field-links [role=status] { flex-wrap: wrap; gap: 0 5px; }
+  #field-links small { flex-basis: 100%; max-width: 100%; }
+  #field-links span { flex: 1; }
+}
+#field-links span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#field-links button { color: var(--text-bright); background: var(--panel2); width: 24px; height: 23px; flex: none; border-radius: 4px; border: 1px solid var(--border); font-size: 16px; cursor: pointer; }
+#field-links button:disabled { opacity: .4; }
+#field-links button:focus-visible { outline: 1px solid var(--accent); }
 .field-wires .wire { stroke-width: 6; opacity: 0.22; }
 .field-wires .wire.primary { stroke-width: 8; opacity: 0.4; }
 .field-wires .tab { stroke-width: 2; opacity: 0.75; }
@@ -829,7 +847,10 @@ body:not(.workspace) #field-hint { display: none; }
 #gap-result { color: var(--text); }
 #gap-points:not([hidden]) { display: flex; gap: 3px; }
 #gap-follow, #gap-area { grid-column: 1 / -1; }
-#map-gaps :is(#gap-follow,#gap-try)[hidden] { display: none; }
+#gap-actions { grid-column: 1 / -1; display: flex; gap: 5px; }
+#gap-actions .btn { flex: 1; }
+#gap-trace[aria-pressed=true] { color: var(--more); border-color: currentColor; }
+#map-gaps :is(#gap-follow,#gap-try,#gap-trace)[hidden] { display: none; }
 #map-gaps #gap-try { grid-column: 1 / -1; color: var(--accent); height: 32px; border-color: currentColor; font-size: 12px; }
 #map-gaps #gap-try:hover { background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
 #map-gaps [data-change]:hover:not([aria-pressed=true]) { box-shadow: inset 0 0 0 1px var(--text-dim); }

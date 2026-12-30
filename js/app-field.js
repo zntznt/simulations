@@ -69,9 +69,99 @@ class AppField {
     return peek ? [k.after, peek] : [k.before, k.after];
   }
 
+  _closeLinkTrace() {
+    this._knob.linkTrace = null;
+    this._showMarks();
+  }
+
+  // Re-run two points in the same grid slice. Compare actual per-step
+  // transfers, not changes in node totals. Ignore unshared time after an end.
+  async _traceGap() {
+    const k = this._knob, m = k.map, state = m?.gaps, g = state?.items[state.index];
+    if (k.linkTrace) return this._closeLinkTrace();
+    if (!g?.results || !g.pick || g.following || k.routeKey || !m.playPair || this._runShown) return;
+    this._playField(false);
+    const pair = g.pick, from = g.vertical ? [pair[0],g.lo] : [g.lo,pair[1]];
+    const trace = k.linkTrace = {g,pair,from,state,job:k.job,index:0,events:[]};
+    const current = () => this._knob===k && k.linkTrace===trace && k.job===trace.job && m.gaps===state;
+    const {playPair} = m, steps = [], seen = new Set();
+    const totals = transfers => {
+      const sums = new Map();
+      for (const {connId,amount} of transfers) {
+        if (this.diagram.connections.get(connId)?.type !== ConnectionType.RESOURCE) continue;
+        sums.set(connId,(sums.get(connId)||0)+amount);
+      }
+      return sums;
+    };
+    this._showField();
+    try {
+      const a = await playPair(...from,(step,moves)=>{ steps[step]=totals(moves); });
+      if (!current()) return;
+      const b = await playPair(...pair,(step,moves)=>{
+        const left = steps[step];
+        if (!left) return;
+        const right = totals(moves);
+        for (const id of new Set([...left.keys(),...right.keys()])) {
+          if (seen.has(id)) continue;
+          const before = left.get(id) ?? 0, after = right.get(id) ?? 0;
+          if (readsSame(before,after)) continue;
+          seen.add(id);
+          trace.events.push({id,step,before,after});
+        }
+      });
+      if (!current()) return;
+      trace.rows = this._fieldRows(a,b);
+      trace.end = Math.min(a.last,b.last);
+    } catch {
+      if (!current()) return;
+      trace.failed = true;
+    }
+    this._showField();
+  }
+
+  _stepLink(by) {
+    const trace = this._knob?.linkTrace, n = trace?.events.length;
+    if (!n || !trace.rows) return;
+    trace.index = (trace.index+by+n)%n;
+    this._showField();
+  }
+
+  _linkReadout(trace) {
+    const $ = id => document.getElementById(id), box = $('field-links');
+    box.hidden = !trace;
+    $('gap-trace').setAttribute('aria-pressed',String(!!trace));
+    this._write($('gap-trace'),trace ? 'Close trace' : 'Trace links');
+    if (!trace) return;
+    const n = trace.events.length, event = trace.rows && trace.events[trace.index];
+    const [scope,step,name,amount] = box.querySelector('[role=status]').children;
+    $('link-prev').disabled = $('link-next').disabled = !event || n<2;
+    const pair = '(' + trace.from.join(',') + ') → (' + trace.pair.join(',') + ')';
+    this._write(scope,pair);
+    if (!event) {
+      delete name.dataset.wire;
+      box.removeAttribute('title');
+      this._write(step,'');
+      this._write(name,trace.failed ? 'Trace unavailable' : trace.rows ? 'No transfer differs through step '+trace.end : 'Measuring transfers…');
+      this._write(amount,'');
+      return;
+    }
+    const {id,before,after} = event, c = this.diagram.connections.get(id);
+    const label = id => { const node = this.diagram.nodes.get(id); return node?.label || node?.type || id; };
+    const link = label(c.sourceId)+' → '+label(c.targetId);
+    name.dataset.wire = id;
+    this._write(step,`First Δ ${trace.index+1}/${n} · Step ${event.step}`);
+    this._write(name,link);
+    this._write(amount,fmtStat(before)+' → '+fmtStat(after));
+    box.title = pair+' · first transfer difference · '+step.textContent+' · '+link+' · '+amount.textContent;
+  }
+
   _showField() {
     this._showPatch();
     const k = this._knob, R = this.renderer, $ = i => document.getElementById(i);
+    if (k?.linkTrace && (!this._wide || this._runShown || k.job!==k.linkTrace.job ||
+        k.map?.gaps!==k.linkTrace.state || this._activeLens() || k.sample!=null || k.response?.peek!=null)) k.linkTrace = null;
+    const trace = k?.linkTrace;
+    this._linkReadout(trace);
     if (!this._wide || this._runShown || !k) { this._overlay?.clear(); $('field-hint').hidden = true; return; }
     this._overlay ||= new FieldOverlay(R);
     this._overlay.tune(k.id);
@@ -81,8 +171,14 @@ class AppField {
     const moved = k.response?.peek == null && this._lensMove();
     const watch = moved?.both && k.lensProbe || k.watch;
     const rows = this._fieldRows(a, b), end = Math.min(a.last, b.last), t = Math.min(moved ? k.lensCursor ?? k.at ?? k.lens.step : this._lookedAt() ?? end, end), at = r => r.delta[t], differ = rows.filter(r => r.first !== null), now = differ.filter(at), was = differ.filter(r => !at(r) && r.first < t), more = now.filter(r => at(r) > 0).length, total = rows.length;
-    this._overlay.update(this._marksOn() ? rows : rows.map(r => ({ ...r, first: null, delta: [] })), mode, t, watch);
-    this._overlay.locate(k.peek ? k.all.get(k.peek)?.id : k.named || k.hand ? k.id : null);
+    const event = trace?.rows && trace.events[trace.index];
+    if (event) {
+      this._overlay.update(trace.rows,'time',event.step,watch);
+      this._overlay.showTransfer(event);
+    } else {
+      this._overlay.update(this._marksOn() ? rows : rows.map(r => ({ ...r, first: null, delta: [] })), mode, t, watch);
+      this._overlay.locate(k.peek ? k.all.get(k.peek)?.id : k.named || k.hand ? k.id : null);
+    }
     // The words that go with it.
     const n = mode === 'time' ? now.length : differ.length, what = moved ? 'Lens ' + moved.source.join(' × ') + ' → ' + moved.to.join(' × ') + (moved.both ? ' · ' + (this.diagram.nodes.get(watch)?.label || 'Node') + ' · Click a node to trace' : '') : k.response?.peek != null ? 'Blend ' + k.response.peek + '% B vs staged' : k.sample != null ? `Peek ${fmtStat(k.sample)} against ${fmtStat(k.value)}` : 'Preview';
     for (const x of $('field-modes').children) x.setAttribute('aria-pressed', String(x.dataset.mode === mode));
@@ -376,6 +472,17 @@ class AppField {
 
   _bindField() {
     const $ = i => document.getElementById(i), box = $('field-samples'), value = e => { const b = e.target.closest?.('#field-samples button'); return b ? Number(b.dataset.value) : null; }, turn = v => { const k = this._knob; Object.assign(k, { held: null, sample: null }); this._turnTo(k, v); this._showKnob(); this._playKnob(); };
+    for (const id of ['field-modes','field-step','field-play','field-first']) {
+      $(id).addEventListener(id==='field-step' ? 'input' : 'click', () => {
+        if (this._knob?.linkTrace) this._closeLinkTrace();
+      },true);
+    }
+    for (const id of ['gap-trace','field-links']) $(id).onkeydown = e => {
+      if (!this._knob?.linkTrace || !['ArrowLeft','ArrowRight','Escape'].includes(e.key)) return;
+      e.preventDefault(); e.stopPropagation();
+      if (e.key==='Escape') $('link-close').click();
+      else this._stepLink(e.key==='ArrowLeft' ? -1 : 1);
+    };
     for (const b of $('field-modes').children) b.onclick = () => { this._fieldMode = b.dataset.mode; this._showMarks(); this._showTrail(); };
     $('field-step').oninput = () => { this._playField(false); this._stayAt($('field-step').valueAsNumber); };
     $('field-play').onclick = () => this._playField(!this._fieldTimer);

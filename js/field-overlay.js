@@ -38,6 +38,7 @@ class FieldOverlay {
         else this._position(m, node);
       }
       this.tune(this.tunedId);
+      if (this.transfer) this.showTransfer(this.transfer);
     };
     r.onViewChange = scale => {
       if (moved) moved.call(r, scale);
@@ -64,7 +65,7 @@ class FieldOverlay {
     this.badges.replaceChildren();
     this.marks.clear();
     this.wires.replaceChildren();
-    this.wired = null;
+    this.wired = this.transfer = null;
     this.tune(null);
   }
 
@@ -77,9 +78,19 @@ class FieldOverlay {
     if (at) setAttr(this.tuned, 'transform', `translate(${at.x} ${at.y + (node ? 0 : 9 * k)}) scale(${k})`);
   }
 
-  // Which item the hand is on and the resource wires in and out of it, in lavender: a locator, not a measurement.
-  // Never further than one wire.
+  // The active measured resource link follows the renderer's actual routing.
+  showTransfer(event) {
+    this.transfer = this.wired = event;
+    const pts = this.renderer.connPolyline(event.id);
+    if (!pts) return this.wires.replaceChildren();
+    const d = 'M' + pts.map(p => p.x + ',' + p.y).join(' L');
+    this.wires.replaceChildren(svgEl('path',{d,class:'transfer-rim'}),
+      svgEl('path',{d,class:'transfer '+(event.after>event.before ? 'more' : 'less'),'data-wire':event.id}));
+  }
+
+  // Lavender is a locator only, never a measurement.
   locate(id) {
+    this.transfer = null;
     const d = this.renderer.diagram, wire = d.connections.get(id), node = d.nodes.get(id), at = id && [id, node?.x, node?.y, d.connections.size].join();
     if (at === this.wired) return;
     this.wired = at;

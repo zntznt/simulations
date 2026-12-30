@@ -106,6 +106,42 @@ module.exports = async function checkMixPreview(p,assert) {
  assert.equal(await grid.locator('[data-gap-end]').count(),2);
  const follow=p.locator('#gap-follow'), area=p.locator('#gap-area');
  const gear=await staged();
+ const trace=p.locator('#gap-trace'), links=p.locator('#field-links');
+ await trace.click();
+ await p.waitForFunction(()=>document.querySelector('#field-links [data-wire]'));
+ const firstLink=await links.locator('[data-wire]').getAttribute('data-wire');
+ const path=p.locator('.field-wires .transfer');
+ assert.equal(await path.getAttribute('data-wire'),firstLink);
+ // Check the displayed amount against two independent single-wire simulations.
+ const measured=await p.evaluate(wire=>{
+   const k=app._knob;
+   const run=v=>{
+     const it=traceRun(k.base,k,v,k.steps,wire,[{...k.two,value:1}]);
+     let next;do next=it.next();while(!next.done);
+     return next.value.moved;
+   };
+   const a=run(3),b=run(5),step=a.findIndex((v,i)=>v!==b[i]);
+   return [step,a[step],b[step]];
+ },firstLink);
+ assert.ok(measured[0]>0);
+ assert.ok((await links.innerText()).includes('Step '+measured[0]));
+ assert.ok((await links.innerText()).includes(measured[1]+' → '+measured[2]));
+ await p.click('#link-next');
+ assert.notEqual(await path.getAttribute('data-wire'),firstLink);
+ await p.press('#link-prev','Enter');
+ assert.equal(await path.getAttribute('data-wire'),firstLink);
+ assert.match(await links.innerText(),/\(3,1\) → \(5,1\)/);
+ await p.press('#link-prev','ArrowRight');
+ assert.notEqual(await path.getAttribute('data-wire'),firstLink);
+ await p.press('#link-prev','Escape');
+ assert.equal(await path.count(),0);
+ await trace.click();
+ await p.waitForFunction(()=>document.querySelector('.field-wires .transfer'));
+ await points.last().click();
+ assert.equal(await links.isVisible(),false);
+ assert.equal(await path.count(),0);
+ await points.nth(1).click();
+ assert.equal(await staged(),gear);
  assert.equal(await follow.innerText(),'Follow across rows');
  await follow.press('Enter');
  await p.waitForFunction(()=>document.querySelectorAll('#gap-area button').length===20);

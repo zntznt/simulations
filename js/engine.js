@@ -3697,7 +3697,7 @@ function turnKnob(diagram, { id, key }, value) {
 // wire, also what it `moved` in each step: all transfers on it added up. Reset is null, no step yet.
 // `also` lists other knobs with their values, turned as well. Each writes a field of its own, so their order is free.
 // Optional parallel wires share the same run and clock, even when the selected wire is absent.
-function* traceRun(base, knob, value, steps, wire = null, also = [], parallel = null, listen = false) {
+function* traceRun(base, knob, value, steps, wire = null, also = [], parallel = null, listen = false, observeTransfers = null) {
   const d = new Diagram(), seq = _idSeq;
   // Loading builds nodes with throwaway ids first. Trying things must not use ids up.
   try { d.loadJSON(structuredClone(base)); } finally { _idSeq = seq; }
@@ -3722,7 +3722,8 @@ function* traceRun(base, knob, value, steps, wire = null, also = [], parallel = 
   note();
   const moved = d.connections.has(wire) ? [null] : null;
   const alongside = parallel?.size ? [null] : null;
-  if (moved || alongside) eng.onStep = (step, _, transfers) => {
+  if (moved || alongside || observeTransfers) eng.onStep = (step, _, transfers) => {
+    if (observeTransfers) observeTransfers(step,transfers);
     if (moved) moved[step] = transfers.reduce((t,m)=>t + (m.connId === wire ? m.amount : 0),0);
     if (alongside) alongside[step] = transfers.reduce((t,m)=>t + (parallel.has(m.connId) ? m.amount : 0),0);
   };
