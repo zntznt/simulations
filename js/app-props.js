@@ -1881,7 +1881,7 @@ class AppProps {
   }
 
   // In-flight batches held by a delay (18d): units, a progress bar filling as
-  // the batch matures, and the step it will release on.
+  // the batch matures, and when it is due (room is not guaranteed).
   _fillDelayBatches(container, node) {
     container.innerHTML = '';
     const q = node._queue || [];
@@ -1896,7 +1896,7 @@ class AppProps {
       units.textContent = `${b.amount} unit${b.amount !== 1 ? 's' : ''}`;
       const rel = document.createElement('span');
       rel.className = 'delay-batch-release';
-      rel.textContent = b.held ? 'waiting for room' : `releases step ${this.engine.step + (b.stepsLeft || 0)}`;
+      rel.textContent = b.held ? 'waiting for room' : `due step ${this.engine.step + (b.stepsLeft || 0)}`;
       head.appendChild(units); head.appendChild(rel);
       const bar = document.createElement('div');
       bar.className = 'delay-batch-bar';

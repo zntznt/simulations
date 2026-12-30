@@ -2738,10 +2738,24 @@ class Renderer {
     }
     facets();
     this._liveNode(el, node, hue, val);
-    const why = this._stopNote(node);
+    let why = this._stopNote(node);
+    // A delay can release part of a batch and accept another in the same step.
+    // The live queue knows the split; a replay only knows the total.
+    let delayNote = '';
+    if (T === NodeType.DELAY && this._flow && this._scrubAt == null && !this.still) {
+      let held = 0, pending = 0;
+      for (const b of node._queue || []) {
+        if (b.held) held += b.amount;
+        else pending += b.amount;
+      }
+      if (held && (pending || !why)) {
+        why = 'held'; // Filter by state on fast runs, not by changing counts.
+        delayNote = pending ? `${held} held · ${pending} not due` : `${held} held`;
+      }
+    }
     // A trader's readout holds as one, whatever its numbers do meanwhile.
     const note = T === NodeType.TRADER ? this._holds(el, 'note', why.replace(/[\d.,]+/g, '')) && why : this._holds(el, 'note', why);
-    if (note) { cap = T === NodeType.POOL ? [note, cap].filter(Boolean).join(' ') : note; capColor = note === 'off' ? ink('dim') : ink('down'); }
+    if (note) { cap = T === NodeType.POOL ? [note, cap].filter(Boolean).join(' ') : (delayNote || note); capColor = note === 'off' ? ink('dim') : ink('down'); }
     if (this._holds(el, 'split', !note && el._split ? 'split' : '')) { cap = el._split; capColor = ink('down'); }
     if (node.endEnabled) {
       const op = node.endOperator, goal = op === 'between' ? `${node.endValue}..${node.endValue2}` : `${op === '>=' ? '' : op}${node.endValue}`;
