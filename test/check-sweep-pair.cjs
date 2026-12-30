@@ -78,6 +78,8 @@ Feed -> Stock : (flip + 1)`;
   await page.click('#mc-sweep-run');
   await page.locator('.sweep-pair[data-row="2"]').click();
   assert.equal(await panel.locator('output').textContent(), 'Step 4 · 4 → ended at 2');
+  assert.deepEqual(await panel.locator('.sweep-marks button').allTextContents(), ['1 · Stock']);
+  assert.match(await panel.locator('.sweep-marks').textContent(), /match through step 2/);
   assert.ok(await replay.isDisabled());
   await panel.locator('input').press('ArrowLeft');
   await panel.locator('input').press('ArrowLeft');

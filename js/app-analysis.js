@@ -792,17 +792,80 @@ class AppAnalysis {
     };
   }
 
+  // Only compare shared steps. Rule positions refer to the same active profile
+  // in both snapshots; a skipped evaluation is not a decision to wait.
+  _sweepMoment(replay) {
+    const { diagram, engine } = replay;
+    const attempts = engine.playerDecisions.size
+      ? diagram.playerRules.map(rule => {
+          const d = engine.playerDecisions.get(rule);
+          return !d ? '-' : d.attempt ? '1' : '0';
+        }).join('')
+      : '';
+    return { attempts, draw: engine._rng == null ? null : engine._rng >>> 0 };
+  }
+
+  _sweepMarks(trace, slider, paths, moments, diagram, id) {
+    const end = Math.min(paths[0].length, paths[1].length) - 1;
+    const marks = [];
+    const nodeName = key => {
+      const node = diagram.nodes.get(key);
+      return node?.label || node?.type || key;
+    };
+    const reading = paths[0].findIndex((v, t) => t <= end && !readsSame(v, paths[1][t]));
+    if (reading >= 0) marks.push([reading, nodeName(id)]);
+    let decision = false, draw = false, used = false;
+    for (let t = 0; t <= end; t++) {
+      const a = moments[0][t], b = moments[1][t];
+      if (a.draw !== null && b.draw !== null) {
+        if (!draw && a.draw !== b.draw) {
+          marks.push([t, 'Random draw position']);
+          draw = true;
+        }
+        if (a.draw !== moments[0][0].draw) used = true;
+      }
+      if (decision || a.attempts === b.attempts) continue;
+      for (let j = 0; j < a.attempts.length; j++) {
+        const x = a.attempts[j], y = b.attempts[j];
+        if (x === y || !y || x === '-' || y === '-') continue;
+        const rule = diagram.playerRules[j];
+        const label = nodeName(rule.nodeId) + (diagram.playerRules.length > 1 ? ' rule ' + (j + 1) : '');
+        marks.push([t, label + (x === '1' ? ': attempt → wait' : ': wait → attempt')]);
+        decision = true;
+        break;
+      }
+    }
+    if (!marks.length) return;
+    const row = document.createElement('div');
+    row.className = 'sweep-marks';
+    row.append('First differences');
+    for (const [step, label] of marks.sort((a, b) => a[0] - b[0])) {
+      const button = document.createElement('button');
+      button.className = 'btn';
+      button.textContent = step + ' · ' + label;
+      button.setAttribute('aria-label', label + ', jump to step ' + step);
+      button.dataset.step = step;
+      button.onclick = () => { slider.value = step; slider.oninput(); };
+      row.append(button);
+    }
+    if (used && !draw) row.append('Random draw positions match through step ' + end);
+    trace.append(row);
+  }
+
   // Recreate only the requested pair from the sweep snapshot, never the editor.
   async _sweepReplay(trace, pair, settings, base, name, id, i, current) {
     trace.textContent = 'Checking both runs…';
     try {
-      const paths = [], snapshots = [];
+      const paths = [], snapshots = [], moments = [];
+      let diagram;
       let start = performance.now();
       for (const [k,res] of pair.entries()) {
         const json = { ...base, params: { ...base.params, [name]: settings[k] } };
         const replay = new TrialReplay(json, res, i);
         const read = () => replay.diagram.nodes.get(id).chartValue;
+        diagram = replay.diagram;
         const path = [read()], play = replay.play();
+        const history = [this._sweepMoment(replay)];
         for (;;) {
           const step = play.next();
           if (step.done) {
@@ -810,6 +873,7 @@ class AppAnalysis {
             break;
           }
           path.push(read());
+          history.push(this._sweepMoment(replay));
           if (performance.now() - start > 12) {
             await new Promise(resolve => requestAnimationFrame(resolve));
             if (!current()) return;
@@ -818,6 +882,7 @@ class AppAnalysis {
         }
         paths.push(path);
         snapshots.push(json);
+        moments.push(history);
       }
       const last = Math.max(...paths.map(p => p.length)) - 1;
       trace.innerHTML = `<input type="range" aria-label="Pair step" min="0" max="${last}" value="${last}">
@@ -836,8 +901,12 @@ class AppAnalysis {
         trace.append(button);
         return button;
       });
+      this._sweepMarks(trace, slider, paths, moments, diagram, id);
       slider.oninput = () => {
         const t = +slider.value;
+        for (const b of trace.querySelectorAll('.sweep-marks button')) {
+          b.setAttribute('aria-current', +b.dataset.step === t ? 'step' : 'false');
+        }
         open.forEach((b, k) => { b.disabled = t >= paths[k].length; });
         const readings = paths.map(p => t < p.length ? p[t] : 'ended at ' + (p.length - 1));
         trace.querySelector('output').textContent = 'Step ' + t + ' · ' + readings.join(' → ');

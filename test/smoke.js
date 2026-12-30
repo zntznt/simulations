@@ -51,6 +51,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ['branches: restore a held order and replay a reversing difference', require('./check-order-branch.cjs')],
     ['player: distinguish the decision reading from actual wire movement', require('./check-rule-timing.cjs')],
     ['preview: carry the selected outcome and clock into Try settings', require('./check-outcome-preview.cjs')],
+    ['sweep: jump to the first decision, draw position and reading differences', require('./check-sweep-order.cjs')],
     ['sweep: inspect opposing changes and return', require('./check-sweep-pair.cjs')],
     ['preview: compare scheduled and held delay units', require('./check-trial-due.cjs')],
     ['preview: inspect transfers at the trial cursor', require('./check-trial-movement.cjs')],

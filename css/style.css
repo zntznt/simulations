@@ -2910,3 +2910,6 @@ textarea.wide-input { height: auto; min-height: 60px; }
 .sweep-detail .btn { font-size: 12px; padding: 3px 8px; min-height: 26px; }
 .sweep-detail input { accent-color: var(--accent); width: min(200px,100%); }
 .sweep-detail output { color: var(--text-bright); }
+.sweep-marks { display: flex; flex: 1 0 100%; align-items: center; flex-wrap: wrap; gap: 5px 8px; color: var(--text-dim); }
+.sweep-marks .btn { white-space: normal; overflow-wrap: anywhere; }
+.sweep-marks [aria-current=step] { color: var(--accent); border-color: var(--accent); }
