@@ -1069,13 +1069,56 @@ class AppProps {
     box.hidden = false;
   }
 
+  // Resource wires only. Use diagram order, including quiet links, so the
+  // rows stay in place as the cursor moves. Distinguish parallel routes.
+  _trialWires(id) {
+    const wires = new Map(), counts = new Map();
+    for (const c of this.diagram.connections.values()) {
+      if (c.type !== ConnectionType.RESOURCE || (c.sourceId !== id && c.targetId !== id)) continue;
+      const incoming = c.targetId === id;
+      const other = this.diagram.nodes.get(incoming ? c.sourceId : c.targetId);
+      const direction = c.sourceId === c.targetId ? 'Loop' : incoming ? 'In' : 'Out';
+      const name = direction + ' · ' + (c.label || other.label || other.type);
+      const n = (counts.get(name) || 0) + 1;
+      counts.set(name, n);
+      wires.set(c.id, n === 1 ? name : name + ' (' + n + ')');
+    }
+    return wires;
+  }
+
+  _trialMovement(table, runs) {
+    const body = table.tBodies[0], rows = [];
+    body.replaceChildren();
+    for (const [id, name] of runs[0].wires) {
+      const row = body.insertRow(), label = document.createElement('th');
+      label.scope = 'row';
+      label.textContent = name;
+      row.appendChild(label);
+      rows.push({ id, cells: runs.map(() => row.insertCell()) });
+    }
+    return at => {
+      // Reset is an initial condition, not a measured transfer interval.
+      table.hidden = !at || !rows.length;
+      table.parentElement.tabIndex = !table.hidden && rows.length > 3 ? 0 : -1;
+      if (table.hidden) return;
+      this._write(table.tHead.rows[0].cells[0], 'Moved at ' + at);
+      for (const { id, cells } of rows) {
+        runs.forEach(({ step, movement }, i) => {
+          const totals = movement[at];
+          const amount = totals ? (totals.get(id) ?? 0) : at > step ? 'Ended' : 'Not recorded';
+          this._write(cells[i], String(amount));
+        });
+      }
+    };
+  }
+
   // A private cursor into the two completed runs. Moving it never changes
   // the comparison horizon, canvas replay or parameters.
   _trialPaths(box) {
     const toggle = box.querySelector('#try-paths'), chart = box.querySelector('#try-chart');
     const plot = chart.querySelector('#try-plot'), cursor = plot.querySelector('line');
     const labels = chart.querySelectorAll('span');
-    let runs, limit, at, expanded = false;
+    let runs, limit, at, movement, expanded = false;
     const xAt = step => 4 + 232 * step / limit;
     const inspect = step => {
       if (!runs) return;
@@ -1092,6 +1135,7 @@ class AppProps {
         this._trialPoint = { at, series: runs[1].series, end: runs[1].step };
         this._showSources();
       }
+      movement(at);
       plot.setAttribute('aria-valuenow', at);
       plot.setAttribute('aria-valuetext', Array.from(labels, l => l.textContent).join(', '));
     };
@@ -1101,6 +1145,7 @@ class AppProps {
       chart.style.visibility = runs ? '' : 'hidden';
       toggle.setAttribute('aria-expanded', String(expanded));
       if (chart.hidden || !runs) {
+        movement = null;
         this._trialPoint = null;
         if (chart.hidden || toggle.disabled) this._trialOnNodes = false;
         this._showSources();
@@ -1117,6 +1162,7 @@ class AppProps {
         end.setAttribute('cx', xAt(step));
         end.setAttribute('cy', y(trace[step]));
       });
+      movement = this._trialMovement(chart.querySelector('#try-movement'), runs);
       plot.setAttribute('aria-valuemax', limit);
       inspect(at);
     };
@@ -1181,6 +1227,12 @@ class AppProps {
           <g><polyline/><circle r="3"/></g>
           <line y1="0" y2="80"/>
         </svg>
+        <section class="try-transfers" aria-label="Transfers">
+          <table id="try-movement" aria-label="Resource transfers at trial cursor" hidden>
+            <thead><tr><th scope="col">Moved</th><th scope="col">Original</th><th scope="col">Preview</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </section>
       </div>
       <details class="param-diff" hidden>
         <summary aria-live="polite"></summary>
@@ -1269,7 +1321,8 @@ class AppProps {
         }
         for (const id of ids) series.set(id, new Float64Array(limit + 1));
       }
-      let engine, valuesByStep;
+      const wires = this._trialWires(outcome.value);
+      let engine, valuesByStep, movement;
       const record = () => {
         valuesByStep?.push(engine.diagram.nodes.get(outcome.value).chartValue);
         if (readings.length === 1) {
@@ -1285,6 +1338,12 @@ class AppProps {
           try { copy.loadJSON(structuredClone(base)); } finally { _idSeq = seq; }
           copy.params = { ...cases[readings.length][1] };
           engine = new SimEngine(copy);
+          movement = [];
+          // Capture before history decimation. An empty map means observed
+          // inactivity; an absent step is never evidence of zero movement.
+          if (wires.size && readings.length < 2) engine.onStep = (step, _, transfers) => {
+            if (step) movement[step] = ComparisonSession.wireTotals(wires, transfers);
+          };
           engine.reset();
           engine._checkEnd();
           // Engine history thins long runs. Keep just the watched value at
@@ -1300,7 +1359,7 @@ class AppProps {
         }
         // Reuse the completed runs; Controls only is not the staged preview.
         if (endpoints.length < 2) endpoints.push({
-          step: engine.step, trace: valuesByStep, series: endpoints.length === 1 ? series : null,
+          step: engine.step, trace: valuesByStep, wires, movement, series: endpoints.length === 1 ? series : null,
           values: new Map(outcomes.map(n => [n.id, engine.diagram.nodes.get(n.id).chartValue])),
         });
         const v = engine.diagram.nodes.get(outcome.value).chartValue;
