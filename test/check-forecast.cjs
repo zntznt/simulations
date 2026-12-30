@@ -30,6 +30,14 @@ module.exports = async function checkForecast(p,assert) {
  await p.mouse.move(400,90);
  await p.locator('#field-samples [aria-pressed=true]').press('Home');
  assert.ok((await cue.innerText()).includes('step '+first+':'));
+ await p.keyboard.press('Tab');
+ assert.equal(await p.evaluate(()=>app._knob.sample),null,'leaving the strip ends the audition');
+ assert.match(await p.innerText('#field-ref'),/^Model/);
+ assert.match(await p.innerText('#field-trial'),/^Tried/);
+ assert.equal(await p.inputValue('#knob-value'),'10');
+ await p.keyboard.press('Shift+Tab');
+ assert.equal(await p.evaluate(()=>app._knob.sample),10,'return to the staged sample');
+ await p.keyboard.press('Home');
  await p.keyboard.press('Enter');
  await p.waitForFunction(()=>app._played() && app._knob.value===app._knob.range[0]);
  await ready();

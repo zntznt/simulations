@@ -525,8 +525,12 @@ class AppField {
     $('field-any').onchange = () => { const { id, key } = this._knob.all.get($('field-any').value); Object.assign(this._knob, { prev: { id: this._knob.id, key: this._knob.key }, id, key, sample: null }); this._refreshKnob(); this._selectKnob(); };
     box.onpointermove = e => this._peekSample(value(e));
     box.onpointerleave = box.onpointercancel = () => this._peekSample(box.contains(document.activeElement) && document.activeElement.matches(':focus-visible') ? Number(document.activeElement.dataset.value) : null);
-    box.onfocusin = e => { if (e.target.matches(':focus-visible')) this._peekSample(value(e)); };
-    box.onfocusout = () => this._peekSample(null);
+    box.addEventListener('focusin', e => {
+      if (e.target.matches(':focus-visible')) this._peekSample(value(e));
+    });
+    box.addEventListener('focusout', e => {
+      if (!box.contains(e.relatedTarget)) this._peekSample(null);
+    });
     box.onclick = e => { const v = value(e); if (v !== null) turn(v); };
     box.onkeydown = e => {
       const by = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, Home: -Infinity, End: Infinity }[e.key], all = [...box.children];
