@@ -136,7 +136,7 @@ class AppField {
     const [scope,step,name,amount] = box.querySelector('[role=status]').children;
     $('link-prev').disabled = $('link-next').disabled = !event || n<2;
     const pair = '(' + trace.from.join(',') + ') → (' + trace.pair.join(',') + ')';
-    this._write(scope,pair);
+    this._write(scope,'Trace '+pair);
     if (!event) {
       delete name.dataset.wire;
       box.removeAttribute('title');
@@ -149,7 +149,7 @@ class AppField {
     const label = id => { const node = this.diagram.nodes.get(id); return node?.label || node?.type || id; };
     const link = label(c.sourceId)+' → '+label(c.targetId);
     name.dataset.wire = id;
-    this._write(step,`First Δ ${trace.index+1}/${n} · Step ${event.step}`);
+    this._write(step,`Δ ${trace.index+1}/${n} · Step ${event.step}`);
     this._write(name,link);
     this._write(amount,fmtStat(before)+' → '+fmtStat(after));
     box.title = pair+' · first transfer difference · '+step.textContent+' · '+link+' · '+amount.textContent;
@@ -162,6 +162,7 @@ class AppField {
         k.map?.gaps!==k.linkTrace.state || this._activeLens() || k.sample!=null || k.response?.peek!=null)) k.linkTrace = null;
     const trace = k?.linkTrace;
     this._linkReadout(trace);
+    $('trial-scope').hidden = !trace;
     if (!this._wide || this._runShown || !k) { this._overlay?.clear(); $('field-hint').hidden = true; return; }
     this._overlay ||= new FieldOverlay(R);
     this._overlay.tune(k.id);
@@ -171,6 +172,7 @@ class AppField {
     const moved = k.response?.peek == null && this._lensMove();
     const watch = moved?.both && k.lensProbe || k.watch;
     const rows = this._fieldRows(a, b), end = Math.min(a.last, b.last), t = Math.min(moved ? k.lensCursor ?? k.at ?? k.lens.step : this._lookedAt() ?? end, end), at = r => r.delta[t], differ = rows.filter(r => r.first !== null), now = differ.filter(at), was = differ.filter(r => !at(r) && r.first < t), more = now.filter(r => at(r) > 0).length, total = rows.length;
+    if (trace) this._write($('trial-scope'),`Model → staged (${k.value},${k.two.value}) · Preview ${t}`);
     const event = trace?.rows && trace.events[trace.index];
     if (event) {
       this._overlay.update(trace.rows,'time',event.step,watch);

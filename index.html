@@ -328,7 +328,7 @@
             <div class="knob-row"><strong id="field-count"></strong><span id="field-key"></span></div>
             <div class="knob-row"><button class="btn" id="field-play" aria-label="Play the comparison"><i class="fa-solid fa-play" aria-hidden="true"></i></button><input type="range" id="field-step" min="0" max="80" value="0" aria-label="Step looked at"><span id="field-tick"></span></div>
           </div>
-          <div class="field-read"><span id="field-ref"></span><span id="field-trial"></span><span id="field-delta"></span>
+          <div class="field-read"><span id="trial-scope" hidden></span><span id="field-ref"></span><span id="field-trial"></span><span id="field-delta"></span>
             <button class="btn" id="lens-keep" title="Keep this tried reading and find matching pairs" disabled>Keep reading</button>
             <button class="btn" id="lens-open" title="Inspect kept readings for this listener" hidden>Lens</button>
           </div>
@@ -580,7 +580,7 @@
               <div class="dia-name">
                 <h3 data-dia="name"></h3><span data-dia="origin"></span>
                 <button class="btn dia-trial" type="button" data-dia="trial" hidden></button>
-                <small class="dia-trial" data-dia="trial-note" hidden>Trial stayed in Fieldwork</small>
+                <small class="dia-trial" data-dia="trial-note" hidden title="Compare previews one setting per side. The original trial stays in Fieldwork."></small>
                 <button class="btn" data-dia="change" title="Choose another saved diagram" hidden>Change</button>
               </div>
 
@@ -922,7 +922,7 @@
 <div id="run-overlay" class="hidden">
   <div id="run-modal" role="dialog" aria-modal="true" aria-labelledby="run-title">
     <div class="mc-head">
-      <span id="run-title"><i class="fa-solid fa-film" aria-hidden="true"></i> Run replay</span>
+      <span id="run-title"><i class="fa-solid fa-film" aria-hidden="true"></i> Run replay · Read-only<small id="run-seed"></small></span>
       <div style="display:flex;align-items:center;gap:4px">
         <button class="btn" data-kb-article="run-replay" title="Learn about run replay in the guide" aria-label="Learn about run replay in the guide"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></button>
         <button class="btn" id="run-close" aria-label="Close run replay"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>

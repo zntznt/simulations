@@ -8,6 +8,8 @@ class AppReplay {
     const v = this._runView || (this._runView = this._buildRunView());
     Object.assign(v, { base, res, runs, at, wire: '', fitted: false });
     document.getElementById('run-old').hidden = !document.getElementById('mc-outdated');
+    const seed = document.getElementById('run-seed');
+    seed.textContent = seed.title = 'Batch seed ' + res.seed;
     v.no.max = String(res.runs);
     this._showModal('run-overlay');
     v.first = document.activeElement;

@@ -109,6 +109,15 @@ module.exports = async function checkMixPreview(p,assert) {
  const trace=p.locator('#gap-trace'), links=p.locator('#field-links');
  await trace.click();
  await p.waitForFunction(()=>document.querySelector('#field-links [data-wire]'));
+ const viewport=p.viewportSize();
+ for (const width of [1280,1030,1000]) {
+   await p.setViewportSize({width,height:700});
+   await p.waitForFunction(w=>innerWidth===w,width);
+   assert.match(await links.innerText(),/Trace \(3,1\) → \(5,1\)/);
+   assert.match(await p.innerText('#trial-scope'),/staged \(10,3\) · Preview 0/);
+   assert.ok(await links.evaluate(el=>[...el.querySelectorAll('[role=status] > *')].every(x=>x.scrollWidth<=x.clientWidth && x.getBoundingClientRect().bottom<=el.getBoundingClientRect().bottom)));
+ }
+ await p.setViewportSize(viewport);
  const firstLink=await links.locator('[data-wire]').getAttribute('data-wire');
  const path=p.locator('.field-wires .transfer');
  assert.equal(await path.getAttribute('data-wire'),firstLink);

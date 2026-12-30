@@ -709,13 +709,16 @@ body:not(.workspace) #field-hint { display: none; }
 #field-hint:has(#field-links:not([hidden])) #field-message { display: none; }
 #field-links:not([hidden]), #field-links [role=status] { display: flex; align-items: center; gap: 6px; font: 11px var(--mono); height: 25px; }
 #field-links [role=status] { min-width: 0; flex: 1; }
+#trial-scope { flex-basis: 100%; color: var(--text-bright); }
 #field-links small { font: inherit; color: var(--more); max-width: 28%; overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 1199px) {
+@media (max-width: 1320px) {
   .workspace #field-hint:has(#field-links:not([hidden])) { height: 52px; }
   #field-links:not([hidden]), #field-links [role=status] { height: 50px; }
-  #field-links [role=status] { flex-wrap: wrap; gap: 0 5px; }
-  #field-links small { flex-basis: 100%; max-width: 100%; }
-  #field-links span { flex: 1; }
+  #field-links [role=status] { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 5px; }
+  #field-links small { max-width: none; }
+}
+@media (max-width: 1060px) {
+  #field-links [role=status] { font-size: 10px; gap: 0 2px; }
 }
 #field-links span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #field-links button { color: var(--text-bright); background: var(--panel2); width: 24px; height: 23px; flex: none; border-radius: 4px; border: 1px solid var(--border); font-size: 16px; cursor: pointer; }
@@ -1505,6 +1508,8 @@ input[type="range"] {
   font-size: 15px; color: var(--text-bright); position: sticky; top: 0; z-index: 2;
   background: var(--panel); border-bottom-color: var(--border-soft);
 }
+#run-title { min-width: 0; }
+#run-seed { display: block; font: 12px var(--mono); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mc-head > span > i { color: var(--accent); margin-right: 4px; }
 .mc-head .btn {
   padding: 0; min-height: 28px; min-width: 28px; width: 32px; height: 32px;

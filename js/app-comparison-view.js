@@ -58,6 +58,8 @@ class ComparisonView {
       return { control, listener, value: control.value, steps, at: Math.min(k.at ?? steps, steps) };
     });
     const offer = !anchor ? this.fieldworkTrial(k, draft[0]) : undefined;
+    const held = k.routes?.length ? 'Patch in Fieldwork' :
+      k.tried.size > 1 ? k.tried.size + ' edits not copied' : 'Trial stayed in Fieldwork';
     let pair;
     try {
       pair = await session.preview(...draft);
@@ -69,7 +71,7 @@ class ComparisonView {
     }
     if (!pair || session !== this.candidate) return;
     if (this.session) this.session.replace(session);
-    else { this.session = session; this.offer = offer; }
+    else { this.session = session; this.offer = offer; this.held = held; }
     this.candidate = null;
     this.el('chooser-progress').hidden = true;
     this.restore(pair);
@@ -640,6 +642,7 @@ class ComparisonView {
           get('trial').hidden = !available;
           if (available) get('trial').textContent = 'Use Fieldwork trial · ' + offer.value;
           get('trial-note').hidden = offer !== null;
+          if (offer === null) get('trial-note').textContent = this.held;
         }
         get('setting-owner').textContent = c.owner;
         get('setting-label').textContent = c.label;

@@ -6439,7 +6439,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     // The runs that ended highest, opened where the table looks.
     [...$('mc-outcomes').querySelectorAll('button')].at(-1).click(); const top = Math.max(...X.samples), ids = X.samples.flatMap((v, i) => (v === top ? [i] : [])), mineNow = mine();
     $('mc-open-run').focus(); $('mc-open-run').click(); await checked();
-    out.opens = $('run-check').textContent === 'Matches the batch' && run() === ids[0] && step() === res.endAt[ids[0]] && shown() === top && $('run-end').textContent === `X reached ${top} at step ${step()}`;
+    out.opens = $('run-seed').textContent === 'Batch seed one' && $('run-check').textContent === 'Matches the batch' && run() === ids[0] && step() === res.endAt[ids[0]] && shown() === top && $('run-end').textContent === `X reached ${top} at step ${step()}`;
     out.any = [3, 1, 2, 0].every(k => { set('run-step', k); return step() === k && shown() === X.series[ids[0]][k]; });
     $('run-forward').click(); out.forward = step() === 1 && shown() === X.series[ids[0]][1]; $('run-back').click(); out.back = step() === 0;
     $('run-next').click(); await checked(); out.next = run() === ids[1 % ids.length] && step() === 0; $('run-prev').click(); await checked(); out.prev = run() === ids[0];

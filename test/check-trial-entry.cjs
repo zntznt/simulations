@@ -70,6 +70,19 @@ module.exports = async function checkTrialEntry(page, assert) {
   });
   assert.ok(guarded);
 
+  await page.evaluate(() => app._comparisonView.close());
+  await page.click('#knob-map-on');
+  await page.fill('#knob-value2', '7');
+  await page.press('#knob-value2', 'Tab');
+  await page.waitForFunction(() => app._played() && app._knob.tried.size === 2);
+  const both = await state();
+  await open();
+  assert.ok(await dia('trial').isHidden());
+  assert.equal(await dia('trial-note').innerText(), '2 edits not copied');
+  assert.ok(await dia('trial-note').evaluate(el => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth));
+  await dia('close').press('Enter');
+  assert.equal(await state(), both);
+
   // Other staged changes cannot be represented by a one-control trial.
   await page.evaluate(() => {
     app._comparisonView.close();
@@ -81,5 +94,6 @@ module.exports = async function checkTrialEntry(page, assert) {
   await open();
   assert.ok(await dia('trial').isHidden());
   assert.ok(await dia('trial-note').isVisible());
+  assert.equal(await dia('trial-note').innerText(), 'Patch in Fieldwork');
   assert.equal(await dia('value').inputValue(), '3');
 };
