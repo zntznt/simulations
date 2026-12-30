@@ -5145,7 +5145,8 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     const bad = [];
     for (const nm of names) {
       app._clearAll(); app[nm]();
-      const scope = app._availableVars();
+      // Match the formula field: direct pool readings are not stored variables.
+      const scope = [...app._availableVars(), ...poolReadings(app.diagram).keys()];
       const items = [...app.diagram.nodes.values(), ...app.diagram.connections.values()];
       for (const it of items) for (const f of ['formula', 'weightFormula', 'modFormula']) {
         // step is built in, as in the formula field's own check (app-fields).
