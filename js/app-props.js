@@ -928,10 +928,28 @@ class AppProps {
     el.hidden = !pending;
   }
 
+  _paramOutcomes() {
+    const values = Object.values(this.diagram.params);
+    if (!values.length || !values.every(Number.isFinite)) return [];
+    return [...this.diagram.nodes.values()].filter(n => n.type !== NodeType.SOURCE || n.limited);
+  }
+
+  // A register can be watched even when the diagram has no native knobs.
+  _trySelectedParams() {
+    const open = document.getElementById('try-outcome');
+    if (open) { open.focus(); return true; }
+    if (this._selectedType !== 'node' || this._selCount !== 1) return false;
+    const outcomes = this._paramOutcomes();
+    if (!outcomes.some(n => n.id === this._selectedId)) return false;
+    if (this._activeFeature !== 'params') this._toggleFeature('params');
+    this._previewParams(document.getElementById('props-content'), outcomes, true);
+    return true;
+  }
+
   _paramsEditor(panel) {
     const params = this.diagram.params;
-    const outcomes = [...this.diagram.nodes.values()].filter(n => n.type !== NodeType.SOURCE || n.limited);
-    if (outcomes.length && Object.keys(params).length && Object.values(params).every(Number.isFinite)) {
+    const outcomes = this._paramOutcomes();
+    if (outcomes.length) {
       const preview = document.createElement('button');
       preview.id = 'try-settings';
       preview.className = 'btn';
@@ -1025,7 +1043,7 @@ class AppProps {
 
   // A preview lives only in this panel. No parameter edits reach the diagram
   // until Apply, and navigating away cancels any pending work.
-  _previewParams(panel, outcomes) {
+  _previewParams(panel, outcomes, fromCanvas = false) {
     const base = this.diagram.toJSON();
     base.seed ||= 'preview';
     panel.replaceChildren();
@@ -1037,7 +1055,7 @@ class AppProps {
     this._readout(box, [['Seed', () => base.seed]]);
     box.insertAdjacentHTML('beforeend', `
       <div class="prop-row"><label for="try-outcome">Outcome</label><select id="try-outcome"></select></div>
-      <div class="prop-row inline-row"><label for="try-steps">Steps</label>
+      <div class="prop-row inline-row"><label for="try-steps">Steps from reset</label>
         <input id="try-steps" type="number" value="50" min="1" max="1000"></div>
       <output aria-live="polite"></output>
       <div class="prop-row inline-row">
@@ -1047,6 +1065,13 @@ class AppProps {
     const outcome = box.querySelector('#try-outcome');
     outcomes.forEach((n, i) => outcome.add(new Option((i + 1) + '. ' + (n.label || n.type), n.id)));
     const steps = box.querySelector('#try-steps');
+    if (this._selectedType === 'node' && this._selCount === 1 && outcomes.some(n => n.id === this._selectedId)) {
+      outcome.value = this._selectedId;
+      // Replay indices need not be step numbers. Only borrow the horizon:
+      // these previews start at reset, not at the current run's state.
+      const at = this._scrubIndex == null ? this.engine.step : this.engine.history[this._scrubIndex]?.step;
+      if (at !== 0) steps.value = at > 0 && at <= Number(steps.max) ? String(at) : '';
+    }
     const result = box.querySelector('output');
     const [apply, discard] = box.querySelectorAll('button');
     const values = { ...base.params };
@@ -1139,7 +1164,11 @@ class AppProps {
       frame = requestAnimationFrame(advance);
     };
     box.addEventListener('input', preview);
-    discard.onclick = () => this._renderPropsFocused(() => document.getElementById('try-settings'));
+    discard.onclick = () => {
+      if (!fromCanvas) return this._renderPropsFocused(() => document.getElementById('try-settings'));
+      this._closeFeature();
+      document.getElementById('dock-preview').focus();
+    };
     outcome.focus();
     preview();
   }

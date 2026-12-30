@@ -189,7 +189,10 @@ class AppDock {
   _startTry() {
     const d = this.diagram, has = id => (id && knobsOf(d, id).length ? id : null), all = this._knob ? [] : [...this._allKnobs().values()];
     const id = this._knob?.id || has(this._selectedId) || has(this._lastTry) || (all.find(x => ['inputAmount', 'processTime', 'servers', 'capacity', 'rate'].includes(x.key)) || all[0])?.id;
-    if (!id) return this._toast('There is nothing to turn in this diagram yet');
+    if (!id) {
+      if (this._trySelectedParams()) return;
+      return this._toast('There is nothing to turn in this diagram yet');
+    }
     this._compact = false;
     try { localStorage.removeItem('sim_try_compact'); } catch (e) { /* only for this visit */ }
     if (this._knob) this._syncWide(); else this._openKnob(id, true);
