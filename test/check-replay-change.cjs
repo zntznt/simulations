@@ -38,6 +38,16 @@ module.exports = async function checkReplayChange(page, assert) {
   await value.fill('6');
   await page.waitForSelector('#run-result:visible');
   assert.equal(await read('Sales'), '93 → 95');
+  await page.getByRole('button', { name: 'Which starts change Sales?', exact: true }).click();
+  const map = page.locator('#run-map');
+  await map.getByRole('button', { name: 'Start 12, first difference at step 27', exact: true }).click();
+  await page.waitForSelector('#run-result:visible');
+  assert.equal(await page.inputValue('#run-scan'), '27');
+  assert.match(await map.locator('strong').innerText(), /Step 27/);
+  await map.getByRole('button', { name: 'Later starts' }).click();
+  await map.locator('[data-step="14"]').waitFor();
+  await map.getByRole('button', { name: 'Close start map' }).click();
+  assert.ok(await map.isHidden());
   await row('Restock').getByText('Split 13').click();
   assert.equal(await read('Restock'), '5 → 6');
   await page.locator('#run-scan').press('ArrowLeft');

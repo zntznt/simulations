@@ -1592,6 +1592,18 @@ input[type="range"] {
 #run-params { padding-block: 0 6px; }
 #run-params label { overflow-wrap: anywhere; min-width: 0; flex-wrap: wrap; }
 #run-params input { width: 96px; }
+#run-map { margin: 0 12px 6px; padding: 6px; border-block: 1px solid var(--border-soft); }
+.run-map-head, .run-map-strip { display: flex; align-items: center; gap: 4px; }
+.run-map-head b { flex: 1; overflow-wrap: anywhere; }
+#run-map strong { color: #66dae5; overflow-wrap: anywhere; }
+#run-map .btn { font: 12px var(--mono); padding: 4px; min-width: 28px; min-height: 28px; }
+.run-map-strip { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); margin: 5px 0; }
+.run-map-strip .hit { background: var(--accent-tint); color: var(--accent); border-color: currentColor; }
+.run-map-strip [aria-pressed=true] { outline: 2px solid #66dae5; }
+@media (max-width: 720px) {
+  .run-map-strip { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  #run-map .run-map-strip .btn { padding-inline: 0; font-size: 11px; }
+}
 #run-progress { padding-inline: 18px; overflow-wrap: anywhere; }
 :is(#run-scan, #experiment-scan) { accent-color: #66dae5; }
 :is(#run-result, #experiments-modal) strong { color: #66dae5; }

@@ -271,6 +271,7 @@ class AppReplay {
   _pickRunWire(id) {
     const v = this._runView;
     if (!v.run) return;
+    if (v.change) this._clearStartMap(v.change);
     v.wires.value = id;
     v.wire = v.wires.value;   // a state wire is not on the list, so it picks nothing
     v.renderer.selectedId = v.wire || null;
@@ -346,6 +347,7 @@ class AppReplay {
       c.at = Number(start.value) - 1;
       c.original = c.state = null;
       showStart();
+      c.map?.highlight();
       this._previewRunChange(c);
     };
     showStart();
@@ -361,7 +363,10 @@ class AppReplay {
       label.append(key + ' · ' + value + ' → ', input);
       panel.append(label);
       c.fields.push({ key, value, input });
-      input.oninput = () => this._previewRunChange(c);
+      input.oninput = () => {
+        this._clearStartMap(c);
+        this._previewRunChange(c);
+      };
     }
     const { _scale, _minScale, _panX, _panY } = v.renderer;
     c.view = { _scale, _minScale, _panX, _panY };
@@ -375,6 +380,7 @@ class AppReplay {
   _leaveRunChange(back) {
     const v = this._runView, c = v.change, $ = id => document.getElementById(id);
     if (!c) return;
+    this._clearStartMap(c);
     v.change = null;
     c.resize.disconnect();
     for (const id of ['run-no', 'run-prev', 'run-next']) $(id).disabled = false;
@@ -392,16 +398,30 @@ class AppReplay {
     }
   }
 
+  async _checkedChange(c, edits, current) {
+    const work = replayComparison(c, edits);
+    let r;
+    do {
+      const start = performance.now();
+      do r = work.next(); while (!r.done && performance.now() - start < 10);
+      if (!r.done) await new Promise(done => setTimeout(done, 0));
+      if (!current()) return;
+    } while (!r.done);
+    return r;
+  }
+
   async _previewRunChange(c) {
     const $ = id => document.getElementById(id), status = $('run-progress');
     $('run-keep').disabled = true;
     const job = ++c.job, current = () => this._runView.change === c && job === c.job;
     const scan = $('run-scan');
-    if (c.rows) c.cursor = Number(scan.value);
+    if (c.jump != null || c.rows) c.cursor = c.jump ?? Number(scan.value);
+    c.jump = null;
     scan.oninput = null;
     $('run-readings').replaceChildren();
     $('run-result').hidden = true;
     c.rows = null;
+    c.map?.show();
     const edits = c.fields.filter(f => f.input.valueAsNumber !== f.value);
     if (!edits.length || edits.some(f => !Number.isFinite(f.input.valueAsNumber))) {
       status.textContent = edits.length ? 'Enter a number for each change.' : 'Change a number to compare. The original stays on the canvas.';
@@ -417,14 +437,8 @@ class AppReplay {
     await new Promise(done => requestAnimationFrame(done));
     if (!current()) return;
     try {
-      const work = replayComparison(c, edits);
-      let r;
-      do {
-        const start = performance.now();
-        do r = work.next(); while (!r.done && performance.now() - start < 10);
-        if (!r.done) await new Promise(done => setTimeout(done, 0));
-        if (!current()) return;
-      } while (!r.done);
+      const r = await this._checkedChange(c, edits, current);
+      if (!current()) return;
       if (!r.value) {
         status.textContent = 'The unchanged continuation did not match. No comparison shown.';
         return;
@@ -632,6 +646,108 @@ class AppReplay {
     selected.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
+  _clearStartMap(c) {
+    c.map = null;
+    const panel = document.getElementById('run-map');
+    panel.hidden = true;
+    panel.replaceChildren();
+  }
+
+  // A start is a separate intervention, not a sample along the current trace.
+  // Keep only its first difference; opening it repeats the normal comparison.
+  async _mapStarts(row, from) {
+    const c = this._runView.change;
+    if (!c) return;
+    const { run, base } = c, $ = id => document.getElementById(id);
+    const panel = $('run-map'), start = $('run-start');
+    const first = from ?? 2 + 12 * Math.floor((c.at - 1) / 12);
+    const last = Math.min(run.last, first + 11);
+    const map = c.map = { id: row.id };
+    const current = () => this._runView?.change === c && c.map === map;
+    const edits = c.fields.filter(f => f.input.valueAsNumber !== f.value);
+    const make = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
+    const button = (text, label, click) => {
+      const b = make('button', text);
+      b.className = 'btn';
+      b.setAttribute('aria-label', label);
+      b.onclick = click;
+      return b;
+    };
+    const head = make('div', ''), strip = make('div', '');
+    head.className = 'run-map-head';
+    strip.className = 'run-map-strip';
+    const prev = button('‹', 'Earlier starts', () => this._mapStarts(row, Math.max(2, first - 12)));
+    const next = button('›', 'Later starts', () => this._mapStarts(row, last + 1));
+    prev.disabled = first === 2;
+    next.disabled = last === run.last;
+    const close = button('×', 'Close start map', () => {
+      this._clearStartMap(c);
+      start.focus();
+    });
+    head.append(make('b', row.name + ' · starts ' + first + '–' + last), prev, next, close);
+    const status = make('div', 'Checking starts…');
+    status.setAttribute('role', 'status');
+    const reading = make('strong', '');
+    reading.setAttribute('aria-live', 'polite');
+    map.show = () => {
+      const t = Number($('run-scan').value), i = t - c.at - 1;
+      const series = c.rows?.find(x => x.id === map.id && x.wire === row.wire);
+      reading.textContent = series ? 'Step ' + t + ' · ' + series.a[i] + ' → ' + series.b[i] : '';
+    };
+    map.show();
+    panel.replaceChildren(head, strip, reading, status);
+    panel.hidden = false;
+    const marks = [];
+    for (let t = first; t <= last; t++) {
+      const b = button(t, 'Start ' + t + ', unchecked', null);
+      b.disabled = true;
+      b.dataset.step = t;
+      strip.append(b);
+      marks.push(b);
+    }
+    map.highlight = () => {
+      for (const b of marks) b.setAttribute('aria-pressed', String(b.dataset.step === start.value));
+    };
+    map.highlight();
+    close.focus({ preventScroll: true });
+    $('run-change').scrollTop = 0;
+    const size = Math.max(1, run.res.nodes.length + run.diagram.connections.size);
+    let hits = 0, matches = 0;
+    for (const b of marks) {
+      const t = Number(b.dataset.step), at = t - 1;
+      if ((run.last - at) * size > 250000) continue;
+      await new Promise(done => requestAnimationFrame(done));
+      if (!current()) return;
+      try {
+        const r = await this._checkedChange({ run, base, at }, edits, current);
+        if (!current()) return;
+        const series = r.value?.rows.find(x => x.id === row.id && x.wire === row.wire);
+        if (!series) continue;
+        const i = series.b.findIndex((v, j) => !readsSame(v, series.a[j]));
+        if (!series.a.every(Number.isFinite) || !series.b.every(Number.isFinite)) continue;
+        if (i < 0 && r.value.last !== run.last) continue;
+        const hit = i >= 0;
+        if (hit) hits++; else matches++;
+        const label = 'Start ' + t + (hit ? ', first difference at step ' + (t + i) : ', matches throughout');
+        b.setAttribute('aria-label', label);
+        b.title = label;
+        if (hit) b.textContent = t + '•';
+        b.classList.toggle('hit', hit);
+        b.disabled = false;
+        b.onclick = () => {
+          if (current()) {
+            start.value = t;
+            c.jump = hit ? t + i : run.last;
+            start.oninput();
+          }
+        };
+      } catch (err) {
+        console.error(err);
+      }
+    }
+    status.textContent = '• ' + hits + ' differ · ' + matches + ' match · ' + (marks.length - hits - matches) + ' unchecked';
+  }
+
   _drawRunChange() {
     const { change: c } = this._runView;
     if (!c?.rows) return;
@@ -648,6 +764,13 @@ class AppReplay {
       const pair = document.createElement('span'), trial = document.createElement('strong');
       label.textContent = row.name;
       el.append(label, pair);
+      if (prefix === 'run') {
+        const map = el.appendChild(document.createElement('button'));
+        map.className = 'btn';
+        map.textContent = 'Which starts?';
+        map.setAttribute('aria-label', 'Which starts change ' + row.name + '?');
+        map.onclick = () => this._mapStarts(row);
+      }
       const events = readingTransitions(row.a, row.b).slice(0, 2);
       const jumps = document.createElement('div');
       jumps.className = 'run-jumps';
@@ -674,6 +797,7 @@ class AppReplay {
       document.getElementById(prefix + '-at').textContent = t;
       scan.setAttribute('aria-valuetext', 'Step ' + t);
       for (const draw of show) draw(t - at - 1);
+      if (prefix === 'run') this._runView.change?.map?.show();
     };
     scan.oninput();
   }
