@@ -892,6 +892,18 @@ class AppProps {
     return false;
   }
 
+  // The edit changes the authored number, not the rate snapshot for the next tick.
+  // Read both stores rather than starting a countdown: reset or a manual firing
+  // can publish the new value without advancing the clock.
+  _showRateTiming(el) {
+    const key = el.dataset.rateParam, step = this.engine.step;
+    const current = this.diagram.variables[key], edited = this.diagram.params[key];
+    const pending = step > 0 && Number.isFinite(current) && Number.isFinite(edited) && current !== edited;
+    const text = pending ? `Live rates · step ${step + 1} reads ${current} · ${edited} pending` : '';
+    if (el.textContent !== text) el.textContent = text;
+    el.hidden = !pending;
+  }
+
   _paramsEditor(panel) {
     const params = this.diagram.params;
     const outcomes = [...this.diagram.nodes.values()].filter(n => n.type !== NodeType.SOURCE || n.limited);
@@ -940,12 +952,20 @@ class AppProps {
       // The row is name + value + delete with no visible label, so without this
       // a screen reader announces the value as an anonymous blank spin button.
       vi.setAttribute('aria-label', `Value of ${key}`);
+      const timing = document.createElement('div');
+      timing.className = 'props-info';
+      timing.dataset.rateParam = key;
+      timing.id = `rate-timing-${key}`;
+      timing.setAttribute('role', 'status');
+      vi.setAttribute('aria-describedby', timing.id);
+      this._showRateTiming(timing);
       ki.setAttribute('aria-label', `Name of parameter ${key}`);
       // Update live as you type, but commit one undo step on blur (the panel's
       // delegated `change` listener) rather than per keystroke.
       vi.addEventListener('input', () => {
         const n = parseFloat(vi.value);
         if (isFinite(n)) params[key] = n;
+        this._showRateTiming(timing);
         if (this._refreshRegistersAtRest()) this.renderer.render();
       });
       const delBtn = document.createElement('button');
@@ -959,7 +979,7 @@ class AppProps {
         this._commit();
       });
       row.appendChild(ki); row.appendChild(vi); row.appendChild(delBtn);
-      panel.appendChild(row);
+      panel.append(row, timing);
     }
 
     const addBtn = document.createElement('button');

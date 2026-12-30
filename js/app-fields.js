@@ -563,6 +563,9 @@ class AppFields {
   }
 
   _refreshResourceCount() {
+    if (this._activeFeature === 'params') {
+      for (const el of document.querySelectorAll('#props-content [data-rate-param]')) this._showRateTiming(el);
+    }
     if (this._activeFeature === 'player') {
       const rules = this.diagram.playerRules;
       for (const el of document.querySelectorAll('#props-content [data-decision]')) {
