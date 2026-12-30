@@ -753,6 +753,8 @@ const KB_ARTICLES = [
       + 'In a batch result, select the runs you wonder about and choose Open a run. The '
       + 'arrows go through the selected runs, and you can type any run number of the batch. '
       + 'Play it, step through it or type a step. '
+      + 'For a wire driven by a player condition or goal, compare what the rule read before transfers '
+      + 'with the canvas afterward. An attempt does not tell you how much moved or which rule caused a transfer. '
       + 'The run is played again from the start with the same model and the same luck, so '
       + 'every step is the real one, even a step that a long run leaves out of its '
       + 'timeline. It is then checked against the values the batch kept. Matches the batch '

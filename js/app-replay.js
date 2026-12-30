@@ -270,11 +270,43 @@ class AppReplay {
     this._drawRunChange();
   }
 
+  // The canvas shows the end of the step. Read the mover's recorded decision,
+  // not that later value. An attempt and the wire total are separate facts.
+  _runDecision(run, wire, why) {
+    const conn = run.diagram.connections.get(wire);
+    if (!conn || !run.engine.step || !run.engine.playerDecisions.size) return [];
+    const mover = moverOf(run.diagram, conn);
+    if (!mover) return [];
+    const rules = run.diagram.playerRules.filter(r => r.nodeId === mover.id);
+    const details = [];
+    rules.forEach((rule, i) => {
+      const d = run.engine.playerDecisions.get(rule);
+      if (!d || d.step !== run.engine.step || d.every != null) return;
+      const label = d.percent != null
+        ? (run.diagram.nodes.get(rule.goalId)?.label || 'Goal') : d.name || 'Variable';
+      const value = d.missing ? 'undefined, used 0' : '= ' + d.value;
+      const action = d.attempt ? 'attempted' : 'skipped';
+      const test = d.percent != null
+        ? (why === 'player' ? '' : ' · ' + +d.percent.toFixed(2) + '% chance')
+        : ' · test ' + d.op + ' ' + d.threshold;
+      const who = rules.length > 1 ? 'Rule ' + (i + 1) + ' ' : 'Player ';
+      const prefix = why === 'player' && rules.length === 1 ? '' : who + action + ': ';
+      details.push(prefix + label + ' ' + value + ' before transfers' + test);
+    });
+    return details;
+  }
+
   // What the picked wire did in the step on screen, as the engine wrote it down.
   _sayRunWire() {
     const { run, wire, timer, ready } = this._runView, out = document.getElementById('run-why-text');
     if (!ready) return;   // still being played through for the check
-    const [head, ...rest] = run.engine.step ? flowReadout(run.engine.why.get(wire), run.diagram) : ['Nothing moves before step 1'];
+    const evidence = run.engine.why.get(wire);
+    const [head, ...rest] = run.engine.step ? flowReadout(evidence, run.diagram) : ['Nothing moves before step 1'];
+    const decisions = this._runDecision(run, wire, evidence?.why);
+    // Replace the duplicate condition line only when it is the sole reason.
+    if (evidence?.why === 'player' && evidence.rules.length === 1
+        && evidence.rules[0].why === 'cond' && decisions.length === 1) rest.shift();
+    rest.push(...decisions);
     out.setAttribute('aria-live', timer ? 'off' : 'polite');
     const el = (tag, textContent, className = '') => Object.assign(document.createElement(tag), { textContent, className });
     out.replaceChildren(...(wire ? [el('b', head || ''), ...rest.flatMap(t => [el('i', ', ', 'sr-only'), el('span', t)])] : []));
