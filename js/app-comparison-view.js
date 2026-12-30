@@ -483,8 +483,17 @@ class ComparisonView {
       if (!this.session.busy) scrub(Number(get('first').dataset.step));
     };
     get('kept-jump').onclick = () => {
-      if (!this.session.busy && this.overlay?.side === i && this.overlay.first != null)
-        scrub(this.overlay.first);
+      const overlay = this.overlay;
+      if (this.session.busy || overlay?.side !== i || overlay.first == null) return;
+      const at = this.session.current[i].at;
+      if (overlay.origin != null) {
+        const origin = overlay.origin;
+        delete overlay.origin;
+        scrub(origin);
+      } else if (at !== overlay.first) {
+        overlay.origin = at;
+        scrub(overlay.first);
+      }
     };
     get('kept-close').onclick = () => {
       this.overlay = null;
@@ -736,17 +745,21 @@ class ComparisonView {
     const badge = this.el('differ-count',side), scan = overlay?.scan;
     badge.hidden = !scan;
     if (scan) {
-      let now = 0, missing = 0;
+      let now = 0, earlier = 0, missing = 0;
       if (scan.rows) for (const row of scan.rows.values()) {
         const state = ComparisonSession.readingState(row,at);
         if (state === 'now') now++;
         if (state === 'missing') missing++;
+        if (state === 'earlier') earlier++;
       }
       badge.toggleAttribute('data-now', now>0);
+      badge.toggleAttribute('data-earlier', !now && earlier>0);
+      const label = !now && earlier ? earlier + ' earlier' : now + (now===1 ? ' differs' : ' differ');
       badge.textContent = scan.failed ? '—' : !scan.rows ? '…' :
-        (missing === scan.rows.size ? '—' : now + (now===1 ? ' differs' : ' differ') + (missing ? ' *' : ''));
+        missing === scan.rows.size ? '—' : label + (missing ? ' *' : '');
       badge.title = scan.failed ? 'Comparison unavailable' : !scan.rows ? 'Measuring readings' :
-        now + (now===1 ? ' reading differs' : ' readings differ') + ' at step ' + at + (missing ? ' · ' + missing + ' not measured' : '');
+        now + (now===1 ? ' differs' : ' differ') + ' now at step ' + at +
+        (earlier ? ' · ' + earlier + ' differed earlier' : '') + (missing ? ' · ' + missing + ' not measured' : '');
     }
     if (side.dataset.picking !== 'listener') return;
     this.el('find',side).placeholder = scan ? 'Step ' + at + ' · #' + overlay.n + ' / Tried' : 'Find a reading';
@@ -896,9 +909,13 @@ class ComparisonView {
         const values = '#' + n + ' ' + sample(kept.trial[at]) + ' · Tried ' + sample(b);
         get('kept-values').textContent = values;
         get('step').setAttribute('aria-valuetext',get('step').getAttribute('aria-valuetext') + ', ' + values);
+        if (at === overlay.origin) delete overlay.origin;
+        const returning = overlay.origin != null;
         action.disabled = first == null;
-        action.textContent = first != null ? 'Trials split ' + first : last < 0 ? 'No overlap' : 'Match to ' + last;
-        action.title = first != null ? 'First difference between kept and current trials' : 'Only shared recorded steps';
+        action.textContent = returning ? 'Back to ' + overlay.origin :
+          first != null ? 'Trials split ' + first : last < 0 ? 'No overlap' : 'Match to ' + last;
+        action.title = returning ? 'Return to the step before the jump' :
+          first != null ? 'First difference between kept and current trials' : 'Only shared recorded steps';
       }
       const jump = get('first'), next = events.find(e => e.first > at) || events[0];
       jump.hidden = !next;

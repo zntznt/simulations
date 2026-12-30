@@ -108,6 +108,9 @@ div.dia-empty:not([hidden]) { display: flex; flex-direction: column; align-items
 #diagrams .dia-pick:hover { border-color: var(--text-faint); }
 #diagrams .dia-name [data-dia=listen-back] { flex: 0 1 auto; min-width: 0; color: var(--less); }
 [data-dia=listen-back] b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@container diagrams (min-width: 761px) {
+  .dia-picks:has([data-both]) { grid-template-columns: minmax(0, 1fr) minmax(0, 46%); }
+}
 #diagrams [data-pick][data-both]::before { content: '◆'; color: var(--less); margin-right: 6px; }
 [data-pick][data-both] .field-mark { display: none; }
 .dia-pick .field-mark { flex: none; margin-right: 8px; vertical-align: 0; }
@@ -168,6 +171,7 @@ div.dia-empty:not([hidden]) { display: flex; flex-direction: column; align-items
 .dia-picker { grid-row: 3 / -1; display: flex; flex-direction: column; gap: 6px; min-height: 0; }
 #diagrams [data-dia=differ-count] { flex: none; margin-left: auto; padding-left: 5px; font: 11px var(--mono); color: var(--text); }
 #diagrams [data-dia=differ-count][data-now] { color: var(--less); font-weight: 700; }
+#diagrams [data-dia=differ-count][data-earlier] { color: var(--less); text-decoration: underline dotted; text-underline-offset: 3px; }
 #diagrams [data-choice][data-difference=now] small { color: var(--text-bright); }
 #diagrams [data-difference=now] small strong { color: var(--less); }
 [data-difference=now] small em { color: var(--more); font-style: normal; }

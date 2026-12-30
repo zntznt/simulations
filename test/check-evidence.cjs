@@ -205,5 +205,46 @@ module.exports = async function checkEvidence(page, assert) {
     return [diff([], [1]),diff([0,2],[0]),diff([1,NaN,2],[1,3,4]),diff([1],[0]),
       which({listener:{...x.listener}}),which({steps:x.steps-1}),which({})];
   }),[{last:-1},{last:0},{last:0},{first:0},null,null,0]);
+  // Service times 1 and 3: all four readings coincide at 18, even
+  // though the queue and completions differed at 4. Start on neither.
+  await dia('unlink').click();
+  const listener=side(1).locator('[data-pick=listener]');
+  await listener.click();
+  await field(1,'find').fill('Gave up');
+  await field(1,'choices').locator('button').first().click();
+  await ready();
+  await turn(1,'1');
+  await dia('keep').click();
+  await turn(1,'3');
+  await steps(7,18);
+  await saved.last().locator('..').locator('[data-overlay]').click();
+  await page.waitForFunction(()=>app._comparisonView.overlay?.scan?.rows);
+  const history=field(1,'differ-count'), jump=field(1,'kept-jump');
+  assert.equal(await history.innerText(),'2 earlier');
+  assert.match(await history.getAttribute('title'),/0 differ now.*2 differed earlier/);
+  await listener.press('Enter');
+  const queueChoices=field(1,'choices').locator('button');
+  assert.deepEqual(await queueChoices.locator('small').allTextContents(),
+    ['Earlier · 4','Earlier · 4','Same so far','Same so far']);
+  await queueChoices.first().click();
+  await ready();
+  assert.equal(await field(1,'tried').innerText(),'2');
+  assert.equal(await jump.innerText(),'Trials split 4');
+  await page.setViewportSize({width:390,height:844});
+  await jump.press('Enter');
+  assert.equal(await jump.innerText(),'Back to 18');
+  assert.equal(await field(1,'step').inputValue(),'4');
+  assert.equal(await history.innerText(),'2 differ');
+  await jump.click();
+  assert.equal(await field(1,'step').inputValue(),'18');
+  assert.equal(await history.innerText(),'2 earlier');
+  assert.equal(await jump.innerText(),'Trials split 4');
+  await field(1,'listen-back').click();
+  assert.match(await field(1,'listener-label').innerText(),/Gave up/);
+  assert.equal(await field(0,'step').inputValue(),'7');
+  await steps(7,3);
+  assert.equal(await history.innerText(),'0 differ');
+  await steps(7,19);
+  assert.equal(await history.innerText(),'2 differ');
   assert.equal(await live(),original);
 };
