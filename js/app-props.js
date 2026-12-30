@@ -782,15 +782,23 @@ class AppProps {
       }
       if (!b || !step) { box.textContent = `Run to compare with "${br.name}".`; return; }
     }
+    // These snapshots compare node readings, not the decisions that led to them.
     const rows = [];
+    let shared = 0;
     for (const [id, v] of Object.entries(a)) {
       const node = this.diagram.nodes.get(id);
-      const d = v - b[id];
-      if (node && Number.isFinite(d) && d !== 0) rows.push([node.label || node.type, d]);
+      if (!node || !Number.isFinite(v) || !Number.isFinite(b[id])) continue;
+      shared++;
+      if (v !== b[id]) rows.push([node.label || node.type, v - b[id]]);
     }
     rows.sort((x, y) => Math.abs(y[1]) - Math.abs(x[1]));
-    box.replaceChildren(`${replay ? 'Replay' : 'Live'} vs "${br.name}" at step ${step}: `
-      + (rows.length ? '' : 'no difference.'));
+    const title = `${replay ? 'Replay' : 'Live'} vs "${br.name}" at step ${step}: `;
+    if (!rows.length) {
+      box.textContent = title + (!shared ? 'no shared node readings.'
+        : shared === 1 ? '1 shared node value matches.' : `${shared} shared node values match.`);
+      return;
+    }
+    box.replaceChildren(title);
     for (const [label, d] of rows.slice(0, 8)) {
       const line = document.createElement('div');
       const val = document.createElement('span');

@@ -60,6 +60,9 @@ Shelf -> Sales : 1`;
   assert.doesNotMatch(await diff(), /Shelf/);
   await range.press('ArrowLeft');
   assert.match(await diff(), /Replay vs .*step 7:.*Shelf -2/s);
+  await range.press('Home');
+  await range.press('ArrowRight');
+  assert.match(await diff(), /Replay vs .*step 1: [1-9]\d* shared node values match/);
   await page.click('#tl-live');
   assert.match(await diff(), /Live vs .*step 10:.*Shelf \+2/s);
   // A later replay sample has no counterpart in the first run.
