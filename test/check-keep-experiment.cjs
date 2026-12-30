@@ -34,6 +34,7 @@ module.exports = async function checkKeepExperiment(page, assert) {
   assert.match(await page.innerText('#experiment-source'), /seed stock · run 110 · after step 11: delivery 5 → 6/);
   assert.match(await page.innerText('#experiment-readings'), /Restock → Shelf/);
   const at36 = await sales.innerText();
+  const why36 = await page.innerText('#experiment-evidence');
   assert.equal(at36, '67 → 69');
   await page.fill('#experiment-name', 'Shelf meets again');
   await page.click('#experiment-end');
@@ -65,7 +66,9 @@ module.exports = async function checkKeepExperiment(page, assert) {
   const changed = await state();
   await page.click('#mc-kept');
   assert.equal(await page.inputValue('#experiment-scan'), '50');
+  assert.notEqual(await page.innerText('#experiment-evidence'), why36);
   await shelf.filter({ hasText: 'Shelf meets again' }).click();
+  assert.equal(await page.innerText('#experiment-evidence'), why36);
   assert.equal(await page.inputValue('#experiment-scan'), '36');
   assert.equal(await sales.innerText(), at36);
   await page.click('#experiment-end');

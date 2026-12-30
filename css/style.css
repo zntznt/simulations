@@ -1605,7 +1605,8 @@ input[type="range"] {
   #run-map .run-map-strip .btn { padding-inline: 0; font-size: 11px; }
 }
 #run-evidence { padding: 0 18px 6px; overflow-wrap: anywhere; }
-#run-evidence div:last-child { color: #66dae5; }
+#experiment-evidence { flex-basis: 100%; min-width: 0; color: var(--text); }
+:is(#run-evidence, #experiment-evidence) div:last-child { color: #66dae5; }
 #run-progress { padding-inline: 18px; overflow-wrap: anywhere; }
 :is(#run-scan, #experiment-scan) { accent-color: #66dae5; }
 :is(#run-result, #experiments-modal) strong { color: #66dae5; }

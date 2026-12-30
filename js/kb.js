@@ -768,7 +768,7 @@ const KB_ARTICLES = [
       + 'for that reading alone. Comparison stops at the original horizon or an earlier trial ending. '
       + 'Keep experiment holds the measured readings, selected wire and comparison step. Find them beside Run batch in Monte Carlo. '
       + 'The kept results do not rerun when your diagram changes. They last until this page closes or reloads, not in Library saves. '
-      + 'Save readings downloads the selected comparison, including its kept step, all displayed node series and the selected wire. '
+      + 'Save readings downloads the selected comparison, including its kept step, all displayed node series and the selected wire. At the kept step, the wire also shows its recorded Original and Trial details when available. '
       + 'File → Open file brings those measurements into this visit without replacing the diagram. '
       + 'The file does not contain the simulation or engine. It cannot reproduce the run or verify who made it. '
       + 'Back to replay discards the working trial without changing your batch or kept experiments. '

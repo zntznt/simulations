@@ -81,6 +81,7 @@ function* replayComparison(c, edits) {
 // the same projection in both directions. Series start one step after the edit; a trial
 // may end early, but neither side can have a gap or an invented tail.
 const READINGS_BYTES = 16 * 1024 * 1024;
+const WIRE_DETAIL_LIMIT = 4096;
 function measuredExperiment(data) {
   const check = ok => { if (!ok) throw Error('Invalid or incomplete experiment readings.'); };
   const text = (s, max = 1024) => typeof s === 'string' && s.length <= max;
@@ -101,7 +102,16 @@ function measuredExperiment(data) {
     check(series(row.a, horizon) && series(row.b, last));
     return { id: row.id, name: row.name, ...(row.wire ? { wire: true } : {}), a: row.a, b: row.b };
   });
-  return { name, model, seed, run, at, moment, last, horizon, edits, recorded, rows: readings };
+  const entry = { name, model, seed, run, at, moment, last, horizon, edits, recorded, rows: readings };
+  // Optional version-1 extension. Never attach a reason to another wire or
+  // step, or reconstruct one from the current model when reading an old file.
+  if (data.evidence !== undefined) {
+    const e = data.evidence;
+    check(e && e.step === moment && wire && readings.some(r => r.wire && r.id === e.wire));
+    check([e.original, e.trial].every(s => text(s, WIRE_DETAIL_LIMIT) && s.trim()));
+    entry.evidence = { wire: e.wire, step: moment, original: e.original, trial: e.trial };
+  }
+  return entry;
 }
 
 // Version 2 compares two settings from reset. Unlike a continuation, either
@@ -599,6 +609,11 @@ class AppReplay {
       recorded: new Date().toISOString(),
       last: Number(document.getElementById('run-scan').max), horizon: c.run.last
     };
+    if (wire && c.describe) {
+      const i = moment - c.at - 1;
+      const clip = s => s.length > WIRE_DETAIL_LIMIT ? s.slice(0, WIRE_DETAIL_LIMIT - 1) + '…' : s;
+      entry.evidence = { wire, step: moment, original: clip(c.reasons[i]), trial: clip(c.trialReasons[i]) };
+    }
     shelf.unshift(entry);
     this._showExperiment(entry, 'Kept. ');
   }
@@ -673,7 +688,7 @@ class AppReplay {
       $(id).onclick = () => { scan.value = step; scan.oninput(); };
     }
     if (sweep) this._drawSweepRecord(entry);
-    else this._drawMeasuredRows(entry.rows, entry.at, 'experiment');
+    else this._drawMeasuredRows(entry.rows, entry.at, 'experiment', entry.evidence);
     const opening = $('experiments-overlay').classList.contains('hidden');
     if (opening) this._showModal('experiments-overlay');
     selected.focus();
@@ -789,7 +804,7 @@ class AppReplay {
     this._drawMeasuredRows(rows, c.at, 'run');
   }
 
-  _drawMeasuredRows(rows, at, prefix) {
+  _drawMeasuredRows(rows, at, prefix, kept) {
     const list = document.getElementById(prefix + '-readings'), scan = document.getElementById(prefix + '-scan');
     list.replaceChildren();
     const show = [];
@@ -809,6 +824,17 @@ class AppReplay {
       const jumps = document.createElement('div');
       jumps.className = 'run-jumps';
       el.append(jumps);
+      if (row.wire && kept?.wire === row.id) {
+        const detail = document.createElement('div');
+        detail.id = 'experiment-evidence';
+        for (const [label, value] of [['Original', kept.original], ['Trial', kept.trial]]) {
+          const line = document.createElement('div');
+          line.textContent = label + ' · ' + value;
+          detail.append(line);
+        }
+        el.append(detail);
+        show.push(i => { detail.hidden = at + 1 + i !== kept.step; });
+      }
       for (const event of events) {
         const t = at + 1 + event.first, b = document.createElement('button');
         b.className = 'btn';
