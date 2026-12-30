@@ -1278,10 +1278,15 @@ class AppProps {
 
   _playerDecisionText(rule) {
     const d = this.engine.playerDecisions.get(rule);
-    return d ? `Step ${d.step}: read ${d.value}, ${+d.percent.toFixed(2)}% chance. ${d.attempt ? 'Attempted' : 'Skipped'}.` : '';
+    if (!d || this._scrubIndex != null) return '';
+    const read = d.every != null ? `every ${d.every} step${d.every === 1 ? '' : 's'}`
+      : d.percent != null ? `read ${d.value} before transfers · ${+d.percent.toFixed(2)}% chance`
+      : `${d.name || 'Variable'} ${d.missing ? 'undefined, used 0' : '= ' + d.value} before transfers · test ${d.op} ${d.threshold}`;
+    const wire = d.wire ? ` Wire → ${d.wire.to}: ${d.wire.amount} this step.` : '';
+    return `Step ${d.step}: ${read}. ${d.attempt ? 'Attempted' : 'Skipped'}.${wire}`;
   }
 
-  _goalRule(box, rule, i) {
+  _goalRule(box, rule) {
     const nodes = [...this.diagram.nodes.values()];
     const ids = nodes.map(n => n.id);
     const goal = this._select2(box, 'Watch', ['', ...ids], ids.includes(rule.goalId) ? rule.goalId : '', v => {
@@ -1298,11 +1303,6 @@ class AppProps {
     });
     chance.min = 0; chance.max = 100; chance.step = 'any';
     chance.onchange = () => { chance.value = rule.chance; };
-    const status = document.createElement('p');
-    status.className = 'props-info';
-    status.dataset.decision = i;
-    status.textContent = this._playerDecisionText(rule);
-    box.appendChild(status);
   }
 
   _diagramAI(panel) {
@@ -1377,7 +1377,7 @@ class AppProps {
       modeRow.appendChild(ml); modeRow.appendChild(ms); box.appendChild(modeRow);
 
       if (rule.mode === 'goal') {
-        this._goalRule(box, rule, i);
+        this._goalRule(box, rule);
       } else if (rule.mode === 'condition') {
         this._field(box, 'Variable', 'text', rule.condVar || '', v => { rule.condVar = v; }, 'variable name');
         const opRow = document.createElement('div'); opRow.className = 'prop-row inline-row';
@@ -1398,6 +1398,12 @@ class AppProps {
         this._field(box, 'Every', 'number', rule.every || 1,
           v => { rule.every = Math.max(1, parseInt(v) || 1); }, 'steps');
       }
+
+      const status = document.createElement('p');
+      status.className = 'props-info';
+      status.dataset.decision = i;
+      status.textContent = this._playerDecisionText(rule);
+      box.appendChild(status);
 
       const delRow = document.createElement('div'); delRow.className = 'prop-row';
       const del = document.createElement('button');

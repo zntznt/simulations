@@ -3739,8 +3739,13 @@ test('AI player fires on a variable condition', () => {
   e.reset();
   for (let i = 0; i < 3; i++) e.doStep();             // variables lag one step; bank var hits 6 now
   eq(dr.drained, 0, 'not fired while the prior-step bank value was < 6');
+  const rule = d.playerRules[0];
+  eq(e.playerDecisions.get(rule).value, 4, 'decision preserves the reading before bank rose to 6');
+  eq(e.playerDecisions.get(rule).attempt, false, 'skipped');
   e.doStep();
   eq(dr.drained, 1, 'AI fired once bank >= 6');
+  eq(e.playerDecisions.get(rule).value, 6, 'did not reread the final 8');
+  eq(e.playerDecisions.get(rule).attempt, true, 'attempted');
 });
 
 // ── P3: serialization of new fields ──────────────────────────────────────────

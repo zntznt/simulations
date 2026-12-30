@@ -858,6 +858,20 @@ class SimEngine {
     this.why?.clear();
     this._deals.clear();   // a click between two steps may have left some
     const { fired, transfers } = this._tick();
+    // A rule can share its source with another rule or trigger. Report the
+    // wire's total for this tick, never credit it to an individual attempt.
+    let amounts;
+    for (const [rule, decision] of this.playerDecisions) {
+      if (!decision.attempt || this.diagram.nodes.get(rule.nodeId)?.type !== NodeType.SOURCE) continue;
+      const outs = this.diagram.outgoing(rule.nodeId).filter(c => c.type === ConnectionType.RESOURCE);
+      if (outs.length !== 1) continue;
+      if (!amounts) {
+        amounts = new Map();
+        for (const t of transfers) amounts.set(t.connId, (amounts.get(t.connId) || 0) + t.amount);
+      }
+      const target = this.diagram.nodes.get(outs[0].targetId);
+      if (target) decision.wire = { to: target.label || target.type, amount: amounts.get(outs[0].id) || 0 };
+    }
     this.stepStart = this._tickSnap; // where everything stood, for showing what this step changed
     this._tickSnap = null; // fireInteractive between steps reads live state
     for (const t of transfers) {
@@ -2944,11 +2958,16 @@ class SimEngine {
       return attempt;
     }
     if (rule.mode === 'condition') {
-      const v = this.diagram.variables[rule.condVar] ?? 0;
-      return this._evalCond(v, rule.condOp || '>=', Number(rule.condValue) || 0);
+      const raw = this.diagram.variables[rule.condVar];
+      const value = raw ?? 0, op = rule.condOp || '>=', threshold = Number(rule.condValue) || 0;
+      const attempt = this._evalCond(value, op, threshold);
+      this.playerDecisions.set(rule, { step: this.step, name: rule.condVar, missing: raw == null, value, op, threshold, attempt });
+      return attempt;
     }
     const every = Math.max(1, Math.round(rule.every || 1));
-    return ((this.step - 1) % every) === 0;
+    const attempt = ((this.step - 1) % every) === 0;
+    this.playerDecisions.set(rule, { step: this.step, every, attempt });
+    return attempt;
   }
 
   _connFires(conn, sourceNode) {
