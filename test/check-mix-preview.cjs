@@ -86,7 +86,16 @@ module.exports = async function checkMixPreview(p,assert) {
  assert.match(await p.locator('#gap-result').innerText(),/step [0-9]+:/);
  await p.click('#gap-next');assert.equal(await points.count(),0);
  await p.click('#gap-prev');assert.equal(await points.count(),4);
- await p.evaluate(()=>app._watch([...app.diagram.nodes.values()].find(n=>n.label==='Gear Press').id));
+ // A new listener must invalidate a pending expansion, including cached reads.
+ await p.evaluate(async()=>{
+   const m=app._knob.map, original=m.playPair;
+   let finish;
+   m.playPair=()=>new Promise(resolve=>{finish=resolve;});
+   const pending=app._followGap();
+   app._watch([...app.diagram.nodes.values()].find(n=>n.label==='Gear Press').id);
+   m.playPair=original;finish(null);await pending;
+ });
+ assert.equal(await p.locator('#gap-area').isVisible(),false);
  assert.equal(await points.count(),0);
  assert.match(await check.innerText(),/3–8.*row 1/);
  await check.click();
@@ -95,6 +104,23 @@ module.exports = async function checkMixPreview(p,assert) {
  assert.equal(await points.nth(1).getAttribute('data-change'),'end');
  assert.match(await p.locator('#gap-result').innerText(),/Gear Press at 5: 2/);
  assert.equal(await grid.locator('[data-gap-end]').count(),2);
+ const follow=p.locator('#gap-follow'), area=p.locator('#gap-area');
+ const gear=await staged();
+ assert.equal(await follow.innerText(),'Follow across rows');
+ await follow.press('Enter');
+ await p.waitForFunction(()=>document.querySelectorAll('#gap-area button').length===20);
+ assert.equal(await points.first().isVisible(),false);
+ const matrix=()=>area.locator('tbody tr').evaluateAll(rows=>rows.map(row=>[...row.querySelectorAll('td')].map(c=>c.textContent).join()));
+ assert.deepEqual(await matrix(),['0,0,2,0,0,0','4,2,2,0,0,0','6,6,6,5,0,0','5,5,5,4,4,2','6,4,4,6,6,6']);
+ const selected=area.locator('[aria-pressed=true]');
+ assert.equal(await selected.innerText(),'2');
+ assert.equal(await selected.getAttribute('data-change'),'end');
+ await selected.press('ArrowDown');
+ assert.match(await p.locator('#gap-result').innerText(),/5.*2.*4.*0/);
+ assert.equal(await staged(),gear);
+ assert.equal(await p.evaluate(()=>app._cellRuns().length),25);
+ await follow.click();assert.equal(await points.first().isVisible(),true);
+ await follow.click();assert.equal(await area.isVisible(),true);
  await check.click();assert.equal(await points.count(),0);
  await check.press('Enter');assert.equal(await points.count(),4);
  await p.evaluate(()=>app._watch([...app.diagram.nodes.values()].find(n=>n.label==='Shipping').id));

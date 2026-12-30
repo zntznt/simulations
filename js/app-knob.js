@@ -1178,6 +1178,7 @@ class AppKnob {
     $('mix-prev').onclick = () => this._showBoundary(-1);
     $('gap-prev').onclick = () => this._showGaps(-1);
     $('gap-next').onclick = () => this._showGaps(1);
+    $('gap-follow').onclick = () => this._followGap();
     $('gap-check').onclick = () => this._checkGap();
     $('mix-next').onclick = () => this._showBoundary(1);
     $('mix-between').onclick = () => this._measureBetween();
@@ -1272,7 +1273,9 @@ class AppKnob {
     for (const c of grid.querySelectorAll('[data-gap-end]')) c.removeAttribute('data-gap-end');
     const ready = this._wide && k.two && m?.playPair && !this._activeLens() &&
       this._cellRuns().length === m.cols.length*m.rows.length;
+    const follow = $('gap-follow'), area = $('gap-area');
     if (!ready) {
+      area.replaceChildren();
       if (m) m.gaps = null;
       box.hidden = true;
       list.replaceChildren();
@@ -1282,11 +1285,11 @@ class AppKnob {
     if (m.gaps?.key !== key) m.gaps = {key, items:this._matchingGaps(m), index:0};
     const state = m.gaps, n = state.items.length;
     box.hidden = !n;
-    if (!n) { list.replaceChildren(); return; }
+    if (!n) { list.replaceChildren(); area.replaceChildren(); return; }
     state.index = (state.index+move+n)%n;
     const g = state.items[state.index], axis = g.vertical ? k : k.two;
     const range = `${g.lo}–${g.hi} · ${g.vertical ? 'col' : 'row'} ${this._knobText(axis,g.fixed,true)}`;
-    for (const id of ['gap-prev','gap-next']) $(id).disabled = n<2 || !!g.pending;
+    for (const id of ['gap-prev','gap-next']) $(id).disabled = n<2 || !!g.pending || !!g.following;
     this._write(check, (g.pending ? 'Checking ' : g.results ? 'Hide ' : g.saved ? 'Show ' : 'Check ') + range);
     if (g.results || g.pending) for (const v of [g.lo,g.hi]) {
       const [x,y] = g.pair(v);
@@ -1295,14 +1298,24 @@ class AppKnob {
     check.setAttribute('aria-expanded',String(!!g.results));
     const endpoint = `${this._readingName()} at step ${g.a.last}: ${fmtStat(g.end)} at both ends`;
     check.title = `${state.index+1}/${n} · ${endpoint}`;
-    if (state.drawn === g && state.shown === g.results && !g.pending && !g.failed) return;
+    check.disabled = !!g.following;
+    follow.hidden = !g.results;
+    follow.setAttribute('aria-expanded',String(!!g.expanded && !!g.results));
+    this._write(follow, g.following ? 'Measuring…' : g.expanded ? 'Back to samples' : 'Follow across ' + (g.vertical ? 'columns' : 'rows'));
+    if (state.drawn === g && state.shown === g.results && state.expanded === g.expanded && !g.pending && !g.failed) return;
+    state.expanded = g.expanded;
+    area.replaceChildren();
+    list.hidden = !!g.results && !!g.expanded;
+    area.hidden = !list.hidden;
     state.drawn = g;
     state.shown = g.results;
     list.replaceChildren();
     const result = $('gap-result');
     this._write(result, g.failed ? 'Missing reading · retry' : endpoint);
     if (!g.results) return;
+    if (g.expanded) return this._drawGapArea(g,area,result);
     const inspect = i => {
+      g.selected = i;
       const r = g.results[i];
       for (const b of list.children) b.setAttribute('aria-pressed',String(b===list.children[i]));
       const comparison = r.delta ? `vs ${g.lo} · ${r.delta}` : `same run as ${g.lo}`;
@@ -1319,13 +1332,120 @@ class AppKnob {
       list.append(b);
     });
     const first = kind => g.results.findIndex(r=>r.change===kind);
-    inspect(first('end')>=0 ? first('end') : first('trace')>=0 ? first('trace') : 0);
+    inspect(g.selected ?? (first('end')>=0 ? first('end') : first('trace')>=0 ? first('trace') : 0));
+  }
+
+  // Compare to the two local endpoints at the original step. A changed
+  // endpoint on the next row is not itself an interior surprise.
+  _gapPoint(v,run,a,b,step) {
+    const [end,left,right] = [run,a,b].map(r => this._reading(r)?.[step]);
+    if (![end,left,right].every(Number.isFinite) || [run,a,b].some(r=>r.last!==step)) return null;
+    const delta = this._mixDelta(run,'path',0,a);
+    const change = !readsSame(end,left) && !readsSame(end,right) ? 'end' :
+      delta && this._mixDelta(run,'path',0,b) ? 'trace' : 'same';
+    return {v,end,delta,change};
+  }
+
+  // Keep the interior coordinate fixed while moving across the other axis.
+  // Publish one complete set of readings, never inject runs into the main map.
+  async _followGap() {
+    const k = this._knob, m = k.map, state = m?.gaps, g = state?.items[state.index];
+    if (!g?.results || g.following) return;
+    if (g.area) { g.expanded = !g.expanded; this._showGaps(); return; }
+    const {playPair} = m, area = [], step = g.a.last;
+    const current = () => this._knob===k && k.map===m && m.gaps===state &&
+      m.playPair===playPair && state.items[state.index]===g && !this._activeLens();
+    g.following = true;
+    this._showGaps();
+    try {
+      for (const fixed of g.vertical ? m.cols : m.rows) {
+        const pair = v => g.vertical ? [fixed,v] : [v,fixed];
+        const a = this._cellRun(...pair(g.lo)), b = this._cellRun(...pair(g.hi));
+        const ends = [a,b].map(r=>this._reading(r)?.[step]);
+        const points = [];
+        for (const [i,v] of g.points.entries()) {
+          if (fixed === g.fixed) { points.push(g.results[i]); continue; }
+          if (!ends.every(Number.isFinite)) { points.push(null); continue; }
+          const run = await playPair(...pair(v));
+          if (!current()) return;
+          points.push(this._gapPoint(v,run,a,b,step));
+        }
+        area.push({fixed,ends,points});
+      }
+      g.area = area;
+      g.expanded = true;
+    } catch {
+      if (current()) this._write(document.getElementById('gap-result'),'Could not measure · retry');
+    } finally {
+      g.following = false;
+      if (current()) this._showGaps();
+    }
+  }
+
+  _drawGapArea(g,box,result) {
+    const k = this._knob, table = document.createElement('table');
+    const along = [g.lo,...g.points,g.hi], across = g.area.map(r=>r.fixed);
+    const xs = g.vertical ? across : along, ys = g.vertical ? along : across;
+    const reading = v => Number.isFinite(v) ? fmtStat(v) : '—';
+    const header = (tr,text,origin,scope) => {
+      const th = document.createElement('th');
+      th.scope = scope;
+      th.textContent = text;
+      th.classList.toggle('origin',origin);
+      tr.append(th);
+    };
+    const head = table.createTHead().insertRow(), body = table.createTBody();
+    header(head,'↓ →',false,'col');
+    for (const x of xs) header(head,this._knobText(k,x,true),g.vertical && x===g.fixed,'col');
+    let selectStart;
+    ys.forEach((y,j)=>{
+      const tr = body.insertRow();
+      header(tr,this._knobText(k.two,y,true),!g.vertical && y===g.fixed,'row');
+      xs.forEach((x,i)=>{
+        const row = g.area[g.vertical ? i : j], at = g.vertical ? j : i, cell = tr.insertCell();
+        if (at===0 || at===along.length-1) {
+          cell.textContent = reading(row.ends[at===0 ? 0 : 1]);
+          return;
+        }
+        const point = row.points[at-1];
+        if (!point) { cell.textContent = '—'; return; }
+        const b = document.createElement('button');
+        b.className = 'btn';
+        b.type = 'button';
+        b.tabIndex = -1;
+        b.dataset.change = point.change;
+        b.textContent = reading(point.end);
+        const detail = `${this._readingName()} (${this._knobText(k,x)}, ${this._knobText(k.two,y)}): ${reading(point.end)} · ends ${row.ends.map(reading).join(' / ')} · ${point.delta || 'same as '+g.lo}`;
+        b.setAttribute('aria-label',detail);
+        const inspect = () => {
+          for (const t of table.querySelectorAll('button')) {
+            t.tabIndex = t===b ? 0 : -1;
+            t.setAttribute('aria-pressed',String(t===b));
+          }
+          g.selected = at-1;
+          this._write(result,detail);
+        };
+        b.onkeydown = e => {
+          const d = {ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
+          if (!d) return;
+          e.preventDefault(); e.stopPropagation();
+          body.rows[j+d[1]]?.cells[i+1+d[0]]?.querySelector('button')?.focus();
+        };
+        b.onfocus = b.onpointerenter = b.onclick = inspect;
+        if (row.fixed===g.fixed && at-1===g.selected) selectStart = inspect;
+        cell.append(b);
+      });
+    });
+    table.setAttribute('aria-label', `${this._readingName()} at step ${g.a.last}, columns ${this._axes()[0]}, rows ${this._axes()[1]}`);
+    table.createCaption().innerHTML = 'Unlike both ends: <b>final value</b> · <u>trace only</u>';
+    box.append(table);
+    selectStart?.();
   }
 
   async _checkGap() {
     const k = this._knob, m = k.map, state = m?.gaps, g = state?.items[state.index];
-    if (!g || g.pending) return;
-    if (g.saved) { g.results = g.results ? null : g.saved; this._showGaps(); return; }
+    if (!g || g.pending || g.following) return;
+    if (g.saved) { g.expanded = false; g.results = g.results ? null : g.saved; this._showGaps(); return; }
     const {playPair} = m, results = [];
     const current = () => this._knob===k && k.map===m && m.gaps===state && m.playPair===playPair && !this._activeLens();
     g.pending = true;
@@ -1335,11 +1455,9 @@ class AppKnob {
       for (const v of g.points) {
         const run = await playPair(...g.pair(v));
         if (!current()) return;
-        const end = this._reading(run)?.[g.a.last];
-        if (!Number.isFinite(end) || run.last !== g.a.last) { g.failed = true; break; }
-        const delta = this._mixDelta(run,'path',0,g.a);
-        const change = !readsSame(end,g.end) ? 'end' : delta && this._mixDelta(run,'path',0,g.b) ? 'trace' : 'same';
-        results.push({v,end,delta,change});
+        const point = this._gapPoint(v,run,g.a,g.b,g.a.last);
+        if (!point) { g.failed = true; break; }
+        results.push(point);
       }
       if (!g.failed) g.saved = g.results = results;
     } catch { g.failed = true; }

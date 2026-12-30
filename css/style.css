@@ -827,7 +827,21 @@ body:not(.workspace) #field-hint { display: none; }
 #gap-check, #gap-points button[data-change=trace] { color: var(--more); }
 #gap-points, #gap-result { grid-column: 1 / -1; text-align: center; overflow-wrap: anywhere; }
 #gap-result { color: var(--text); }
-#gap-points { display: flex; gap: 3px; }
+#gap-points:not([hidden]) { display: flex; gap: 3px; }
+#gap-follow, #gap-area { grid-column: 1 / -1; }
+#map-gaps #gap-follow[hidden] { display: none; }
+#gap-area table { width: 100%; table-layout: fixed; border-spacing: 2px; text-align: center; }
+#gap-area th, #gap-area td { padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#gap-area th { font-weight: normal; color: var(--text); }
+#gap-area th.origin { color: var(--text-bright); text-decoration: underline; }
+#gap-area td { color: var(--text-dim); background: var(--canvas); }
+#gap-area .btn { width: 100%; min-height: 25px; padding: 0; border-radius: 4px; }
+#gap-area [data-change=end] { color: var(--less); border-color: currentColor; }
+#gap-area [data-change=trace] { color: var(--more); text-decoration: underline; }
+#gap-area [aria-pressed=true] { outline: 1px solid white; outline-offset: -3px; }
+#gap-area caption { caption-side: bottom; margin-top: 3px; color: var(--text); }
+#gap-area caption b { color: var(--less); }
+#gap-area caption u { color: var(--more); }
 #gap-points button { flex: 1; min-width: 0; flex-direction: column; }
 #gap-points b { font: bold 13px var(--mono); }
 #gap-points button[data-change=end] { color: var(--less); border-color: currentColor; }
