@@ -775,11 +775,74 @@ class AppAnalysis {
         <span>${pair[0].runs} runs · same seed</span></div>
         <div><button class="btn prev" aria-label="Previous run">‹</button>
         <strong class="run"></strong><button class="btn next" aria-label="Next run">›</button>
-        <span class="final"></span></div><div class="trace" role="status"></div>`;
+        <span class="final"></span>
+        <button class="btn sweep-find" hidden>Find a split</button>
+        <span class="sweep-progress" role="status"></span></div><div class="trace" role="status"></div>`;
       const get = s => panel.querySelector(s);
       get('.sweep-back').onclick = close;
       const buttons = panel.querySelectorAll('.sweep-group');
-      const show = () => {
+      // Only retain the search position. A matching endpoint says nothing
+      // about intermediate steps, so verify both histories before jumping.
+      const find = get('.sweep-find'), note = get('.sweep-progress'), same = groups[1];
+      let search, pending;
+      const resetSearch = () => {
+        pending = search = null;
+        find.hidden = selected.group !== 1;
+        find.disabled = false;
+        find.textContent = 'Find a split';
+        note.textContent = '';
+      };
+      const report = message => {
+        pending = null;
+        const more = search.checked < same.length;
+        find.textContent = more ? 'Continue search' : 'Search complete';
+        find.disabled = !more;
+        note.textContent = message + ' · ' + search.checked + '/' + same.length + ' checked'
+          + (search.hits ? ' · ' + search.hits + ' with a split' : '')
+          + (search.short ? ' · ' + search.short + ' with different lengths' : '');
+      };
+      const stop = () => { if (pending) report('Stopped'); };
+      get('.trace').addEventListener('input', stop);
+      get('.trace').addEventListener('click', stop);
+      find.onclick = async () => {
+        if (pending) return stop();
+        search ??= { start: selected.offset, checked: 0, short: 0, hits: 0 };
+        const ticket = generation, job = pending = {};
+        const active = () => pending === job && ticket === generation && panel.isConnected && !panel.hidden && panel.getClientRects().length > 0;
+        find.textContent = 'Stop search';
+        try {
+          const end = Math.min(same.length, search.checked + 8);
+          while (search.checked < end) {
+            const offset = (search.start + search.checked) % same.length;
+            const index = same[offset];
+            note.textContent = 'Checking run ' + (index + 1) + ' · ' + search.checked + '/' + same.length + ' checked';
+            await new Promise(resolve => requestAnimationFrame(resolve));
+            if (!active()) break;
+            const result = await this._sweepPaths(pair, settings, base, name, x.id, index, active, false);
+            if (!active()) break;
+            const [a, b] = result.paths;
+            const split = a.findIndex((v, t) => t < b.length && !readsSame(v, b[t]));
+            search.checked++;
+            if (a.length !== b.length) search.short++;
+            if (split >= 0) {
+              search.hits++;
+              selected.offset = offset;
+              cursor = { index, step: split };
+              report('Run ' + (index + 1) + ' split at step ' + split);
+              show(true);
+              return;
+            }
+          }
+          if (pending === job) {
+            const none = search.hits ? 'No further split' : 'No split on shared steps';
+            report(active() ? none : 'Stopped');
+          }
+        } catch {
+          if (pending === job) report('Could not verify this pair. Retry to continue');
+        }
+      };
+      const show = (keepSearch = false) => {
+        if (!keepSearch) resetSearch();
         const { group, offset } = selected, runs = groups[group], i = runs[offset];
         buttons.forEach((b,k) => b.setAttribute('aria-pressed', k === group));
         get('.prev').disabled = offset === 0;
@@ -869,39 +932,47 @@ class AppAnalysis {
     }
   }
 
+  async _sweepPaths(pair, settings, base, name, id, i, current, details) {
+    const paths = [], snapshots = [], moments = [];
+    let diagram;
+    let start = performance.now();
+    for (const [k,res] of pair.entries()) {
+      const json = { ...base, params: { ...base.params, [name]: settings[k] } };
+      const replay = new TrialReplay(json, res, i);
+      const read = () => replay.diagram.nodes.get(id).chartValue;
+      diagram = replay.diagram;
+      const path = [read()], play = replay.play();
+      const history = details ? [this._sweepMoment(replay)] : [];
+      for (;;) {
+        const step = play.next();
+        if (step.done) {
+          if (step.value !== null) throw new Error();
+          break;
+        }
+        path.push(read());
+        if (details) history.push(this._sweepMoment(replay));
+        if (performance.now() - start > 12) {
+          await new Promise(resolve => requestAnimationFrame(resolve));
+          if (!current()) return;
+          start = performance.now();
+        }
+      }
+      if (!path.every(Number.isFinite)) throw new Error();
+      paths.push(path);
+      snapshots.push(json);
+      moments.push(history);
+    }
+    return { paths, snapshots, moments, diagram };
+  }
+
   // Recreate only the requested pair from the sweep snapshot, never the editor.
   async _sweepReplay(trace, pair, settings, base, name, id, cursor, counts, current) {
     const i = cursor.index;
     trace.textContent = 'Checking both runs…';
     try {
-      const paths = [], snapshots = [], moments = [];
-      let diagram;
-      let start = performance.now();
-      for (const [k,res] of pair.entries()) {
-        const json = { ...base, params: { ...base.params, [name]: settings[k] } };
-        const replay = new TrialReplay(json, res, i);
-        const read = () => replay.diagram.nodes.get(id).chartValue;
-        diagram = replay.diagram;
-        const path = [read()], play = replay.play();
-        const history = [this._sweepMoment(replay)];
-        for (;;) {
-          const step = play.next();
-          if (step.done) {
-            if (step.value !== null) throw new Error();
-            break;
-          }
-          path.push(read());
-          history.push(this._sweepMoment(replay));
-          if (performance.now() - start > 12) {
-            await new Promise(resolve => requestAnimationFrame(resolve));
-            if (!current()) return;
-            start = performance.now();
-          }
-        }
-        paths.push(path);
-        snapshots.push(json);
-        moments.push(history);
-      }
+      const result = await this._sweepPaths(pair, settings, base, name, id, i, current, true);
+      if (!current()) return;
+      const { paths, snapshots, moments, diagram } = result;
       const last = Math.max(...paths.map(p => p.length)) - 1;
       trace.innerHTML = `<input type="range" aria-label="Pair step" min="0" max="${last}" value="${last}">
         <output></output>`;

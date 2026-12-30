@@ -2927,6 +2927,7 @@ textarea.wide-input { height: auto; min-height: 60px; }
 .sweep-detail { border-left: 2px solid var(--accent); padding: 4px 10px; font-size: 12px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .sweep-detail > div { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; padding: 3px 0; }
 .sweep-detail .btn { font-size: 12px; padding: 3px 8px; min-height: 26px; }
+.sweep-find[hidden] { display: none; }
 .sweep-detail input { accent-color: var(--accent); width: min(200px,100%); }
 .sweep-detail output { color: var(--text-bright); }
 .sweep-marks { display: flex; flex: 1 0 100%; align-items: center; flex-wrap: wrap; gap: 5px 8px; color: var(--text-dim); }
