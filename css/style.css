@@ -1604,6 +1604,8 @@ input[type="range"] {
   .run-map-strip { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   #run-map .run-map-strip .btn { padding-inline: 0; font-size: 11px; }
 }
+#run-attempt { margin: 0 18px 6px; font-size: 12px; color: var(--accent); }
+#run-attempt[hidden] { display: none; }
 #run-evidence { padding: 0 18px 6px; overflow-wrap: anywhere; }
 #experiment-evidence { flex-basis: 100%; min-width: 0; color: var(--text); }
 :is(#run-evidence, #experiment-evidence) div:last-child { color: #66dae5; }

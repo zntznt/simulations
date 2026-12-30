@@ -305,7 +305,7 @@ class AppReplay {
 
   // The canvas shows the end of the step. Read the mover's recorded decision,
   // not that later value. An attempt and the wire total are separate facts.
-  _runDecision(run, wire, why) {
+  _runDecision(run, wire, why, attempts) {
     const conn = run.diagram.connections.get(wire);
     if (!conn || !run.engine.step || !run.engine.playerDecisions.size) return [];
     const mover = moverOf(run.diagram, conn);
@@ -314,7 +314,9 @@ class AppReplay {
     const details = [];
     rules.forEach((rule, i) => {
       const d = run.engine.playerDecisions.get(rule);
-      if (!d || d.step !== run.engine.step || d.every != null) return;
+      const recorded = d?.step === run.engine.step && typeof d.attempt === 'boolean';
+      attempts?.push(recorded ? d.attempt : null);
+      if (!recorded || d.every != null) return;
       const label = d.percent != null
         ? (run.diagram.nodes.get(rule.goalId)?.label || 'Goal') : d.name || 'Variable';
       const value = d.missing ? 'undefined, used 0' : '= ' + d.value;
@@ -329,10 +331,10 @@ class AppReplay {
     return details;
   }
 
-  _wireDetails(run, wire) {   // still being played through for the check
+  _wireDetails(run, wire, attempts) {
     const evidence = run.engine.why.get(wire);
     const [head, ...rest] = run.engine.step ? flowReadout(evidence, run.diagram) : ['Nothing moves before step 1'];
-    const decisions = this._runDecision(run, wire, evidence?.why);
+    const decisions = this._runDecision(run, wire, evidence?.why, attempts);
     // Replace the duplicate condition line only when it is the sole reason.
     if (evidence?.why === 'player' && evidence.rules.length === 1
         && evidence.rules[0].why === 'cond' && decisions.length === 1) rest.shift();
@@ -414,6 +416,7 @@ class AppReplay {
     $('run-controls').hidden = $('run-try').hidden = false;
     $('run-params').replaceChildren();
     $('run-readings').replaceChildren();
+    $('run-attempt').onclick = null;
     $('run-start').oninput = null;
     $('run-scan').oninput = null;
     if (back) {
@@ -459,8 +462,12 @@ class AppReplay {
     // Capture only the picked wire, from each engine before its next tick.
     // Start maps and exported numeric readings do not carry explanations.
     const wire = this._runView.wire;
-    const describe = wire ? engine => this._wireDetails({ engine, diagram: engine.diagram }, wire)
-      .filter(Boolean).join(' · ') || 'No recorded detail' : null;
+    const describe = wire ? engine => {
+      const attempts = [];
+      const text = this._wireDetails({ engine, diagram: engine.diagram }, wire, attempts)
+        .filter(Boolean).join(' · ') || 'No recorded detail';
+      return { text, attempts };
+    } : null;
     const { run, at } = c;
     const count = run.res.nodes.length + run.diagram.connections.size;
     if ((run.last - at) * Math.max(count, 1) > 250000) {
@@ -612,7 +619,7 @@ class AppReplay {
     if (wire && c.describe) {
       const i = moment - c.at - 1;
       const clip = s => s.length > WIRE_DETAIL_LIMIT ? s.slice(0, WIRE_DETAIL_LIMIT - 1) + '…' : s;
-      entry.evidence = { wire, step: moment, original: clip(c.reasons[i]), trial: clip(c.trialReasons[i]) };
+      entry.evidence = { wire, step: moment, original: clip(c.reasons[i].text), trial: clip(c.trialReasons[i].text) };
     }
     shelf.unshift(entry);
     this._showExperiment(entry, 'Kept. ');
@@ -802,6 +809,31 @@ class AppReplay {
     if (!c?.rows) return;
     const rows = this._displayedRunRows();
     this._drawMeasuredRows(rows, c.at, 'run');
+    const jump = document.getElementById('run-attempt');
+    jump.hidden = true;
+    jump.onclick = null;
+    if (!c.describe) return;
+    // Both sides use the same profile. Compare each rule in order, never
+    // the message, input, probability or amount that happened to move.
+    let complete = true;
+    for (let i = 0; i < c.trialReasons.length; i++) {
+      const a = c.reasons[i].attempts, b = c.trialReasons[i].attempts;
+      if (!a.length || a.length !== b.length || a.includes(null) || b.includes(null)) {
+        complete = false;
+        continue;
+      }
+      if (a.every((value, j) => value === b[j])) continue;
+      const step = c.at + 1 + i;
+      jump.textContent = (complete ? 'First attempt difference' : 'Attempt difference') + ' · ' + step;
+      jump.hidden = false;
+      jump.onclick = () => {
+        const scan = document.getElementById('run-scan');
+        scan.value = step;
+        scan.oninput();
+        scan.focus();
+      };
+      break;
+    }
   }
 
   _drawMeasuredRows(rows, at, prefix, kept) {
@@ -863,8 +895,8 @@ class AppReplay {
         evidence.hidden = !c.describe;
         if (c.describe) {
           const [original, trial] = evidence.querySelectorAll('span');
-          original.textContent = c.reasons[i];
-          trial.textContent = c.trialReasons[i];
+          original.textContent = c.reasons[i].text;
+          trial.textContent = c.trialReasons[i].text;
         }
         c.map?.show();
       }

@@ -2,12 +2,13 @@
 
 module.exports = async function checkReplayDecision(page, assert) {
   const model = `economy v1
+param enabled = 1
 player enabled rules=[{"nodeId":"n1","mode":"condition","condVar":"Lamp","condOp":"==","condValue":1},{"nodeId":"n3","mode":"goal","goalId":"n4","target":1,"chance":100}]
 source Press @ 120,160 interactive
 pool Button @ 380,160 cap=1
 source Fill @ 120,300 interactive
 pool Stock @ 380,300 cap=1
-register Lamp @ 600,160 = "step % 2"
+register Lamp @ 600,160 = "enabled * (step % 2)"
 Press -> Button : 1
 Fill -> Stock : 1`;
   await page.click('#btn-file-menu');
@@ -44,4 +45,25 @@ Fill -> Stock : 1`;
   await step(4);
   await wire('Press → Button');
   assert.match(await why(), /Player attempted: Lamp = 1 before transfers/);
+
+  // The button is already full. One side tries again, the other skips.
+  await step(1);
+  await page.click('#run-try');
+  await page.getByLabel('Trial enabled', { exact: true }).fill('0');
+  const jump = page.locator('#run-attempt');
+  await jump.waitFor();
+  assert.equal(await jump.innerText(), 'First attempt difference · 4');
+  await page.locator('#run-scan').press('Home');
+  await jump.press('Enter');
+  assert.equal(await page.inputValue('#run-scan'), '4');
+  assert.equal(await page.inputValue('#run-step'), '1');
+  assert.match(await page.innerText('#run-evidence'), /Original .*Player attempted[\s\S]*Trial .*Player waits/);
+  assert.match(await page.locator('#run-readings > div').filter({ hasText: 'Press → Button' }).innerText(), /0 → 0/);
+  await wire('Fill → Stock');
+  await page.waitForSelector('#run-keep:enabled');
+  assert.ok(await jump.isHidden());
+  await wire('Press → Button');
+  await jump.waitFor();
+  await page.getByLabel('Trial enabled', { exact: true }).fill('1');
+  assert.ok(await jump.isHidden());
 };
