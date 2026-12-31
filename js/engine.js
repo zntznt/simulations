@@ -1810,7 +1810,7 @@ class SimEngine {
       if (total < c.want) this._reserve(c.node.id, total - c.want, ctx);
       if (this.why && total < c.want) {
         const b = blame.get(c.node.id), others = !c.inf && bySrc.get(c.src.id).some(o => o !== c && grant.get(o) > 0);
-        if (b) this._limit(c.conn.id, 'all', { node: b.c.src.id, short: b.has, of: b.c.want });
+        if (b) this._limit(c.conn.id, 'all', { node: b.c.src.id, short: b.has, of: b.c.want, share: true });
         else if (total < amt || !others) this._limit(c.conn.id, 'stock', { has: total, color: c.conn.colorFilter });
         else this._limit(c.conn.id, 'split', { has: total });
       }
@@ -2015,18 +2015,16 @@ class SimEngine {
       active = active.filter(i => alloc[i] < wants[i]);
       if (used <= 0) break;
     }
-    // Hand out the sub-unit remainder one at a time, round-robin. With a key the
-    // round starts where the last one for the same split stopped: restarting at
-    // the first claimant gave it every leftover unit, step after step.
-    if (!this._fairTurn) this._fairTurn = new Map();
-    const turn = key != null ? (this._fairTurn.get(key) || 0) : 0;
-    let handed = 0;
-    for (let k = turn; remaining > 0 && active.length; k++) {
-      const i = active[k % active.length];
-      alloc[i]++; remaining--; handed++;
-      active = active.filter(j => alloc[j] < wants[j]);
+    // Less than one unit per unsatisfied request remains. Rotate over
+    // that fixed list: removing a winner skipped its neighbour, and
+    // wrapping against all requests biased the next turn toward the first.
+    if (remaining > 0 && active.length) {
+      if (!this._fairTurn) this._fairTurn = new Map();
+      const turn = key == null ? 0 : (this._fairTurn.get(key) || 0);
+      const extra = Math.min(remaining, active.length);
+      for (let k = 0; k < extra; k++) alloc[active[(turn + k) % active.length]]++;
+      if (key != null) this._fairTurn.set(key, (turn + extra) % active.length);
     }
-    if (key != null && handed) this._fairTurn.set(key, (turn + handed) % wants.length);
     return alloc;
   }
 
@@ -3594,7 +3592,9 @@ function flowReadout(w, diagram) {
     room: () => [`Room ${part(w.has, w.of ?? w.need)}`],
     split: () => [`Shared stock ${part(w.has, w.need)}`],
     crowd: () => [`Shared room ${part(w.has, w.need)}`],
-    all: () => ['All or nothing', `${label(w.node)} ${part(w.short, w.of)}`],
+    all: () => ['All or nothing', w.share
+      ? `${label(w.node)} · rejected share ${part(w.short, w.of)}`
+      : `${label(w.node)} ${part(w.short, w.of)}`],
     starting: () => ['Fires at the start only'],
     click: () => ['Waits for a click'],
     trigger: () => ['Waits for a trigger'],

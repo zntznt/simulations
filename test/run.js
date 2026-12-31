@@ -3166,6 +3166,42 @@ test('pull nodes sharing a pool fed one unit a step take turns', () => {
   assert(a.drained > 0 && Math.abs(a.drained - b.drained) <= 1, `A ${a.drained} B ${b.drained}`);
 });
 
+test('fair split: filled requests do not skew the next turn, including after restore', () => {
+  for (const policy of ['push', 'pull']) {
+    const { d, e } = setup();
+    const stock = node(d, NodeType.POOL);
+    const targets = [1, 3, 3].map(rate => {
+      const t = node(d, NodeType.POOL);
+      t.flowMode = policy;
+      conn(d, stock, t).rate = rate;
+      return t.id;
+    });
+    e.reset();
+    let run = e;
+    for (let i = 1; i <= 12; i++) {
+      run.diagram.nodes.get(stock.id).setCount(4);
+      run.doStep();
+      const [small, left, right] = targets.map(id => run.diagram.nodes.get(id).resources);
+      eq(small, i);
+      eq(left + right, i * 3);
+      assert(Math.abs(left - right) <= 1, policy + ' step ' + i);
+      if (i === 5) {
+        run = new SimEngine(new Diagram());
+        run.restoreState(e.captureState());
+      }
+    }
+  }
+});
+
+test('fair split: each remaining request gets at most one extra before another turn', () => {
+  const { e } = setup();
+  const first = e._fairAllocate(6, [2, 2, 3, 3], 'group');
+  const second = e._fairAllocate(6, [2, 2, 3, 3], 'group');
+  eq(first.join(), '2,2,1,1');
+  eq(second.join(), '1,1,2,2');
+  eq(e._fairAllocate(5, [5, 2, 5], 'other').join(), '2,2,1');
+});
+
 test('pull-all nodes sharing a short pool: the one that cannot be filled takes nothing', () => {
   const { d, e } = setup();
   const a = node(d, NodeType.POOL); a.setCount(4);
@@ -6934,11 +6970,14 @@ console.log('\nLarge-diagram performance');
 // Digests of an 80-step seeded run of each large template, captured before the
 // formula-scope and adjacency-index speedups. Any change to evaluation order,
 // formula scope or RNG draws changes a digest.
+// Fair remainder correction: Civ first changes at Production step 20
+// (3,3,2,2 -> 2,3,3,2), Business Cycle at Households step 41
+// (47,46,6 -> 46,47,6). The previous allocator restores both old traces.
 test('seeded template traces are bit-identical to the recorded baseline', () => {
   const crypto = require('crypto');
   const want = {
-    _demoF2P: '30f091d89ccbb135', _demoCiv: '9507e333e40e2858', _demoFactory: 'bbf2867be0bccc9c',
-    _demoBusinessCycle: '577e69f5d2e9b3d7', _demoFoodWeb: '8383d7070a7072a6',
+    _demoF2P: '30f091d89ccbb135', _demoCiv: '0737d7f20239f919', _demoFactory: 'bbf2867be0bccc9c',
+    _demoBusinessCycle: '8a9e8ff9b6b8ee4e', _demoFoodWeb: '8383d7070a7072a6',
     _demoAuction: '887195a207e7fb56', _demoQueue: 'f4599a9e3cf35a8a',
   };
   for (const [name, digest] of Object.entries(want)) {
@@ -7458,8 +7497,8 @@ test('why a wire got less: shared stock, shared room, pulls and all-or-nothing',
   eq(whyAfter('pool A = 9\npool C = 1\npool B\nA -> B : 3\nC -> B : 3', 1, all('B')).join(' | '), 'All or nothing; C 1/3 | Stock 1/3');
   // Shared means somebody else was given some.
   const mixed = d => { all('Y')(d); pull('X')(d); [...d.nodes.values()].find(n => n.label === 'X').pullPolicy = 'any'; };
-  eq(whyAfter('pool A = 5\npool X\npool Y\nA -> X : 6\nA -> Y : 4', 1, mixed).join(' | '), 'Sent 5/6; Stock 5/6 | All or nothing; A 2/4');
-  eq(whyAfter('pool A = 3\npool X\npool Y\nA -> X : 3\nA -> Y : 3', 1, all('X', 'Y')).join(' | '), 'All or nothing; A 2/3 | All or nothing; A 1/3');
+  eq(whyAfter('pool A = 5\npool X\npool Y\nA -> X : 6\nA -> Y : 4', 1, mixed).join(' | '), 'Sent 5/6; Stock 5/6 | All or nothing; A · rejected share 2/4');
+  eq(whyAfter('pool A = 3\npool X\npool Y\nA -> X : 3\nA -> Y : 3', 1, all('X', 'Y')).join(' | '), 'All or nothing; A · rejected share 2/3 | All or nothing; A · rejected share 1/3');
   eq(whyAfter('pool A = 3\npool B\npool M = 5\ntrader T\nA -> B : 3\nA -> T : 3\nT -> M : 1')[0], 'Stock 0/3; taken earlier this step', 'a trade is not a pull');
   eq(whyAfter('pool A = 9\npool C = 9\npool B cap=5\nA -> B : 3\nC -> B : 3', 1, all('B')).join(' | '), 'Room 5/6 | Room 5/6');
   // Two all-or-nothing pulls on one stock that serves only one of them: the other backs out whole.

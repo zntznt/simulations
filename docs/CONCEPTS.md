@@ -222,12 +222,17 @@ condition checks entirely.
 
 When several outgoing connections compete for one pool's resources, the engine uses
 **max‑min fair** integer allocation: every active connection gets its first unit
-before any gets a second, and so on. This is order‑independent, so a greedy
-high‑rate connection can't starve a small or probabilistic one. The sub‑unit
-remainder (when a pool is too scarce to give everyone one unit) takes turns
-across steps: each step's round starts where the last one stopped, so a pool fed
-one unit a step with two outputs alternates between them. Queues with several
-outputs take turns the same way.
+before any gets a second, and so on. If there are too few units for another
+full round, only the requests still waiting take turns. Wiring order breaks
+the first push tie; for pulls the order of the receivers matters. With four
+units each step and requests for 1, 3 and 3, the split alternates between
+1/2/1 and 1/1/2. Older versions could skip a turn when a smaller request
+was filled, so seeded traces under contention can differ after this fix.
+
+A **Pull all** receiver rejects a share that cannot fill its whole request.
+For example, two such receivers asking for two units each from a pool of
+two both reject their one-unit shares. Neither receives anything. A rejected
+share in replay is the offer, not a transfer or the pool's total stock.
 
 ### Capacity & conservation
 

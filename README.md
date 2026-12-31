@@ -49,10 +49,10 @@ links). A discrete-time engine then advances the model one step at a time:
 - Resources move along resource connections at configurable rates (fixed, dice,
   formula, or sampled from a statistical distribution).
 - Contended pools split their output **max‑min fairly** and **work‑conservingly**,
-  so allocation is order‑independent and never creates or destroys resources.
+  rotating leftover units among requests still waiting. Order breaks the first tie.
 - State connections publish named variables, drive triggers, gate nodes with
   activators, and apply in‑place growth/decay — enabling feedback loops.
-- The whole step **commits atomically**, so results don't depend on node ordering.
+- The whole step **commits atomically**: incoming transfers become available together.
 
 You can then analyse the model with live charts, export the run history, run
 thousands of Monte‑Carlo trials, and share the whole diagram in a URL.
@@ -173,7 +173,7 @@ top bar for run/zoom/file controls.
 - **Milestones** — watch any node for a value without ending the run: when it was first
   reached, how many steps it held and the longest stretch in a row, live and across a batch.
 - **Monte Carlo / batch runs** — run N isolated simulations for up to M steps and report per‑node distributions (mean with its 95% interval, sd, min / p10 / p50 / p90 / max, optional p1 / p5 / p95 / p99, and a count when fewer than ten runs depart from a value the rest share or a tail has too few) plus **time to goal** (reach rate, the step by which half, 90% and (from 100 runs) 99% of all runs reached it, each with a distribution‑free 95% interval, a reached‑by‑step curve, and with several goals the share of runs each one ended, such as win vs loss, with same-step ties counted apart), and a **spread over time** fan chart (middle 80% and 50% bands, median, and the mean with its 95% interval at each step) for any node — non‑destructive to the live diagram. **Add runs** to a result without starting over (100 and 100 more is exactly the 200), with an estimate of how many it takes to know a mean or a share within a chosen distance. Batches run on a pool of **Web Workers** (falling back to time‑boxed chunks in the page) with live progress, so the UI never freezes.
-- **Seeded, reproducible randomness** — set a **run seed** in the Simulation panel to make a live run reproducible, or give a batch its own seed in the Monte Carlo modal; the same seed reproduces the exact same results, bit for bit. Every stochastic decision (dice, distributions, chance %, probabilistic gates, custom variables) draws from the seedable RNG, and the headless CLI's `--seed` flag does the same from the terminal.
+- **Seeded, reproducible randomness** — set a **run seed** in the Simulation panel to make a live run reproducible, or give a batch its own seed in the Monte Carlo modal; use the same model and engine version to reproduce results bit for bit. Every stochastic decision (dice, distributions, chance %, probabilistic gates, custom variables) draws from the seedable RNG, and the headless CLI's `--seed` flag does the same from the terminal.
 - **Parameter sweeps** — vary one diagram parameter across a range (e.g. 5 values from 0.5× to 1.5×) and compare per‑node means and goal reach‑rates side by side, one column per value, plus each value's difference from the first, paired run by run on the same seeds so a small real change stands out from noise. Pick a second parameter for a grid over both: a heatmap per node, goal reach-rate or steps to goal, and the interaction at the corners (does one knob change what the other does?). Runs on clones; the live diagram is untouched.
 - **Find a setting** — name a target ("the shop runs dry in at most 5% of runs") and one
   parameter, and the app searches for the value that meets it, with its 95% interval.

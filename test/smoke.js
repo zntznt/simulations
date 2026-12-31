@@ -56,6 +56,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ['branches: restore a held order and replay a reversing difference', require('./check-order-branch.cjs')],
     ['replay: compare saved profiles without editing the original', require('./check-replay-profiles.cjs')],
     ['replay: separate the player reading from the wire result', require('./check-replay-decision.cjs')],
+    ['replay: distinguish rejected shares from missing stock', require('./check-shares.cjs')],
     ['player: distinguish the decision reading from actual wire movement', require('./check-rule-timing.cjs')],
     ['preview: carry the selected outcome and clock into Try settings', require('./check-outcome-preview.cjs')],
     ['sweep: reopen recorded pairs without running a model', require('./check-sweep-readings.cjs')],
