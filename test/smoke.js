@@ -45,6 +45,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
 
   // Fresh session boots with the native workspace available, before compact preferences.
   for (const [label, check, welcome] of [
+    ['state: react to a typed receipt on a shared wire', require('./check-receipt-signal.cjs')],
     ['pool: typed receipts versus net stock', require('./check-pool-activity.cjs')],
     ['activators: opening, staying open and replay', require('./check-activator.cjs')],
     ['groups: inspect a folded endpoint or warning and return', require('./check-fold-inspect.cjs')],

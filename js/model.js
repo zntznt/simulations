@@ -1071,6 +1071,7 @@ class MConnection {
 
     // State connections: variable name written to diagram.variables
     this.variableName = '';
+    this.readReceived = false;
 
     // Trigger (state connection): fire the target node when the source fires.
     this.trigger = false;
@@ -1145,6 +1146,7 @@ class MConnection {
       condVariable: this.condVariable || undefined,
       condFormula: this.condFormula || undefined,
       variableName: this.variableName,
+      readReceived: this.readReceived || undefined,
       trigger: this.trigger || undefined,
       triggerChance: this.triggerChance !== 100 ? this.triggerChance : undefined,
       triggerEvery: this.triggerEvery !== 1 ? this.triggerEvery : undefined,

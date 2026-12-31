@@ -190,7 +190,7 @@ const KB_ARTICLES = [
   },
   {
     id: 'conn-state', category: 'Connections', title: 'State connection',
-    keywords: 'dashed signal information role trigger modifier activator condition label',
+    keywords: 'dashed signal information role trigger modifier activator condition label received receipt color stock',
     body: 'A state connection carries information rather than resources, drawn as '
       + 'a dashed arrow. Instead of moving stuff, it reports a node’s value to '
       + 'somewhere else, where it can drive a register’s formula, modify a '
@@ -200,7 +200,11 @@ const KB_ARTICLES = [
       + 'react to one another. '
       + 'As a variable it is set every step to the source’s value: what a '
       + 'pool holds, what a source has produced, what a drain has consumed or '
-      + 'what a register reads.',
+      + 'what a register reads. On a pool, Variable and Activator can read Received instead of Stock. '
+      + 'Choose All types or one color. For example, set Received → Red and an activator above zero on an automatic source. '
+      + 'One or more red arrivals let the source act on the next step, even when the pool spent just as much. '
+      + 'Only actual transfers count, not blocked requests, edits or modifiers. The initial reading is zero. '
+      + 'Clicks between steps join the next step’s arrivals. A new completed step replaces the previous total.',
   },
   {
     id: 'conn-colors', category: 'Connections', title: 'Resource colors and filters',
@@ -260,6 +264,8 @@ const KB_ARTICLES = [
       + 'register, so you can gate on a computed value, unlocking a stage only once a '
       + 'level register reaches 5, say. When the test fails, the target simply does '
       + 'nothing that step. '
+      + 'For a pool, choose Received instead of Stock to test arrivals from the last completed step, optionally by type. '
+      + 'For example, Received Red > 0 lets the next scheduled action run even if spending kept the balance unchanged. '
       + 'A range written a..b includes both ends. The wire shows its own permission, not whether the target fired. '
       + 'Scheduled actions read permission at the start of a step. A change by the end is visible to the next scheduled step. '
       + 'To act once on opening rather than repeatedly while open, use a 0/1 register named Open. '

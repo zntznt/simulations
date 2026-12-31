@@ -3404,6 +3404,7 @@ class AppProps {
           // First time the modifier is enabled, default to the simplest mode:
           // a flat amount every step.
           if (key === 'modify' && !conn.modifier && (conn.modMode || 'rate') === 'rate') conn.modMode = 'step';
+          if (key === 'trigger' || key === 'modify') conn.readReceived = false;
           conn.modifier = key === 'modify';
           conn.activator = key === 'activate';
           if (key === 'trigger') { if (!conn.trigger && !conn.reverseTrigger) conn.trigger = true; }
@@ -3415,6 +3416,29 @@ class AppProps {
       }
       panel.appendChild(chips);
       this._sep(panel);
+
+      if (src?.type === NodeType.POOL && (role === 'variable' || role === 'activate')) {
+        this._chipRow(panel, [['stock', 'Stock'], ['received', 'Received']],
+          conn.readReceived ? 'received' : 'stock', key => {
+            conn.readReceived = key === 'received';
+            this._renderProps(); this.renderer.render();
+          }, 'Pool reading');
+        if (conn.readReceived) {
+          const options = [['', 'All types'], ...this.diagram.resourceTypes.map(t => [t.color, t.name || t.color])];
+          if (conn.colorFilter && !options.some(([c]) => c === conn.colorFilter)) {
+            options.push([conn.colorFilter, conn.colorFilter]);
+          }
+          this._chipRow(panel, options, conn.colorFilter || '', color => {
+            conn.colorFilter = color;
+            this._renderProps(); this.renderer.render();
+          }, 'Received type').style.flexWrap = 'wrap';
+          this._colorField(panel, 'Custom color', conn.colorFilter || '', color => {
+            conn.colorFilter = color;
+            this.renderer.render(); this._refreshTypeReadouts();
+          }).addEventListener('change', () => this._renderProps());
+          this._info(panel, 'Arrivals last step · read next step');
+        }
+      }
 
       if (role === 'variable') {
         // No _renderProps() here: rebuilding the panel per keystroke destroyed
@@ -3429,7 +3453,11 @@ class AppProps {
           warn.hidden = !!v;
         }, 'used in formulas');
         panel.appendChild(warn);
-        if (src) this._readout(panel, [['Value now', () => fmtVal(this.engine._stateValueOf(src))]]);
+        if (src) this._readout(panel, [['Value now', () => {
+          if (this._scrubIndex == null || !conn.readReceived) return fmtVal(this.engine.stateReading(conn));
+          const value = this._receiptAt(conn, this._scrubIndex);
+          return value == null ? 'Not recorded' : fmtVal(value);
+        }]]);
 
       } else if (role === 'modify') {
         const mode = conn.modMode || 'rate';
@@ -3534,7 +3562,7 @@ class AppProps {
       } else {
         // Activate
         this._conditionRow(panel, 'Condition', conn,
-          { enabled: 'activator', op: 'actOperator', val: 'actValue', val2: 'actValue2', lead: 'enable target when source' });
+          { enabled: 'activator', op: 'actOperator', val: 'actValue', val2: 'actValue2', lead: conn.readReceived && src?.type === NodeType.POOL ? 'enable when received' : 'enable target when source' });
 
         // Live status: is this activator currently allowing the target (16b)?
         const status = document.createElement('div');
@@ -3610,6 +3638,14 @@ class AppProps {
     }
   }
 
+  // A merged history total is not the signal seen by a scheduled action.
+  _receiptAt(conn, i) {
+    const h = this.engine.history, now = h[i];
+    if (now?.step === 0) return 0;
+    if (!now?.flows?.pools || h[i - 1]?.step !== now.step - 1) return null;
+    return this.engine.received(conn, now.flows.pools[conn.sourceId]?.received || {});
+  }
+
   // One activator's permission, not a claim that the target fired.
   _fillActStatus(container, conn) {
     const src = this.diagram.nodes.get(conn.sourceId);
@@ -3619,7 +3655,11 @@ class AppProps {
     }
     const e = this.engine, i = this._scrubIndex;
     let value, prior, label;
-    if (i == null) {
+    const receipt = conn.readReceived && src.type === NodeType.POOL;
+    if (receipt) {
+      value = i == null ? e.received(conn) : this._receiptAt(conn, i);
+      label = i == null ? 'Step ' + e.step : 'Replay ' + e.history[i]?.step;
+    } else if (i == null) {
       value = e._stateValueOf(src);
       prior = e.stepStart?.get(src.id);
       label = 'Step ' + e.step;
@@ -3633,7 +3673,7 @@ class AppProps {
         if (prev && now?.step === prev.step + 1) prior = prev.snap?.[src.id];
       }
     }
-    const name = src.label || src.type;
+    const name = receipt ? e.receiptLabel(conn) : src.label || src.type;
     const missing = !Number.isFinite(value);
     container.classList.toggle('unrecorded', missing);
     if (missing) {

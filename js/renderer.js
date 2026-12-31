@@ -2203,6 +2203,11 @@ class Renderer {
     } else {
       txt = conn.variableName || conn.label || '';
     }
+    if (!isRes && conn.readReceived && src?.type === NodeType.POOL && !conn.modifier && !conn.trigger && !conn.reverseTrigger) {
+      const type = this.diagram.resourceTypeName(conn.colorFilter) || conn.colorFilter;
+      txt = 'Received' + (type ? ' ' + type : '') + (txt ? ' · ' + txt : '');
+      segs = [{ t: txt, color: SEG.formula }];
+    }
     // The setting sits on one side of the wire, what really moved on the other,
     // so the wire itself is never covered. When they agree, the setting lights up.
     const amtEl = part(labelG, '.conn-amt');

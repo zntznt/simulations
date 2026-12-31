@@ -5683,6 +5683,72 @@ test('phase chart type round-trips through JSON and .econ text', () => {
 // ── The why layer: spike attribution ────────────────────────────────────────
 console.log('\nSpike attribution');
 
+test('receipt signal: color, stock-neutral arrivals, order independence and DSL round trip', () => {
+  const model = `economy v1
+type Red = #ff0000
+type Blue = #0000ff
+source Supply @ 100,100 color=Red
+source Other @ 100,200 color=Blue
+pool Wallet @ 300,100 = 1 of Red
+drain Spend @ 500,100
+source Reward @ 300,300
+pool Points @ 500,300 = 0
+register Mirror @ 400,450
+Supply -> Wallet : (step == 1 ? 1 : 0)
+Other -> Wallet : (step == 3 ? 1 : 0)
+Wallet -> Spend : (step == 2 ? 0 : 1)
+Reward -> Points : 1
+Wallet ~> Reward act="> 0" readReceived=true color=Red
+Wallet ~> Mirror name=arrived readReceived=true`;
+  const d = new Diagram();
+  d.loadJSON(dslParse(model));
+  const saved = dslSerialize(d.toJSON());
+  assert(saved.includes('readReceived=true'), saved);
+  for (const reverse of [false,true]) {
+    const json = dslParse(saved);
+    if (reverse) { json.nodes.reverse(); json.connections.reverse(); }
+    const diagram = new Diagram(); diagram.loadJSON(json);
+    const e = new SimEngine(diagram);
+    e.reset();
+    const lookup = label => [...diagram.nodes.values()].find(n => n.label === label);
+    const path = [];
+    eq(diagram.variables.arrived, 0);
+    for (let i = 0; i < 4; i++) {
+      e.doStep();
+      eq(lookup('Mirror').value, diagram.variables.arrived);
+      path.push([lookup('Wallet').resources, diagram.variables.arrived, lookup('Points').resources]);
+    }
+    eq(JSON.stringify(path), '[[1,1,0],[1,0,1],[1,1,1],[0,0,1]]');
+    e.reset(); eq(diagram.variables.arrived, 0);
+  }
+});
+
+test('receipt signal: blocked and aggregated clicks, checkpoint and sampling stride', () => {
+  const {d,e} = setup();
+  const src = node(d,NodeType.SOURCE), wallet = node(d,NodeType.POOL), r = node(d,NodeType.REGISTER);
+  src.activation = 'interactive'; wallet.capacity = 2;
+  conn(d, src, wallet).rate = 1;
+  const signal = conn(d,wallet,r,ConnectionType.STATE);
+  signal.readReceived = true; signal.variableName = 'arrived';
+  e.reset();
+  for (let i = 0; i < 3; i++) e.fireInteractive(src.id);
+  eq(d.variables.arrived, 0);
+  const other = new SimEngine(new Diagram());
+  other.restoreState(e.captureState());
+  other.doStep();
+  eq(other.diagram.variables.arrived, 2);
+  e.restoreState(other.captureState());
+  e.fireInteractive(src.id);
+  eq(d.variables.arrived, 2);
+  e.doStep(); eq(d.variables.arrived, 0);
+  while (e.step < 600) e.doStep();
+  e.setAmount(wallet.id, {to:0});
+  e.fireInteractive(src.id); e.doStep();
+  eq(d.variables.arrived, 1);
+  e.doStep(); eq(d.variables.arrived, 0);
+  eq(e.history.at(-1).flows.pools[wallet.id].received[src.resourceColor || '#9e9e9e'], 1);
+});
+
 test('pool receipts distinguish colors and actual payments across a trade', () => {
   const { d, e } = setup();
   const a = node(d, NodeType.POOL), b = node(d, NodeType.POOL), t = node(d, NodeType.TRADER);

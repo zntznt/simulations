@@ -486,6 +486,8 @@ class SimEngine {
     this._tid = null;
     this.speed = 2;
     this.history = [];
+    this._receipts = new Map();
+    this._pendingReceipts = new Map();
     this._histStride = 1; // record every Nth step; doubles as runs grow long
     // Flow accumulator for spike attribution (see reset). Seeded here too: a
     // fresh engine can be stepped without a reset first, which is exactly what
@@ -686,6 +688,8 @@ class SimEngine {
     this.held.clear();
     this.plays = [];
     this.history = [];
+    this._receipts = new Map();
+    this._pendingReceipts = new Map();
     this._histStride = 1;
     // Flow accumulator for spike attribution: resource amounts per connection
     // and applied modifier deltas per connection, summed since the last
@@ -766,6 +770,8 @@ class SimEngine {
       marks: [...this.marks],
       history: this.history,
       spanFlows: this._spanFlows,
+      receipts: [...this._receipts],
+      pendingReceipts: [...this._pendingReceipts],
       ledger: this.ledger,
       // Seeded RNG position (null when unseeded), so a restored seeded run
       // replays the exact same stochastic draws it originally would have.
@@ -804,6 +810,8 @@ class SimEngine {
     this._baselineSaved = s.baselineSaved;
     this._histStride = s.histStride;
     this.history = s.history;
+    this._receipts = new Map(s.receipts || []);
+    this._pendingReceipts = new Map(s.pendingReceipts || []);
     this._spanFlows = s.spanFlows || { conns: {}, mods: {} };
     this.ledger = s.ledger || { made: new Map(), used: new Map() };
     this.ended = s.ended;
@@ -1114,6 +1122,12 @@ class SimEngine {
     // Apply state-connection modifiers (in-place growth / decay) on the
     // committed state, then refresh shared variables + registers.
     this._applyModifiers(new Set(fired));
+    // Publish only at the scheduled commit. Neither cascades nor a second
+    // click see a partially collected step. History may have a longer stride.
+    if (this._pendingReceipts.size) {
+      this._receipts = this._pendingReceipts;
+      this._pendingReceipts = new Map();
+    } else this._receipts.clear();
     this._updateVariables();
     this._evalRegisters();
 
@@ -1213,9 +1227,10 @@ class SimEngine {
     for (const conn of this.diagram.incoming(node.id)) {
       if (conn.type !== ConnectionType.STATE || !conn.activator) continue;
       const src = this.diagram.nodes.get(conn.sourceId);
-      const val = live ? this._stateValueOf(src) : this._condValueOf(src);
+      const receipt = conn.readReceived && src?.type === NodeType.POOL;
+      const val = receipt ? this.received(conn) : live ? this._stateValueOf(src) : this._condValueOf(src);
       if (!this._evalCond(val, conn.actOperator, conn.actValue, conn.actValue2)) {
-        return { node: node.id, name: src?.label || src?.type, value: val, op: conn.actOperator, than: conn.actValue, than2: conn.actValue2 };
+        return { node: node.id, name: receipt ? this.receiptLabel(conn) : src?.label || src?.type, value: val, op: conn.actOperator, than: conn.actValue, than2: conn.actValue2 };
       }
     }
     return null;
@@ -1312,6 +1327,26 @@ class SimEngine {
   }
 
   // ── Variables & registers ─────────────────────────────────────────────────
+
+  receiptLabel(conn) {
+    const pool = this.diagram.nodes.get(conn.sourceId);
+    const type = this.diagram.resourceTypeName(conn.colorFilter) || conn.colorFilter;
+    return (pool?.label || 'Pool') + ' received' + (type ? ' ' + type : '');
+  }
+
+  received(conn, colors = this._receipts.get(conn.sourceId)) {
+    const filter = conn.colorFilter?.toLowerCase();
+    let total = 0;
+    for (const [color, count] of Object.entries(colors || {})) {
+      if (!filter || color.toLowerCase() === filter) total += count;
+    }
+    return total;
+  }
+
+  stateReading(conn) {
+    const src = this.diagram.nodes.get(conn.sourceId);
+    return conn.readReceived && src?.type === NodeType.POOL ? this.received(conn) : this._stateValueOf(src);
+  }
 
   _stateValueOf(node) {
     if (!node) return 0;
@@ -1417,7 +1452,7 @@ class SimEngine {
       if (!src) continue;
       const name = conn.variableName || conn.label;
       if (!name) continue;
-      const val = this._stateValueOf(src);
+      const val = this.stateReading(conn);
       d.variables[name] = isFinite(val) ? val : 0;
       owned.add(name);
     }
@@ -1532,7 +1567,7 @@ class SimEngine {
     } else {
       // No formula: mirror the first incoming state connection's source.
       const inc = d.incoming(n.id).filter(c => c.type === ConnectionType.STATE);
-      n.value = inc.length ? this._stateValueOf(d.nodes.get(inc[0].sourceId)) : 0;
+      n.value = inc.length ? this.stateReading(inc[0]) : 0;
     }
     if (!isFinite(n.value)) n.value = 0;
     // Publish under the register's label so other formulas can chain on it.
@@ -2916,6 +2951,11 @@ class SimEngine {
       if (n.type === NodeType.DRAIN) {
         for (const amt of Object.values(colorAmounts)) n.drained = (n.drained || 0) + amt;
         continue;
+      }
+      if (n.type === NodeType.POOL) {
+        const row = this._pendingReceipts.get(id);
+        if (!row) this._pendingReceipts.set(id, colorAmounts);
+        else for (const [color, amount] of Object.entries(colorAmounts)) row[color] = (row[color] || 0) + amount;
       }
       for (const [color, amount] of Object.entries(colorAmounts)) {
         // Queues line incoming resources up in arrival order (FIFO buffer),
