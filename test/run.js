@@ -5698,6 +5698,49 @@ test('checkpoint restores the formula clock before the first resumed transfer', 
   }
 });
 
+test('pool net change starts from a newly authored pool without Reset', () => {
+  const {d,e} = setup();
+  const src = node(d, NodeType.SOURCE), pool = node(d, NodeType.POOL);
+  pool.setCount(8);
+  conn(d,src,pool).rate = 2;
+  const wire = conn(d,pool,node(d, NodeType.REGISTER),ConnectionType.STATE);
+  wire.readNet = true;
+  e.doStep();
+  eq(e.stateReading(wire), 2);
+});
+
+test('pool net change uses completed balances including clicks, edits and modifiers', () => {
+  const { d, e } = setup();
+  d.loadJSON(dslParse(`economy v1
+source Drop @ 100,100 interactive
+pool Wallet @ 300,100 = 4
+drain Spend @ 500,100
+source Topup @ 100,300
+register Mirror @ 300,300
+Drop -> Wallet : 2
+Wallet -> Spend : (step == 1 or step == 3 ? 1 : 0)
+Topup -> Wallet : (step == 1 ? 1 : 0)
+Topup ~> Wallet mod="step (step == 4 ? 3 : 0)"
+Wallet ~> Mirror name=net readNet=true`));
+  d.loadJSON(dslParse(dslSerialize(d.toJSON())));
+  const [drop, wallet] = d.nodes.keys();
+  e.reset();
+  eq(d.variables.net, 0);
+  for (const expected of [0, 2, -1, 3, -1, 0]) {
+    if (e.step === 1) { e.fireInteractive(drop); eq(d.variables.net, 0); }
+    if (e.step === 4) e.setAmount(wallet, { by: -1 });
+    const other = new SimEngine(new Diagram());
+    other.restoreState(e.captureState());
+    e.doStep(); other.doStep();
+    eq(d.variables.Mirror, expected);
+    eq(other.diagram.variables.net, expected);
+  }
+  while (e.step < 600) e.doStep();
+  e.fireInteractive(drop); e.doStep(); eq(d.variables.net, 2);
+  e.doStep(); eq(d.variables.net, 0);
+  e.reset(); eq(d.variables.net, 0);
+});
+
 test('receipt signal: color, stock-neutral arrivals, order independence and DSL round trip', () => {
   const model = `economy v1
 type Red = #ff0000

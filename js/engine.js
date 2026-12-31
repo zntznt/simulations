@@ -487,6 +487,7 @@ class SimEngine {
     this.speed = 2;
     this.history = [];
     this._receipts = new Map();
+    this._poolNet = new Map();
     this._pendingReceipts = new Map();
     this._histStride = 1; // record every Nth step; doubles as runs grow long
     // Flow accumulator for spike attribution (see reset). Seeded here too: a
@@ -578,6 +579,10 @@ class SimEngine {
       const infiniteSource = n.type === NodeType.SOURCE && !n.limited;
       n._initialResources = infiniteSource ? Infinity : n.resources;
       n._initialColorMap = { ...n.colorMap };
+      // A newly drawn pool can run before the first Reset.
+      if (n.type === NodeType.POOL && !this._poolNet.has(n.id)) {
+        this._poolNet.set(n.id, { stock: n.resources, change: 0 });
+      }
     }
   }
 
@@ -689,6 +694,7 @@ class SimEngine {
     this.plays = [];
     this.history = [];
     this._receipts = new Map();
+    this._poolNet = new Map();
     this._pendingReceipts = new Map();
     this._histStride = 1;
     // Flow accumulator for spike attribution: resource amounts per connection
@@ -732,6 +738,7 @@ class SimEngine {
         if (src) this._prevStateVals.set(c.id, this._stateValueOf(src));
       }
     }
+    this._settlePoolNet();
     // Compute initial variable/register values so the display is correct
     // before the first step runs.
     this._publishPoolReadings(new Set());
@@ -770,6 +777,7 @@ class SimEngine {
       marks: [...this.marks],
       history: this.history,
       spanFlows: this._spanFlows,
+      poolNet: [...this._poolNet],
       receipts: [...this._receipts],
       pendingReceipts: [...this._pendingReceipts],
       ledger: this.ledger,
@@ -815,6 +823,8 @@ class SimEngine {
     this._baselineSaved = s.baselineSaved;
     this._histStride = s.histStride;
     this.history = s.history;
+    this._poolNet = new Map(s.poolNet || []);
+    if (!s.poolNet) this._settlePoolNet();
     this._receipts = new Map(s.receipts || []);
     this._pendingReceipts = new Map(s.pendingReceipts || []);
     this._spanFlows = s.spanFlows || { conns: {}, mods: {} };
@@ -1133,6 +1143,7 @@ class SimEngine {
       this._receipts = this._pendingReceipts;
       this._pendingReceipts = new Map();
     } else this._receipts.clear();
+    this._settlePoolNet();
     this._updateVariables();
     this._evalRegisters();
 
@@ -1232,10 +1243,10 @@ class SimEngine {
     for (const conn of this.diagram.incoming(node.id)) {
       if (conn.type !== ConnectionType.STATE || !conn.activator) continue;
       const src = this.diagram.nodes.get(conn.sourceId);
-      const receipt = conn.readReceived && src?.type === NodeType.POOL;
-      const val = receipt ? this.received(conn) : live ? this._stateValueOf(src) : this._condValueOf(src);
+      const signal = (conn.readReceived || conn.readNet) && src?.type === NodeType.POOL;
+      const val = signal ? this.stateReading(conn) : live ? this._stateValueOf(src) : this._condValueOf(src);
       if (!this._evalCond(val, conn.actOperator, conn.actValue, conn.actValue2)) {
-        return { node: node.id, name: receipt ? this.receiptLabel(conn) : src?.label || src?.type, value: val, op: conn.actOperator, than: conn.actValue, than2: conn.actValue2 };
+        return { node: node.id, name: signal ? this.poolSignalLabel(conn) : src?.label || src?.type, value: val, op: conn.actOperator, than: conn.actValue, than2: conn.actValue2 };
       }
     }
     return null;
@@ -1333,8 +1344,23 @@ class SimEngine {
 
   // ── Variables & registers ─────────────────────────────────────────────────
 
-  receiptLabel(conn) {
+  // The baseline is the last scheduled close, not the tick-start snapshot:
+  // between-step edits and clicks belong to the next completed interval.
+  _settlePoolNet() {
+    for (const n of this.diagram.nodes.values()) {
+      if (n.type !== NodeType.POOL) continue;
+      const last = this._poolNet.get(n.id);
+      if (!last) this._poolNet.set(n.id, { stock: n.resources, change: 0 });
+      else {
+        last.change = n.resources - last.stock;
+        last.stock = n.resources;
+      }
+    }
+  }
+
+  poolSignalLabel(conn) {
     const pool = this.diagram.nodes.get(conn.sourceId);
+    if (conn.readNet) return (pool?.label || 'Pool') + ' net change';
     const type = this.diagram.resourceTypeName(conn.colorFilter) || conn.colorFilter;
     return (pool?.label || 'Pool') + ' received' + (type ? ' ' + type : '');
   }
@@ -1350,6 +1376,7 @@ class SimEngine {
 
   stateReading(conn) {
     const src = this.diagram.nodes.get(conn.sourceId);
+    if (conn.readNet && src?.type === NodeType.POOL) return this._poolNet.get(src.id)?.change ?? 0;
     return conn.readReceived && src?.type === NodeType.POOL ? this.received(conn) : this._stateValueOf(src);
   }
 

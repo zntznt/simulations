@@ -1072,6 +1072,7 @@ class MConnection {
     // State connections: variable name written to diagram.variables
     this.variableName = '';
     this.readReceived = false;
+    this.readNet = false;
 
     // Trigger (state connection): fire the target node when the source fires.
     this.trigger = false;
@@ -1147,6 +1148,7 @@ class MConnection {
       condFormula: this.condFormula || undefined,
       variableName: this.variableName,
       readReceived: this.readReceived || undefined,
+      readNet: this.readNet || undefined,
       trigger: this.trigger || undefined,
       triggerChance: this.triggerChance !== 100 ? this.triggerChance : undefined,
       triggerEvery: this.triggerEvery !== 1 ? this.triggerEvery : undefined,
@@ -1173,6 +1175,7 @@ class MConnection {
     _assignFields(this, d);
     if (!Array.isArray(this.waypoints)) this.waypoints = [];
     this.condOperator = _validOp(this.condOperator, '>');
+    if (this.readNet) this.readReceived = false;
     this.actOperator = _validOp(this.actOperator, '>=');
     return this;
   }

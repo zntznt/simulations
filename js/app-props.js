@@ -3404,7 +3404,7 @@ class AppProps {
           // First time the modifier is enabled, default to the simplest mode:
           // a flat amount every step.
           if (key === 'modify' && !conn.modifier && (conn.modMode || 'rate') === 'rate') conn.modMode = 'step';
-          if (key === 'trigger' || key === 'modify') conn.readReceived = false;
+          if (key === 'trigger' || key === 'modify') conn.readNet = conn.readReceived = false;
           conn.modifier = key === 'modify';
           conn.activator = key === 'activate';
           if (key === 'trigger') { if (!conn.trigger && !conn.reverseTrigger) conn.trigger = true; }
@@ -3418,11 +3418,13 @@ class AppProps {
       this._sep(panel);
 
       if (src?.type === NodeType.POOL && (role === 'variable' || role === 'activate')) {
-        this._chipRow(panel, [['stock', 'Stock'], ['received', 'Received']],
-          conn.readReceived ? 'received' : 'stock', key => {
+        this._chipRow(panel, [['stock', 'Stock'], ['received', 'Received'], ['net', 'Net change']],
+          conn.readNet ? 'net' : conn.readReceived ? 'received' : 'stock', key => {
+            conn.readNet = key === 'net';
             conn.readReceived = key === 'received';
             this._renderProps(); this.renderer.render();
           }, 'Pool reading');
+        if (conn.readNet) this._info(panel, 'Last step · closing minus opening');
         if (conn.readReceived) {
           const options = [['', 'All types'], ...this.diagram.resourceTypes.map(t => [t.color, t.name || t.color])];
           if (conn.colorFilter && !options.some(([c]) => c === conn.colorFilter)) {
@@ -3454,8 +3456,8 @@ class AppProps {
         }, 'used in formulas');
         panel.appendChild(warn);
         if (src) this._readout(panel, [['Value now', () => {
-          if (this._scrubIndex == null || !conn.readReceived) return fmtVal(this.engine.stateReading(conn));
-          const value = this._receiptAt(conn, this._scrubIndex);
+          if (this._scrubIndex == null || !(conn.readReceived || conn.readNet)) return fmtVal(this.engine.stateReading(conn));
+          const value = this._poolSignalAt(conn, this._scrubIndex);
           return value == null ? 'Not recorded' : fmtVal(value);
         }]]);
 
@@ -3562,7 +3564,33 @@ class AppProps {
       } else {
         // Activate
         this._conditionRow(panel, 'Condition', conn,
-          { enabled: 'activator', op: 'actOperator', val: 'actValue', val2: 'actValue2', lead: conn.readReceived && src?.type === NodeType.POOL ? 'enable when received' : 'enable target when source' });
+          { enabled: 'activator', op: 'actOperator', val: 'actValue', val2: 'actValue2', lead: src?.type !== NodeType.POOL ? 'enable target when source'
+            : conn.readNet ? 'enable when net' : conn.readReceived ? 'enable when received' : 'enable target when source' },
+          details => {
+            if (!conn.readNet || src?.type !== NodeType.POOL) return;
+            const row = document.createElement('div');
+            row.className = 'var-chip-group chip-row';
+            for (const [op, name] of [['>', 'Gain'], ['<', 'Loss'], ['!=', 'Changed']]) {
+              const b = document.createElement('button');
+              b.className = 'var-chip';
+              b.textContent = name;
+              b.onclick = () => {
+                conn.actOperator = op;
+                conn.actValue = 0;
+                this._renderProps(); this.renderer.render(); this._commit();
+              };
+              const sync = () => {
+                const active = conn.actOperator === op && conn.actValue === 0;
+                b.classList.toggle('active', active);
+                b.setAttribute('aria-pressed', String(active));
+              };
+              details.addEventListener('input', sync);
+              details.addEventListener('change', sync);
+              sync();
+              row.append(b);
+            }
+            details.append(row);
+          });
 
         // Live status: is this activator currently allowing the target (16b)?
         const status = document.createElement('div');
@@ -3639,10 +3667,15 @@ class AppProps {
   }
 
   // A merged history total is not the signal seen by a scheduled action.
-  _receiptAt(conn, i) {
+  _poolSignalAt(conn, i) {
     const h = this.engine.history, now = h[i];
     if (now?.step === 0) return 0;
-    if (!now?.flows?.pools || h[i - 1]?.step !== now.step - 1) return null;
+    if (!now || h[i - 1]?.step !== now.step - 1) return null;
+    if (conn.readNet) {
+      const start = h[i - 1].snap[conn.sourceId], end = now.snap[conn.sourceId];
+      return Number.isFinite(start) && Number.isFinite(end) ? end - start : null;
+    }
+    if (!now.flows?.pools) return null;
     return this.engine.received(conn, now.flows.pools[conn.sourceId]?.received || {});
   }
 
@@ -3655,9 +3688,9 @@ class AppProps {
     }
     const e = this.engine, i = this._scrubIndex;
     let value, prior, label;
-    const receipt = conn.readReceived && src.type === NodeType.POOL;
-    if (receipt) {
-      value = i == null ? e.received(conn) : this._receiptAt(conn, i);
+    const signal = (conn.readReceived || conn.readNet) && src.type === NodeType.POOL;
+    if (signal) {
+      value = i == null ? e.stateReading(conn) : this._poolSignalAt(conn, i);
       label = i == null ? 'Step ' + e.step : 'Replay ' + e.history[i]?.step;
     } else if (i == null) {
       value = e._stateValueOf(src);
@@ -3673,7 +3706,7 @@ class AppProps {
         if (prev && now?.step === prev.step + 1) prior = prev.snap?.[src.id];
       }
     }
-    const name = receipt ? e.receiptLabel(conn) : src.label || src.type;
+    const name = signal ? e.poolSignalLabel(conn) : src.label || src.type;
     const missing = !Number.isFinite(value);
     container.classList.toggle('unrecorded', missing);
     if (missing) {

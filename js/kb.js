@@ -201,7 +201,8 @@ const KB_ARTICLES = [
       + 'As a variable it is set every step to the source’s value: what a '
       + 'pool holds, what a source has produced, what a drain has consumed or '
       + 'what a register reads. On a pool, Variable and Activator can read Received instead of Stock. '
-      + 'Choose All types or one color. For example, set Received → Red and an activator above zero on an automatic source. '
+      + 'Net change instead subtracts the previous closing balance from the latest one, including modifiers and between-step actions. '
+      + 'It starts at zero even for a stocked pool. For Received, choose All types or one color. For example, set Received → Red and an activator above zero on an automatic source. '
       + 'One or more red arrivals let the source act on the next step, even when the pool spent just as much. '
       + 'Only actual transfers count, not blocked requests, edits or modifiers. The initial reading is zero. '
       + 'Clicks between steps join the next step’s arrivals. A new completed step replaces the previous total.',
@@ -265,6 +266,8 @@ const KB_ARTICLES = [
       + 'level register reaches 5, say. When the test fails, the target simply does '
       + 'nothing that step. '
       + 'For a pool, choose Received instead of Stock to test arrivals from the last completed step, optionally by type. '
+      + 'Net change tests the whole balance. Gain means above zero, Loss below zero and Changed either direction. '
+      + 'A receipt and equal spending cancel for Net change, but not for Received. '
       + 'For example, Received Red > 0 lets the next scheduled action run even if spending kept the balance unchanged. '
       + 'A range written a..b includes both ends. The wire shows its own permission, not whether the target fired. '
       + 'Scheduled actions read permission at the start of a step. A change by the end is visible to the next scheduled step. '
