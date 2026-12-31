@@ -2104,7 +2104,10 @@ class Renderer {
       cond: legible('#ffd27a'), formula: legible('#8fe08f'), modifier: legible('#7cc7ff'), dim: ink('dim'),
     };
     let segs = null;   // [{ t, color }] — set for resource pills below
-    if (isRes) {
+    if (isRes && conn.rateMode === RateMode.OVERFLOW) {
+      txt = txt ? txt + ' · Overflow' : 'Overflow';
+      segs = [{ t: txt, color: SEG.cond }];
+    } else if (isRes) {
       const fromGate = src && src.type === NodeType.GATE;
       // Show the configured rate at rest so every wire communicates its flow
       // strength — including the default 1, which used to be hidden and left new

@@ -1632,7 +1632,15 @@ class SimEngine {
       return this._fireTrader(node, ctx, interactive) || any;
     }
 
-    const outs = d.outgoing(node.id).filter(c => c.type === ConnectionType.RESOURCE);
+    let outs = d.outgoing(node.id).filter(c => c.type === ConnectionType.RESOURCE);
+    // Overflow is a settlement route, never an independent request or roll.
+    let overflow = null;
+    if (outs.some(c => c.rateMode === RateMode.OVERFLOW)) {
+      const plan = this.overflowPlan(node, outs);
+      overflow = plan.wire;
+      if (this.why) for (const c of plan.routes) this._say(c.id, 'overflow', { issue: plan.issue });
+      outs = outs.filter(c => c.rateMode !== RateMode.OVERFLOW);
+    }
     if (!outs.length) return any;
 
     if (node.type === NodeType.GATE) {
@@ -1649,18 +1657,34 @@ class SimEngine {
     if (node.type === NodeType.SOURCE) {
       // A limited source holds a finite stock and behaves like a pool (but
       // still tracks `produced`). An unlimited source emits independently.
-      if (node.limited) return this._firePool(node, outs, ctx, interactive, true) || any;
+      if (node.limited) return this._firePool(node, outs, ctx, interactive, true, overflow) || any;
       for (const conn of outs) {
         if (this._targetDriven(conn)) continue; // pulled by its target instead
         if (!interactive && !this._connFires(conn, node)) continue;
-        if (this._pushSource(node, conn, ctx)) any = true;
+        const spill = overflow && d.nodes.get(conn.targetId)?.type === NodeType.POOL ? overflow : null;
+        if (this._pushSource(node, conn, ctx, spill)) any = true;
       }
       return any;
     }
     if (node.type === NodeType.POOL) {
-      return this._firePool(node, outs, ctx, interactive) || any;
+      return this._firePool(node, outs, ctx, interactive, false, overflow) || any;
     }
     return any;
+  }
+
+  // A single explicit drain collects this supplier's rejected pool pushes.
+  // Ambiguous or detached routes revert to blocking, never to a fixed rate.
+  overflowPlan(node, outs = this.diagram.outgoing(node.id)) {
+    const d = this.diagram;
+    const routes = outs.filter(c => c.type === ConnectionType.RESOURCE && c.rateMode === RateMode.OVERFLOW);
+    const feeds = outs.filter(c => c.type === ConnectionType.RESOURCE && c.rateMode !== RateMode.OVERFLOW &&
+      d.nodes.get(c.targetId)?.type === NodeType.POOL && !this._targetDriven(c));
+    let issue = null;
+    if (routes.length > 1) issue = 'Choose one overflow drain';
+    else if (!routes.length || ![NodeType.POOL, NodeType.SOURCE].includes(node.type)
+        || d.nodes.get(routes[0].targetId)?.type !== NodeType.DRAIN || this._targetDriven(routes[0])) issue = 'Needs a push to a drain';
+    else if (!feeds.length) issue = 'No pool pushes';
+    return { routes, feeds, issue, wire: issue ? null : routes[0] };
   }
 
   // A resource connection is driven by its target (pull) when the target is in
@@ -1676,7 +1700,8 @@ class SimEngine {
   // rate from its provider (pool stock or infinite source), into this node.
   _firePull(node, ctx, interactive) {
     const d = this.diagram;
-    const ins = d.incoming(node.id).filter(c => c.type === ConnectionType.RESOURCE && this._targetDriven(c));
+    const ins = d.incoming(node.id).filter(c => c.type === ConnectionType.RESOURCE &&
+      c.rateMode !== RateMode.OVERFLOW && this._targetDriven(c));
     if (!ins.length) return false;
 
     const reqs = [];
@@ -1854,7 +1879,7 @@ class SimEngine {
   // We queue a proposal rather than applying immediately; _applyPushProposals
   // runs cross-node fair allocation across all competing pushers after all
   // nodes have declared their wants.
-  _pushSource(node, conn, ctx) {
+  _pushSource(node, conn, ctx, overflow) {
     const raw = this._connRate(conn), rate = Math.max(0, roundUnits(raw));
     if (this.why) this._say(conn.id, rate > 0 ? 'sent' : 'rate', { need: rate, rate: raw });
     if (rate <= 0) return false;
@@ -1865,8 +1890,9 @@ class SimEngine {
     }
     // Only enqueue if the target can accept at least 1 unit from non-pool
     // sources already seen (converters, gates, pull nodes). If the target is
-    // already fully reserved by those, skip — the source didn't fire.
-    if (this._acceptable(conn.targetId, 1, ctx) <= 0) {
+    // already fully reserved by those, skip unless the refused units
+    // have an explicit drain. In that case the source still produces.
+    if (!overflow && this._acceptable(conn.targetId, 1, ctx) <= 0) {
       if (this.why) this._limit(conn.id, 'room', { has: 0 });
       return false;
     }
@@ -1874,21 +1900,20 @@ class SimEngine {
       srcNode: node, srcId: node.id,
       tgtId: conn.targetId, connId: conn.id,
       colorFilter: conn.colorFilter || null,
-      want: rate, isInfSource: true, srcColor: color,
+      want: rate, isInfSource: true, srcColor: color, overflow,
     });
     return true;
   }
 
   // A pool's outgoing connections compete for its finite resources. Allocate
   // max-min fair (each activating connection gets its first unit before any
-  // gets a second), so distribution is order-independent and a greedy
-  // high-rate connection can't starve low-rate / probabilistic ones.
+  // gets a second), rotating the remainder between eligible requests.
   //
   // Rather than applying immediately, we queue proposals into ctx.pushProposals.
   // _applyPushProposals (called after all nodes have declared their wants) then
   // runs cross-node fair allocation so two separate pools pushing into the same
   // capacity-limited target each receive a fair share — not first-come-first-served.
-  _firePool(node, outs, ctx, interactive, trackProduced = false) {
+  _firePool(node, outs, ctx, interactive, trackProduced, overflow) {
     node.reconcile();
     if (node.resources <= 0) {
       if (this.why) for (const c of outs) if (!this._targetDriven(c)) this._say(c.id, 'stock', { has: 0 });
@@ -1918,7 +1943,10 @@ class SimEngine {
       // plus localReserved (this pool's other connections to the same target).
       // We deliberately exclude other pools' proposals so _applyPushProposals
       // can distribute that remaining room fairly across all competing pools.
-      if (tgt.capacity !== Infinity && tgt.type !== NodeType.DRAIN) {
+      // With an overflow route the supplier commits stock before the
+      // target divides room. Only the funded offer can become waste.
+      const spill = tgt.type === NodeType.POOL ? overflow : null;
+      if (!spill && tgt.capacity !== Infinity && tgt.type !== NodeType.DRAIN) {
         const lRes = localReserved.get(conn.targetId) || 0;
         const room = Math.max(0, tgt.capacity - tgt.resources - (ctx.reserved.get(conn.targetId) || 0) - lRes);
         if (this.why && room < want) this._limit(conn.id, 'room', { has: room });
@@ -1926,12 +1954,12 @@ class SimEngine {
       }
       if (want <= 0) continue;
       localReserved.set(conn.targetId, (localReserved.get(conn.targetId) || 0) + want);
-      reqs.push({ conn, want });
+      reqs.push({ conn, want, spill });
     }
     if (!reqs.length) return false;
 
     const wants = reqs.map(r => r.want);
-    const typed = reqs.some(r => r.conn.rateMode === RateMode.AVAILABLE) && reqs.some(r => r.conn.colorFilter);
+    const typed = (overflow || reqs.some(r => r.conn.rateMode === RateMode.AVAILABLE)) && reqs.some(r => r.conn.colorFilter);
     if (typed) this._capColorShares(node, reqs, wants, 'push-color');
     const alloc = this._fairAllocate(node.resources, wants, node.id + '|' + reqs.map(r => r.conn.id).join(','));
     let any = false;
@@ -1942,7 +1970,7 @@ class SimEngine {
         srcNode: node, srcId: node.id,
         tgtId: r.conn.targetId, connId: r.conn.id,
         colorFilter: r.conn.colorFilter || null,
-        want: alloc[i], trackProduced, flexible: typed && !r.conn.colorFilter,
+        want: alloc[i], trackProduced, overflow: r.spill, flexible: typed && !r.conn.colorFilter,
       });
       any = true;
     });
@@ -1960,7 +1988,7 @@ class SimEngine {
 
     // Decide target budgets in the normal order. Only defer colour choice
     // for flexible grants that could otherwise consume a restricted grant.
-    const deferred = [];
+    const deferred = [], rejected = [];
     // Group proposals by target.
     const byTarget = new Map();
     for (const p of ctx.pushProposals) {
@@ -2002,6 +2030,7 @@ class SimEngine {
       srcEntries.forEach((entry, gi) => {
         let budget = groupAllocs[gi];
         for (const p of entry.proposals) {
+          if (p.overflow && budget < p.want) rejected.push({ p, amount: p.want - budget });
           if (this.why && budget < p.want) this._limit(p.connId, groupAllocs.some((a, j) => j !== gi && a > 0) ? 'crowd' : 'room', { has: budget });
           if (budget <= 0) continue;
           const give = Math.min(p.want, budget);
@@ -2021,10 +2050,38 @@ class SimEngine {
         }
       });
     }
+    // Protect flexible delivery budgets, but take rejected restricted
+    // colours before flexible withdrawals can consume them. Earlier pulls
+    // and trades can have reduced stock since the offers were made.
+    if (rejected.length) {
+      const held = new Map();
+      for (const { p, give } of deferred) held.set(p.srcId, (held.get(p.srcId) || 0) + give);
+      for (const { p, amount } of rejected) if (p.colorFilter) {
+        const spare = p.isInfSource ? amount : Math.max(0, p.srcNode.resources - (held.get(p.srcId) || 0));
+        this._spill(p, Math.min(amount, spare), ctx);
+      }
+    }
     for (const { p, give } of deferred) this._deliverPush(p, give, ctx);
+    for (const { p, amount } of rejected) if (!p.colorFilter) this._spill(p, amount, ctx);
   }
 
-  _deliverPush(p, give, ctx) {
+  _spill(p, amount, ctx) {
+    if (!amount) return;
+    const drain = p.overflow;
+    let spilled = amount;
+    if (p.isInfSource) {
+      p.srcNode.produced += amount;
+      this._give(drain.targetId, p.srcColor, amount, drain.id, ctx);
+    } else {
+      spilled = this._deliverPush({ ...p, tgtId: drain.targetId, connId: drain.id }, amount, ctx, true);
+    }
+    if (!spilled) return;
+    const totals = this._spanFlows.spills ||= {};
+    totals[p.connId] = (totals[p.connId] || 0) + spilled;
+    if (this.why) Object.assign(this.why.get(p.connId), { spilled, drain: drain.targetId });
+  }
+
+  _deliverPush(p, give, ctx, spill = false) {
     const taken = p.srcNode.takeResources(give, p.colorFilter);
     let moved = 0;
     for (const { amount, color } of taken) {
@@ -2033,7 +2090,7 @@ class SimEngine {
     }
     // There was enough when the node fired, so a pull, a trade or another wire took
     // it first. With a color filter it may never have had that color.
-    if (this.why && moved < give) this._limit(p.connId, 'stock', { has: moved, color: p.colorFilter, taken: !p.colorFilter });
+    if (this.why && !spill && moved < give) this._limit(p.connId, 'stock', { has: moved, color: p.colorFilter, taken: !p.colorFilter });
     if (moved > 0) {
       if (p.trackProduced) p.srcNode.produced += moved;
       this._reserve(p.tgtId, moved, ctx);
@@ -3254,6 +3311,7 @@ class SimEngine {
   _connRate(conn) {
     let r;
     switch (conn.rateMode) {
+      case RateMode.OVERFLOW:     return 0;
       case RateMode.AVAILABLE:    r = this.availableStock(conn) ?? 0; break;
       case RateMode.DICE:         r = rollDice(conn.dice); break;
       case RateMode.FORMULA:      r = evalFormula(conn.formula, this.diagram.variables); break;
@@ -3285,6 +3343,10 @@ class SimEngine {
     }
     // Last firing, not a sum; the inspector checks its exact step.
     if (a.batches || b.batches) out.batches = { ...a.batches, ...b.batches };
+    if (a.spills || b.spills) {
+      out.spills = { ...a.spills };
+      for (const [id, n] of Object.entries(b.spills || {})) out.spills[id] = (out.spills[id] || 0) + n;
+    }
     if (a.short || b.short) out.short = { ...a.short, ...b.short };
     return out;
   }
@@ -3695,6 +3757,7 @@ function flowReadout(w, diagram) {
     chance: () => [`Chance missed ${fmtStat(w.chance)}%`],
     cond: () => ['Condition off', test()],
     off: () => [`${label(w.node)} is off`, test()],
+    overflow: () => [w.issue || 'No overflow'],
     unavailable: () => ['Needs a pool or limited source'],
     empty: () => [w.color ? `No ${diagram.resourceTypeName(w.color) || 'matching stock'}` : 'No stock'],
     rate: () => [`Rate ${fmtStat(w.rate)}${w.rate > 0 ? ', rounded to 0' : ''}`],
@@ -3729,6 +3792,7 @@ function flowReadout(w, diagram) {
     capped: () => [],  // the batch limit below is the whole reason
     sent: () => [],
   }[w.why]();
+  if (w.spilled) limit.push(`Spilled ${fmtStat(w.spilled)} → ${label(w.drain)}`);
   if (w.batchLimit) limit.push(`Batch limit ${fmtStat(w.batchLimit)}/step`);
   const gate = w.gate ? [`${label(w.gate)} had ${fmtStat(w.had)}`, ...(w.full ? ['Full now'] : [])] : [];
   return w.sent > 0 ? [`Sent ${part(w.sent, w.need)}`, ...limit, ...gate] : [...limit, ...gate];
@@ -3843,7 +3907,7 @@ function knobsOf(diagram, id) {
     }
     return out;
   }
-  if (!c || c.type !== ConnectionType.RESOURCE) return [];
+  if (!c || c.type !== ConnectionType.RESOURCE || c.rateMode === RateMode.OVERFLOW) return [];
   const from = diagram.nodes.get(c.sourceId)?.type, to = diagram.nodes.get(c.targetId)?.type, out = [];
   if (from === NodeType.GATE) return c.weightFormula ? [] : [knob('weight', 'Weight', Number(c.weight) || 0, wide(Number(c.weight) || 0, 10))];
   if (from === NodeType.QUEUE) return [];   // it hands on one finished unit at a time

@@ -409,6 +409,96 @@ test('recipe converter: per-connection output color via colorFilter', () => {
   assert(out2.colorMap['#ffff00'] >= 1, 'out2 receives connection mint color yellow');
 });
 
+test('overflow: only refused stock spills, including a last slot lost to a competitor', () => {
+  for (const reverse of [false, true]) {
+    const d = new Diagram();
+    d.loadJSON(dslParse(`economy v1
+pool Supply = 4
+pool Store = 2 cap=3
+drain Waste
+pool Rival = 1
+Supply -> Store : available
+Supply -> Waste : overflow
+Rival -> Store : 1`));
+    const saved = dslSerialize(d.toJSON());
+    assert(saved.includes(': overflow'), saved);
+    d.loadJSON(dslParse(saved));
+    const [s, t, w, rival] = d.nodes.values(), [feed, waste] = d.connections.values();
+    if (reverse) d.nodes = new Map([...d.nodes].reverse());
+    eq(knobsOf(d, waste.id).length, 0);
+    const e = new SimEngine(d); e.why = new Map(); e.reset('room');
+    const fork = new SimEngine(new Diagram()); fork.restoreState(e.captureState());
+    e.doStep(); fork.doStep();
+    const lost = reverse ? 4 : 3;
+    eq(w.drained, lost); eq(t.resources, 3); eq(s.resources, 0);
+    eq(t.resources + w.drained + rival.resources, 7);
+    eq(fork.diagram.nodes.get(w.id).drained, lost);
+    const flows = e.history.at(-1).flows;
+    eq(flows.spills[feed.id], lost); eq(flows.conns[feed.id] || 0, 4 - lost);
+    eq(flows.conns[waste.id], lost); eq(flows.pools[s.id].sent, 4);
+    eq(flowReadout(e.why.get(feed.id), d).at(-1), 'Spilled ' + lost + ' → Waste');
+    eq(SimEngine._mergeFlows(flows, flows).spills[feed.id], 2 * lost);
+    e.doStep(); eq(w.drained, lost);
+  }
+});
+
+test('overflow: full destination, color ledger, limited and unlimited suppliers, no second chance roll', () => {
+  for (const limited of [false, true]) {
+    const { d, e } = setup(), red = '#ff0000';
+    const s = node(d, NodeType.SOURCE), t = node(d, NodeType.POOL), w = node(d, NodeType.DRAIN);
+    s.limited = limited; s.resourceColor = red;
+    if (limited) s.setCount(2, red);
+    t.capacity = 1; t.setCount(1);
+    const feed = conn(d, s, t), waste = conn(d, s, w);
+    feed.rate = 5; feed.colorFilter = red;
+    waste.rateMode = RateMode.OVERFLOW; waste.chance = 0; waste.interval = 3;
+    e.reset('red'); e.doStep();
+    const expected = limited ? 2 : 5;
+    eq(w.drained, expected); eq(s.produced, expected);
+    eq(e.ledger.used.get(w.id).get(red), expected);
+    eq(e.ledger.made.get(s.id).get(red), expected);
+    e.doStep(); eq(w.drained, limited ? 2 : 10);
+  }
+});
+
+test('overflow: failed attempts, pulls, duplicate drains and disconnected routes never discard stock', () => {
+  for (const mode of ['chance','condition','filter','pull','two','none','drain pull']) {
+    const { d, e } = setup();
+    const s = node(d, NodeType.POOL), t = node(d, NodeType.POOL), w = node(d, NodeType.DRAIN);
+    s.setCount(5); t.capacity = 1; t.setCount(1);
+    const spill = conn(d, s, w); spill.rateMode = RateMode.OVERFLOW;
+    if (mode === 'drain pull') w.flowMode = 'pull';
+    if (mode === 'two') conn(d, s, node(d, NodeType.DRAIN)).rateMode = RateMode.OVERFLOW;
+    if (mode !== 'none') {
+      const feed = conn(d, s, t); feed.rate = 5;
+      if (mode === 'chance') feed.chance = 0;
+      if (mode === 'condition') Object.assign(feed, {condEnabled:true, condRefMode:'formula', condFormula:'0'});
+      if (mode === 'filter') feed.colorFilter = '#ff0000';
+      if (mode === 'pull') t.flowMode = 'pull';
+    }
+    steps(e, 1); eq(s.resources, 5, mode); eq(w.drained, 0, mode);
+  }
+});
+
+test('overflow: restricted spill leaves flexible deliveries funded, not a second claim on pulled stock', () => {
+  for (const pull of [false, true]) {
+    const { d, e } = setup();
+    const s = node(d, NodeType.POOL), store = node(d, NodeType.POOL), open = node(d, NodeType.POOL);
+    const w = node(d, NodeType.DRAIN), other = node(d, NodeType.POOL);
+    s.resources = s._initialResources = 5;
+    s.colorMap = { '#ff0000': 2, '#0000ff': 3 }; s._initialColorMap = { ...s.colorMap };
+    store.capacity = 1; store.setCount(1);
+    const blocked = conn(d, s, store); blocked.rate = 7; blocked.colorFilter = '#ff0000';
+    conn(d, s, open).rate = 3;
+    conn(d, s, w).rateMode = RateMode.OVERFLOW;
+    if (pull) { other.flowMode = 'pull'; conn(d, s, other).rate = 2; }
+    steps(e, 1);
+    eq(open.resources, 3); eq(other.resources, pull ? 2 : 0); eq(w.drained, pull ? 0 : 2);
+    eq(s.resources, 0);
+    if (!pull) eq(e.ledger.used.get(w.id).get('#ff0000'), 2);
+  }
+});
+
 test('available rate: Pull all requests matching stock, not the total, and preserves the filter on reload', () => {
   const d = new Diagram();
   d.loadJSON(dslParse(`economy v1

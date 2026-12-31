@@ -3281,11 +3281,14 @@ class AppProps {
         }]]);
       } else {
         const canUseStock = this.engine.availableStock(conn) != null;
+        const canSpill = [NodeType.POOL, NodeType.SOURCE].includes(src?.type)
+          && tgt?.type === NodeType.DRAIN && tgt.flowMode !== 'pull';
         this._section(panel, payer ? `${payer.label || payer.type} pays` : 'Rate', payer ? 'node-trader' : 'rate-modes');
         this._chipRow(panel, [
           [RateMode.FIXED, 'Fixed'], [RateMode.DICE, 'Dice'],
           [RateMode.FORMULA, 'Formula'], [RateMode.DISTRIBUTION, 'Dist'],
           ...(canUseStock ? [[RateMode.AVAILABLE, 'Available']] : []),
+          ...(canSpill ? [[RateMode.OVERFLOW, 'Overflow']] : []),
         ], conn.rateMode, v => {
           conn.rateMode = v;
           this.renderer.render();
@@ -3326,7 +3329,13 @@ class AppProps {
           }
         }
 
-        if (fromConverter) {
+        if (conn.rateMode === RateMode.OVERFLOW) {
+          this._readout(panel, [['Overflow from', () => {
+            const plan = this.engine.overflowPlan(src);
+            if (plan.issue) return plan.issue;
+            return [...new Set(plan.feeds.map(c => this.diagram.nodes.get(c.targetId).label || 'Pool'))].join(', ');
+          }]]);
+        } else if (fromConverter) {
           // Per-connection mint color: colorFilter on outgoing converter connections
           // overrides the node's outputColor for just this output.
           this._section(panel, 'Output color', 'node-converter');
@@ -3706,7 +3715,7 @@ class AppProps {
   }
 
   _rateText(c) {
-    return { [RateMode.AVAILABLE]: 'Available', [RateMode.DICE]: c.dice, [RateMode.FORMULA]: c.formula, [RateMode.DISTRIBUTION]: c.distType }[c.rateMode] ?? String(this.engine.valueOf(c, 'rate'));
+    return { [RateMode.OVERFLOW]: 'Overflow', [RateMode.AVAILABLE]: 'Available', [RateMode.DICE]: c.dice, [RateMode.FORMULA]: c.formula, [RateMode.DISTRIBUTION]: c.distType }[c.rateMode] ?? String(this.engine.valueOf(c, 'rate'));
   }
 
   // The fields above edit the model. This is what the run on screen uses instead.
@@ -3724,9 +3733,22 @@ class AppProps {
   // the flow records the engine attaches to history entries.
   _fillConnLive(container, conn) {
     const { last, total } = this._flowSeen(conn.id);
+    const spillRows = [];
+    const history = this.engine.history, index = this._scrubIndex ?? history.length - 1;
+    const span = index > 0 ? history[index].step - history[index - 1].step : 1;
+    const src = this.diagram.nodes.get(conn.sourceId);
+    if (src && this.diagram.nodes.get(conn.targetId)?.type === NodeType.POOL) {
+      const plan = this.engine.overflowPlan(src);
+      if (plan.wire && plan.feeds.includes(conn)) {
+        const drain = this.diagram.nodes.get(plan.wire.targetId);
+        spillRows.push(['Spilled to ' + (drain.label || 'Drain') + (span > 1 ? ' · ' + span + ' steps' : ''), this._fmtFlow(this._flowSeen(conn.id, 'spills').last), false]);
+      }
+    }
     container.innerHTML = '';
     for (const [label, val, lime] of [
-      ['Moved last step', this._fmtFlow(last), true],
+      [(conn.rateMode === RateMode.OVERFLOW ? 'Spilled' : 'Moved') +
+        (span > 1 ? ' · ' + span + ' steps' : ' last step'), this._fmtFlow(last), true],
+      ...spillRows,
       ['Total this run', this._fmtFlow(total), false],
     ]) {
       const row = document.createElement('div');

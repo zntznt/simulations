@@ -24,6 +24,7 @@ const ActivationMode = {
 
 const RateMode = {
   AVAILABLE: 'available',
+  OVERFLOW: 'overflow',
   FIXED: 'fixed',
   DICE: 'dice',
   FORMULA: 'formula',

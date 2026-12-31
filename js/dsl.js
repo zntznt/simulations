@@ -365,7 +365,7 @@ function dslSerialize(json) {
       const mode = c.rateMode || 'fixed';
       if (mode === 'fixed' && c.rate !== 1) { parts.push(`: ${_econNum(c.rate)}`); skip.add('rate'); skip.add('rateMode'); }
       else if (mode === 'fixed') { skip.add('rateMode'); }
-      else if (mode === 'available') { parts.push(': available'); skip.add('rateMode'); }
+      else if (mode === 'available' || mode === 'overflow') { parts.push(': ' + mode); skip.add('rateMode'); }
       else if (mode === 'dice') { parts.push(`: ${c.dice || '1d6'}`); skip.add('dice'); skip.add('rateMode'); }
       else if (mode === 'formula' && c.formula) { parts.push(`: (${c.formula})`); skip.add('formula'); skip.add('rateMode'); }
       else if (mode === 'distribution') {
@@ -953,12 +953,12 @@ function _econParseConnLine(tokens, arrowIdx, lineNo, resolve, colorOf) {
   cd.targetId = resolve(tokens[arrowIdx + 1], lineNo);
 
   let i = arrowIdx + 2;
-  // Rate clause: `: <number | available | XdY | (formula) | ~dist(p1[,p2])>`
+  // Rate clause: `: <number | available | overflow | XdY | (formula) | ~dist(p1[,p2])>`
   if (tokens[i] === ':') {
     const r = tokens[++i];
     if (r === undefined) throw _econErr(`rate expected after :`, lineNo);
     if (/^\d+\s*d\s*\d+$/i.test(r)) { cd.rateMode = 'dice'; cd.dice = r.toLowerCase(); }
-    else if (r === 'available') { cd.rateMode = 'available'; }
+    else if (r === 'available' || r === 'overflow') { cd.rateMode = r; }
     else if (r.startsWith('(') && r.endsWith(')')) { cd.rateMode = 'formula'; cd.formula = r.slice(1, -1).trim(); }
     else if (r.startsWith('~')) {
       const m = r.match(/^~([a-z]+)\((.*)\)$/i);

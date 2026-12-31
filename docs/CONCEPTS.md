@@ -245,6 +245,16 @@ the displayed step’s allowance. Changing the limit does not undo deliveries.
 After the last allowed batch, the converter checks for remaining ingredients
 without rolling another output rate.
 
+### Explicit overflow
+
+Connect a pool or source to a drain and choose **Overflow** (`Supply -> Waste : overflow`).
+Its direct pushes to pools now commit funded offers before the destinations
+divide room. The drain collects only the refused portion still available,
+in its original colors. A missed chance, failed condition, shortage or pull
+is not overflow. The drain wire takes no independent rate, timing or filter.
+Only one overflow wire per supplier is allowed; ambiguous routes block
+instead of spilling. With no such wire, normal blocking is unchanged.
+
 ### Capacity & conservation
 
 Targets reserve capacity as they accept resources within a tick, so two connections
