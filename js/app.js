@@ -217,11 +217,13 @@ class App {
       if (c.rateMode === RateMode.DICE || c.rateMode === RateMode.DISTRIBUTION ||
           (c.rateMode === RateMode.DRAW && !c.colorFilter)) return true;
       if (Number(c.chance) < 100) return true;
-      if (Number(c.triggerChance) < 100) return true;
+      if (Number(c.triggerChance) < 100 && (c.reverseTrigger || !this.diagram.commandOptions(this.diagram.nodes.get(c.sourceId)))) return true;
     }
-    for (const n of this.diagram.nodes.values())
+    for (const n of this.diagram.nodes.values()) {
+      if (this.diagram.commandOptions(n)?.options.length > 1) return true;
       // 'random' is the older name for 'probabilistic', which the panel labels Random.
       if (n.type === NodeType.GATE && (n.gateMode === 'random' || n.gateMode === 'probabilistic' || n.gateMode === 'bag')) return true;
+    }
     for (const v of (this.diagram.customVars || []))
       if (v && v.kind && v.kind !== 'math') return true;
     return false;
@@ -1223,11 +1225,15 @@ class App {
   _showReceipt(node, target, reason, sent, clicks, chance) {
     this._clearReceipt();
     const chip = document.getElementById('action-receipt'), wrap = chip.parentElement;
-    const limited = reason.why === 'room';
+    const limited = reason.why === 'choice' ? reason.pick?.status !== 'Fired' : reason.why === 'room';
     const note = limited ? (sent ? ' · limited room' : ' · no room') : '';
     const transit = sent && target.type === NodeType.DELAY ? ' · in transit' : '';
     chip.classList.toggle('limited', limited);
-    chip.textContent = `Step ${this.engine.step} · Click ${clicks} · ${sent}/${reason.need} → ${target.label || target.type}${note}${transit}` + this._skippedWireChance(chance);
+    if (reason.why === 'choice') {
+      const p = reason.pick;
+      const result = p ? (target.label || target.type) + ' · ' + p.weight + '/' + p.total + ' · ' + p.status : 'No selection';
+      chip.textContent = `Step ${this.engine.step} · Click ${clicks} · ${result}`;
+    } else chip.textContent = `Step ${this.engine.step} · Click ${clicks} · ${sent}/${reason.need} → ${target.label || target.type}${note}${transit}` + this._skippedWireChance(chance);
     const r = this.renderer, x = r._panX + node.x * r._scale, y = r._panY + node.y * r._scale;
     const below = y + 64 * r._scale + 6;
     const top = below + chip.offsetHeight <= wrap.clientHeight ? below : y - 40 * r._scale - chip.offsetHeight - 6;

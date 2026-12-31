@@ -353,6 +353,15 @@ class AppReplay {
     if (evidence?.why === 'player' && evidence.rules.length === 1
         && evidence.rules[0].why === 'cond' && decisions.length === 1) rest.shift();
     const conn = run.diagram.connections.get(wire);
+    const seen = new Set();
+    for (const input of run.diagram.incoming(conn?.sourceId)) {
+      if (!input.trigger || seen.has(input.sourceId)) continue;
+      const pick = run.engine.choiceAt(input.sourceId);
+      if (!pick) continue;
+      seen.add(input.sourceId);
+      const name = id => run.diagram.nodes.get(id)?.label || run.diagram.nodes.get(id)?.type;
+      rest.push(name(input.sourceId) + ' chose ' + name(pick.target) + ' · ' + pick.weight + '/' + pick.total + ' · ' + pick.status);
+    }
     if (conn?.chance < 100 && ['sent', 'room'].includes(evidence?.why)) {
       const mover = moverOf(run.diagram, conn);
       if ([ActivationMode.INTERACTIVE, ActivationMode.PASSIVE].includes(mover?.activation)

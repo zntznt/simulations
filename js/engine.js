@@ -1201,6 +1201,13 @@ class SimEngine {
     return turns;
   }
 
+  choiceAt(id, index = null) {
+    const sample = index == null ? this.history.at(-1) : this.history[index];
+    const pending = index == null ? this._spanFlows.choices?.[id] : null;
+    const choice = pending ?? sample?.flows?.choices?.[id];
+    return choice && choice.step === (index == null ? this.step : sample?.step) ? choice : null;
+  }
+
   // Fire a worklist of nodes; each successful fire enqueues its trigger targets
   // (state connections marked `trigger`). A node activates at most once per tick
   // (`activated`), which both enforces correct semantics and bounds cascades.
@@ -1211,17 +1218,41 @@ class SimEngine {
     // A read index, not queue.shift(): shift is O(n) and a 1000-node step
     // seeds about that many entries.
     for (let qi = 0; qi < queue.length && guard++ < 5000; qi++) {
-      const { node, forced, live } = queue[qi];
-      if (!node || activated.has(node.id)) continue;
+      const { node, forced, live, choice } = queue[qi];
+      if (!node || activated.has(node.id)) {
+        if (choice) choice.status = 'Already fired';
+        continue;
+      }
       const shut = this._shutBy(node, live);
       if (shut) {
+        if (choice) choice.status = 'Blocked';
         if (this.why) this._sayAll(node, 'off', shut);
         continue;
       }
-      if (!this._fireNode(node, ctx, forced)) continue;
+      const group = d.commandOptions(node);
+      // A command-only source needs no dummy pulse. A wired source must
+      // still fire normally, even if the only resource wire is overflow.
+      const command = group?.total && !d.outgoing(node.id).some(c => c.type === ConnectionType.RESOURCE);
+      if (!command && !this._fireNode(node, ctx, forced)) {
+        if (choice) choice.status = 'No action';
+        continue;
+      }
+      if (choice) choice.status = 'Fired';
       activated.add(node.id);
       fired.push(node.id);
       if (SimEngine.plugins.length) this._hook('onNodeFire', node);
+      if (group) {
+        const { options, total } = group;
+        if (!total) continue;
+        let ticket = options.length > 1 ? SimRandom.random() * total : 0;
+        const { wire, weight } = options.find(o => (ticket -= o.weight) < 0) || options.at(-1);
+        // Choose before checking the target. Never redistribute its share
+        // when it is blocked, empty or has already fired in this cascade.
+        const pick = { step: this.step, wire: wire.id, target: wire.targetId, weight, total, status: 'Queue limit' };
+        (this._spanFlows.choices ||= Object.create(null))[node.id] = pick;
+        queue.push({ node: d.nodes.get(wire.targetId), forced: true, live: true, choice: pick });
+        continue;
+      }
       for (const t of d.outgoing(node.id)) {
         if (t.type === ConnectionType.STATE && t.trigger && this._triggerPasses(t)) {
           const tgt = d.nodes.get(t.targetId);
@@ -3384,6 +3415,7 @@ class SimEngine {
       for (const [k, v] of Object.entries(b.due || {})) out.due[k] = (out.due[k] || 0) + v;
     }
     // Last firing, not a sum; the inspector checks its exact step.
+    if (a.choices || b.choices) out.choices = { ...a.choices, ...b.choices };
     if (a.draws || b.draws) out.draws = { ...a.draws, ...b.draws };
     if (a.batches || b.batches) out.batches = { ...a.batches, ...b.batches };
     if (a.spills || b.spills) {

@@ -1983,6 +1983,7 @@ class Renderer {
   _updateConnEl(el, conn, src, tgt) {
     const isRes = conn.type === ConnectionType.RESOURCE;
     const isTrigger = !isRes && conn.trigger;
+    const choosing = isTrigger && src.type === NodeType.SOURCE && src.chooseOne;
     const isActivator = !isRes && conn.activator;
     const isModifier = !isRes && conn.modifier;
     const isSel = this.selectedId === conn.id;
@@ -2070,7 +2071,7 @@ class Renderer {
     if (role) {
       // The label already opens with the glyph; repeating it on the wire only
       // crowds the arrowhead. A trigger with nothing to say still needs its stamp.
-      const said = isModifier || isActivator || conn.label || (conn.triggerEvery || 1) > 1 || (conn.triggerChance ?? 100) < 100;
+      const said = choosing || isModifier || isActivator || conn.label || (conn.triggerEvery || 1) > 1 || (conn.triggerChance ?? 100) < 100;
       if (len > 40 && !said) p = polyPointAt(pts, len - 21);
     }
     // Rebuilt only when it would look different.
@@ -2183,8 +2184,13 @@ class Renderer {
       // The role badge already stamps ✷ on the line; the pill only appears when
       // there is more to say (a label, an every-N rhythm, or a chance).
       txt = conn.label ? `✷ ${conn.label}` : '';
-      if ((conn.triggerEvery || 1) > 1) txt += (txt ? '' : '✷') + `/${conn.triggerEvery}`;
-      if (conn.triggerChance != null && conn.triggerChance < 100) txt += (txt ? ' ' : '✷ ') + `${conn.triggerChance}%`;
+      if (choosing) {
+        const picked = this.engine?.choiceAt(src.id, this._scrubAt)?.wire === conn.id;
+        txt += (txt ? ' ' : '✷ ') + this.diagram.commandShare(src, conn) + (picked ? ' ◀' : '');
+      } else {
+        if ((conn.triggerEvery || 1) > 1) txt += (txt ? '' : '✷') + `/${conn.triggerEvery}`;
+        if (conn.triggerChance != null && conn.triggerChance < 100) txt += (txt ? ' ' : '✷ ') + `${conn.triggerChance}%`;
+      }
       if (txt) segs = [{ t: txt, color: SEG.cond }];
     } else if (isModifier) {
       const mode = conn.modMode || 'rate';

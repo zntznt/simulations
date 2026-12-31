@@ -409,6 +409,95 @@ test('recipe converter: per-connection output color via colorFilter', () => {
   assert(out2.colorMap['#ffff00'] >= 1, 'out2 receives connection mint color yellow');
 });
 
+function commandFixture(mode = 'interactive', extra = '') {
+  const { d, e } = setup();
+  d.loadJSON(dslParse(`economy v1
+source Button ${mode} chooseOne=true
+source A passive
+source B passive
+pool Left
+pool Right
+Button ~> A trigger weight=1
+Button ~> B trigger weight=3
+A -> Left : 1
+B -> Right : 1
+${extra}`));
+  d.loadJSON(dslParse(dslSerialize(d.toJSON())));
+  e.reset('command');
+  const [button, a, b, left, right] = d.nodes.values();
+  const [first, second] = d.connections.values();
+  return { d, e, button, a, b, left, right, first, second };
+}
+
+test('command choice: idle steps cost nothing; one weighted click moves only the selected output', () => {
+  const { d, e, button, left, right, first } = commandFixture();
+  const rng = e._rng >>> 0;
+  e.doStep();
+  eq(d.commandShare(button, first), '1/4');
+  eq(e._rng >>> 0, rng);
+  eq(e.choiceAt(button.id), null);
+  first.triggerChance = 0;
+  for (let i = 1; i <= 400; i++) {
+    const transfers = e.fireInteractive(button.id);
+    eq(transfers.length, 1);
+    eq(left.resources + right.resources, i);
+    eq(e.choiceAt(button.id).status, 'Fired');
+  }
+  assert(left.resources > 65 && left.resources < 135, 'relative shares');
+  e.doStep();
+  eq(e.choiceAt(button.id), null);
+});
+
+test('command choice: blocked selection gets no retry, no draw for one or zero options', () => {
+  const { e, button, second, first, right } = commandFixture('interactive', 'pool Lock\nLock ~> A act="> 0"');
+  const rng = e._rng >>> 0;
+  second.weight = 0;
+  eq(e.fireInteractive(button.id).length, 0);
+  eq(e.choiceAt(button.id).status, 'Blocked');
+  first.weight = 0;
+  e.doStep();
+  e.fireInteractive(button.id);
+  eq(e.choiceAt(button.id), null);
+  eq(e._rng >>> 0, rng);
+  first.weight = second.weight = 1;
+  let blocked = 0;
+  for (let i = 0; i < 40; i++) {
+    e.fireInteractive(button.id);
+    if (e.choiceAt(button.id).status === 'Blocked') blocked++;
+  }
+  assert(blocked > 0 && blocked < 40);
+  eq(right.resources, 40 - blocked);
+});
+
+test('command choice: sparse clock, checkpoint and guarded cycle', () => {
+  const { d, e, button } = commandFixture('automatic');
+  d.timeMode = 'async'; button.fireEvery = 3;
+  e.doStep();
+  const rng = e._rng >>> 0;
+  assert(e.choiceAt(button.id));
+  e.doStep();
+  eq(e.choiceAt(button.id), null);
+  eq(e._rng >>> 0, rng);
+  eq(e.choiceAt(button.id, 1).step, 1);
+  const fork = new SimEngine(new Diagram());
+  fork.restoreState(e.captureState());
+  for (let i = 0; i < 30; i++) {
+    e.doStep(); fork.doStep();
+    eq(fork.choiceAt(button.id)?.wire, e.choiceAt(button.id)?.wire);
+  }
+  const loop = commandFixture('interactive', 'A ~> Button trigger');
+  loop.second.weight = 0;
+  eq(loop.e.fireInteractive(loop.button.id).length, 1);
+});
+
+test('command choice: a failed resource source cannot become a free button', () => {
+  const { e, button, left, right } = commandFixture('interactive', 'drain Waste\nButton -> Waste : 1');
+  button.limited = true; button.resources = 0;
+  e.fireInteractive(button.id);
+  eq(e.choiceAt(button.id), null);
+  eq(left.resources + right.resources, 0);
+});
+
 test('overflow: only refused stock spills, including a last slot lost to a competitor', () => {
   for (const reverse of [false, true]) {
     const d = new Diagram();

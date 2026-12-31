@@ -244,6 +244,11 @@ const KB_ARTICLES = [
       + 'passive nodes: when the source acts, the trigger passes the activation '
       + 'along. Tune it so it does not fire every time, setting it to fire only every '
       + 'Nth activation, or give it a percentage chance so it fires at random. '
+      + 'Choose one groups the forward triggers of one Source. Weights of 1 and 3 give '
+      + 'one chance in four and three in four; zero disables a wire. This replaces chance '
+      + 'and cadence until you switch back to Independent. Failure triggers stay separate. '
+      + 'With no resource outputs the Source can choose directly on a click or scheduled fire. '
+      + 'A blocked choice is not retried. Fired means activation, not guaranteed delivery. '
       + 'Triggers cascade safely, and the engine guards against loops so two nodes '
       + 'that trigger each other will not hang the simulation.',
   },

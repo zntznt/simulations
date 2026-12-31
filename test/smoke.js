@@ -60,6 +60,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ['converter: complete output batches', require('./check-batches.cjs')],
     ['converter: per-step throughput', require('./check-throughput.cjs')],
     ['rate: send refused units to a drain', require('./check-overflow.cjs')],
+    ['triggers: choose one', require('./check-choice.cjs')],
     ['rate: draw one physical item', require('./check-draw-one.cjs')],
     ['rate: request eligible stock', require('./check-available.cjs')],
     ['player: distinguish the decision reading from actual wire movement', require('./check-rule-timing.cjs')],

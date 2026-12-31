@@ -135,6 +135,15 @@ combination of these roles:
   cascades and on‑demand passive nodes. The cascade is loop‑guarded (a node fires at
   most once per tick, and each fire queue stops after 5000 entries) so cycles can't
   hang the engine.
+- **Choose one** — on a Source’s forward trigger, choose one wire per firing.
+  For example, give `source Button interactive chooseOne=true` two passive
+  targets with `Button ~> A trigger weight=1` and `Button ~> B trigger weight=3`.
+  Each click picks A or B with shares 1/4 and 3/4. No resource output is needed.
+  A Source with resource outputs must still fire normally. Zero disables a wire;
+  no positive weights means no selection. Independent chances and rhythms are
+  suspended, not erased. Failure triggers are separate. The marker shows the
+  last selection at this step, not delivery: a blocked target gets no retry,
+  and even a fired target may lose a claim during settlement.
 - **Fail / reverse trigger** — fire the target when the source **fails** to act this
   step (e.g. an empty pool, a dry limited source). The opposite of a trigger.
 - **Activator (`⊢`)** — the target may only fire while the source value satisfies a

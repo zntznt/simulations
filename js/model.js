@@ -794,6 +794,7 @@ class MNode {
     this.y = y;
     this.label = type.charAt(0).toUpperCase() + type.slice(1);
     this.activation = ActivationMode.AUTOMATIC;
+    this.chooseOne = false; // Source: one weighted forward trigger per firing
     // Asynchronous time mode: this automatic node fires every `fireEvery` steps,
     // offset by `firePhase`. Ignored in synchronous (turn-based) time mode.
     this.fireEvery = 1;
@@ -973,6 +974,7 @@ class MNode {
       flowMode: this.flowMode !== 'push' ? this.flowMode : undefined,
       pullPolicy: this.pullPolicy,
     };
+    if (this.chooseOne) d.chooseOne = true;
     // The reset baseline, recorded only once the live count has drifted from it
     // (i.e. the diagram is being written mid-run). At rest the two match and
     // both fields are omitted, so at-rest files are byte-identical to before.
@@ -1510,6 +1512,30 @@ class Diagram {
   // Connections leaving / entering a node, in connection order. Served from an
   // adjacency index: scanning every connection per call made a 1000-node step
   // quadratic. The arrays are shared and frozen, so callers must copy to edit.
+  // Static shares only. Reading odds in a panel must never sample a formula.
+  commandOptions(node) {
+    if (node?.type !== NodeType.SOURCE || !node.chooseOne) return null;
+    const options = [];
+    let total = 0;
+    for (const wire of this.outgoing(node.id)) {
+      if (wire.type !== ConnectionType.STATE || !wire.trigger || !this.nodes.has(wire.targetId)) continue;
+      const w = Number(wire.weight);
+      const weight = Number.isFinite(w) ? Math.max(0, Math.min(w, MAX_WEIGHT)) : 0;
+      if (weight) options.push({ wire, weight });
+      total += weight;
+    }
+    // Reordering stored wires must not reassign a seeded ticket.
+    options.sort((a, b) => a.wire.id < b.wire.id ? -1 : a.wire.id > b.wire.id ? 1 : 0);
+    return { options, total };
+  }
+
+  commandShare(node, conn) {
+    const group = this.commandOptions(node);
+    if (!group?.total) return 'Off';
+    const weight = group.options.find(o => o.wire === conn)?.weight || 0;
+    return weight ? weight + '/' + group.total : 'Off';
+  }
+
   outgoing(nodeId) { return this._adjacency().out.get(nodeId) || _NO_CONNS; }
   incoming(nodeId) { return this._adjacency().in.get(nodeId) || _NO_CONNS; }
 

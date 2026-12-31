@@ -1028,7 +1028,14 @@ class Editor {
     const previous = e.why;
     if (outs.length === 1 && !previous) e.why = new Map();
     try {
+      const before = node.chooseOne && e.choiceAt(node.id);
       const transfers = e.fireInteractive(node.id);
+      if (node.chooseOne && this.onReceipt && !this.diagram.outgoing(node.id).some(c => c.type === ConnectionType.RESOURCE)) {
+        const pick = e.choiceAt(node.id);
+        const current = pick !== before ? pick : null;
+        this.onReceipt(node, this.diagram.nodes.get(current?.target), { why: 'choice', pick: current }, 0, e.moves.at(-1).clicks);
+        return;
+      }
       if (outs.length !== 1 || !transfers) return;
       const wire = outs[0], target = this.diagram.nodes.get(wire.targetId);
       const reason = e.why.get(wire.id);

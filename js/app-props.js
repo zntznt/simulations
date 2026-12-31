@@ -3622,33 +3622,45 @@ class AppProps {
         this._readout(panel, [['Last change', () => { const v = this._flowSeen(conn.id, 'mods').last; return (v > 0 ? '+' : '') + this._fmtFlow(v); }]]);
 
       } else if (role === 'trigger') {
-        const onRow = document.createElement('div');
-        onRow.className = 'prop-row';
-        const ol = document.createElement('label'); ol.textContent = 'On';
-        const os = document.createElement('select');
-        for (const [v, t] of [['fire', 'Source fires'], ['fail', 'Source fails to act']]) {
-          const o = document.createElement('option');
-          o.value = v; o.textContent = t;
-          if ((conn.reverseTrigger && !conn.trigger ? 'fail' : 'fire') === v) o.selected = true;
-          os.appendChild(o);
+        const failure = conn.reverseTrigger && !conn.trigger;
+        this._chipRow(panel, [['fire', 'On fire'], ['fail', 'On failure']], failure ? 'fail' : 'fire', key => {
+          conn.trigger = key === 'fire';
+          conn.reverseTrigger = key === 'fail';
+          this._renderProps(); this.renderer.render();
+        }, 'Trigger event');
+        const source = !failure && src?.type === NodeType.SOURCE;
+        if (source) {
+          this._section(panel, 'All triggers from ' + (src.label || 'Source'), 'triggers');
+          this._chipRow(panel, [['each', 'Independent'], ['one', 'Choose one']], src.chooseOne ? 'one' : 'each', key => {
+            src.chooseOne = key === 'one';
+            this._renderProps(); this.renderer.render();
+          }, 'Forward triggers');
         }
-        os.addEventListener('change', () => {
-          conn.trigger = os.value === 'fire';
-          conn.reverseTrigger = os.value === 'fail';
-          this.renderer.render();
-        });
-        onRow.appendChild(ol); onRow.appendChild(os);
-        panel.appendChild(onRow);
-
-        this._field(panel, 'Chance %', 'number', conn.triggerChance ?? 100, v => {
-          const n = parseFloat(v);
-          conn.triggerChance = Math.min(100, Math.max(0, isFinite(n) ? n : 100));
-          this.renderer.render();
-        }, '0–100');
-        this._field(panel, 'Every Nth', 'number', conn.triggerEvery ?? 1, v => {
-          conn.triggerEvery = Math.max(1, parseInt(v) || 1);
-          this.renderer.render();
-        }, 'fire target every Nth source firing');
+        if (source && src.chooseOne) {
+          this._field(panel, 'Weight', 'number', conn.weight, v => {
+            conn.weight = Math.max(0, Math.min(MAX_WEIGHT, Number(v) || 0));
+            this.renderer.render(); this._refreshLive();
+          });
+          const pick = () => this.engine.choiceAt(src.id, this._scrubIndex);
+          this._readout(panel, [
+            ['This share', () => this.diagram.commandShare(src, conn)],
+            ['Selected', () => {
+              const p = pick(), target = this.diagram.nodes.get(p?.target);
+              return p ? (target?.label || target?.type || '—') + ' · ' + p.weight + '/' + p.total : '—';
+            }],
+            ['Result', () => pick()?.status || '—'],
+          ]);
+        } else {
+          this._field(panel, 'Chance %', 'number', conn.triggerChance ?? 100, v => {
+            const n = parseFloat(v);
+            conn.triggerChance = Math.min(100, Math.max(0, isFinite(n) ? n : 100));
+            this.renderer.render();
+          }, '0–100');
+          this._field(panel, 'Every Nth', 'number', conn.triggerEvery ?? 1, v => {
+            conn.triggerEvery = Math.max(1, parseInt(v) || 1);
+            this.renderer.render();
+          }, 'fire target every Nth source firing');
+        }
 
       } else {
         // Activate
