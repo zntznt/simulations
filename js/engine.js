@@ -491,7 +491,7 @@ class SimEngine {
     // fresh engine can be stepped without a reset first, which is exactly what
     // happens when someone builds a diagram by hand and presses Run, and
     // doStep writes into this on the first transfer.
-    this._spanFlows = { conns: {}, mods: {} };
+    this._spanFlows = { conns: {}, mods: {}, pools: {} };
     // Callback: (step, firedIds, transfers[{connId, color, amount}])
     this.onStep = null;
     // Terminal state when a node's end/goal condition is met.
@@ -691,7 +691,7 @@ class SimEngine {
     // and applied modifier deltas per connection, summed since the last
     // retained history entry (so a stride-sampled entry still accounts for
     // its whole span). Attached to each entry by _record as `flows`.
-    this._spanFlows = { conns: {}, mods: {} };
+    this._spanFlows = { conns: {}, mods: {}, pools: {} };
     // Faucet/sink ledger for faucetSinkReport: id -> colour -> amount.
     this.ledger = { made: new Map(), used: new Map() };
     this.ended = null;
@@ -2478,10 +2478,10 @@ class SimEngine {
     const pay = (from, to, amount, conn) => {
       if (from.type === NodeType.SOURCE && !from.limited) {
         from.produced += amount;
-        this._give(to.id, from.resourceColor || DEFAULT_COLOR, amount, conn.id, ctx);
+        this._give(to.id, from.resourceColor || DEFAULT_COLOR, amount, conn.id, ctx, from);
       } else {
         for (const { amount: amt, color } of from.takeResources(amount, conn.colorFilter || null)) {
-          this._give(to.id, color, amt, conn.id, ctx);
+          this._give(to.id, color, amt, conn.id, ctx, from);
         }
         if (from.type === NodeType.SOURCE) from.produced += amount; // limited source
       }
@@ -2865,14 +2865,32 @@ class SimEngine {
     row.set(color, (row.get(color) || 0) + amount);
   }
 
-  _give(targetId, color, amount, connId, ctx) {
+  // Transfers can cancel in stock. Keep the committed amounts separately
+  // from the snapshots, including the real payer on either leg of a trade.
+  static _poolFlow(pools, id, sent, color, received) {
+    let row = pools[id];
+    if (!Object.hasOwn(pools, id)) {
+      row = { sent: 0, received: {} };
+      Object.defineProperty(pools, id, { value: row, enumerable: true, writable: true, configurable: true });
+    }
+    row.sent += sent;
+    if (received) row.received[color] = (row.received[color] || 0) + received;
+  }
+
+  _give(targetId, color, amount, connId, ctx, payer = null) {
     if (amount <= 0) return;
     const tgt = this.diagram.nodes.get(targetId);
     const transfer = { connId, color, amount };
     ctx.transfers.push(transfer);
+    const c = this.diagram.connections.get(connId);
+    const src = c && this.diagram.nodes.get(c.sourceId);
+    const pools = this._spanFlows.pools;
+    if (pools) {
+      const from = payer || src;
+      if (from?.type === NodeType.POOL) SimEngine._poolFlow(pools, from.id, amount);
+      if (tgt?.type === NodeType.POOL) SimEngine._poolFlow(pools, targetId, 0, color, amount);
+    }
     if (this.ledger) {
-      const c = this.diagram.connections.get(connId);
-      const src = c && this.diagram.nodes.get(c.sourceId);
       if (src && (src.type === NodeType.SOURCE || src.type === NodeType.CONVERTER)) this._tally('made', src.id, color, amount);
       if (tgt && (tgt.type === NodeType.DRAIN || tgt.type === NodeType.SOURCE)) this._tally('used', tgt.id, color, amount);
     }
@@ -3069,6 +3087,14 @@ class SimEngine {
     const out = { conns: { ...a.conns }, mods: { ...a.mods } };
     for (const [k, v] of Object.entries(b.conns)) out.conns[k] = (out.conns[k] || 0) + v;
     for (const [k, v] of Object.entries(b.mods)) out.mods[k] = (out.mods[k] || 0) + v;
+    // Older checkpoints have no typed history. A partial sum is not a total.
+    if (a.pools && b.pools) {
+      out.pools = {};
+      for (const span of [a, b]) for (const [id, row] of Object.entries(span.pools)) {
+        SimEngine._poolFlow(out.pools, id, row.sent);
+        for (const [color, amount] of Object.entries(row.received)) SimEngine._poolFlow(out.pools, id, 0, color, amount);
+      }
+    }
     if (a.due || b.due) {
       out.due = { ...a.due };
       for (const [k, v] of Object.entries(b.due || {})) out.due[k] = (out.due[k] || 0) + v;
@@ -3091,7 +3117,7 @@ class SimEngine {
     // Each entry carries the flows accumulated over its span, so attribution
     // still adds up exactly when the stride is larger than one step.
     this.history.push({ step: this.step, snap, flows: this._spanFlows });
-    this._spanFlows = { conns: {}, mods: {} };
+    this._spanFlows = { conns: {}, mods: {}, pools: {} };
     if (this.history.length >= 600) {
       // Halve the sampling rate, dropping the snapshots that fall off the new
       // grid. Filter by step (not array index): an index-based cut would

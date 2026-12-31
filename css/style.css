@@ -1211,6 +1211,8 @@ select.wide-input option { background: var(--panel2); }
   line-height: 1; letter-spacing: -0.03em;
 }
 .hero-card-sub { font-size: 12px; color: var(--text-faint); margin-top: 6px; }
+#pool-activity:not(:empty) { margin-top: 8px; font-size: 12px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+#pool-activity > div:first-child { color: var(--text-bright); margin: 3px 0; }
 .hero-card .sparkline { margin-top: 12px; height: 64px; border-radius: 0; }
 
 /* ── Buttons ── */

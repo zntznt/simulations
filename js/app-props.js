@@ -2192,6 +2192,10 @@ class AppProps {
   // Per-type holdings for a single node (its colorMap, named where possible).
   _fillHoldings(container, node) {
     container.innerHTML = '';
+    if (this._scrubIndex != null && node.type === NodeType.POOL) {
+      container.textContent = 'Holdings by type not recorded.';
+      return;
+    }
     if (node.type === NodeType.SOURCE && !node.limited) {
       const color = node.resourceColor || DEFAULT_COLOR;
       this._typeRow(container, color, this.diagram.resourceTypeName(color) || this.diagram.resourceOrigin(color), '∞');

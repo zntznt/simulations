@@ -26,7 +26,10 @@ const KB_ARTICLES = [
       + 'During a run the field is relabeled Amount (live) and shows the current '
       + 'count; edits and the plus and minus buttons beside it nudge that live '
       + 'amount without changing the starting baseline. A pool never drops below zero, so model '
-      + 'spending or loss by draining resources out, not by letting it go negative.',
+      + 'spending or loss by draining resources out, not by letting it go negative. '
+      + 'Received and Sent count transfers during the labeled step or span. Net compares recorded balances, including edits and modifiers. '
+      + 'A pool can receive and send one unit while Net stays zero. Received types describe arrivals, not what remains. '
+      + 'Clicks between steps count in the next recorded span.',
   },
   {
     id: 'node-source', category: 'Nodes', title: 'Source',

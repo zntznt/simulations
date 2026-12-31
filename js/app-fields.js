@@ -63,6 +63,27 @@ class AppFields {
     panel.appendChild(wrap);
   }
 
+  // Net includes edits and modifiers; never reconstruct a receipt from it.
+  _poolActivity(box, node) {
+    const h = this.engine.history, i = this._scrubIndex ?? h.length - 1;
+    const now = h[i], prev = h[i - 1], id = node.id;
+    box.replaceChildren();
+    if (!now?.flows?.pools || !prev || !Number.isFinite(prev.snap[id]) || !Number.isFinite(now.snap[id])) return;
+    const row = now.flows.pools[id], receipts = Object.entries(row?.received || {});
+    const received = receipts.reduce((sum, [, n]) => sum + n, 0);
+    const net = now.snap[id] - prev.snap[id];
+    const span = now.step === prev.step + 1 ? 'Step ' + now.step : 'Steps ' + (prev.step + 1) + '–' + now.step;
+    box.append(span + ' · Net ' + (net > 0 ? '+' : '') + net);
+    const totals = document.createElement('div');
+    totals.textContent = 'Received ' + received + ' · Sent ' + (row?.sent || 0);
+    box.append(totals);
+    for (const [color, amount] of receipts) {
+      const type = this.diagram.resourceTypeName(color);
+      if (!type && color === DEFAULT_COLOR && receipts.length === 1) continue;
+      this._typeRow(box, color, type || color, '+' + amount);
+    }
+  }
+
   _heroSub(node) {
     if (node.capacity !== undefined && isFinite(node.capacity)) return `of ${node.capacity} capacity`;
     if (node.type === NodeType.DRAIN || node.type === NodeType.TRADER) return 'this run';
@@ -97,6 +118,12 @@ class AppFields {
     sub.textContent = this._heroSub(node);
     sub.hidden = !sub.textContent;
     card.appendChild(sub);
+    if (node.type === NodeType.POOL) {
+      const activity = document.createElement('div');
+      activity.id = 'pool-activity';
+      card.append(activity);
+      this._poolActivity(activity, node);
+    }
 
     panel.appendChild(card);
 
@@ -589,6 +616,8 @@ class AppFields {
     // Big hero readout tracks the live value for every node kind.
     const hero = document.getElementById('props-hero-value');
     if (hero) hero.textContent = String(this._panelValueOf(node));
+    const activity = document.getElementById('pool-activity');
+    if (activity) this._poolActivity(activity, node);
     // Same exclusions the amount field is built under (app-props.js). A Trader
     // has no amount row, so its first number input is the End/goal value, and
     // the refresh below was overwriting that goal with the trader's count.

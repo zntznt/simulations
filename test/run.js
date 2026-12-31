@@ -5683,6 +5683,40 @@ test('phase chart type round-trips through JSON and .econ text', () => {
 // ── The why layer: spike attribution ────────────────────────────────────────
 console.log('\nSpike attribution');
 
+test('pool receipts distinguish colors and actual payments across a trade', () => {
+  const { d, e } = setup();
+  const a = node(d, NodeType.POOL), b = node(d, NodeType.POOL), t = node(d, NodeType.TRADER);
+  a.setCount(3, '#ff0000'); b.setCount(3, '#0000ff');
+  conn(d, a, t).rate = 1; conn(d, t, b).rate = 1;
+  steps(e, 1);
+  const rows = e.history[1].flows.pools;
+  eq(rows[a.id].received['#0000ff'], 1);
+  eq(rows[b.id].received['#ff0000'], 1);
+  eq(rows[a.id].sent, 1); eq(rows[b.id].sent, 1);
+  eq(a.resources, 3); eq(b.resources, 3);
+});
+
+test('pool receipts survive a checkpoint, between-step clicks and history thinning', () => {
+  const { d, e } = setup();
+  const s = node(d, NodeType.SOURCE), p = node(d, NodeType.POOL);
+  s.activation = 'interactive'; s.resourceColor = '#ff0000';
+  conn(d, s, p).rate = 1;
+  e.reset(); e.fireInteractive(s.id);
+  const restored = new SimEngine(new Diagram());
+  restored.restoreState(e.captureState());
+  restored.fireInteractive(s.id);
+  restored.doStep();
+  eq(restored.history[1].flows.pools[p.id].received['#ff0000'], 2);
+  for (let i = 1; i < 600; i++) {
+    restored.fireInteractive(s.id);
+    restored.doStep();
+  }
+  eq(restored.history[1].step, 2);
+  eq(restored.history[1].flows.pools[p.id].received['#ff0000'], 3);
+  eq(restored.history.at(-1).flows.pools[p.id].received['#ff0000'], 2);
+  assert(!SimEngine._mergeFlows({ conns: {}, mods: {} }, restored.history[1].flows).pools);
+});
+
 test('history records a step-0 baseline and per-span flows', () => {
   const { d, e } = setup();
   const s = node(d, NodeType.SOURCE); s.label = 'Mine';
@@ -6740,8 +6774,9 @@ test('seeded template traces are bit-identical to the recorded baseline', () => 
     e.reset();
     for (let i = 0; i < 80; i++) e.doStep();
     // Ids carry a random suffix, so name each element by its position instead.
-    // A gate's notes on its split (due, short) describe the run, they are not its result.
-    let trace = JSON.stringify(e.history, (k, v) => k === 'due' || k === 'short' ? undefined : v) + JSON.stringify(d.variables);
+    // Keep the original baseline format. Per-pool transfer breakdowns, like
+    // gate notes, are extra observations, tested separately above.
+    let trace = JSON.stringify(e.history, (k, v) => k === 'due' || k === 'short' || k === 'pools' ? undefined : v) + JSON.stringify(d.variables);
     [...d.nodes.keys(), ...d.connections.keys()].forEach((id, i) => { trace = trace.split(id).join('#' + i); });
     const got = crypto.createHash('sha1').update(trace).digest('hex').slice(0, 16);
     eq(got, digest, name);
