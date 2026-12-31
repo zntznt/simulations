@@ -49,7 +49,18 @@ group "Supplier" @ 20,40 340x220`));
   assert.equal(await page.locator('.grp-stuck').textContent(), '1 blocked');
   assert.match(await inspect(ids.truck).innerText(), /Truck · blocked/);
   await visit(ids.truck);
-  await page.evaluate(({ wire }) => app.editor._select(wire, 'conn'), ids);
+  const crossing = page.locator('[data-crossing]');
+  const back = page.locator('[data-boundary-group]');
+  assert.equal(await crossing.count(), 1); // Truck → Store stays internal.
+  assert.match(await crossing.innerText(), /Out · Store → Shelf/);
+  assert.equal(await crossing.locator('span').innerText(), '0');
+  const groupView = await view();
+  await crossing.press('Enter');
+  assert.ok(await back.evaluate(el => document.activeElement === el));
+  await back.press('Enter');
+  assert.equal(await view(), groupView);
+  assert.ok(await crossing.evaluate(el => document.activeElement === el));
+  await crossing.click();
   assert.ok(await page.evaluate(({ wire }) => app.renderer.connPolyline(wire)[0].x === 360, ids));
   assert.match(await inspect(ids.store).innerText(), /Store/);
   assert.match(await inspect(ids.truck).innerText(), /Truck · blocked/);
@@ -66,6 +77,14 @@ group "Supplier" @ 20,40 340x220`));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForFunction(() => !app._wide);
   await visit(ids.store);
+  await back.click();
+  assert.equal(await crossing.locator('span.changed').innerText(), '0 → 2');
+  await page.evaluate(() => app._scrubTo(0));
+  assert.equal(await crossing.locator('span').innerText(), '—');
+  await page.evaluate(() => app._exitScrub());
+  assert.equal(await crossing.locator('span').innerText(), '0 → 2');
+  await crossing.click();
+  await back.click();
   const same = await page.evaluate(() => {
     const state = engine => {
       const { json, ...runtime } = engine.captureState();
@@ -80,4 +99,17 @@ group "Supplier" @ 20,40 340x220`));
     return state(app.engine) === state(untouched);
   });
   assert.ok(same, 'fold visits preserve every subsequent reading, history and random draw');
+  // Decimation merges two steps. Do not present the sum as a single step
+  // or compare it to the last unrecorded live tick.
+  const amount = await page.evaluate(id => {
+    const e = app.engine, update = e.onStep;
+    e.onStep = null;
+    try { while (e.step < 601 && !e.ended) e.doStep(); }
+    finally { e.onStep = update; }
+    app.renderer.render();
+    return e.history.at(-1).flows.conns[id] || 0;
+  }, ids.wire);
+  assert.equal(await page.innerText('.fold-crossings small'), 'Total moved · steps 599–600');
+  assert.equal(await crossing.locator('span').innerText(), String(amount));
+  assert.equal(await crossing.locator('.changed').count(), 0);
 };

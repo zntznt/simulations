@@ -2341,6 +2341,7 @@ class AppProps {
 
   _refreshFoldPanels() {
     for (const part of this._foldPanels) {
+      if (part.refresh) { part.refresh(); continue; }
       const { box, group, endpoint } = part;
       const stops = this.renderer._groupEls.get(group.id)?._foldStops;
       const sig = JSON.stringify([group.label, endpoint?.label, ...(stops || [])]);
@@ -2375,6 +2376,67 @@ class AppProps {
       if (focused) (box.querySelector(`[data-inspect="${CSS.escape(focused)}"]`) ||
         box.querySelector('button') || document.getElementById('group-fold'))?.focus({ preventScroll: true });
     }
+  }
+
+  // Follow a crossing without opening a group or changing the Fieldwork listener.
+  _selectBoundary(id, type, focus) {
+    this._navigatingFold = true;
+    try { this.editor._select(id, type); }
+    finally { this._navigatingFold = false; }
+    document.getElementById('props-content').querySelector(focus)?.focus();
+  }
+
+  _foldCrossings(panel, group) {
+    const box = document.createElement('div'), heading = document.createElement('small');
+    box.className = 'fold-inspect fold-crossings';
+    box.append(heading);
+    const rows = [], seen = new Map();
+    const name = id => {
+      const node = this.diagram.nodes.get(id);
+      return node?.label || node?.type || '?';
+    };
+    for (const c of this.diagram.connections.values()) {
+      if (c.type !== ConnectionType.RESOURCE) continue;
+      const from = this.renderer.foldOver(c.sourceId) === group;
+      const to = this.renderer.foldOver(c.targetId) === group;
+      if (from === to) continue;
+      const label = (from ? 'Out · ' : 'In · ') + name(c.sourceId) + ' → ' + name(c.targetId)
+        + (c.label ? ' (' + c.label + ')' : '');
+      const n = (seen.get(label) || 0) + 1;
+      seen.set(label, n);
+      const b = document.createElement('button'), reading = document.createElement('span');
+      b.className = 'btn';
+      b.dataset.crossing = c.id;
+      b.append(label + (n > 1 ? ' (' + n + ')' : ''), reading);
+      b.onclick = () => this._selectBoundary(c.id, 'conn', '[data-boundary-group="' + CSS.escape(group.id) + '"]');
+      rows.push({ id: c.id, reading });
+      box.append(b);
+    }
+    if (!rows.length) return;
+    panel.append(box);
+    // Never compare an accumulated span with a single step. Use the last
+    // recorded interval even when live execution is ahead of the history.
+    let shown;
+    const refresh = () => {
+      const h = this.engine.history, i = this._scrubIndex ?? h.length - 1;
+      const now = h[i], prev = h[i - 1], before = h[i - 2];
+      if (shown === now && heading.textContent) return;
+      shown = now;
+      const measured = prev && now?.flows?.conns;
+      const single = measured && now.step === prev.step + 1;
+      const compare = single && prev.flows?.conns && before && prev.step === before.step + 1;
+      heading.textContent = !measured ? 'Boundary wires · no recorded transfers yet'
+        : compare ? 'Moved · steps ' + prev.step + ' → ' + now.step
+        : single ? 'Moved · step ' + now.step
+        : 'Total moved · steps ' + (prev.step + 1) + '–' + now.step;
+      for (const { id, reading } of rows) {
+        const value = measured?.[id] ?? 0, old = prev?.flows?.conns?.[id] ?? 0;
+        reading.textContent = !measured ? '—' : compare && old !== value ? old + ' → ' + value : String(value);
+        reading.classList.toggle('changed', !!compare && old !== value);
+      }
+    };
+    this._foldPanels.push({ refresh });
+    refresh();
   }
 
   _inspectFold(group, node) {
@@ -2444,6 +2506,7 @@ class AppProps {
       line.append(name, pick);
       panel.appendChild(line);
     }
+    if (folded) this._foldCrossings(panel, group);
     this._field(panel, 'Label', 'text', group.label, v => { group.label = v; this.renderer.render(); });
     this._colorField(panel, 'Color', group.color || '#4a9eff', v => { group.color = v; this.renderer.render(); });
     // Folded, the frame keeps its size: a smaller one would leave nodes outside when it opens.
@@ -3061,7 +3124,16 @@ class AppProps {
       isRes ? 'conn-resource' : 'conn-state');
     for (const node of [src, tgt]) {
       const group = node && this.renderer.foldOver(node.id);
-      if (group) this._foldPanel(panel, group, node);
+      if (!group) continue;
+      if (isRes) {
+        const back = document.createElement('button');
+        back.className = 'btn fold-return';
+        back.dataset.boundaryGroup = group.id;
+        back.textContent = '‹ ' + (group.label || 'Group') + ' · boundary wires';
+        back.onclick = () => this._selectBoundary(group.id, 'group', '[data-crossing="' + CSS.escape(conn.id) + '"]');
+        panel.append(back);
+      }
+      this._foldPanel(panel, group, node);
     }
 
     this._section(panel, 'Appearance', 'connecting');
