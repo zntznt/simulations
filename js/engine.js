@@ -777,6 +777,7 @@ class SimEngine {
       // replays the exact same stochastic draws it originally would have.
       rng: this._rng === undefined ? SimRandom.getState() : this._rng,
       vars: this.diagram.variables,
+      stepBuiltin: this._stepBuiltin,
       trigCounts: [...(this._trigCounts || new Map())],
       splitCredit: [...(this._splitCredit || new Map())],
       fairTurn: [...(this._fairTurn || new Map())],
@@ -802,6 +803,10 @@ class SimEngine {
     }
     this.diagram.variables = s.vars;
     this.step = s.step;
+    // structuredClone drops the non-enumerable clock. The very next rate
+    // formula must see it, even on a new engine or after a different model.
+    this._stepBuiltin = s.stepBuiltin ?? !Object.hasOwn(s.vars, 'step');
+    if (this._stepBuiltin) this._setStepVar();
     this.runSeed = s.runSeed;
     this._clicked = s.clicked;
     this.moves = s.moves;

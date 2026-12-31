@@ -5683,6 +5683,21 @@ test('phase chart type round-trips through JSON and .econ text', () => {
 // ── The why layer: spike attribution ────────────────────────────────────────
 console.log('\nSpike attribution');
 
+test('checkpoint restores the formula clock before the first resumed transfer', () => {
+  const resumed = new SimEngine(new Diagram());
+  for (const prefix of ['', 'param step = 7', '']) {
+    const {d,e} = setup();
+    d.loadJSON(dslParse(prefix + '\nsource In @ 100,100\npool Box @ 300,100 = 0\nIn -> Box : (step)'));
+    steps(e, 2);
+    const state = e.captureState();
+    if (prefix) delete state.stepBuiltin; // legacy checkpoint with a user-defined clock
+    resumed.restoreState(state);
+    eq(resumed.diagram.variables.step, prefix ? 7 : 2);
+    e.doStep(); resumed.doStep();
+    eq(JSON.stringify(resumed.history), JSON.stringify(e.history));
+  }
+});
+
 test('receipt signal: color, stock-neutral arrivals, order independence and DSL round trip', () => {
   const model = `economy v1
 type Red = #ff0000
