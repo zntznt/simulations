@@ -365,7 +365,7 @@ function dslSerialize(json) {
       const mode = c.rateMode || 'fixed';
       if (mode === 'fixed' && c.rate !== 1) { parts.push(`: ${_econNum(c.rate)}`); skip.add('rate'); skip.add('rateMode'); }
       else if (mode === 'fixed') { skip.add('rateMode'); }
-      else if (mode === 'available' || mode === 'overflow') { parts.push(': ' + mode); skip.add('rateMode'); }
+      else if (mode === 'available' || mode === 'draw' || mode === 'overflow') { parts.push(': ' + mode); skip.add('rateMode'); }
       else if (mode === 'dice') { parts.push(`: ${c.dice || '1d6'}`); skip.add('dice'); skip.add('rateMode'); }
       else if (mode === 'formula' && c.formula) { parts.push(`: (${c.formula})`); skip.add('formula'); skip.add('rateMode'); }
       else if (mode === 'distribution') {
@@ -934,7 +934,9 @@ function _econParseNodeLine(kind, tokens, lineNo, colorOf) {
   // that docs/ECONOMY_AS_CODE.md calls lossless silently changed the run.
   if (kind === 'source') {
     if (!nd.limited) nd.resources = 0;
-    else if (nd.resources > 0) {
+    // Multiple colors are written as explicit resources + colorMap, not
+    // the single-color "= N of X" shorthand. Keep that inventory intact.
+    else if (nd.resources > 0 && !Object.keys(nd.colorMap || {}).length) {
       // Mirror the serializer exactly: it emits `of X` only when the color is
       // not DEFAULT_COLOR, so an absent `of` means the default, NOT the node's
       // resourceColor. Falling back to resourceColor instead would invent a
@@ -953,12 +955,12 @@ function _econParseConnLine(tokens, arrowIdx, lineNo, resolve, colorOf) {
   cd.targetId = resolve(tokens[arrowIdx + 1], lineNo);
 
   let i = arrowIdx + 2;
-  // Rate clause: `: <number | available | overflow | XdY | (formula) | ~dist(p1[,p2])>`
+  // Rate clause: `: <number | available | draw | overflow | XdY | (formula) | ~dist(p1[,p2])>`
   if (tokens[i] === ':') {
     const r = tokens[++i];
     if (r === undefined) throw _econErr(`rate expected after :`, lineNo);
     if (/^\d+\s*d\s*\d+$/i.test(r)) { cd.rateMode = 'dice'; cd.dice = r.toLowerCase(); }
-    else if (r === 'available' || r === 'overflow') { cd.rateMode = r; }
+    else if (r === 'available' || r === 'draw' || r === 'overflow') { cd.rateMode = r; }
     else if (r.startsWith('(') && r.endsWith(')')) { cd.rateMode = 'formula'; cd.formula = r.slice(1, -1).trim(); }
     else if (r.startsWith('~')) {
       const m = r.match(/^~([a-z]+)\((.*)\)$/i);

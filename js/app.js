@@ -214,7 +214,8 @@ class App {
   _hasRandomness() {
     if (this.diagram.aiPlayer?.enabled && this.diagram.playerRules.some(r => r.mode === 'goal' && r.chance > 0)) return true;
     for (const c of this.diagram.connections.values()) {
-      if (c.rateMode === RateMode.DICE || c.rateMode === RateMode.DISTRIBUTION) return true;
+      if (c.rateMode === RateMode.DICE || c.rateMode === RateMode.DISTRIBUTION ||
+          (c.rateMode === RateMode.DRAW && !c.colorFilter)) return true;
       if (Number(c.chance) < 100) return true;
       if (Number(c.triggerChance) < 100) return true;
     }

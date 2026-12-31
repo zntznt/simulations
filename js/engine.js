@@ -1287,6 +1287,7 @@ class SimEngine {
       const moved = sent.get(c.id) || 0, trader = [tgt, src].find(n => n.type === NodeType.TRADER);
       const w = (!trader && (src.type === NodeType.DRAIN || src.type === NodeType.REGISTER)) ? { why: 'never' } : (trader ? this._deals.get(c.id) || this._idleWhy(trader) : this.why.get(c.id) || this._idleWhy(this._targetDriven(c) ? tgt : src)) || { why: 'untraced', kind: (trader || src).type };
       if (moved && !(moved < w.need)) w.why = 'sent';
+      if (w.why === 'rate' && c.rateMode === RateMode.DRAW) w.why = 'unavailable';
       if (w.why === 'rate' && c.rateMode === RateMode.AVAILABLE) {
         w.why = this.availableStock(c) == null ? 'unavailable' : 'empty';
         w.color = c.colorFilter;
@@ -1769,7 +1770,7 @@ class SimEngine {
         // trigger cascade sees the pool after the pull.
         if (!deferAll && !shared(src)) {
           let total = 0;
-          for (const { amount, color } of src.takeResources(amt, conn.colorFilter || null)) { this._give(node.id, color, amount, conn.id, ctx); total += amount; }
+          for (const { amount, color } of this._takeWire(src, amt, conn.colorFilter, conn)) { this._give(node.id, color, amount, conn.id, ctx); total += amount; }
           if (this.why && total < amt) this._limit(conn.id, 'stock', { has: total, color: conn.colorFilter });
           if (total > 0) {
             if (src.type === NodeType.SOURCE) src.produced += total; // limited source
@@ -1827,7 +1828,7 @@ class SimEngine {
     }
     const typed = new Set();
     for (const [id, group] of bySrc) {
-      if (group.some(c => c.conn.rateMode === RateMode.AVAILABLE) && group.some(c => c.conn.colorFilter)) typed.add(id);
+      if (group.some(c => c.conn.rateMode === RateMode.AVAILABLE || c.conn.rateMode === RateMode.DRAW) && group.some(c => c.conn.colorFilter)) typed.add(id);
     }
     const out = new Set(), blame = new Map();   // blame: node -> the claim that made it back out
     let grant;
@@ -1836,7 +1837,7 @@ class SimEngine {
       for (const [srcId, group] of bySrc) {
         const src = group[0].src;
         const filters = new Set(group.map(c => c.conn.colorFilter || null));
-        // Preserve the legacy total-stock split unless a wire asks for Available.
+        // A filtered grant must be protected before a flexible draw picks a color.
         const f = filters.size === 1 ? [...filters][0] : null;
         const avail = f ? (src.colorMap[f] || 0) : src.resources;
         const wants = group.map(c => (out.has(c.node.id) ? 0 : c.want));
@@ -1858,7 +1859,7 @@ class SimEngine {
       if (c.inf) {
         if (amt > 0) { c.src.produced += amt; this._give(c.node.id, c.inf, amt, c.conn.id, ctx); total = amt; }
       } else if (amt > 0) {
-        for (const { amount, color } of c.src.takeResources(amt, c.conn.colorFilter || null)) {
+        for (const { amount, color } of this._takeWire(c.src, amt, c.conn.colorFilter, c.conn)) {
           this._give(c.node.id, color, amount, c.conn.id, ctx);
           total += amount;
         }
@@ -1959,7 +1960,7 @@ class SimEngine {
     if (!reqs.length) return false;
 
     const wants = reqs.map(r => r.want);
-    const typed = (overflow || reqs.some(r => r.conn.rateMode === RateMode.AVAILABLE)) && reqs.some(r => r.conn.colorFilter);
+    const typed = (overflow || reqs.some(r => r.conn.rateMode === RateMode.AVAILABLE || r.conn.rateMode === RateMode.DRAW)) && reqs.some(r => r.conn.colorFilter);
     if (typed) this._capColorShares(node, reqs, wants, 'push-color');
     const alloc = this._fairAllocate(node.resources, wants, node.id + '|' + reqs.map(r => r.conn.id).join(','));
     let any = false;
@@ -1970,6 +1971,7 @@ class SimEngine {
         srcNode: node, srcId: node.id,
         tgtId: r.conn.targetId, connId: r.conn.id,
         colorFilter: r.conn.colorFilter || null,
+        draw: r.conn.rateMode === RateMode.DRAW ? r.conn : null,
         want: alloc[i], trackProduced, overflow: r.spill, flexible: typed && !r.conn.colorFilter,
       });
       any = true;
@@ -2082,7 +2084,7 @@ class SimEngine {
   }
 
   _deliverPush(p, give, ctx, spill = false) {
-    const taken = p.srcNode.takeResources(give, p.colorFilter);
+    const taken = this._takeWire(p.srcNode, give, p.colorFilter, p.draw);
     let moved = 0;
     for (const { amount, color } of taken) {
       this._give(p.tgtId, color, amount, p.connId, ctx);
@@ -3308,10 +3310,50 @@ class SimEngine {
     return conn.colorFilter ? (src.colorMap[conn.colorFilter] || 0) : src.resources;
   }
 
+  // Stable color order makes equivalent holdings give the same seeded draw.
+  // Neither this reading nor the request for room consumes randomness.
+  drawStock(conn) {
+    const src = this.diagram.nodes.get(conn.sourceId);
+    if (this.availableStock(conn) == null) return [];
+    return Object.keys(src.colorMap).sort()
+      .filter(color => (!conn.colorFilter || color === conn.colorFilter) && src.colorMap[color] >= 1)
+      .map(color => ({ color, count: Math.floor(src.colorMap[color]) }));
+  }
+
+  // Sample only after allocation. Cost depends on distinct colors, not
+  // the number of items. A forced color needs no random draw.
+  _takeWire(src, amount, filter, conn) {
+    if (conn?.rateMode !== RateMode.DRAW) return src.takeResources(amount, filter || null);
+    if (amount < 1) return [];
+    src.reconcile();
+    const choices = this.drawStock(conn);
+    const total = choices.reduce((sum, item) => sum + item.count, 0);
+    if (!total || !Number.isSafeInteger(total)) return [];
+    let ticket = choices.length > 1 ? SimRandom.random() * total : 0;
+    let chosen = choices.at(-1);
+    for (const item of choices) {
+      if (ticket < item.count) { chosen = item; break; }
+      ticket -= item.count;
+    }
+    const taken = src.takeResources(1, chosen.color);
+    const draw = { step: this.step, color: chosen.color, count: chosen.count, total };
+    (this._spanFlows.draws ||= {})[conn.id] = draw;
+    if (this.why) this.why.get(conn.id).draw = draw;
+    return taken;
+  }
+
+  drawAt(id, index = null) {
+    const sample = index == null ? this.history.at(-1) : this.history[index];
+    const pending = index == null ? this._spanFlows.draws?.[id] : null;
+    const draw = pending ?? sample?.flows?.draws?.[id];
+    return draw && draw.step === (index == null ? this.step : sample?.step) ? draw : null;
+  }
+
   _connRate(conn) {
     let r;
     switch (conn.rateMode) {
       case RateMode.OVERFLOW:     return 0;
+      case RateMode.DRAW:         return this.availableStock(conn) == null ? 0 : 1;
       case RateMode.AVAILABLE:    r = this.availableStock(conn) ?? 0; break;
       case RateMode.DICE:         r = rollDice(conn.dice); break;
       case RateMode.FORMULA:      r = evalFormula(conn.formula, this.diagram.variables); break;
@@ -3342,6 +3384,7 @@ class SimEngine {
       for (const [k, v] of Object.entries(b.due || {})) out.due[k] = (out.due[k] || 0) + v;
     }
     // Last firing, not a sum; the inspector checks its exact step.
+    if (a.draws || b.draws) out.draws = { ...a.draws, ...b.draws };
     if (a.batches || b.batches) out.batches = { ...a.batches, ...b.batches };
     if (a.spills || b.spills) {
       out.spills = { ...a.spills };
@@ -3792,6 +3835,7 @@ function flowReadout(w, diagram) {
     capped: () => [],  // the batch limit below is the whole reason
     sent: () => [],
   }[w.why]();
+  if (w.draw) limit.push(`Drew ${diagram.resourceTypeName(w.draw.color) || w.draw.color} · ${part(w.draw.count, w.draw.total)} before draw`);
   if (w.spilled) limit.push(`Spilled ${fmtStat(w.spilled)} → ${label(w.drain)}`);
   if (w.batchLimit) limit.push(`Batch limit ${fmtStat(w.batchLimit)}/step`);
   const gate = w.gate ? [`${label(w.gate)} had ${fmtStat(w.had)}`, ...(w.full ? ['Full now'] : [])] : [];

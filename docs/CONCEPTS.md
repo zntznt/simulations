@@ -91,6 +91,7 @@ evaluated each time they fire:
 | Rate mode | Meaning |
 | --- | --- |
 | **fixed** | A constant number. |
+| **draw** | Draw one item without replacement from a pool or limited source. Each eligible unit has the same chance. A color filter restricts the choice. |
 | **available** | Request all stock matching the wire’s filter from a pool or limited source. Room, sharing and pull policy still apply. |
 | **dice** | `XdY` notation, e.g. `2d6` → 2–12. |
 | **formula** | A [math.js](https://mathjs.org/) expression over the shared variables, e.g. `treasury * 0.1`, `round(gold ^ 1.5)`, `a > 5 ? 10 : 0`, `randomInt(1, 7)`, `binomial(n, s / 6)` (successes among n d6 that roll s or under), `hypergeometric(N, K, n)` (successes among n cards drawn without replacement from N holding K), `lookup(x, xs, ys)` (the curve through points (xs, ys) at x, straight between points and flat past the ends), `step >= 1 ? x : 0` (the built-in `step` is the step being run: 0 at reset, 1 on the first step; a param, variable, state connection or register named `step` takes its place), `prev(Bravery, 3)` (the value Bravery had at the end of the last step, 3 before the first; `prev` does not make a register wait for the one it names, so two registers can read each other a step apart). Older JavaScript‑style spellings like `Math.round(x)` still work. Formulas may only call numeric functions (the list is `_FORMULA_FUNCTIONS` in `js/model.js`) and can't build ranges (except a whole row or column, `M[i, :]`), assign variables or define functions, because a diagram is untrusted input. Anything else, including invalid names or a formula that gives a list instead of a number, evaluates to 0, and the CLI and editor say which formula and why. |
@@ -244,6 +245,16 @@ attempt spends no allowance. Clicks, triggers and scheduled firings share
 the displayed step’s allowance. Changing the limit does not undo deliveries.
 After the last allowed batch, the converter checks for remaining ingredients
 without rolling another output rate.
+
+### Drawing from a mixed pool
+
+`Bag -> Hand : draw` requests one physical item, not one of the colors
+with equal probability. Two red and one blue give red two chances in three.
+A granted transfer removes its actual color; no room means no draw unless
+the item is sent to an explicit overflow drain. Filtered grants from the same
+push or shared pull settle before flexible draws. The inspector separates
+the odds at the draw from the eligible stock now. A seed repeats the draw
+even if the color entries in the file were reordered.
 
 ### Explicit overflow
 

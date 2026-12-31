@@ -408,12 +408,15 @@ const KB_ARTICLES = [
   },
   {
     id: 'rate-modes', category: 'Values and formulas', title: 'Rate modes',
-    keywords: 'rate available overflow spill waste drain all stock color fixed dice formula distribution normal uniform exponential poisson random seed',
+    keywords: 'rate available draw one sample without replacement overflow spill waste drain all stock color fixed dice formula distribution normal uniform exponential poisson random seed',
     body: 'A connection’s rate mode sets how much it moves each time it '
       + 'fires. Fixed is a constant number. Available requests all matching stock held by a pool '
       + 'or limited source when asked. With two red and three blue, a red wire requests two. '
       + 'Room and other requests can reduce what moves. Pull all rejects a partial share. '
-      + 'New arrivals become available next step. Overflow on a push wire to a drain collects '
+      + 'New arrivals become available next step. Draw one takes one random item without replacement '
+      + 'from a pool or limited source. With two red and one blue, red has two chances in three. '
+      + 'Drew shows the selected color and its share just before removal. A color filter narrows '
+      + 'the draw to that type. No transfer means no draw. Overflow on a push wire to a drain collects '
       + 'what that supplier offered to pools but could not fit this step. It follows the original '
       + 'offers, not a second rate, filter or chance. Use one overflow drain per supplier. '
       + 'Without one, excess stays back. Dice rolls standard notation such as '

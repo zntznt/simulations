@@ -499,6 +499,100 @@ test('overflow: restricted spill leaves flexible deliveries funded, not a second
   }
 });
 
+test('draw one: seeded depletion is independent of color order, storage and replay', () => {
+  const orders = new Set();
+  for (let i = 0; i < 16; i++) {
+    const seed = 'draw' + i;
+    let baseline;
+    for (const kind of ['pool', 'source']) for (const reverse of [false, true]) {
+      const d = new Diagram();
+      d.loadJSON(dslParse(`economy v1
+type Red = #ff0000
+type Blue = #0000ff
+${kind} Bag ${kind === 'source' ? 'limited' : ''} resources=3 colorMap=${reverse ? '{"#0000ff":1,"#ff0000":2}' : '{"#ff0000":2,"#0000ff":1}'}
+pool Hand
+Bag -> Hand : draw`));
+      const saved = dslSerialize(d.toJSON());
+      assert(saved.includes(': draw'));
+      d.loadJSON(dslParse(saved));
+      const [bag, hand] = d.nodes.values(), wire = [...d.connections.values()][0];
+      const e = new SimEngine(d); if (reverse) e.why = new Map();
+      e.reset(seed);
+      let trace = '', fork;
+      for (let step = 1; step <= 3; step++) {
+        e.doStep(); fork?.doStep();
+        const pick = e.drawAt(wire.id);
+        eq(pick.total, 4 - step);
+        if (fork) eq(fork.drawAt(wire.id).color, pick.color);
+        eq(hand.resources, step); eq(bag.resources + hand.resources, 3);
+        eq((hand.colorMap['#ff0000'] || 0) + (bag.colorMap['#ff0000'] || 0), 2);
+        if (e.why) assert(flowReadout(e.why.get(wire.id), d).join().includes('before draw'));
+        trace += pick.color === '#ff0000' ? 'R' : 'B';
+        if (step === 1) { fork = new SimEngine(new Diagram()); fork.restoreState(e.captureState()); }
+      }
+      eq(trace, baseline ?? trace); baseline = trace; orders.add(trace);
+      e.doStep(); eq(e.drawAt(wire.id), null); eq(e.drawAt(wire.id, 1).total, 3);
+      if (kind === 'source') eq(bag.produced, 3);
+    }
+  }
+  eq([...orders].sort().join(), 'BRR,RBR,RRB');
+});
+
+test('draw one: only granted mixed draws use randomness, including on pull and overflow', () => {
+  for (const mode of ['blocked','filtered','pull','overflow','click','pull-all']) {
+    const { d, e } = setup(), red = '#ff0000', blue = '#0000ff';
+    const bag = node(d, NodeType.POOL), store = node(d, NodeType.POOL), waste = node(d, NodeType.DRAIN);
+    bag.resources = bag._initialResources = 3;
+    bag.colorMap = { [red]:2, [blue]:1 }; bag._initialColorMap = { ...bag.colorMap };
+    const wire = conn(d, bag, store); wire.rateMode = RateMode.DRAW;
+    if (mode === 'blocked' || mode === 'overflow') { store.capacity = 1; store.setCount(1); }
+    if (mode === 'overflow') conn(d, bag, waste).rateMode = RateMode.OVERFLOW;
+    if (mode === 'filtered') wire.colorFilter = blue;
+    if (mode === 'pull') store.flowMode = 'pull';
+    if (mode === 'pull-all') {
+      store.flowMode = 'pull'; store.pullPolicy = 'all';
+      conn(d, node(d, NodeType.POOL), store).rate = 1;
+    }
+    if (mode === 'click') bag.activation = ActivationMode.INTERACTIVE;
+    e.why = new Map(); e.reset('color');
+    const before = e._rng >>> 0;
+    e.drawStock(wire); e.drawStock(wire); eq(e._rng >>> 0, before);
+    if (mode === 'click') e.fireInteractive(bag.id); else e.doStep();
+    const pick = e.drawAt(wire.id);
+    const blocked = mode === 'blocked' || mode === 'pull-all';
+    eq(bag.resources, blocked ? 3 : 2, mode);
+    eq(e._rng >>> 0 === before, blocked || mode === 'filtered', mode);
+    if (blocked) { eq(pick, null); continue; }
+    if (mode === 'filtered') { eq(pick.color, blue); eq(pick.total, 1); }
+    if (mode === 'overflow') eq(e.ledger.used.get(waste.id).get(pick.color), 1);
+    else eq(store.colorMap[pick.color], 1);
+  }
+});
+
+test('draw one: reserve filtered grants first on push and shared pull', () => {
+  for (const pull of [false, true]) {
+    const { d, e } = setup();
+    const bag = node(d, NodeType.POOL), hand = node(d, NodeType.POOL), fixed = node(d, NodeType.POOL);
+    bag.resources = bag._initialResources = 2;
+    bag.colorMap = { '#ff0000':1, '#0000ff':1 }; bag._initialColorMap = { ...bag.colorMap };
+    const wire = conn(d, bag, hand); wire.rateMode = RateMode.DRAW;
+    conn(d, bag, fixed).colorFilter = '#ff0000';
+    if (pull) hand.flowMode = fixed.flowMode = 'pull';
+    steps(e, 1);
+    eq(hand.colorMap['#0000ff'], 1); eq(fixed.colorMap['#ff0000'], 1);
+    eq(e.drawAt(wire.id).total, 1);
+  }
+});
+
+test('draw one: a trillion units stay compact and new arrivals wait a step', () => {
+  const { d, e } = setup();
+  const s = node(d, NodeType.SOURCE), bag = node(d, NodeType.POOL), hand = node(d, NodeType.POOL);
+  conn(d, s, bag).rate = 1e12;
+  const wire = conn(d, bag, hand); wire.rateMode = RateMode.DRAW;
+  steps(e, 1); eq(hand.resources, 0); eq(e.drawAt(wire.id), null);
+  e.doStep(); eq(e.drawAt(wire.id).total, 1e12); eq(hand.resources, 1);
+});
+
 test('available rate: Pull all requests matching stock, not the total, and preserves the filter on reload', () => {
   const d = new Diagram();
   d.loadJSON(dslParse(`economy v1

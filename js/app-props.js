@@ -2283,6 +2283,8 @@ class AppProps {
       const conn = this.diagram.connections.get(this._selectedId);
       const liveEl = document.getElementById('conn-live');
       if (conn && liveEl) this._fillConnLive(liveEl, conn);
+      const drawEl = document.getElementById('draw-stock');
+      if (conn && drawEl) this._fillDrawStock(drawEl, conn);
       const actEl = document.getElementById('act-status');
       if (conn && actEl) this._fillActStatus(actEl, conn);
     }
@@ -3287,7 +3289,7 @@ class AppProps {
         this._chipRow(panel, [
           [RateMode.FIXED, 'Fixed'], [RateMode.DICE, 'Dice'],
           [RateMode.FORMULA, 'Formula'], [RateMode.DISTRIBUTION, 'Dist'],
-          ...(canUseStock ? [[RateMode.AVAILABLE, 'Available']] : []),
+          ...(canUseStock ? [[RateMode.AVAILABLE, 'Available'], [RateMode.DRAW, 'Draw one']] : []),
           ...(canSpill ? [[RateMode.OVERFLOW, 'Overflow']] : []),
         ], conn.rateMode, v => {
           conn.rateMode = v;
@@ -3295,7 +3297,12 @@ class AppProps {
           this._renderProps(); // re-render to show the matching rate field
         }, 'Rate mode').style.flexWrap = 'wrap';
 
-        if (conn.rateMode === RateMode.AVAILABLE) {
+        if (conn.rateMode === RateMode.DRAW) {
+          const box = document.createElement('div');
+          box.id = 'draw-stock'; box.className = 'type-readout';
+          panel.appendChild(box);
+          this._fillDrawStock(box, conn);
+        } else if (conn.rateMode === RateMode.AVAILABLE) {
           this._readout(panel, [['Eligible now', () => {
             if (!canUseStock) return 'Needs finite stock';
             if (this._scrubIndex != null) return '—';
@@ -3391,7 +3398,7 @@ class AppProps {
           this._colorField(panel, 'Color filter', conn.colorFilter || '', v => {
             conn.colorFilter = v;
             this.renderer.render();
-            this._refreshLive();
+            this._refreshTypeReadouts();
           }, true, true);
 
           this._section(panel, 'Condition', 'conditions');
@@ -3715,7 +3722,7 @@ class AppProps {
   }
 
   _rateText(c) {
-    return { [RateMode.OVERFLOW]: 'Overflow', [RateMode.AVAILABLE]: 'Available', [RateMode.DICE]: c.dice, [RateMode.FORMULA]: c.formula, [RateMode.DISTRIBUTION]: c.distType }[c.rateMode] ?? String(this.engine.valueOf(c, 'rate'));
+    return { [RateMode.DRAW]: 'Draw one', [RateMode.OVERFLOW]: 'Overflow', [RateMode.AVAILABLE]: 'Available', [RateMode.DICE]: c.dice, [RateMode.FORMULA]: c.formula, [RateMode.DISTRIBUTION]: c.distType }[c.rateMode] ?? String(this.engine.valueOf(c, 'rate'));
   }
 
   // The fields above edit the model. This is what the run on screen uses instead.
@@ -3727,6 +3734,38 @@ class AppProps {
     // Right under the name: the fields that edit the model come after it.
     const first = panel.querySelector('.props-sec');
     if (first !== panel.children[panel.children.length - 2]) first.before(...[...panel.children].slice(-2));
+  }
+
+  _fillDrawStock(box, conn) {
+    const name = color => this.diagram.resourceTypeName(color) || color;
+    const draw = this.engine.drawAt(conn.id, this._scrubIndex);
+    const expanded = box.querySelector('details')?.open;
+    box.replaceChildren();
+    if (draw) this._typeRow(box, draw.color, 'Drew ' + name(draw.color), draw.count + '/' + draw.total);
+    if (this._scrubIndex != null) {
+      if (!draw) box.textContent = 'No draw at this step';
+      return;
+    }
+    const stock = this.engine.drawStock(conn);
+    const total = stock.reduce((sum, item) => sum + item.count, 0);
+    const label = document.createElement('div');
+    label.className = 'props-info';
+    label.textContent = this.engine.availableStock(conn) == null ? 'Needs finite stock' : 'Eligible now · ' + fmtStat(total);
+    box.append(label);
+    const add = (parent, item) => this._typeRow(parent, item.color, name(item.color), item.count + '/' + total);
+    for (const item of stock.slice(0, 3)) add(box, item);
+    if (stock.length > 3) {
+      const more = document.createElement('details'), summary = document.createElement('summary');
+      summary.textContent = (stock.length - 3) + ' more types';
+      more.append(summary);
+      const fill = () => {
+        if (more.open && more.childElementCount === 1) for (const item of stock.slice(3)) add(more, item);
+      };
+      more.addEventListener('toggle', fill);
+      more.open = !!expanded;
+      fill();
+      box.append(more);
+    }
   }
 
   // "Moved last step / total this run" rows for a resource connection, from
