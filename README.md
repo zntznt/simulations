@@ -247,6 +247,21 @@ the file; `--seed` makes any run or batch bit‑for‑bit reproducible. Save a
 diagram with **File → Save as JSON** (or take one from the library) to feed it
 to the CLI. Files ending in `.econ` are parsed as the text format automatically.
 
+Before running an unfamiliar model:
+
+```bash
+node cli.js docs/restock.econ --inspect
+node cli.js docs/restock.econ --validate
+```
+
+`--inspect` prints JSON with the seed, parameter values, available names, pool
+readings, nodes, links, saved assertions and any static issues. Use `--to-dsl`
+for the actual formulas. `--validate` reports just the checks: graph IDs,
+types and endpoints, formula syntax and names, and saved assertion syntax.
+Both accept only a model file. Neither resets the engine, samples values or
+tests outcomes. Exit 0 means no static findings, 1 a usage or load error,
+2 findings. Use `--check` to actually run the saved assertions.
+
 ### Economy‑as‑code workflows
 
 ```bash

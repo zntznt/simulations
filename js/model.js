@@ -498,6 +498,22 @@ function formulaProblem(expr, known) {
   return names.length ? `not defined: ${names.join(', ')}` : null;
 }
 
+// Shared by the formula picker and static CLI checks. No reset or sampling.
+function diagramVariableNames(diagram) {
+  const names = new Set();
+  for (const k of Object.keys(diagram.params || {})) names.add(k);
+  for (const v of (diagram.customVars || [])) {
+    if (v && v.name) names.add(v.name);
+    if (v && (v.kind === 'table' || v.kind === 'series') && v.name) for (const [k] of tableFields(v)) names.add(k);
+  }
+  for (const c of diagram.connections.values())
+    if (c.type === ConnectionType.STATE && (c.variableName || c.label)) names.add(c.variableName || c.label);
+  for (const n of diagram.nodes.values())
+    if (n.type === NodeType.REGISTER && VALID_IDENT.test(n.label || '')) names.add(n.label);
+    else if (n.type === NodeType.QUEUE) for (const q of queueVarNames(n.label)) names.add(q);
+  return [...names].sort();
+}
+
 // Every formula a run of `diagram` evaluates, checked against the variable
 // names in `known`: [{ where, formula, problem }].
 function diagramFormulaProblems(diagram, known) {

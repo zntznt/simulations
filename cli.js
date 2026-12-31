@@ -51,6 +51,9 @@
 //                      .econ files)
 //   --pass-rate P      with --runs>1: minimum % of trials where every
 //                      assertion holds (default 100)
+//   --inspect          print model inputs, graph and static findings as JSON
+//   --validate         check graph, formulas and saved assertion syntax
+//                      Both take only a file, never run it, and exit 2 on findings.
 //   --to-dsl           print the diagram as .econ text and exit
 //   --to-json          print the diagram as JSON and exit (parses .econ input)
 //   --loops            print the diagram's feedback loops (reinforcing R,
@@ -103,7 +106,7 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'codegen.js'), 'utf8') + '\n' +
     fs.readFileSync(path.join(base, 'loops.js'), 'utf8') + '\n' +
     fs.readFileSync(path.join(base, 'attribution.js'), 'utf8') + '\n' +
-    'return { NodeType, Diagram, SimEngine, SimRandom, dslSerialize, dslParse,' +
+    'return { ConnectionType, diagramVariableNames, poolReadings, NodeType, Diagram, SimEngine, SimRandom, dslSerialize, dslParse,' +
     ' parseAssertion, AssertionChecker, summarizeAverages, buildEconomyModule, detectLoops, attributeChange,' +
     ' diagramFormulaProblems, formulaRuntimeErrors, fmtStat, goalSummary, meanReadout, quantile, MARK_COLUMNS, markRows, markMetrics, seekTarget, resourceLabel, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
   // eslint-disable-next-line no-new-func
@@ -128,6 +131,12 @@ function num(raw, what) {
 }
 
 function parseArgs(argv) {
+  const mode = argv.find(a => a === '--inspect' || a === '--validate');
+  if (mode) {
+    const files = argv.filter(a => !a.startsWith('-'));
+    if (argv.length !== 2 || files.length !== 1) fail(mode + ' takes only a model file');
+    return { file: files[0], mode, params: {} };
+  }
   const opts = {
     steps: 200, runs: 1, seed: null, params: {}, csv: false, file: null,
     asserts: [], passRate: 100, emit: null, toDsl: false, toJson: false, check: false, loops: false, sinks: false,
@@ -221,7 +230,7 @@ function csvCell(s) {
 
 const opts = parseArgs(process.argv.slice(2));
 const {
-  NodeType, Diagram, SimEngine, SimRandom,
+  ConnectionType, diagramVariableNames, poolReadings, NodeType, Diagram, SimEngine, SimRandom,
   dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, fmtStat, goalSummary, meanReadout, quantile, MARK_COLUMNS, markRows, markMetrics, seekTarget, resourceLabel, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange, buildEconomyModule, detectLoops, attributeChange,
   diagramFormulaProblems, formulaRuntimeErrors,
 } = loadEngine();
@@ -238,6 +247,8 @@ if (json === null) {
   try { json = dslParse(raw); }
   catch (e) { fail(`Cannot parse ${opts.file}: ${e.message}`); }
 }
+if (opts.mode && (!Array.isArray(json.nodes) || !Array.isArray(json.connections)))
+  fail('Expected a diagram with nodes and connections');
 for (const k of Object.keys(opts.params)) {
   if (!Object.hasOwn(json.params || {}, k)) {
     fail(`--param: unknown param "${k}". Params: ${Object.keys(json.params || {}).join(', ') || 'none'}`);
@@ -254,6 +265,49 @@ const diagram = new Diagram();
 try { diagram.loadJSON(json); } catch (e) { fail(`Invalid diagram: ${e.message}`); }
 
 // ── Conversion / codegen modes (no simulation) ──────────────────────────────
+if (opts.mode) {
+  // Use original IDs: loading into Maps can hide a duplicate. Never reset
+  // an engine to discover names: reset evaluates registers and rolls dice.
+  const issues = [];
+  const ids = (items, kind, types) => {
+    const seen = new Set();
+    for (const { id, type } of items) {
+      if (typeof id !== 'string' || !id.trim()) issues.push(kind + ' needs a string ID');
+      else if (seen.has(id)) issues.push('Duplicate ' + kind + ' ID: ' + id);
+      else seen.add(id);
+      if (!Object.values(types).includes(type)) issues.push(kind + ' ' + id + ': unknown type ' + type);
+    }
+    return seen;
+  };
+  const nodes = ids(json.nodes, 'node', NodeType);
+  ids(json.connections, 'connection', ConnectionType);
+  for (const c of json.connections) {
+    for (const key of ['sourceId', 'targetId']) {
+      if (!nodes.has(c[key])) issues.push(c.id + ': unknown ' + key + ' ' + c[key]);
+    }
+  }
+  const names = diagramVariableNames(diagram);
+  const readings = [...poolReadings(diagram).keys()].sort();
+  for (const p of diagramFormulaProblems(diagram, ['step', ...names, ...readings]))
+    issues.push(p.where + ': ' + p.problem + ' (' + p.formula + ')');
+  diagram.assertions.forEach((src, i) => {
+    try { parseAssertion(src); }
+    catch (e) { issues.push('Assertion ' + (i + 1) + ': ' + e.message); }
+  });
+  if (opts.mode === '--inspect') {
+    console.log(JSON.stringify({
+      name: diagram.meta.name, seed: diagram.seed, params: diagram.params,
+      variables: names, poolReadings: readings,
+      nodes: json.nodes.map(({ id, type, label }) => ({ id, type, label })),
+      connections: json.connections.map(({ id, type, sourceId, targetId }) => ({ id, type, sourceId, targetId })),
+      assertions: diagram.assertions, issues,
+    }, null, 2));
+  } else if (issues.length) {
+    for (const issue of issues) console.error(issue);
+  } else console.log('Static checks passed. No simulation or assertions executed.');
+  process.exitCode = issues.length ? 2 : 0;
+  return;
+}
 if (opts.toDsl) {
   process.stdout.write(dslSerialize(diagram.toJSON()));
   process.exit(0);

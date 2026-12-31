@@ -6856,6 +6856,50 @@ test('cli rejects a malformed numeric option instead of running a different econ
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('cli static inspection and validation run without constructing an engine', () => {
+  const { spawnSync } = require('child_process');
+  const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'static-model-'));
+  const file = path.join(dir, 'model.json'), guard = path.join(dir, 'guard.cjs');
+  const cli = path.join(__dirname, '..', 'cli.js');
+  const example = path.join(__dirname, '..', 'docs', 'restock.econ');
+  const run = (...args) => spawnSync(process.execPath, ['-r', guard, cli, ...args], { encoding: 'utf8' });
+  try {
+    fs.writeFileSync(guard, `const fs = require('fs'), read = fs.readFileSync;
+fs.readFileSync = function (file, ...args) {
+  const text = read.call(this, file, ...args);
+  return require('path').basename(file) === 'engine.js'
+    ? text.replace('constructor(diagram) {', 'constructor(diagram) { throw Error("engine constructed");') : text;
+};`);
+    assert(run(example, '--steps', '1').stderr.includes('engine constructed'), 'guard catches a real run');
+    const result = run(example, '--inspect');
+    eq(result.status, 0, result.stderr);
+    const report = JSON.parse(result.stdout);
+    eq(report.params.delivery, 5);
+    assert(report.poolReadings.includes('Shelf_value') && report.variables.includes('EmptySteps'));
+    eq(report.issues.length, 0);
+    eq(run('--validate', example).status, 0);
+    const json = JSON.parse(run(example, '--to-json').stdout);
+    json.connections[0].targetId = 'gone';
+    json.nodes.push({ ...json.nodes[0] });
+    json.nodes.find(n => n.type === 'register').formula = 'missingRate + 1';
+    json.variables = { missingRate: 3 }; // not a declared input
+    json.connections[1].formula = '2 + (';
+    json.assertions = ['always'];
+    const original = JSON.stringify(json);
+    fs.writeFileSync(file, original);
+    const check = run(file, '--validate'), inspect = run(file, '--inspect');
+    eq(check.status, 2, check.stderr);
+    eq(inspect.status, 2, inspect.stderr);
+    const issues = JSON.parse(inspect.stdout).issues;
+    eq(issues.join('\n'), check.stderr.trim());
+    for (const what of ['Duplicate node', 'gone', 'missingRate', 'does not parse', 'Assertion 1'])
+      assert(check.stderr.includes(what), what + ': ' + check.stderr);
+    eq(run(file, '--inspect', '--emit', file).status, 1);
+    eq(run(file, '--validate', '--check').status, 1);
+    eq(fs.readFileSync(file, 'utf8'), original);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('cli --help prints the header block, not the whole source comment set', () => {
   // The help text was every `//` line in the file, so it trailed off into
   // implementation notes from the middle of cli.js.
