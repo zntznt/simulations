@@ -295,5 +295,8 @@ module.exports = async function checkMixPreview(p,assert) {
  await recall(3);
  assert.match(await edge.innerText(),/9: step .*10: same/);
  await capture(4); // unchanged recall deduplicates, even after Wider
+ await p.click('#btn-file-menu');
+ await p.click('#btn-finding');
+ await p.locator('#app-toast').filter({hasText:'Use Wider'}).waitFor();
  assert.equal(await p.evaluate(()=>JSON.stringify(app.diagram.toJSON())),start);
 };

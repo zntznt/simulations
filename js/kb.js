@@ -624,7 +624,8 @@ const KB_ARTICLES = [
       + '\n\nClick it or press Enter to turn both settings to it. The underlined cell is your model as it is. With other settings held there is none, because every cell has those too. Pick another second setting and the one before it is held. Type a value further away and the map moves there. For many '
       + 'runs per cell, use a sweep with two parameters.'
       + '\n\nWhen you open a changed Mixer strip, a boundary marks two neighboring columns where a row switches between matching and differing from the reference row in that column. '
-      + 'Capture keeps the selected boundary and completed measurements for this visit. Recall it and use Wider to step back through the intervals. These stops are not included in finding files.',
+      + 'Capture keeps the selected boundary and completed measurements for this visit. Recall it and use Wider to step back through the intervals. For a later visit, use File → Save Fieldwork finding on an original boundary before measuring inside it. '
+      + 'The file keeps four watched paths: the reference row and the selected row at each column. The arrows run from the reference to the selected row, not from left to right across the grid.',
   },
   {
     related: [['fieldwork', 'Back to Fieldwork']],
@@ -646,7 +647,7 @@ const KB_ARTICLES = [
       + '\n\nTo take one finding with you, recall the stop or stage a setting, choose a step, then use File → Save Fieldwork finding. '
       + 'The file includes the setting names and values, seed and both measured paths for the watched node, not the model. Keep your diagram separately. '
       + 'File → Open file shows the recorded readings. With the same diagram and seed in the desktop workspace, Resume recalculates both paths and captures the match. Undo recall takes you back. '
-      + 'Use a plain node reading within slider ranges. Map, Lens, Blend, Patch, Flow, Back paths and queue counters are not saved.',
+      + 'Use a plain node reading or one unrefined Mixer boundary within slider ranges. Other maps, Lens, Blend, Patch, Flow, Back paths and queue counters are not saved.',
   },
   {
     id: 'custom-vars', category: 'Values and formulas', title: 'Custom variables',

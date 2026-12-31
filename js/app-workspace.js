@@ -4,6 +4,21 @@
 // Here a click on a node listens to it, and the setting on the slider stays. Where the window is too small for all
 // of it the small panel is used, and the workspace comes back with the room.
 
+// The same comparison for a live Mixer strip and a recorded boundary.
+function mixSeriesDelta(a, b, by, step) {
+  if (!a || !b) return null;
+  const pair = (x,y) => fmtStat(x) + ' → ' + fmtStat(y);
+  if (by === 'end') return readsSame(a.at(-1), b.at(-1)) ? null : 'Last: ' + pair(a.at(-1), b.at(-1));
+  if (by === 'path') {
+    for (step = 0; step < Math.min(a.length, b.length); step++) {
+      if (!readsSame(a[step], b[step])) break;
+    }
+  }
+  if (step >= Math.max(a.length, b.length)) return null;
+  if (step >= Math.min(a.length, b.length)) return `step ${step}: ${step >= a.length ? 'ended → ' + fmtStat(b[step]) : fmtStat(a[step]) + ' → ended'}`;
+  return readsSame(a[step], b[step]) ? null : `step ${step}: ${pair(a[step], b[step])}`;
+}
+
 class AppWorkspace {
   _wideFits() { return this._wideRoom || (this._wideRoom = Object.assign(matchMedia('(min-width: 1000px) and (min-height: 560px)'), { onchange: () => { this._syncDock(); this._syncWide(); } })); }
 
@@ -224,17 +239,7 @@ class AppWorkspace {
   // dice history, so compare the selected series directly, including ends.
   _mixDelta(run, by, step, staged = this._knob.after) {
     const a = this._reading(staged), b = this._reading(run);
-    if (!a || !b) return null;
-    const pair = (x,y) => fmtStat(x) + ' → ' + fmtStat(y);
-    if (by === 'end') return readsSame(a[staged.last], b[run.last]) ? null : 'Last: ' + pair(a[staged.last], b[run.last]);
-    if (by === 'path') {
-      for (step = 0; step <= Math.min(staged.last, run.last); step++) {
-        if (!readsSame(a[step], b[step])) break;
-      }
-    }
-    if (step > Math.max(staged.last, run.last)) return null;
-    if (step > Math.min(staged.last, run.last)) return `step ${step}: ${step > staged.last ? 'ended → ' + fmtStat(b[step]) : fmtStat(a[step]) + ' → ended'}`;
-    return readsSame(a[step], b[step]) ? null : `step ${step}: ${pair(a[step], b[step])}`;
+    return mixSeriesDelta(a,b,by,step);
   }
 
   // Compare the same sampled destinations on both sides of one turn.

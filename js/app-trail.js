@@ -20,9 +20,10 @@ function checkFinding(f) {
   const check = ok => { if (!ok) throw Error('Invalid or unsupported Fieldwork finding.'); };
   const text = s => typeof s === 'string' && s.length > 0 && s.length <= 160 && !/[\x00-\x1f]/.test(s);
   const ref = r => text(r?.id) && text(r.key);
-  check(f?.format === 'simulations.finding' && f.version === 1 && text(f.model) && /^[a-f0-9]{64}$/.test(f.model));
+  check(f?.format === 'simulations.finding' && [1,2].includes(f.version) && text(f.model) && /^[a-f0-9]{64}$/.test(f.model));
   const allowed = new Set(['format','version','model','seed','label','watch','id','key','steps','at',
     'fieldMode','countBy','marks','tried','pins','original','trial']);
+  if (f.version === 2) allowed.add('boundary');
   check(Object.keys(f).every(key => allowed.has(key)));
   check(text(f.seed) && text(f.label) && text(f.watch) && ref(f));
   check(Number.isInteger(f.steps) && f.steps >= 1 && f.steps <= 1000 &&
@@ -33,6 +34,27 @@ function checkFinding(f) {
     check(new Set(list.map(t => t.id + ' ' + t.key)).size === list.length);
   }
   check(f.tried.length && f.tried.every(t => Number.isFinite(t.value) && text(t.name)));
+  if (f.version === 2) {
+    const b = f.boundary;
+    check(ref(b) && text(b.horizontal) && text(b.vertical) && (b.id !== f.id || b.key !== f.key));
+    check(Object.keys(b).every(k => ['id','key','horizontal','vertical','cols','rows','from','to',
+      'baseline','row','lo','hi','by','step','paths'].includes(k)));
+    for (const axis of [b.cols,b.rows])
+      check(Array.isArray(axis) && axis.length >= 2 && axis.length <= 5 &&
+        axis.every((v,i) => Number.isFinite(v) && (!i || v > axis[i-1])));
+    check(b.from !== b.to && b.cols.includes(b.from) && b.cols.includes(b.to) &&
+      b.cols.includes(b.lo) && b.cols[b.cols.indexOf(b.lo)+1] === b.hi && Number.isFinite(b.hi));
+    check(b.row !== b.baseline && b.rows.includes(b.row) && b.rows.includes(b.baseline));
+    check(['path','end','step'].includes(b.by) && Number.isInteger(b.step) && b.step >= 0 && b.step <= f.steps);
+    check(Array.isArray(b.paths) && b.paths.length === 4 && b.paths.every(path =>
+      Array.isArray(path) && path.length && path.length <= f.steps+1 && path.every(Number.isFinite)));
+    const delta = i => {
+      const a = b.paths[i], other = b.paths[i+1];
+      if (b.by === 'step') check(b.step < Math.max(a.length, other.length));
+      return mixSeriesDelta(a,other,b.by,b.step);
+    };
+    check(!!delta(0) !== !!delta(2));
+  }
   for (const path of [f.original, f.trial])
     check(Array.isArray(path) && path.length > f.at && path.length <= f.steps + 1 && path.every(Number.isFinite));
 }
@@ -43,6 +65,39 @@ class AppTrail {
     return modelKey(json) + JSON.stringify(json.seed || '');
   }
 
+  // Two adjacent columns, each comparing the inspected row with its own
+  // reference. Retain readings, not display strings, cached runs or jobs.
+  _saveBoundary(e) {
+    const k = this._knob, m = k.map, impact = m?.impact, s = impact?.active;
+    if (!s || s.pending || s.failed || m.gaps?.items.some(g => g.pending || g.results || g.following) ||
+        this._cellRuns().length !== m.cols.length * m.rows.length)
+      throw Error('Open a completed Mixer boundary without an interior check.');
+    if (s.history.length !== 1 || e.grid.boundary.others.length)
+      throw Error('Use Wider to return to the original intervals before saving.');
+    const { from, to, baseline, by, step } = impact;
+    const { lo, hi } = s.history[0], row = s.row;
+    const label = x => x.name + ', ' + x.label;
+    const axis = x => k.all.get(this._knobRef(x));
+    const paths = [lo, hi].flatMap(x => [baseline, row].map(y => [...this._reading(this._cellRun(x,y))]));
+    return { id:k.two.id, key:k.two.key, horizontal:label(axis(k)), vertical:label(axis(k.two)),
+      cols:[...m.cols], rows:[...m.rows], from, to, baseline, row, lo, hi, by, step, paths };
+  }
+
+  _boundaryGrid(f, control, tried) {
+    const b = f.boundary, x = control(f), y = control(b);
+    const current = axis => tried.find(t => t.id === axis.id && t.key === axis.key)?.value ?? axis.value;
+    for (const [axis, values, label] of [[x,b.cols,b.horizontal],[y,b.rows,b.vertical]]) {
+      if (label !== axis.name + ', ' + axis.label || values.some(v =>
+          v < axis.min || v > axis.max || (!WIRE_KNOBS.includes(axis.key) && !Number.isSafeInteger(v))))
+        throw Error('Unsupported boundary settings. Keep both axes within slider ranges.');
+    }
+    if (current(x) !== b.to || current(y) !== b.baseline) throw Error('Boundary does not match the staged pair.');
+    const { from, to, baseline, by, step, row, lo, hi, paths } = b;
+    const a = mixSeriesDelta(paths[0],paths[1],by,step), right = mixSeriesDelta(paths[2],paths[3],by,step);
+    return { cols:b.cols, rows:b.rows, boundary:{ from, to, baseline, by, step, watch:f.watch, measure:'',
+      selected:{ row, history:[{lo,hi,a,b:right}] }, others:[] } };
+  }
+
   async _saveFinding() {
     try {
       const k = this._knob;
@@ -51,9 +106,9 @@ class AppTrail {
       const e = this._experiment();
       if (k.modelKey !== modelKey(this.diagram.toJSON()) + (this.diagram.seed || 'try'))
         throw Error('The model changed. Reopen Fieldwork before saving.');
-      if (e.flow || e.map || e.patchOpen || e.routes.length || e.lens || e.blend ||
+      if (e.flow || e.patchOpen || e.routes.length || e.lens || e.blend ||
           k.blending || e.jumps.length || e.measure)
-        throw Error('Save a plain node comparison. Flow, Map, Patch, Lens, Blend, Back paths and queue counters are not supported yet.');
+        throw Error('Flow, Patch, Lens, Blend, Back paths and queue counters cannot be saved yet.');
       const original = [...this._reading(k.before)], trial = [...this._reading(k.after)];
       const at = e.at ?? Math.min(original.length, trial.length) - 1;
       if (at >= Math.min(original.length, trial.length)) throw Error('Choose a step both runs reached.');
@@ -66,10 +121,13 @@ class AppTrail {
         return { id, key, value, name: x.name + ', ' + x.label };
       });
       const filename = this._exportFilename('finding.json', this._readingName() + ' step ' + at);
-      const data = { format: 'simulations.finding', version: 1, seed: k.base.seed,
+      const boundary = e.map ? this._saveBoundary(e) : null;
+      const data = { format: 'simulations.finding', version: boundary ? 2 : 1, seed: k.base.seed,
+        ...(boundary ? {boundary} : {}),
         id, key, watch, label: this._readingName(), steps, at, fieldMode, countBy, marks,
         pins, tried, original, trial, model: await findingKey(this._findingModel()) };
       checkFinding(data);
+      if (boundary) this._boundaryGrid(data, t => k.all.get(this._knobRef(t)), tried);
       const blob = new Blob([JSON.stringify(data)], { type:'application/json' });
       if (blob.size > FINDING_BYTES) throw Error('Finding exceeds 64 KiB.');
       const href = URL.createObjectURL(blob);
@@ -87,6 +145,14 @@ class AppTrail {
     const end = Math.min(f.original.length, f.trial.length) - 1;
     const detail = [f.label + ' (' + f.watch + ') · Seed ' + f.seed, at(f.at), ...(end === f.at ? [] : [at(end) + ' (last shared)']),
       ...f.tried.map(t => t.name + ' = ' + t.value)];
+    const b = f.boundary;
+    if (b) {
+      const scope = b.by === 'path' ? 'whole run' : b.by === 'end' ? 'last value' : 'step ' + b.step;
+      const read = i => mixSeriesDelta(b.paths[i],b.paths[i+1],b.by,b.step) || 'same';
+      detail.splice(1, 0, 'Model → staged');
+      detail.push('Boundary · ' + scope, b.vertical + ': ' + b.baseline + ' → ' + b.row,
+        b.horizontal, b.lo + ': ' + read(0), b.hi + ': ' + read(2));
+    }
     if (!matches || !this._docked) {
       detail.push(matches ? 'Use the desktop workspace to resume.' : 'Model or seed differs. Open the original diagram to resume.');
       await this._confirmGuard(detail.join('\n'), 'Recorded finding', { dismissOnly: true });
@@ -112,6 +178,11 @@ class AppTrail {
     });
     const e = { id:f.id, key:f.key, watch:f.watch, steps:f.steps, at:f.at, fieldMode:f.fieldMode,
       countBy:f.countBy, marks:f.marks, pins, tried, routes:[], jumps:[], flow:false, map:false, patchOpen:false };
+    if (b) {
+      e.map = true;
+      e.two = { id:b.id, key:b.key };
+      e.grid = this._boundaryGrid(f, control, tried);
+    }
     detail.push('Recalculate in Fieldwork? The model and live run stay unchanged.');
     if (!await this._confirmGuard(detail.join('\n'), 'Recorded finding', { confirm:'Resume in Fieldwork' })) return;
     if (!this._docked || model !== this._findingModel()) throw Error('Model or workspace changed. Reopen the finding.');
@@ -138,8 +209,16 @@ class AppTrail {
     if (k.watch !== f.watch || k.at !== f.at) return;
     if (!matches(k.before, f.original) || !matches(k.after, f.trial))
       return this._toast('Recalculated readings differ from the file. Undo recall to return.');
+    const b = f.boundary;
+    if (b) {
+      const state = k.map?.impact?.active, bracket = state?.history.at(-1);
+      const cells = [b.lo,b.hi].flatMap(x => [b.baseline,b.row].map(y => this._cellRun(x,y)));
+      if (state?.row !== b.row || bracket?.lo !== b.lo || bracket?.hi !== b.hi ||
+          !cells.every((run,i) => run && matches(run,b.paths[i])))
+        return this._toast('Boundary readings differ from the file. Undo recall to return.');
+    }
     const stop = this._capture();
-    this._toast('Both traces match the file. Captured as ' + stop.n + '.');
+    this._toast((b ? 'Boundary and traces' : 'Both traces') + ' match the file. Captured as ' + stop.n + '.');
   }
 
 

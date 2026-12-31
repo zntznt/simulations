@@ -1,0 +1,97 @@
+'use strict';
+
+module.exports = async function checkBoundaryFinding(p, assert) {
+  const choose = async file => {
+    const mobile = p.viewportSize().width < 768;
+    await p.click(mobile ? '#btn-mobile-menu' : '#btn-file-menu');
+    const button = mobile ? p.getByText('Open file…',{exact:true}).filter({visible:true}) : p.locator('#btn-load');
+    const [picker] = await Promise.all([p.waitForEvent('filechooser'),button.click()]);
+    await picker.setFiles(file);
+  };
+  const open = data => choose({name:'shop.finding.json',mimeType:'application/json',
+    buffer:Buffer.from(JSON.stringify(data))});
+  const model = () => p.evaluate(() => JSON.stringify([app.diagram.toJSON(),app.engine.captureState(),app._undoStack]));
+  const ready = () => p.waitForFunction(() => app._played() && app._mixed().every(x => {
+    const m = app._knob.meters.get(app._knobRef(x));
+    return m && m.now.size === m.points.length;
+  }));
+  await choose(require.resolve('../docs/restock.econ'));
+  const sales = p.locator('#canvas .node').filter({hasText:'Sales'});
+  await sales.waitFor();
+  const start = await model();
+  await p.click('#field-entry');
+  await p.fill('#knob-steps','12');
+  await p.press('#knob-steps','Tab');
+  await p.selectOption('#field-any','n2 start');
+  await sales.click();
+  await ready();
+  if (await p.locator('#knob-add option[value="n2 capacity"]').count())
+    await p.selectOption('#knob-add','n2 capacity');
+  await ready();
+  const turn = async v => {
+    await p.fill('#knob-value',String(v));
+    await p.press('#knob-value','Enter');
+    await ready();
+  };
+  const link = p.locator('#knob-held-list li').filter({hasText:'Capacity'}).locator('.mix-link');
+  await turn(6);
+  assert.equal(await link.isVisible(),false);
+  await turn(7);
+  await turn(10);
+  await link.click();
+  const box = p.locator('#mix-boundary');
+  await box.waitFor();
+  const text = await box.innerText();
+  assert.match(text,/row 4 vs 15/);
+  assert.match(text,/9: step 7: 14 → 12.*10: same/);
+  await p.click('#btn-file-menu');
+  const [file] = await Promise.all([p.waitForEvent('download'),p.click('#btn-finding')]);
+  const saved = JSON.parse(require('node:fs').readFileSync(await file.path(),'utf8'));
+  assert.equal(saved.version,2);
+  assert.equal(saved.boundary.id,saved.id);
+  assert.notEqual(saved.boundary.key,saved.key);
+  assert.equal(saved.boundary.paths.length,4);
+  assert.equal(await model(),start);
+  await p.reload();
+  await sales.waitFor();
+  const reset = await model();
+  const guard = p.locator('#guard-message'), confirm = p.locator('#guard-confirm');
+  const kept = p.locator('#knob-stops .kept');
+  await p.setViewportSize({width:390,height:740});
+  await open(saved);
+  await guard.waitFor();
+  assert.equal(await confirm.isVisible(),false);
+  assert.match(await guard.innerText(),/desktop workspace/);
+  await p.click('#guard-cancel');
+  await p.setViewportSize({width:1280,height:720});
+  await p.waitForFunction(() => app._docked);
+  await open(saved);
+  await guard.waitFor();
+  assert.match(await guard.innerText(),/9: step 7: 14 → 12\s+10: same/);
+  await p.click('#guard-cancel');
+  assert.equal(await model(),reset);
+  // Preserve both ends and the first split, change one intermediate sample.
+  const altered = structuredClone(saved);
+  altered.boundary.paths[1][8]++;
+  await open(altered);
+  await confirm.click();
+  await p.locator('#app-toast').filter({hasText:'Boundary readings differ'}).waitFor();
+  assert.equal(await kept.count(),0);
+  await p.click('#knob-undo');
+  await ready();
+  assert.equal(await box.isVisible(),false);
+  const broken = structuredClone(saved);
+  broken.boundary.paths.pop();
+  await open({...saved,extra:'x'.repeat(65536)});
+  await p.locator('#app-toast').filter({hasText:'exceeds 64 KiB'}).waitFor();
+  await open(broken);
+  await p.locator('#app-toast').filter({hasText:'Invalid or unsupported'}).waitFor();
+  await open(saved);
+  await confirm.click();
+  await kept.waitFor();
+  assert.equal(await box.innerText(),text);
+  await p.click('#knob-undo');
+  await ready();
+  assert.equal(await box.isVisible(),false);
+  assert.equal(await model(),reset);
+};

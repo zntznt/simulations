@@ -721,7 +721,7 @@ class AppKnob {
     k.after = after; k.played = value;
     this._drawKnob();
     this._settle();
-    if (finding) this._checkReopened(finding);
+    if (finding && !finding.boundary) this._checkReopened(finding);
     // Both instruments compare the authored model to the full trial. Patch's
     // route alternatives hold other edits fixed, so aren't a model baseline.
     const measure = async id => {
@@ -764,6 +764,7 @@ class AppKnob {
       }
       this._drawMap();
     }
+    if (finding?.boundary && !over()) this._checkReopened(finding);
     // The ends first: they set the scale.
     for (const v of [...k.range.slice(-1), ...k.range]) {
       if (k.lines.has(v)) continue;
@@ -1584,7 +1585,7 @@ class AppKnob {
     }
   }
 
-  // Only reattach within this visit, after every cell is measured.
+  // Only reattach after every cell is measured.
   // Edge indices are transient: match the row and the original bracket.
   _restoreBoundary(m, edges) {
     const impact = m.impact, { selected, others } = impact.restore;

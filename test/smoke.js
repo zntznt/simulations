@@ -98,6 +98,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ['workspace: Patch routes, batch selection, recall and unequal histories', require('./check-patch.cjs')],
     ['workspace: listen to queue losses without changing trials', require('./check-listen.cjs')],
     ['workspace: intersect hypothetical checks by starting pair', require('./check-joint.cjs')],
+    ['workspace: recover one measured Mixer boundary', require('./check-boundary-finding.cjs')],
     ['workspace: save and resume a Fieldwork finding', require('./check-finding.cjs')],
     ['workspace: preview nearby Mixer changes with other settings staged', require('./check-mix-preview.cjs')],
     ['workspace: preview watched changes before turning', require('./check-forecast.cjs')],
