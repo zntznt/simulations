@@ -23,6 +23,7 @@ const ActivationMode = {
 };
 
 const RateMode = {
+  AVAILABLE: 'available',
   FIXED: 'fixed',
   DICE: 'dice',
   FORMULA: 'formula',

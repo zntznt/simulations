@@ -405,9 +405,12 @@ const KB_ARTICLES = [
   },
   {
     id: 'rate-modes', category: 'Values and formulas', title: 'Rate modes',
-    keywords: 'rate fixed dice formula distribution normal uniform exponential poisson random seed',
+    keywords: 'rate available all stock color fixed dice formula distribution normal uniform exponential poisson random seed',
     body: 'A connection’s rate mode sets how much it moves each time it '
-      + 'fires. Fixed is a constant number. Dice rolls standard notation such as '
+      + 'fires. Fixed is a constant number. Available requests all matching stock held by a pool '
+      + 'or limited source when asked. With two red and three blue, a red wire requests two. '
+      + 'Room and other requests can reduce what moves. Pull all rejects a partial share. '
+      + 'New arrivals become available next step. Dice rolls standard notation such as '
       + '2d6 for variable output with a predictable range. Formula computes the '
       + 'rate live from an expression, so flow can scale with the state of the '
       + 'model. Distribution draws a random amount from a normal, uniform, '

@@ -3261,17 +3261,26 @@ class AppProps {
           return all > 0 ? `${Math.round((Number(this.engine.valueOf(conn, 'rate')) || 0) / all * 100)}%` : '0%';
         }]]);
       } else {
-        // Source / Pool / Converter: rate (fixed / dice / formula / dist).
+        const canUseStock = this.engine.availableStock(conn) != null;
         this._section(panel, payer ? `${payer.label || payer.type} pays` : 'Rate', payer ? 'node-trader' : 'rate-modes');
         this._chipRow(panel, [
           [RateMode.FIXED, 'Fixed'], [RateMode.DICE, 'Dice'],
           [RateMode.FORMULA, 'Formula'], [RateMode.DISTRIBUTION, 'Dist'],
+          ...(canUseStock ? [[RateMode.AVAILABLE, 'Available']] : []),
         ], conn.rateMode, v => {
           conn.rateMode = v;
+          this.renderer.render();
           this._renderProps(); // re-render to show the matching rate field
-        }, 'Rate mode');
+        }, 'Rate mode').style.flexWrap = 'wrap';
 
-        if (conn.rateMode === RateMode.FIXED) {
+        if (conn.rateMode === RateMode.AVAILABLE) {
+          this._readout(panel, [['Eligible now', () => {
+            if (!canUseStock) return 'Needs finite stock';
+            if (this._scrubIndex != null) return '—';
+            const count = this.engine.availableStock(conn);
+            return conn.colorFilter ? fmtStat(count) + ' of ' + fmtStat(src.resources) : fmtStat(count);
+          }]]);
+        } else if (conn.rateMode === RateMode.FIXED) {
           rateField();
         } else if (conn.rateMode === RateMode.DICE) {
           this._field(panel, 'Dice', 'text', conn.dice, v => {
@@ -3354,6 +3363,7 @@ class AppProps {
           this._colorField(panel, 'Color filter', conn.colorFilter || '', v => {
             conn.colorFilter = v;
             this.renderer.render();
+            this._refreshLive();
           }, true, true);
 
           this._section(panel, 'Condition', 'conditions');
@@ -3677,7 +3687,7 @@ class AppProps {
   }
 
   _rateText(c) {
-    return { [RateMode.DICE]: c.dice, [RateMode.FORMULA]: c.formula, [RateMode.DISTRIBUTION]: c.distType }[c.rateMode] ?? String(this.engine.valueOf(c, 'rate'));
+    return { [RateMode.AVAILABLE]: 'Available', [RateMode.DICE]: c.dice, [RateMode.FORMULA]: c.formula, [RateMode.DISTRIBUTION]: c.distType }[c.rateMode] ?? String(this.engine.valueOf(c, 'rate'));
   }
 
   // The fields above edit the model. This is what the run on screen uses instead.

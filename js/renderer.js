@@ -2117,7 +2117,8 @@ class Renderer {
       if (txt) {
         segs.push({ t: txt, color: SEG.base });
         if (!fromGate && conn.rateMode === RateMode.FIXED && now('rate') !== String(conn.rate)) segs.push({ t: now('rate'), color: tint('rate') });
-      } else if (conn.rateMode === RateMode.DICE) segs.push({ t: conn.dice, color: SEG.base });
+      } else if (conn.rateMode === RateMode.AVAILABLE) segs.push({ t: 'Available', color: SEG.base });
+      else if (conn.rateMode === RateMode.DICE) segs.push({ t: conn.dice, color: SEG.base });
       else if (conn.rateMode === RateMode.FORMULA) {
         const f = conn.formula.length > 18 ? conn.formula.slice(0, 17) + '…' : conn.formula;
         segs.push({ t: `ƒ ${f}`, color: SEG.formula });

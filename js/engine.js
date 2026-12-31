@@ -1282,6 +1282,10 @@ class SimEngine {
       const moved = sent.get(c.id) || 0, trader = [tgt, src].find(n => n.type === NodeType.TRADER);
       const w = (!trader && (src.type === NodeType.DRAIN || src.type === NodeType.REGISTER)) ? { why: 'never' } : (trader ? this._deals.get(c.id) || this._idleWhy(trader) : this.why.get(c.id) || this._idleWhy(this._targetDriven(c) ? tgt : src)) || { why: 'untraced', kind: (trader || src).type };
       if (moved && !(moved < w.need)) w.why = 'sent';
+      if (w.why === 'rate' && c.rateMode === RateMode.AVAILABLE) {
+        w.why = this.availableStock(c) == null ? 'unavailable' : 'empty';
+        w.color = c.colorFilter;
+      }
       this.why.set(c.id, { ...w, sent: moved });
     }
   }
@@ -1761,6 +1765,22 @@ class SimEngine {
     return moved;
   }
 
+  // Cap requests by colour before dividing total stock. Otherwise two
+  // red requests can crowd out a blue wire without being able to use its share.
+  _capColorShares(src, requests, amounts, key) {
+    const groups = new Map();
+    requests.forEach(({ conn }, i) => {
+      if (!conn.colorFilter || !amounts[i]) return;
+      if (!groups.has(conn.colorFilter)) groups.set(conn.colorFilter, []);
+      groups.get(conn.colorFilter).push(i);
+    });
+    for (const [color, indices] of groups) {
+      const shares = this._fairAllocate(src.colorMap[color] || 0, indices.map(i => amounts[i]),
+        key + '|' + color + '|' + indices.map(i => requests[i].conn.id).join(','));
+      indices.forEach((i, j) => { amounts[i] = shares[j]; });
+    }
+  }
+
   // Split every finite provider among the pull claims on it, max-min fair with
   // the remainder taking turns. A pull-all node whose claims are not all met in
   // full backs out (its share goes back to the others) and the split is redone.
@@ -1775,6 +1795,10 @@ class SimEngine {
       if (!bySrc.has(c.src.id)) bySrc.set(c.src.id, []);
       bySrc.get(c.src.id).push(c);
     }
+    const typed = new Set();
+    for (const [id, group] of bySrc) {
+      if (group.some(c => c.conn.rateMode === RateMode.AVAILABLE) && group.some(c => c.conn.colorFilter)) typed.add(id);
+    }
     const out = new Set(), blame = new Map();   // blame: node -> the claim that made it back out
     let grant;
     for (let pass = 0; pass <= claims.length; pass++) {
@@ -1782,11 +1806,11 @@ class SimEngine {
       for (const [srcId, group] of bySrc) {
         const src = group[0].src;
         const filters = new Set(group.map(c => c.conn.colorFilter || null));
-        // ponytail: mixed colour filters on one provider share its whole stock;
-        // a filtered claim may then take less than its share.
+        // Preserve the legacy total-stock split unless a wire asks for Available.
         const f = filters.size === 1 ? [...filters][0] : null;
         const avail = f ? (src.colorMap[f] || 0) : src.resources;
         const wants = group.map(c => (out.has(c.node.id) ? 0 : c.want));
+        if (typed.has(srcId) && !f) this._capColorShares(src, group, wants, 'pull-color');
         const alloc = this._fairAllocate(avail, wants, 'pull|' + srcId + '|' + group.map(c => c.conn.id).join(','));
         group.forEach((c, i) => grant.set(c, alloc[i]));
       }
@@ -1794,7 +1818,11 @@ class SimEngine {
       if (!short.length) break;
       for (const c of short) { out.add(c.node.id); if (!blame.has(c.node.id)) blame.set(c.node.id, { c, has: grant.get(c) }); }
     }
-    for (const c of claims) {
+    // Settle restricted grants before flexible ones so a flexible pull
+    // cannot take the only colour promised to a complete shipment.
+    const flexible = c => typed.has(c.src.id) && !c.conn.colorFilter;
+    const order = typed.size ? [...claims.filter(c => !flexible(c)), ...claims.filter(flexible)] : claims;
+    for (const c of order) {
       const amt = c.inf ? (out.has(c.node.id) ? 0 : c.want) : (grant.get(c) || 0);
       let total = 0;
       if (c.inf) {
@@ -1897,7 +1925,10 @@ class SimEngine {
     }
     if (!reqs.length) return false;
 
-    const alloc = this._fairAllocate(node.resources, reqs.map(r => r.want), node.id + '|' + reqs.map(r => r.conn.id).join(','));
+    const wants = reqs.map(r => r.want);
+    const typed = reqs.some(r => r.conn.rateMode === RateMode.AVAILABLE) && reqs.some(r => r.conn.colorFilter);
+    if (typed) this._capColorShares(node, reqs, wants, 'push-color');
+    const alloc = this._fairAllocate(node.resources, wants, node.id + '|' + reqs.map(r => r.conn.id).join(','));
     let any = false;
     reqs.forEach((r, i) => {
       if (this.why && alloc[i] < r.want) this._limit(r.conn.id, alloc.some((a, j) => j !== i && a > 0) ? 'split' : 'stock', { has: alloc[i] });
@@ -1906,7 +1937,7 @@ class SimEngine {
         srcNode: node, srcId: node.id,
         tgtId: r.conn.targetId, connId: r.conn.id,
         colorFilter: r.conn.colorFilter || null,
-        want: alloc[i], trackProduced,
+        want: alloc[i], trackProduced, flexible: typed && !r.conn.colorFilter,
       });
       any = true;
     });
@@ -1922,6 +1953,9 @@ class SimEngine {
     const d = this.diagram;
     if (!ctx.pushProposals.length) return;
 
+    // Decide target budgets in the normal order. Only defer colour choice
+    // for flexible grants that could otherwise consume a restricted grant.
+    const deferred = [];
     // Group proposals by target.
     const byTarget = new Map();
     for (const p of ctx.pushProposals) {
@@ -1974,24 +2008,32 @@ class SimEngine {
             this._reserve(tgtId, give, ctx);
             budget -= give;
           } else {
-            const taken = p.srcNode.takeResources(give, p.colorFilter);
-            let moved = 0;
-            for (const { amount, color } of taken) {
-              this._give(tgtId, color, amount, p.connId, ctx);
-              moved += amount;
-            }
-            // There was enough when the node fired, so a pull, a trade or another wire took
-            // it first. With a color filter it may never have had that color.
-            if (this.why && moved < give) this._limit(p.connId, 'stock', { has: moved, color: p.colorFilter, taken: !p.colorFilter });
-            if (moved > 0) {
-              if (p.trackProduced) p.srcNode.produced += moved;
-              this._reserve(tgtId, moved, ctx);
-              budget -= moved;
-            }
+            if (p.flexible) {
+              deferred.push({ p, give });
+              budget -= give;
+            } else budget -= this._deliverPush(p, give, ctx);
           }
         }
       });
     }
+    for (const { p, give } of deferred) this._deliverPush(p, give, ctx);
+  }
+
+  _deliverPush(p, give, ctx) {
+    const taken = p.srcNode.takeResources(give, p.colorFilter);
+    let moved = 0;
+    for (const { amount, color } of taken) {
+      this._give(p.tgtId, color, amount, p.connId, ctx);
+      moved += amount;
+    }
+    // There was enough when the node fired, so a pull, a trade or another wire took
+    // it first. With a color filter it may never have had that color.
+    if (this.why && moved < give) this._limit(p.connId, 'stock', { has: moved, color: p.colorFilter, taken: !p.colorFilter });
+    if (moved > 0) {
+      if (p.trackProduced) p.srcNode.produced += moved;
+      this._reserve(p.tgtId, moved, ctx);
+    }
+    return moved;
   }
 
   // Max-min fair integer allocation of `available` across `wants`.
@@ -3172,9 +3214,19 @@ class SimEngine {
     }
   }
 
+  // At the point the request is made, before target room or sharing.
+  // This is also read by the inspector: no mutation, sampling or reservation.
+  availableStock(conn) {
+    const src = this.diagram.nodes.get(conn.sourceId);
+    if (!(src?.type === NodeType.POOL || (src?.type === NodeType.SOURCE && src.limited))
+        || this.diagram.nodes.get(conn.targetId)?.type === NodeType.TRADER) return null;
+    return conn.colorFilter ? (src.colorMap[conn.colorFilter] || 0) : src.resources;
+  }
+
   _connRate(conn) {
     let r;
     switch (conn.rateMode) {
+      case RateMode.AVAILABLE:    r = this.availableStock(conn) ?? 0; break;
       case RateMode.DICE:         r = rollDice(conn.dice); break;
       case RateMode.FORMULA:      r = evalFormula(conn.formula, this.diagram.variables); break;
       case RateMode.DISTRIBUTION: r = sampleDist(conn.distType, conn.distParam1, conn.distParam2); break;
@@ -3615,6 +3667,8 @@ function flowReadout(w, diagram) {
     chance: () => [`Chance missed ${fmtStat(w.chance)}%`],
     cond: () => ['Condition off', test()],
     off: () => [`${label(w.node)} is off`, test()],
+    unavailable: () => ['Needs a pool or limited source'],
+    empty: () => [w.color ? `No ${diagram.resourceTypeName(w.color) || 'matching stock'}` : 'No stock'],
     rate: () => [`Rate ${fmtStat(w.rate)}${w.rate > 0 ? ', rounded to 0' : ''}`],
     stock: () => [`${w.color ? diagram.resourceTypeName(w.color) || 'Filtered color' : 'Stock'} ${part(w.has, w.need)}`, ...(w.taken ? ['taken earlier this step'] : [])],
     room: () => [`Room ${part(w.has, w.of ?? w.need)}`],

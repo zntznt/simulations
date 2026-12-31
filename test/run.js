@@ -409,6 +409,96 @@ test('recipe converter: per-connection output color via colorFilter', () => {
   assert(out2.colorMap['#ffff00'] >= 1, 'out2 receives connection mint color yellow');
 });
 
+test('available rate: Pull all requests matching stock, not the total, and preserves the filter on reload', () => {
+  const d = new Diagram();
+  d.loadJSON(dslParse(`economy v1
+type Red = #ff0000
+type Blue = #0000ff
+source Paint color=Red
+pool Supply = 3 of Blue
+pool Store pull=all
+Paint -> Supply : (step == 1 ? 2 : 0)
+Supply -> Store : available color=Red`));
+  const saved = dslSerialize(d.toJSON());
+  assert(saved.includes(': available'), saved);
+  d.loadJSON(dslParse(saved));
+  const [, supply, store] = d.nodes.values(), wire = [...d.connections.values()][1];
+  assert(!knobsOf(d, wire.id).some(k => k.key === 'rate'));
+  const e = new SimEngine(d);
+  e.why = new Map(); steps(e, 1);
+  eq(supply.resources, 5); eq(store.resources, 0);
+  eq(e.availableStock(wire), 2);
+  eq(flowReadout(e.why.get(wire.id), d)[0], 'No Red');
+  const fork = new SimEngine(new Diagram());
+  fork.restoreState(e.captureState());
+  store.capacity = 1;
+  e.doStep();
+  eq(store.resources, 0); eq(supply.resources, 5);
+  eq(flowReadout(e.why.get(wire.id), d)[0], 'Room 1/2');
+  fork.doStep();
+  eq(fork.diagram.nodes.get(store.id).colorMap['#ff0000'], 2);
+  eq(fork.diagram.nodes.get(supply.id).resources, 3);
+  store.capacity = 2; e.doStep();
+  eq(flowReadout(e.why.get(wire.id), d)[0], 'Sent 2/2');
+  eq(supply.colorMap['#0000ff'], 3);
+});
+
+test('available rate: mixed and duplicate requests conserve each color on push and pull', () => {
+  for (const pull of [false, true]) for (const flexible of [false, true]) for (const reverse of [false, true]) {
+    const { d, e } = setup();
+    const stock = node(d, NodeType.POOL);
+    stock.resources = stock._initialResources = 5;
+    stock.colorMap = { '#ff0000': 2, '#0000ff': 3 };
+    stock._initialColorMap = { ...stock.colorMap };
+    const bins = ['#ff0000', '#ff0000', flexible ? null : '#0000ff'].map(filter => {
+      const bin = node(d, NodeType.POOL);
+      if (pull) bin.flowMode = 'pull';
+      const wire = conn(d, stock, bin);
+      wire.rateMode = RateMode.AVAILABLE; wire.colorFilter = filter;
+      return bin;
+    });
+    if (reverse) {
+      d.connections = new Map([...d.connections].reverse());
+      d.nodes = new Map([...d.nodes].reverse());
+    }
+    steps(e, 1);
+    eq(stock.resources, 0);
+    eq(bins[0].colorMap['#ff0000'], 1);
+    eq(bins[1].colorMap['#ff0000'], 1);
+    eq(bins[2].colorMap['#0000ff'], 3);
+  }
+});
+
+test('available rate: timing, room, finite sources and unlimited sources', () => {
+  const { d, e } = setup();
+  const s = node(d, NodeType.SOURCE), t = node(d, NodeType.POOL);
+  const c = conn(d, s, t); c.rateMode = RateMode.AVAILABLE; c.interval = 2;
+  e.why = new Map(); steps(e, 1);
+  eq(e.availableStock(c), null);
+  eq(t.resources, 0);
+  s.limited = true; s.setCount(5); t.capacity = 3;
+  steps(e, 1);
+  eq(s.resources, 2); eq(t.resources, 3);
+  t.capacity = 5; e.doStep();
+  eq(t.resources, 3);
+  e.doStep();
+  eq(t.resources, 5); eq(s.resources, 0);
+});
+
+test('available rate: whole pulls never take half a duplicated color claim', () => {
+  const { d, e } = setup();
+  const s = node(d, NodeType.POOL), t = node(d, NodeType.POOL), other = node(d, NodeType.POOL);
+  s.resources = s._initialResources = 5;
+  s.colorMap = { '#ff0000': 2, '#0000ff': 3 }; s._initialColorMap = { ...s.colorMap };
+  t.flowMode = other.flowMode = 'pull'; t.pullPolicy = 'all';
+  for (const target of [t, t, other]) {
+    const wire = conn(d, s, target); wire.rateMode = RateMode.AVAILABLE;
+    wire.colorFilter = target === t ? '#ff0000' : '#0000ff';
+  }
+  steps(e, 1);
+  eq(t.resources, 0); eq(other.resources, 3); eq(s.resources, 2);
+});
+
 test('complete batch: partial remains default, two outlets wait together and retry after room opens', () => {
   for (const complete of [false, true]) {
     const d = new Diagram();
