@@ -420,6 +420,9 @@ const tracked = [...diagram.nodes.values()].filter(n => n.type !== NodeType.SOUR
 // variables). Sample every step, not history, which thins after 600 samples.
 function singleSteps(run, visit) {
   run.reset();
+  // Match Try settings and batch runs. A goal can already hold in the
+  // reset sample; taking even one step would invent a shared observation.
+  run._checkEnd();
   visit();
   while (run.step < opts.steps && !run.ended) {
     run.doStep();
@@ -457,6 +460,7 @@ if (opts.compare) {
   console.log(JSON.stringify({
     seed: diagram.seed, steps: opts.steps, overrides: opts.params, parameter: opts.compare,
     fromEnd: end(a), toEnd: end(b), sharedThrough,
+    resampledOnRun: diagram.customVars.filter(v => v.update === 'play' && v.kind !== 'series').map(v => v.name),
     firstRandomStateDifference: randomSplit < 0 ? null : randomSplit,
     nodes,
   }, null, 2));
@@ -509,6 +513,10 @@ function reportWhy() {
     }
     const a = attributeChange(diagram, hist, node.id, index);
     if (!a) continue;
+    if (a.initial) {
+      process.stderr.write(`why ${a.label}: starts at ${fmt(a.to)} at step 0 (before transfers)\n`);
+      continue;
+    }
     process.stderr.write(`why ${a.label}: step ${a.fromStep} -> ${a.toStep}, `
       + `${fmt(a.from)} -> ${fmt(a.to)} (delta ${signed(a.delta)})\n`);
     if (a.register) {

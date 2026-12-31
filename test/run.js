@@ -6930,6 +6930,25 @@ test('cli --compare keeps reset, duplicate labels and unequal endings distinct',
     const broken = run('--seed', 'pair');
     eq(broken.status, 2);
     eq(broken.stdout, '', 'no misleading comparison for a broken formula');
+    fs.writeFileSync(file, [
+      'economy v1', 'seed: split', 'param rate = 1', 'var luck = dice(1d100) per=play',
+      'register Score @ 300,200 = "rate + step" goal >= 2',
+      'register Draw @ 300,300 = "luck + rate"',
+    ].join('\n'));
+    const early = run();
+    eq(early.status, 0, early.stderr);
+    const atReset = JSON.parse(early.stdout);
+    eq(atReset.fromEnd.step, 1);
+    eq(atReset.toEnd.step, 0);
+    eq(atReset.toEnd.goalReached, true);
+    eq(atReset.sharedThrough, 0);
+    eq(atReset.resampledOnRun.join(','), 'luck');
+    eq(atReset.nodes.find(n => n.label === 'Score').lastShared.to, 2);
+    const single = spawnSync(process.execPath, [path.join(__dirname, '..', 'cli.js'), file,
+      '--param', 'rate=2', '--why', 'Score@0', '--assert', 'at end: Score == 2'], { encoding: 'utf8' });
+    eq(single.status, 0, single.stderr);
+    eq(single.stdout.trim().split('\n').length, 2, 'header and reset only');
+    assert(single.stderr.includes('starts at 2 at step 0'), single.stderr);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

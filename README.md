@@ -274,6 +274,17 @@ Both runs finish with **15 paid**. The JSON comparison shows that Paid first
 differs at step 5 (5 vs 6), last differs at 9 and agrees from 10 onward.
 The two `--why` runs show what entered Paid at step 5: 2 vs 3 from Pending.
 
+To follow that difference on the canvas, open `docs/repayment.econ` via
+**File**, then **Params → Try settings**. Choose **Paid**, set **Steps from
+reset** to 14, and try **wage** 3. Open **Trial over time**. Focus the plot,
+press Home, then Right five times. **Moved at 5** shows the two transfers
+without changing the model.
+
+For other files, match the seed and starting parameters first. Try settings
+and CLI single runs start at reset and stop even if a goal is already met
+at step 0. Use **Step** for manual stepping. **Run** can draw fresh values
+even with the same seed: `resampledOnRun` lists per-play variables.
+
 `--compare name=from:to` uses the saved seed or `--seed`. Other `--param`
 overrides apply to both sides. It compares ordinary CLI readings by node ID
 from reset through the last shared step, never extending an early finish.
