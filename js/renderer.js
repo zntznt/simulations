@@ -2128,7 +2128,8 @@ class Renderer {
           : `~${conn.distType || 'dist'}(${p1})`;
         segs.push({ t: d, color: SEG.base });
       } else if (!fromGate) segs.push({ t: now('rate'), color: tint('rate', SEG.base) });
-      if (conn.interval > 1 || inRun(conn, 'interval') > 1) segs.push({ t: now('interval', '⏱'), color: tint('interval', SEG.interval) });
+      if (conn.intervalVar) segs.push({ t: '⏱' + String(conn.intervalVar).slice(0, 18), color: SEG.interval });
+      else if (conn.interval > 1 || inRun(conn, 'interval') > 1) segs.push({ t: now('interval', '⏱'), color: tint('interval', SEG.interval) });
       if (chance < 100 || conn.chance < 100) segs.push({ t: `${now('chance')}%`, color: tint('chance', SEG.chance) });
       if (conn.colorFilter) segs.push({ t: '●', color: conn.colorFilter });
       if (conn.condEnabled && conn.condRefMode === 'formula') {

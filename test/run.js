@@ -629,6 +629,56 @@ test('evalFormula ignores invalid variable names safely', () => {
 // ── Connection gating: interval / chance / condition ────────────────────────
 console.log('\nConnection gating');
 
+test('wire interval follows a register before chance, including across a checkpoint', () => {
+  function trace(bound, chance) {
+    const d = new Diagram();
+    d.loadJSON(dslParse(`economy v1
+source Feed
+pool Store = 0
+register Pace = "step < 6 ? 4 : 3"
+Feed -> Store : 1 every=4`));
+    const c = [...d.connections.values()][0];
+    c.chance = chance;
+    if (bound) c.intervalVar = 'Pace';
+    eq(knobsOf(d, c.id).some(k => k.key === 'interval'), !bound);
+    eq(dslParse(dslSerialize(d.toJSON())).connections[0].intervalVar || '', c.intervalVar);
+    let e = new SimEngine(d);
+    e.reset('phase');
+    const trace = [];
+    for (let i = 1; i <= 13; i++) {
+      if (i === 7) {
+        if (bound) {
+          const fork = new SimEngine(new Diagram());
+          fork.restoreState(e.captureState());
+          e = fork;
+        } else assert(e.move(c.id, 'interval', 3));
+      }
+      e.doStep();
+      trace.push([e.diagram.nodes.get(c.targetId).resources, e._rng]);
+    }
+    return trace;
+  }
+  eq(trace(true, 100).map(t => t[0]).join(), '1,1,1,1,2,2,3,3,3,4,4,4,5');
+  eq(JSON.stringify(trace(true, 50)), JSON.stringify(trace(false, 50)), 'same stock and draw position each step');
+});
+
+test('wire interval rounds positive values, falling back without changing the authored period', () => {
+  const { d, e } = setup();
+  const c = conn(d, node(d, NodeType.SOURCE), node(d, NodeType.POOL));
+  c.interval = 4; c.intervalVar = 'Pace';
+  e.reset();
+  for (const raw of [undefined, 0, -1, Infinity, NaN]) {
+    d.variables.Pace = raw;
+    eq(e.wirePeriod(c), null);
+  }
+  d.variables.Pace = 0.2; eq(e.wirePeriod(c), 1);
+  d.variables.Pace = 2.7; eq(e.wirePeriod(c), 3);
+  delete d.variables.Pace;
+  e.doStep(); e.doStep();
+  eq(d.nodes.get(c.targetId).resources, 1);
+  eq(c.interval, 4);
+});
+
 test('interval fires every N steps', () => {
   const { d, e } = setup();
   const s = node(d, NodeType.SOURCE);

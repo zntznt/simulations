@@ -3072,8 +3072,16 @@ class SimEngine {
     return attempt;
   }
 
+  // Use the published reading, never re-evaluate its formula or draw again.
+  // The phase stays anchored to step 1, including after a change of period.
+  wirePeriod(conn) {
+    const raw = this.diagram.variables[conn.intervalVar];
+    return Number.isFinite(raw) && raw > 0 ? Math.max(1, Math.round(raw)) : null;
+  }
+
   _connFires(conn, sourceNode) {
-    const interval = Math.round(this.valueOf(conn, 'interval'));
+    const interval = conn.intervalVar ? this.wirePeriod(conn) ?? Math.round(conn.interval)
+      : Math.round(this.valueOf(conn, 'interval'));
     if (interval > 1 && (this.step - 1) % interval !== 0) {
       if (this.why) this._say(conn.id, 'due', { at: (this.step - 1) % interval + 1, every: interval });
       return false;
@@ -3730,7 +3738,7 @@ function knobsOf(diagram, id) {
   const asked = ![ActivationMode.INTERACTIVE, ActivationMode.PASSIVE].includes(moverOf(diagram, c)?.activation);
   if (asked && ([NodeType.POOL, NodeType.SOURCE, NodeType.TRADER].includes(from) || to === NodeType.TRADER)) {
     out.push(knob('chance', 'Chance %', Number(c.chance), 100));
-    out.push(knob('interval', 'Interval', c.interval, whole(c.interval), 1));
+    if (!c.intervalVar) out.push(knob('interval', 'Interval', c.interval, whole(c.interval), 1));
   }
   return out;
 }

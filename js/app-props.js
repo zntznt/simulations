@@ -3295,9 +3295,34 @@ class AppProps {
           if (acts?.activation === ActivationMode.INTERACTIVE) this._info(panel, 'Clicks & Player skip timing + condition');
           if (acts?.activation === ActivationMode.PASSIVE) this._info(panel, 'Triggers skip timing and condition');
 
-          this._field(panel, 'Interval', 'number', conn.interval, v => {
+          const period = this._field(panel, 'Interval', 'number', conn.interval, v => {
             conn.interval = Math.max(1, parseInt(v) || 1);
+            this.renderer.render();
+            this._refreshLive();
           }, 'fire every N steps');
+          if (![ActivationMode.INTERACTIVE, ActivationMode.PASSIVE].includes(acts?.activation)) {
+            const label = period.previousElementSibling;
+            const follow = this._field(panel, 'Follow', 'text', conn.intervalVar || '', v => {
+              conn.intervalVar = v.trim();
+              label.textContent = conn.intervalVar ? 'Fallback' : 'Interval';
+              this.renderer.render();
+              this._refreshLive();
+            }, 'Variable (optional)');
+            if (conn.intervalVar) label.textContent = 'Fallback';
+            const names = document.createElement('datalist');
+            names.id = this._uid();
+            for (const name of this._availableVars()) names.append(new Option(name, name));
+            follow.setAttribute('list', names.id);
+            panel.append(names);
+            this._readout(panel, [['Due if unchanged', () => {
+              if (this._scrubIndex != null) return '—';
+              const e = this.engine;
+              const reading = conn.intervalVar ? e.wirePeriod(conn) : e.valueAt(conn, 'interval', e.step + 1);
+              const every = Math.max(1, Math.round(reading ?? conn.interval) || 1);
+              const next = 1 + Math.ceil(e.step / every) * every;
+              return (reading == null ? 'Fallback ' : 'Every ') + every + ' · step ' + next;
+            }]]);
+          }
 
           this._field(panel, 'Chance %', 'number', conn.chance, v => {
             const n = parseFloat(v);

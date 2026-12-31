@@ -1058,6 +1058,7 @@ class MConnection {
 
     // Timing
     this.interval = 1;     // fire every N steps
+    this.intervalVar = ''; // optional period source; interval remains the fallback
     this.chance = 100;     // % chance to fire each interval
 
     // Filters
@@ -1139,7 +1140,7 @@ class MConnection {
       type: this.type, label: this.label,
       rateMode: this.rateMode, rate: this.rate, dice: this.dice, formula: this.formula,
       distType: this.distType, distParam1: this.distParam1, distParam2: this.distParam2,
-      interval: this.interval, chance: this.chance,
+      interval: this.interval, intervalVar: this.intervalVar || undefined, chance: this.chance,
       colorFilter: this.colorFilter,
       condEnabled: this.condEnabled, condOperator: this.condOperator, condValue: this.condValue,
       condValue2: this.condValue2 || undefined,
