@@ -709,6 +709,8 @@ class AppKnob {
         t0 = performance.now();
       }
     };
+    const finding = k.finding;
+    k.finding = null;
     const before = k.before || await play(null,null,[],true);
     if (!before || over()) return;
     k.before = before;
@@ -719,6 +721,7 @@ class AppKnob {
     k.after = after; k.played = value;
     this._drawKnob();
     this._settle();
+    if (finding) this._checkReopened(finding);
     // Both instruments compare the authored model to the full trial. Patch's
     // route alternatives hold other edits fixed, so aren't a model baseline.
     const measure = async id => {

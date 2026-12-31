@@ -7,7 +7,142 @@
 
 const sameTurns = (a, b) => a.size === b.size && [...a].every(([ref, t]) => b.get(ref)?.value === t.value);
 
+// A finding is evidence plus a recipe, never a diagram or executable snapshot.
+// Match simulation semantics and authored seed, not layout or the live clock.
+const FINDING_BYTES = 65536;
+async function findingKey(key) {
+  if (!globalThis.crypto?.subtle) throw Error('Use HTTPS or localhost to match a finding.');
+  const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+  return Array.from(new Uint8Array(hash), n => n.toString(16).padStart(2, '0')).join('');
+}
+
+function checkFinding(f) {
+  const check = ok => { if (!ok) throw Error('Invalid or unsupported Fieldwork finding.'); };
+  const text = s => typeof s === 'string' && s.length > 0 && s.length <= 160 && !/[\x00-\x1f]/.test(s);
+  const ref = r => text(r?.id) && text(r.key);
+  check(f?.format === 'simulations.finding' && f.version === 1 && text(f.model) && /^[a-f0-9]{64}$/.test(f.model));
+  const allowed = new Set(['format','version','model','seed','label','watch','id','key','steps','at',
+    'fieldMode','countBy','marks','tried','pins','original','trial']);
+  check(Object.keys(f).every(key => allowed.has(key)));
+  check(text(f.seed) && text(f.label) && text(f.watch) && ref(f));
+  check(Number.isInteger(f.steps) && f.steps >= 1 && f.steps <= 1000 &&
+    Number.isInteger(f.at) && f.at >= 0 && f.at <= f.steps);
+  check(['reach','onset','time'].includes(f.fieldMode) && ['path','step','end'].includes(f.countBy) && typeof f.marks === 'boolean');
+  for (const list of [f.tried, f.pins]) {
+    check(Array.isArray(list) && list.length <= 32 && list.every(ref));
+    check(new Set(list.map(t => t.id + ' ' + t.key)).size === list.length);
+  }
+  check(f.tried.length && f.tried.every(t => Number.isFinite(t.value) && text(t.name)));
+  for (const path of [f.original, f.trial])
+    check(Array.isArray(path) && path.length > f.at && path.length <= f.steps + 1 && path.every(Number.isFinite));
+}
+
 class AppTrail {
+  _findingModel() {
+    const json = this.diagram.toJSON();
+    return modelKey(json) + JSON.stringify(json.seed || '');
+  }
+
+  async _saveFinding() {
+    try {
+      const k = this._knob;
+      if (!k || !this._played() || k.drag || k.sample != null || !k.tried.size)
+        throw Error('Stage a change and wait for both runs before saving.');
+      const e = this._experiment();
+      if (k.modelKey !== modelKey(this.diagram.toJSON()) + (this.diagram.seed || 'try'))
+        throw Error('The model changed. Reopen Fieldwork before saving.');
+      if (e.flow || e.map || e.patchOpen || e.routes.length || e.lens || e.blend ||
+          k.blending || e.jumps.length || e.measure)
+        throw Error('Save a plain node comparison. Flow, Map, Patch, Lens, Blend, Back paths and queue counters are not supported yet.');
+      const original = [...this._reading(k.before)], trial = [...this._reading(k.after)];
+      const at = e.at ?? Math.min(original.length, trial.length) - 1;
+      if (at >= Math.min(original.length, trial.length)) throw Error('Choose a step both runs reached.');
+      const { id, key, watch, steps, fieldMode, countBy, marks } = e;
+      const pins = e.pins.map(({ id, key }) => ({ id, key }));
+      const tried = e.tried.map(({ id, key, value }) => {
+        const x = k.all.get(this._knobRef({ id, key }));
+        if (value > x.max || value < x.min || (!WIRE_KNOBS.includes(key) && !Number.isSafeInteger(value)))
+          throw Error('Keep settings within slider ranges to save.');
+        return { id, key, value, name: x.name + ', ' + x.label };
+      });
+      const filename = this._exportFilename('finding.json', this._readingName() + ' step ' + at);
+      const data = { format: 'simulations.finding', version: 1, seed: k.base.seed,
+        id, key, watch, label: this._readingName(), steps, at, fieldMode, countBy, marks,
+        pins, tried, original, trial, model: await findingKey(this._findingModel()) };
+      checkFinding(data);
+      const blob = new Blob([JSON.stringify(data)], { type:'application/json' });
+      if (blob.size > FINDING_BYTES) throw Error('Finding exceeds 64 KiB.');
+      const href = URL.createObjectURL(blob);
+      Object.assign(document.createElement('a'), { href, download: filename }).click();
+      setTimeout(() => URL.revokeObjectURL(href), 30000);
+      this._toast('Download requested. Keep the original diagram to resume.');
+    } catch (err) { this._toast(err.message); }
+  }
+
+  async _openFinding(f) {
+    checkFinding(f);
+    const model = this._findingModel();
+    const matches = f.model === await findingKey(model) && f.seed === (this.diagram.seed || 'try');
+    const at = i => 'Step ' + i + ': ' + f.original[i] + ' → ' + f.trial[i];
+    const end = Math.min(f.original.length, f.trial.length) - 1;
+    const detail = [f.label + ' (' + f.watch + ') · Seed ' + f.seed, at(f.at), ...(end === f.at ? [] : [at(end) + ' (last shared)']),
+      ...f.tried.map(t => t.name + ' = ' + t.value)];
+    if (!matches || !this._docked) {
+      detail.push(matches ? 'Use the desktop workspace to resume.' : 'Model or seed differs. Open the original diagram to resume.');
+      await this._confirmGuard(detail.join('\n'), 'Recorded finding', { dismissOnly: true });
+      return;
+    }
+    // A matching digest does not make a file trusted. Resolve every reference
+    // against the current controls and rebuild only whitelisted fields.
+    const all = this._allKnobs(), node = this.diagram.nodes.get(f.watch);
+    const control = t => {
+      const x = all.get(this._knobRef(t));
+      if (!x || x.id !== t.id || x.key !== t.key) throw Error('Unknown control.');
+      return x;
+    };
+    control(f);
+    if (!node || !this._canWatch(node)) throw Error('Unknown listener.');
+    if ((node.label || node.type) !== f.label) throw Error('Listener label differs.');
+    const pins = f.pins.map(t => { control(t); return { id:t.id, key:t.key }; });
+    const tried = f.tried.map(t => {
+      const x = control(t);
+      if (t.name !== x.name + ', ' + x.label || t.value === x.value || t.value < x.min || t.value > x.max ||
+        (!WIRE_KNOBS.includes(t.key) && !Number.isSafeInteger(t.value))) throw Error('Unsupported control value.');
+      return { id:t.id, key:t.key, value:t.value };
+    });
+    const e = { id:f.id, key:f.key, watch:f.watch, steps:f.steps, at:f.at, fieldMode:f.fieldMode,
+      countBy:f.countBy, marks:f.marks, pins, tried, routes:[], jumps:[], flow:false, map:false, patchOpen:false };
+    detail.push('Recalculate in Fieldwork? The model and live run stay unchanged.');
+    if (!await this._confirmGuard(detail.join('\n'), 'Recorded finding', { confirm:'Resume in Fieldwork' })) return;
+    if (!this._docked || model !== this._findingModel()) throw Error('Model or workspace changed. Reopen the finding.');
+    if (this._activeFeature) this._closeFeature();
+    if (!this._knob) this._openKnob(e.id, false, e);
+    if (!this._wide) this._setWide(true);
+    this._dockTab('mixer');
+    this._showSource(true);
+    const k = this._knob, now = this._experiment();
+    if (!now.blend) now.bank = { pair:k.blend, first:k.directA };
+    k.past.push({ whole:now, model:k.modelKey, says:'opening a finding' });
+    if (k.past.length > 60) k.past.shift();
+    k.finding = f;
+    this._restore(e);
+    document.getElementById('knob-range').focus({preventScroll:true});
+  }
+
+  _checkReopened(f) {
+    const k = this._knob;
+    const matches = (run, saved) => {
+      const values = this._reading(run);
+      return values.length === saved.length && saved.every((v, i) => readsSame(v, values[i]));
+    };
+    if (k.watch !== f.watch || k.at !== f.at) return;
+    if (!matches(k.before, f.original) || !matches(k.after, f.trial))
+      return this._toast('Recalculated readings differ from the file. Undo recall to return.');
+    const stop = this._capture();
+    this._toast('Both traces match the file. Captured as ' + stop.n + '.');
+  }
+
+
   // The stops of the open diagram. They stay while the page does, also with the panel closed or another diagram open.
   _trailOf() {
     const all = this._trails || (this._trails = new Map());

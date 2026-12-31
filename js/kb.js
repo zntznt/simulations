@@ -640,7 +640,11 @@ const KB_ARTICLES = [
       + 'After you went to a stop, the same button says Undo recall and brings back everything as it was before that. '
       + 'None of this is the undo of your model. That one is in the toolbar and on Ctrl+Z, also while the panel is open. '
       + 'A crossed out number belongs to another version of the model, from before or after an edit. It works again when the model is the same again, for example when you undo Apply to model. '
-      + 'The trail belongs to the open diagram and is gone when you close the page.',
+      + 'The trail belongs to the open diagram and is gone when you close the page.'
+      + '\n\nTo take one finding with you, recall the stop or stage a setting, choose a step, then use File → Save Fieldwork finding. '
+      + 'The file includes the setting names and values, seed and both measured paths for the watched node, not the model. Keep your diagram separately. '
+      + 'File → Open file shows the recorded readings. With the same diagram and seed in the desktop workspace, Resume recalculates both paths and captures the match. Undo recall takes you back. '
+      + 'Use a plain node reading within slider ranges. Map, Lens, Blend, Patch, Flow, Back paths and queue counters are not saved.',
   },
   {
     id: 'custom-vars', category: 'Values and formulas', title: 'Custom variables',

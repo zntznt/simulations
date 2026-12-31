@@ -1495,6 +1495,7 @@ class App {
         pop.classList.toggle('hidden', !willOpen);
         btn.setAttribute('aria-expanded', String(willOpen));
         if (willOpen && m.id === 'menu-file') {
+          document.getElementById('btn-finding').hidden = !this._knob;
           const blocked = this.diagram.linksBlocked;
           document.getElementById('btn-share').textContent = blocked ? 'Share link blocked' : 'Copy share link';
           document.getElementById('btn-embed').textContent = blocked ? 'Embed code blocked' : 'Copy embed code';
@@ -1747,8 +1748,9 @@ _scrollRails() {
       const overlay = document.getElementById('guard-overlay');
       const confirmBtn = document.getElementById('guard-confirm');
       const cancelBtn = document.getElementById('guard-cancel');
+      confirmBtn.hidden = !!labels.dismissOnly;
       confirmBtn.textContent = labels.confirm || 'Discard & continue';
-      cancelBtn.textContent = labels.cancel || 'Cancel';
+      cancelBtn.textContent = labels.dismissOnly ? 'Close' : labels.cancel || 'Cancel';
 
       const cleanup = (result) => {
         overlay.classList.add('hidden');
@@ -1771,7 +1773,7 @@ _scrollRails() {
         if (e.key !== 'Tab') return;
         // DOM order, not visual guesswork: reversed, the trap wrapped off the
         // wrong button and Tab walked straight out of the alertdialog.
-        const focusables = [cancelBtn, confirmBtn];
+        const focusables = confirmBtn.hidden ? [cancelBtn] : [cancelBtn, confirmBtn];
         const first = focusables[0], last = focusables[focusables.length - 1];
         if (e.shiftKey && document.activeElement === first) { last.focus(); e.preventDefault(); }
         else if (!e.shiftKey && document.activeElement === last) { first.focus(); e.preventDefault(); }
@@ -2149,12 +2151,15 @@ _scrollRails() {
       a.click();
     });
 
+    document.getElementById('btn-finding').onclick = () => this._saveFinding();
     document.getElementById('btn-load').addEventListener('click', () => {
       const inp = Object.assign(document.createElement('input'), { type: 'file', accept: '.json,.econ' });
       inp.onchange = e => {
         const file = e.target.files[0];
         if (!file) return;
         const readingsFile = /\.readings\.json$/i.test(file.name);
+        const findingFile = /\.finding\.json$/i.test(file.name);
+        if (findingFile && file.size > FINDING_BYTES) return this._toast('Finding exceeds 64 KiB.');
         if (readingsFile && file.size > READINGS_BYTES) return this._toast('Readings exceed 16 MiB.');
         const reader = new FileReader();
         reader.onerror = () => this._toast('Could not read the file. Your current diagram is unchanged.');
@@ -2167,6 +2172,11 @@ _scrollRails() {
           try {
             const text = String(ev.target.result);
             data = (readingsFile || /^\s*[{[]/.test(text)) ? JSON.parse(text) : dslParse(text);
+            if (findingFile || data?.format === 'simulations.finding') {
+              if (file.size > FINDING_BYTES) throw Error('Finding exceeds 64 KiB.');
+              await this._openFinding(data);
+              return;
+            }
             if (readingsFile || data?.format === 'simulations.readings') {
               this._openReadings(data, file);
               return;

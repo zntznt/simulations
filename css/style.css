@@ -1912,7 +1912,9 @@ input[type="range"] {
   box-shadow: 0 12px 48px rgba(0,0,0,0.55);
 }
 #guard-title i { color: #ffd27a; }
-.guard-body { padding: 16px 20px 8px; }
+.guard-body { padding: 16px 20px 8px; max-height: 52vh; overflow: auto; }
+#guard-message { white-space: pre-line; overflow-wrap: anywhere; }
+#guard-confirm[hidden], #btn-finding[hidden] { display: none; }
 .guard-body p { font-size: 13px; line-height: 1.55; color: var(--text); margin: 0; }
 .guard-actions {
   display: flex; gap: 10px; justify-content: flex-end;
