@@ -1965,7 +1965,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     const hasAll = [...document.querySelectorAll('#props-content .chip-row .var-chip')]
       .some(c => c.textContent.trim() === 'All');
 
-    // State connection: trigger role exposes the fire/fail "On" select
+    // State connection: switch both ways and check the wire, not just the label.
     const a = d.addNode(new MNode(NodeType.POOL, 100, 100));
     const b = d.addNode(new MNode(NodeType.POOL, 200, 100));
     const sc = d.addConnection(new MConnection(a.id, b.id, ConnectionType.STATE));
@@ -1973,8 +1973,12 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     const trigChip = [...document.querySelectorAll('#props-content .role-chips .var-chip')]
       .find(c => c.textContent.includes('Trigger'));
     if (trigChip) trigChip.click();
-    const hasFailTrigger = [...document.querySelectorAll('#props-content select option')]
-      .some(o => o.textContent.includes('fails to act'));
+    const eventChip = name => [...document.querySelectorAll('#props-content [aria-label="Trigger event"] [role="radio"]')]
+      .find(chip => chip.textContent.trim() === name);
+    eventChip('On failure')?.click();
+    const reversed = sc.reverseTrigger && !sc.trigger && eventChip('On failure')?.getAttribute('aria-checked') === 'true';
+    eventChip('On fire')?.click();
+    const hasFailTrigger = reversed && sc.trigger && !sc.reverseTrigger && eventChip('On fire')?.getAttribute('aria-checked') === 'true';
 
     // Resource connection: distribution rate mode exists
     const rc = d.addConnection(new MConnection(a.id, b.id));
