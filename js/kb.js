@@ -108,7 +108,10 @@ const KB_ARTICLES = [
       + 'properties panel, making one converter capable of yielding multiple distinct '
       + 'output types in a single conversion. Anything left over that cannot complete a '
       + 'full conversion stays put until enough arrives. '
-      + 'An output with no color of its own uses the converter’s.',
+      + 'An output with no color of its own uses the converter’s. Allow partial sends what fits '
+      + 'and consumes the inputs if any output moves. Complete batch keeps the inputs unless '
+      + 'all requested outputs fit together. Wires to the same destination share its room. '
+      + 'A zero rate needs no room. A held batch never cancels an earlier completed batch.',
   },
   {
     id: 'node-register', category: 'Nodes', title: 'Register',

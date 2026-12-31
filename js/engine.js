@@ -2074,7 +2074,7 @@ class SimEngine {
     const recipe = node.inputRecipe && node.inputRecipe.length ? node.inputRecipe : null;
     const need = recipe ? 0 : Math.max(1, Math.round(node.inputAmount || 1));
     const defaultColor = node.outputColor || DEFAULT_COLOR;
-    let conversions = 0, guard = 0;
+    let conversions = 0, guard = 0, blocked = null;
     const asked = this.why && outs.map(() => ({ need: 0, got: 0 }));   // over all its goes in this step
 
     while (guard++ < 10000) {
@@ -2089,15 +2089,27 @@ class SimEngine {
         if (node.resources < need) break;
       }
 
-      // Figure out how much each output can take, reserving as we go so two
-      // connections to the same target can't jointly exceed its capacity.
-      const grants = [];
+      // Sample once per wire. A complete batch checks the combined demand
+      // at each destination before reserving anything, even for parallel wires.
+      const grants = [], demand = node.completeBatch ? new Map() : null;
       outs.forEach((c, i) => {
         const rate = this._connRate(c), want = Math.max(0, roundUnits(rate));
-        const amt = this._acceptable(c.targetId, want, ctx);
-        if (amt > 0) { this._reserve(c.targetId, amt, ctx); grants.push({ c, amt }); }
+        const amt = demand ? want : this._acceptable(c.targetId, want, ctx);
+        if (amt > 0) {
+          if (demand) demand.set(c.targetId, (demand.get(c.targetId) || 0) + amt);
+          else this._reserve(c.targetId, amt, ctx);
+          grants.push({ c, amt });
+        }
         if (asked) { const a = asked[i]; a.need += want; a.got += amt; a.rate = rate; }
       });
+      if (demand) {
+        for (const [target, required] of demand) {
+          const room = this._acceptable(target, required, ctx);
+          if (room < required) { blocked = { target, room, required }; break; }
+        }
+        if (blocked) break;
+        for (const [target, amount] of demand) this._reserve(target, amount, ctx);
+      }
       if (!grants.length) break; // every output full — stop, keep the inputs
 
       // Consume inputs
@@ -2118,13 +2130,27 @@ class SimEngine {
         this._give(g.c.targetId, outColor, g.amt, g.c.id, ctx);
       }
     }
+    if (node.completeBatch) {
+      const batches = this._spanFlows.batches ||= {};
+      batches[node.id] = { step: this.step, conversions, blocked };
+    }
     if (asked) outs.forEach((c, i) => {
       const { need: n, got, rate } = asked[i];
       if (rate === undefined) this._say(c.id, 'input', { recipe: !!recipe, parts: this._inputShort(node, recipe, need) });
       else if (n <= 0) this._say(c.id, 'rate', { need: 0, rate });
+      else if (blocked) this._say(c.id, 'batch', { need: n, ...blocked });
       else this._say(c.id, got >= n ? 'sent' : this._crowded(outs, asked, i) ? 'crowd' : 'room', { need: n, has: got });
     });
     return conversions > 0;
+  }
+
+  // A skipped sample can still be live. Never show a previous step's
+  // blockage as the explanation for a new or merged history sample.
+  batchAt(id, index = null) {
+    const sample = index == null ? this.history.at(-1) : this.history[index];
+    const pending = index == null ? this._spanFlows.batches?.[id] : null;
+    const result = pending ?? sample?.flows?.batches?.[id];
+    return result && result.step === (index == null ? this.step : sample?.step) ? result : null;
   }
 
   // What a converter was missing when it could not start: the ingredients it lacked, or
@@ -3177,6 +3203,8 @@ class SimEngine {
       out.due = { ...a.due };
       for (const [k, v] of Object.entries(b.due || {})) out.due[k] = (out.due[k] || 0) + v;
     }
+    // Last firing, not a sum; the inspector checks its exact step.
+    if (a.batches || b.batches) out.batches = { ...a.batches, ...b.batches };
     if (a.short || b.short) out.short = { ...a.short, ...b.short };
     return out;
   }
@@ -3607,6 +3635,7 @@ function flowReadout(w, diagram) {
     next: () => ['Not due', `next in ${w.in} step${w.in === 1 ? '' : 's'}`],
     turn: () => ['Not its turn'],
     unpaired: () => ['No wire to pair with'],
+    batch: () => ['Batch held', `${label(w.target)} · room ${part(w.room, w.required)}`],
     self: () => ['Same node on both sides'],
     other: () => ['Other side', ...flowReadout(w.of, diagram)],
     deal: () => ['No deal', `${label(w.id)} ${side(w)}`, ...(w.taken ? ['taken earlier this step'] : [])],

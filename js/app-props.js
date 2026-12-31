@@ -2947,6 +2947,25 @@ class AppProps {
         });
         panel.appendChild(clearRecipeBtn);
       }
+      this._section(panel, 'Outputs', 'node-converter');
+      this._chipRow(panel, [['partial', 'Allow partial'], ['complete', 'Complete batch']],
+        node.completeBatch ? 'complete' : 'partial', mode => {
+          node.completeBatch = mode === 'complete';
+          this._renderProps();
+        }, 'Converter outputs');
+      if (node.completeBatch) {
+        this._readout(panel, [['Last firing', () => {
+          const result = this.engine.batchAt(node.id, this._scrubIndex);
+          if (!result) return '—';
+          const b = result.blocked;
+          const made = result.conversions + (result.conversions === 1 ? ' batch' : ' batches');
+          if (!b) return made;
+          const target = this.diagram.nodes.get(b.target);
+          const name = target?.label || target?.type || 'Output';
+          return (result.conversions ? made + ' · ' : '') + 'Held · ' + name
+            + ' room ' + fmtStat(b.room) + '/' + fmtStat(b.required);
+        }]]);
+      }
     }
 
     if (node.type === NodeType.TRADER) {

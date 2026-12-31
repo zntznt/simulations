@@ -409,6 +409,100 @@ test('recipe converter: per-connection output color via colorFilter', () => {
   assert(out2.colorMap['#ffff00'] >= 1, 'out2 receives connection mint color yellow');
 });
 
+test('complete batch: partial remains default, two outlets wait together and retry after room opens', () => {
+  for (const complete of [false, true]) {
+    const d = new Diagram();
+    d.loadJSON(dslParse(`economy v1
+converter Mill = 4 in=4
+pool Left
+pool Right cap=1
+Mill -> Left : 2
+Mill -> Right : 2`));
+    const [mill, left, right] = d.nodes.values();
+    eq(mill.completeBatch, false);
+    mill.completeBatch = complete;
+    const copy = new Diagram();
+    copy.loadJSON(dslParse(dslSerialize(d.toJSON())));
+    eq([...copy.nodes.values()][0].completeBatch, complete);
+    const e = new SimEngine(d);
+    e.why = new Map();
+    steps(e, 1);
+    const stock = () => [mill, left, right].map(n => n.resources).join();
+    eq(stock(), complete ? '4,0,0' : '0,2,1');
+    if (!complete) continue;
+    for (const w of e.why.values()) eq(flowReadout(w, d).join('; '), 'Batch held; Right · room 1/2');
+    const fork = new SimEngine(new Diagram());
+    fork.restoreState(e.captureState());
+    fork.diagram.nodes.get(right.id).capacity = right.capacity = 2;
+    e.doStep(); fork.doStep();
+    eq(stock(), '0,2,2');
+    eq([...fork.diagram.nodes.values()].map(n => n.resources).join(), stock());
+    eq(e.batchAt(mill.id, 1).blocked.target, right.id);
+    eq(e.batchAt(mill.id).conversions, 1);
+    eq(e.batchAt(mill.id).blocked, null);
+  }
+});
+
+test('complete batch: a merged history sample never borrows an older stop', () => {
+  const { d, e } = setup();
+  const m = node(d, NodeType.CONVERTER), bin = node(d, NodeType.POOL);
+  m.completeBatch = true; m.setCount(1); bin.capacity = 1;
+  conn(d, m, bin).rate = 2;
+  e.reset(); e._histStride = 2;
+  e.doStep();
+  eq(e.batchAt(m.id).blocked.room, 1);
+  m.activation = ActivationMode.PASSIVE;
+  e.doStep();
+  eq(e.batchAt(m.id), null);
+  eq(e.batchAt(m.id, 1), null);
+});
+
+test('complete batch: shared destinations reserve nothing on failure, including for other claimants', () => {
+  const { d, e } = setup();
+  const m = node(d, NodeType.CONVERTER), bin = node(d, NodeType.POOL), s = node(d, NodeType.SOURCE);
+  m.completeBatch = true; m.setCount(1); bin.capacity = 3;
+  conn(d, m, bin).rate = 2; conn(d, m, bin).rate = 2;
+  conn(d, s, bin).rate = 3;
+  steps(e, 1);
+  eq(m.resources, 1); eq(bin.resources, 3); eq(s.produced, 3);
+  eq(e.batchAt(m.id).blocked.required, 4);
+  eq(e.batchAt(m.id).blocked.room, 3);
+});
+
+test('complete batch: a blocked second recipe keeps both colors and the first delivery', () => {
+  const { d, e } = setup();
+  const m = node(d, NodeType.CONVERTER), bin = node(d, NodeType.POOL), other = node(d, NodeType.POOL);
+  m.completeBatch = true;
+  m.resources = m._initialResources = 4;
+  m.colorMap = { '#ff0000': 2, '#0000ff': 2 };
+  m._initialColorMap = { ...m.colorMap };
+  m.inputRecipe = Object.keys(m.colorMap).map(color => ({ color, amount: 1 }));
+  bin.capacity = 3;
+  conn(d, m, bin).rate = 2;
+  const wire = conn(d, m, other); wire.rate = 1; wire.colorFilter = '#00ff00';
+  e.why = new Map();
+  steps(e, 1);
+  eq(m.colorMap['#ff0000'], 1); eq(m.colorMap['#0000ff'], 1);
+  eq(bin.resources, 2); eq(other.colorMap['#00ff00'], 1);
+  eq(e.batchAt(m.id).conversions, 1);
+  eq(e.batchAt(m.id).blocked.room, 1);
+  eq(flowReadout(e.why.get(wire.id), d).slice(0, 2).join(), 'Sent 1/2,Batch held');
+});
+
+test('complete batch: zero demand needs no room and each output rate is sampled just once per attempt', () => {
+  const { d, e } = setup();
+  const m = node(d, NodeType.CONVERTER), full = node(d, NodeType.POOL), bin = node(d, NodeType.POOL);
+  m.completeBatch = true; m.setCount(2); full.capacity = 1; full.setCount(1); bin.capacity = 1;
+  conn(d, m, full).rate = 0;
+  conn(d, m, bin).rate = 1;
+  let calls = 0;
+  const rate = e._connRate.bind(e);
+  e._connRate = c => { calls++; return rate(c); };
+  e.why = new Map(); steps(e, 1);
+  eq(calls, 4); eq(bin.resources, 1); eq(m.resources, 1);
+  eq(e.batchAt(m.id).blocked.target, bin.id);
+});
+
 test('legacy converter: colorFilter on outgoing connection overrides outputColor', () => {
   const { d, e } = setup();
   const c = node(d, NodeType.CONVERTER);

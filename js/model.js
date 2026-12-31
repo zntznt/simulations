@@ -830,6 +830,7 @@ class MNode {
       this.value = 0;
       this.formula = '';
     } else if (type === NodeType.CONVERTER) {
+      this.completeBatch = false; // require room for every output before consuming inputs
       this.inputAmount = 1;     // resources consumed per conversion (legacy single-input mode)
       this.outputColor = '#ffa726';
       this.inputRecipe = [];    // [{color, amount}]; non-empty activates multi-ingredient mode
@@ -995,6 +996,7 @@ class MNode {
     if (this.type === NodeType.GATE) d.gateMode = this.gateMode;
     if (this.type === NodeType.REGISTER) { d.value = this.value; d.formula = this.formula; }
     if (this.type === NodeType.CONVERTER) {
+      if (this.completeBatch) d.completeBatch = true;
       d.inputAmount = this.inputAmount; d.outputColor = this.outputColor;
       if (this.inputRecipe && this.inputRecipe.length) d.inputRecipe = this.inputRecipe.map(i => ({ ...i }));
     }
