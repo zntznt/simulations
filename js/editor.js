@@ -1034,7 +1034,7 @@ class Editor {
       const reason = e.why.get(wire.id);
       if (!target || !['sent', 'room'].includes(reason?.why) || !(reason.need > 0)) return;
       const sent = transfers.reduce((n, t) => t.connId === wire.id ? n + t.amount : n, 0);
-      this.onReceipt(node, target, reason, sent, e.moves.at(-1).clicks);
+      this.onReceipt(node, target, reason, sent, e.moves.at(-1).clicks, wire.chance);
     } finally {
       e.why = previous;
     }

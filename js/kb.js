@@ -1132,6 +1132,8 @@ const KB_ARTICLES = [
       + 'set a target of 10 and a base chance of 80%. At 5 items the chance is 40%, '
       + 'at 10 it is zero and below 10 it rises again. Each rule reads the value '
       + 'at the start of the step. An attempt is a click, not a guaranteed transfer. '
+      + 'The Player chance decides whether to try. A click skips the resource wire’s chance, interval and condition. '
+      + 'For a payout of zero or eight with equal probability, set the rate formula to 8 * randomInt(0, 2). '
       + 'Copy a profile to try different rules. Only the selected profile acts. '
       + 'Reset with the same run seed to compare profiles from the same starting point. '
       + 'A node can be played once its Activation is set to interactive. Each '

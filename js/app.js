@@ -1215,14 +1215,18 @@ class App {
     document.getElementById('action-receipt').textContent = '';
   }
 
-  _showReceipt(node, target, reason, sent, clicks) {
+  _skippedWireChance(chance) {
+    return Number.isFinite(chance) && chance < 100 ? ' · Wire chance ' + chance + '% skipped' : '';
+  }
+
+  _showReceipt(node, target, reason, sent, clicks, chance) {
     this._clearReceipt();
     const chip = document.getElementById('action-receipt'), wrap = chip.parentElement;
     const limited = reason.why === 'room';
     const note = limited ? (sent ? ' · limited room' : ' · no room') : '';
     const transit = sent && target.type === NodeType.DELAY ? ' · in transit' : '';
     chip.classList.toggle('limited', limited);
-    chip.textContent = `Step ${this.engine.step} · Click ${clicks} · ${sent}/${reason.need} → ${target.label || target.type}${note}${transit}`;
+    chip.textContent = `Step ${this.engine.step} · Click ${clicks} · ${sent}/${reason.need} → ${target.label || target.type}${note}${transit}` + this._skippedWireChance(chance);
     const r = this.renderer, x = r._panX + node.x * r._scale, y = r._panY + node.y * r._scale;
     const below = y + 64 * r._scale + 6;
     const top = below + chip.offsetHeight <= wrap.clientHeight ? below : y - 40 * r._scale - chip.offsetHeight - 6;

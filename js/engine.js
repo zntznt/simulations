@@ -870,7 +870,15 @@ class SimEngine {
         for (const t of transfers) amounts.set(t.connId, (amounts.get(t.connId) || 0) + t.amount);
       }
       const target = this.diagram.nodes.get(outs[0].targetId);
-      if (target) decision.wire = { to: target.label || target.type, amount: amounts.get(outs[0].id) || 0 };
+      if (target) {
+        const conn = outs[0], amount = amounts.get(conn.id) || 0;
+        decision.wire = { to: target.label || target.type, amount };
+        // Snapshot the setting at transfer time. A pulling target may have
+        // rolled its own chance even when the source also tried to act.
+        if (amount > 0 && conn.chance < 100 && moverOf(this.diagram, conn)?.id === rule.nodeId) {
+          decision.wire.skippedChance = conn.chance;
+        }
+      }
     }
     this.stepStart = this._tickSnap; // where everything stood, for showing what this step changed
     this._tickSnap = null; // fireInteractive between steps reads live state

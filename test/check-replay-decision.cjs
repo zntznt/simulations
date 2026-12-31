@@ -9,8 +9,14 @@ pool Button @ 380,160 cap=1
 source Fill @ 120,300 interactive
 pool Stock @ 380,300 cap=1
 register Lamp @ 600,160 = "enabled * (step % 2)"
-Press -> Button : 1
-Fill -> Stock : 1`;
+Press -> Button : 1 chance=0
+Fill -> Stock : 1
+source Win @ 120,440 passive
+pool Coins @ 380,440 = 0
+Fill ~> Win trigger
+Win -> Coins : 8 chance=50
+source Regular @ 120,580
+Regular -> Coins : 8 chance=0`;
   await page.click('#btn-file-menu');
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('#btn-load')]);
   await chooser.setFiles({name:'lamp.econ',mimeType:'text/plain',buffer:Buffer.from(model)});
@@ -33,11 +39,18 @@ Fill -> Stock : 1`;
   assert.doesNotMatch(await why(), /Sent 1\/1/);
   await step(2);
   assert.match(await why(), /Sent 1\/1[\s\S]*Player attempted: Lamp = 1 before transfers/);
+  assert.match(await why(), /Wire chance 0% skipped/);
   assert.match(await page.getAttribute('#run-canvas','aria-label'), /Lamp 0/);
   await step(1);
   assert.match(await why(), /Player waits[\s\S]*Lamp = 0 before transfers/);
+  assert.doesNotMatch(await why(), /Wire chance/);
   await wire('Fill → Stock');
   assert.match(await why(), /Sent 1\/1[\s\S]*Stock = 0 before transfers/);
+  await wire('Win → Coins');
+  assert.match(await why(), /Sent 8\/8[\s\S]*Wire chance 50% skipped/);
+  await wire('Regular → Coins');
+  assert.doesNotMatch(await why(), /Wire chance .* skipped/);
+  await wire('Fill → Stock');
   await step(2);
   assert.match(await why(), /goal reached[\s\S]*Stock = 1 before transfers/);
   await step(0);

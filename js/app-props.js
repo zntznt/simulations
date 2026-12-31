@@ -1673,7 +1673,7 @@ class AppProps {
     const read = d.every != null ? `every ${d.every} step${d.every === 1 ? '' : 's'}`
       : d.percent != null ? `read ${d.value} before transfers · ${+d.percent.toFixed(2)}% chance`
       : `${d.name || 'Variable'} ${d.missing ? 'undefined, used 0' : '= ' + d.value} before transfers · test ${d.op} ${d.threshold}`;
-    const wire = d.wire ? ` Wire → ${d.wire.to}: ${d.wire.amount} this step.` : '';
+    const wire = d.wire ? ` Wire → ${d.wire.to}: ${d.wire.amount} this step.` + this._skippedWireChance(d.wire.skippedChance) : '';
     return `Step ${d.step}: ${read}. ${d.attempt ? 'Attempted' : 'Skipped'}.${wire}`;
   }
 
@@ -3216,8 +3216,8 @@ class AppProps {
           // A node that acts on a click or a trigger only never asks these settings (see _connFires).
           // The guide behind the ? says what to do instead.
           const acts = moverOf(this.diagram, conn);
-          if (acts?.activation === ActivationMode.INTERACTIVE) this._info(panel, 'Clicks ignore these and Condition');
-          if (acts?.activation === ActivationMode.PASSIVE) this._info(panel, 'Triggers ignore these and Condition');
+          if (acts?.activation === ActivationMode.INTERACTIVE) this._info(panel, 'Clicks and Player actions skip Interval, Chance and Condition');
+          if (acts?.activation === ActivationMode.PASSIVE) this._info(panel, 'Triggers skip Interval, Chance and Condition');
 
           this._field(panel, 'Interval', 'number', conn.interval, v => {
             conn.interval = Math.max(1, parseInt(v) || 1);

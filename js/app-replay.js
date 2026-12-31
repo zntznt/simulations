@@ -352,6 +352,14 @@ class AppReplay {
     // Replace the duplicate condition line only when it is the sole reason.
     if (evidence?.why === 'player' && evidence.rules.length === 1
         && evidence.rules[0].why === 'cond' && decisions.length === 1) rest.shift();
+    const conn = run.diagram.connections.get(wire);
+    if (conn?.chance < 100 && ['sent', 'room'].includes(evidence?.why)) {
+      const mover = moverOf(run.diagram, conn);
+      if ([ActivationMode.INTERACTIVE, ActivationMode.PASSIVE].includes(mover?.activation)
+          && [NodeType.SOURCE, NodeType.POOL].includes(run.diagram.nodes.get(conn.sourceId)?.type)) {
+        rest.push('Wire chance ' + conn.chance + '% skipped');
+      }
+    }
     return [head, ...rest, ...decisions];
   }
 

@@ -22,6 +22,7 @@ module.exports = async function checkAction(page, assert) {
     await page.click('#btn-run');
     await node('Restock').click();
     assert.ok(await receipt.isVisible());
+    assert.doesNotMatch(await receipt.innerText(), /Wire chance/);
     assert.match(await receipt.innerText(), model === manual ? /5\/5 → Shelf/ : /5\/5 → Transit · in transit/);
     assert.equal(await shelf(), model === manual ? '12' : '7');
     await page.focus('#canvas');
@@ -40,4 +41,23 @@ module.exports = async function checkAction(page, assert) {
     await page.click('#btn-reset');
     assert.equal(await receipt.textContent(), '');
   }
+
+  // A Player click and a manual click both bypass the wire probability.
+  const risk = `economy v1
+player enabled rules=[{"nodeId":"n1","mode":"interval","every":1}]
+source Risk @ 120,160 interactive
+pool Coins @ 380,160 = 0
+Risk -> Coins : 8 chance=50`;
+  await page.click('#btn-file-menu');
+  const [pick] = await Promise.all([page.waitForEvent('filechooser'), page.click('#btn-load')]);
+  await pick.setFiles({ name: 'risk.econ', mimeType: 'text/plain', buffer: Buffer.from(risk) });
+  await page.click('#guard-confirm');
+  await node('Risk').waitFor();
+  await page.click('#btn-run');
+  await node('Risk').click();
+  assert.match(await receipt.innerText(), /8\/8 → Coins · Wire chance 50% skipped/);
+  await page.click('#btn-reset');
+  await page.click('[data-feature=player]');
+  await page.click('#btn-step');
+  assert.match(await page.innerText('[data-decision="0"]'), /Wire → Coins: 8 this step.*Wire chance 50% skipped/);
 };
