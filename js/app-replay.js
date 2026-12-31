@@ -559,7 +559,13 @@ class AppReplay {
     all.textContent = 'Cancel comparison';
     out.hidden = false;
     out.textContent = 'Checking 0 / ' + total;
-    const groups = ['firstAttempt', 'firstFire', 'firstAmount'].map(key => ({ key, count: 0 }));
+    const groups = [
+      { label: 'Attempt', key: 'firstAttempt', needsDecisions: true },
+      { label: 'Firing', key: 'firstFire' },
+      { label: 'Amount', key: 'firstAmount' },
+      { label: 'Different attempts · same amount', key: 'firstAttempt', unchanged: 'firstAmount', needsDecisions: true },
+      { label: 'Same attempts · different amount', key: 'firstAmount', unchanged: 'firstAttempt', needsDecisions: true },
+    ].map(group => ({ ...group, count: 0 }));
     let shared = 0, decisions = 0, unequal = 0, empty = 0, failed = 0, drift = 0;
     try {
       let start = performance.now();
@@ -583,18 +589,20 @@ class AppReplay {
         if (pair.ends[0] !== pair.ends[1]) unequal++;
         if (pair.firstRule || pair.firstEnd) drift++;
         for (const group of groups) {
-          if (group.key === 'firstAttempt' && !pair.comparable) continue;
+          if (group.needsDecisions && !pair.comparable) continue;
+          // The other trace must match throughout, not just at the first split.
+          if (group.unchanged && pair[group.unchanged]) continue;
           if (!pair[group.key]) continue;
           if (!group.count) group.example = { index, step: pair[group.key] };
           group.count++;
         }
       }
       out.replaceChildren('Pairs differing on shared steps');
-      const labels = ['Attempt', 'Firing', 'Amount'];
-      groups.forEach(({ count, example }, i) => {
-        const n = i ? shared : decisions;
+      groups.forEach(({ label, count, example, needsDecisions, unchanged }) => {
+        if (unchanged && !count) return;
+        const n = needsDecisions ? decisions : shared;
         const el = document.createElement(example ? 'button' : 'span');
-        el.textContent = labels[i] + (n ? ' ' + count + '/' + n : ' unavailable');
+        el.textContent = label + (n ? ' ' + count + '/' + n : ' unavailable');
         if (example) {
           el.className = 'btn';
           el.textContent += ' · run ' + (example.index + 1);

@@ -768,6 +768,8 @@ const KB_ARTICLES = [
       + 'for that reading alone. Comparison stops at the original horizon or an earlier trial ending. '
       + 'Compare profile runs another saved Player profile from reset, using the same batch seed and run number. Compare all runs pairs each original run in the entire batch with the trial profile at the same seed and run number. '
       + 'Each count is the number of pairs that differed at least once, over the pairs checked for that reading. Counts can overlap. '
+      + 'When one reading changes but the other matches at every shared step, you can open that group directly. '
+      + 'Attempts compare whether any rule tried, not how many. Amount is the transfer on this wire each step, not the final total. '
       + 'Open a count to inspect its first example. The canvas stays on the original run. Back to comparison restores your previous wire and step. '
       + 'First difference compares shared steps only: did any Player rule attempt the action, did the mover fire, and how much crossed this wire? '
       + 'An attempt can be blocked. “Same” applies only to that reading. No attempt comparison appears without decisions on both sides. '

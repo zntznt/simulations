@@ -76,11 +76,15 @@ Load -> Store : 1`;
   // Equal draw counts need not mean the selected mover got the same draw.
   const goal = nodeId => ({ nodeId, mode: 'goal', goalId: 'n5', target: 10, chance: 40 });
   const a = goal('n1'), b = goal('n3');
+  const submit = { nodeId: 'n10', mode: 'condition', condVar: 'Due', condOp: '==', condValue: 1 };
+  const reserve = { ...rule(1), nodeId: 'n11' };
   const alternatives = [{ name: 'Swap', rules: [b, a] }, { name: 'Solo', rules: [a] },
     { name: 'Duplicate', rules: [a, a] }, { name: 'Same', rules: [a, b] },
+    { name: 'Blocked', rules: [a, b, { ...submit, condValue: 2 }, reserve] },
+    { name: 'Available', rules: [a, b, submit] },
     { name: 'Dispatch', rules: [a, b, { ...rule(1), nodeId: 'n6' }] }];
   const stochastic = `economy v1
-player enabled rules=${JSON.stringify([a,b])} profiles=${JSON.stringify(alternatives)}
+player enabled rules=${JSON.stringify([a,b,submit,reserve])} profiles=${JSON.stringify(alternatives)}
 source Fill @ 120,160 interactive
 drain Out @ 380,160
 source Load @ 120,360 interactive
@@ -90,6 +94,12 @@ source Send @ 120,520 interactive
 delay Queue @ 380,520 delay=2 cap=5
 drain Done @ 640,520
 source Idle @ 120,680 interactive
+source Submit @ 680,520 interactive
+source Reserve @ 680,680 interactive
+pool Slot @ 920,520 = 0 cap=1
+register Due @ 920,680 = "step"
+Submit -> Slot : 1
+Reserve -> Slot : 1
 Send -> Queue : 1
 Idle -> Queue : 1
 Queue -> Done : 1
@@ -127,6 +137,17 @@ Load -> Exit : 1`;
     assert.ok(await page.isHidden('#profile-draws'));
     if (name === 'Same') assert.deepEqual(await first.locator('span').allTextContents(),
       ['Attempt · same', 'Firing · same', 'Amount · same']);
+  }
+  await page.selectOption('#run-wire', { label: 'Submit → Slot' });
+  for (const [name, label] of [['Blocked', 'Different attempts · same amount'], ['Available', 'Same attempts · different amount']]) {
+    await page.locator('#profile-choices').getByRole('button', {name, exact:true}).click();
+    await scan.waitFor();
+    await all.click();
+    await counts.getByText(label + ' 2/2 · run 1', {exact:true}).click();
+    await scan.waitFor();
+    assert.equal(await scan.inputValue(), '2');
+    await page.click('#profile-resume');
+    await scan.waitFor();
   }
   await page.selectOption('#run-wire', { label: 'Queue → Done' });
   await scan.waitFor();
