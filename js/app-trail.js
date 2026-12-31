@@ -20,10 +20,10 @@ function checkFinding(f) {
   const check = ok => { if (!ok) throw Error('Invalid or unsupported Fieldwork finding.'); };
   const text = s => typeof s === 'string' && s.length > 0 && s.length <= 160 && !/[\x00-\x1f]/.test(s);
   const ref = r => text(r?.id) && text(r.key);
-  check(f?.format === 'simulations.finding' && [1,2].includes(f.version) && text(f.model) && /^[a-f0-9]{64}$/.test(f.model));
+  check(f?.format === 'simulations.finding' && [1,2,3].includes(f.version) && text(f.model) && /^[a-f0-9]{64}$/.test(f.model));
   const allowed = new Set(['format','version','model','seed','label','watch','id','key','steps','at',
     'fieldMode','countBy','marks','tried','pins','original','trial']);
-  if (f.version === 2) allowed.add('boundary');
+  if (f.version >= 2) allowed.add('boundary');
   check(Object.keys(f).every(key => allowed.has(key)));
   check(text(f.seed) && text(f.label) && text(f.watch) && ref(f));
   check(Number.isInteger(f.steps) && f.steps >= 1 && f.steps <= 1000 &&
@@ -34,11 +34,15 @@ function checkFinding(f) {
     check(new Set(list.map(t => t.id + ' ' + t.key)).size === list.length);
   }
   check(f.tried.length && f.tried.every(t => Number.isFinite(t.value) && text(t.name)));
-  if (f.version === 2) {
+  for (const path of [f.original, f.trial])
+    check(Array.isArray(path) && path.length > f.at && path.length <= f.steps + 1 && path.every(Number.isFinite));
+  if (f.version >= 2) {
     const b = f.boundary;
     check(ref(b) && text(b.horizontal) && text(b.vertical) && (b.id !== f.id || b.key !== f.key));
-    check(Object.keys(b).every(k => ['id','key','horizontal','vertical','cols','rows','from','to',
-      'baseline','row','lo','hi','by','step','paths'].includes(k)));
+    const fields = ['id','key','horizontal','vertical','cols','rows','from','to',
+      'baseline','row','lo','hi','by','step','paths'];
+    if (f.version === 3) fields.push('probes');
+    check(Object.keys(b).every(k => fields.includes(k)));
     for (const axis of [b.cols,b.rows])
       check(Array.isArray(axis) && axis.length >= 2 && axis.length <= 5 &&
         axis.every((v,i) => Number.isFinite(v) && (!i || v > axis[i-1])));
@@ -46,17 +50,26 @@ function checkFinding(f) {
       b.cols.includes(b.lo) && b.cols[b.cols.indexOf(b.lo)+1] === b.hi && Number.isFinite(b.hi));
     check(b.row !== b.baseline && b.rows.includes(b.row) && b.rows.includes(b.baseline));
     check(['path','end','step'].includes(b.by) && Number.isInteger(b.step) && b.step >= 0 && b.step <= f.steps);
-    check(Array.isArray(b.paths) && b.paths.length === 4 && b.paths.every(path =>
-      Array.isArray(path) && path.length && path.length <= f.steps+1 && path.every(Number.isFinite)));
-    const delta = i => {
-      const a = b.paths[i], other = b.paths[i+1];
+    const valid = path => Array.isArray(path) && path.length && path.length <= f.steps+1 && path.every(Number.isFinite);
+    const delta = (a, other) => {
+      check(valid(a) && valid(other));
       if (b.by === 'step') check(b.step < Math.max(a.length, other.length));
       return mixSeriesDelta(a,other,b.by,b.step);
     };
-    check(!!delta(0) !== !!delta(2));
+    check(Array.isArray(b.paths) && b.paths.length === 4);
+    let bracket = {lo:b.lo, hi:b.hi, a:delta(b.paths[0], b.paths[1]), b:delta(b.paths[2], b.paths[3])};
+    check(!!bracket.a !== !!bracket.b);
+    if (f.version === 3) {
+      check(Array.isArray(b.probes) && b.probes.length >= 1 && b.probes.length <= 16);
+      for (const probe of b.probes) {
+        check(Array.isArray(probe) && probe.length === 3 && Number.isFinite(probe[0]) &&
+          probe[0] === boundaryMidpoint(f.key,bracket));
+        bracket = narrowBoundary(bracket,probe[0],delta(probe[1],probe[2]));
+      }
+      return bracket;
+    }
   }
-  for (const path of [f.original, f.trial])
-    check(Array.isArray(path) && path.length > f.at && path.length <= f.steps + 1 && path.every(Number.isFinite));
+
 }
 
 class AppTrail {
@@ -72,15 +85,19 @@ class AppTrail {
     if (!s || s.pending || s.failed || m.gaps?.items.some(g => g.pending || g.results || g.following) ||
         this._cellRuns().length !== m.cols.length * m.rows.length)
       throw Error('Open a completed Mixer boundary without an interior check.');
-    if (s.history.length !== 1 || e.grid.boundary.others.length)
-      throw Error('Use Wider to return to the original intervals before saving.');
+    if (e.grid.boundary.others.length)
+      throw Error('Save one narrowed boundary at a time. Use Wider on the other boundaries first.');
+    const probes = s.history.slice(1).map(bracket => boundaryEvidence.get(bracket));
+    if (probes.length > 16 || probes.some(p => !p))
+      throw Error('Use Wider to keep at most 16 complete measurements.');
     const { from, to, baseline, by, step } = impact;
     const { lo, hi } = s.history[0], row = s.row;
     const label = x => x.name + ', ' + x.label;
     const axis = x => k.all.get(this._knobRef(x));
     const paths = [lo, hi].flatMap(x => [baseline, row].map(y => [...this._reading(this._cellRun(x,y))]));
     return { id:k.two.id, key:k.two.key, horizontal:label(axis(k)), vertical:label(axis(k.two)),
-      cols:[...m.cols], rows:[...m.rows], from, to, baseline, row, lo, hi, by, step, paths };
+      cols:[...m.cols], rows:[...m.rows], from, to, baseline, row, lo, hi, by, step, paths,
+      ...(probes.length ? {probes} : {}) };
   }
 
   _boundaryGrid(f, control, tried) {
@@ -122,7 +139,7 @@ class AppTrail {
       });
       const filename = this._exportFilename('finding.json', this._readingName() + ' step ' + at);
       const boundary = e.map ? this._saveBoundary(e) : null;
-      const data = { format: 'simulations.finding', version: boundary ? 2 : 1, seed: k.base.seed,
+      const data = { format: 'simulations.finding', version: boundary?.probes ? 3 : boundary ? 2 : 1, seed: k.base.seed,
         ...(boundary ? {boundary} : {}),
         id, key, watch, label: this._readingName(), steps, at, fieldMode, countBy, marks,
         pins, tried, original, trial, model: await findingKey(this._findingModel()) };
@@ -138,7 +155,7 @@ class AppTrail {
   }
 
   async _openFinding(f) {
-    checkFinding(f);
+    const narrowed = checkFinding(f);
     const model = this._findingModel();
     const matches = f.model === await findingKey(model) && f.seed === (this.diagram.seed || 'try');
     const at = i => 'Step ' + i + ': ' + f.original[i] + ' → ' + f.trial[i];
@@ -152,6 +169,8 @@ class AppTrail {
       detail.splice(1, 0, 'Model → staged');
       detail.push('Boundary · ' + scope, b.vertical + ': ' + b.baseline + ' → ' + b.row,
         b.horizontal, b.lo + ': ' + read(0), b.hi + ': ' + read(2));
+      if (narrowed) detail.push('Measured: ' + b.probes.map(p => p[0]).join(' → '),
+        narrowed.lo + ': ' + (narrowed.a || 'same'), narrowed.hi + ': ' + (narrowed.b || 'same'));
     }
     if (!matches || !this._docked) {
       detail.push(matches ? 'Use the desktop workspace to resume.' : 'Model or seed differs. Open the original diagram to resume.');
@@ -200,12 +219,9 @@ class AppTrail {
     document.getElementById('knob-range').focus({preventScroll:true});
   }
 
-  _checkReopened(f) {
+  async _checkReopened(f) {
     const k = this._knob;
-    const matches = (run, saved) => {
-      const values = this._reading(run);
-      return values.length === saved.length && saved.every((v, i) => readsSame(v, values[i]));
-    };
+    const matches = (run, saved) => sameFindingPath(this._reading(run),saved);
     if (k.watch !== f.watch || k.at !== f.at) return;
     if (!matches(k.before, f.original) || !matches(k.after, f.trial))
       return this._toast('Recalculated readings differ from the file. Undo recall to return.');
@@ -216,6 +232,12 @@ class AppTrail {
       if (state?.row !== b.row || bracket?.lo !== b.lo || bracket?.hi !== b.hi ||
           !cells.every((run,i) => run && matches(run,b.paths[i])))
         return this._toast('Boundary readings differ from the file. Undo recall to return.');
+      if (b.probes) {
+        const job = k.job, verified = await this._measureBetween(b.probes);
+        if (this._knob !== k || k.job !== job || k.map?.impact?.active !== state ||
+            k.watch !== f.watch || k.at !== f.at || verified === undefined) return;
+        if (!verified) return this._toast('Midpoint readings differ. Kept the original interval. Undo recall to return.');
+      }
     }
     const stop = this._capture();
     this._toast((b ? 'Boundary and traces' : 'Both traces') + ' match the file. Captured as ' + stop.n + '.');

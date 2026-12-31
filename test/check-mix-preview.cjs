@@ -296,7 +296,35 @@ module.exports = async function checkMixPreview(p,assert) {
  assert.match(await edge.innerText(),/9: step .*10: same/);
  await capture(4); // unchanged recall deduplicates, even after Wider
  await p.click('#btn-file-menu');
- await p.click('#btn-finding');
- await p.locator('#app-toast').filter({hasText:'Use Wider'}).waitFor();
+ const [download]=await Promise.all([p.waitForEvent('download'),p.click('#btn-finding')]);
+ const saved=JSON.parse(require('node:fs').readFileSync(await download.path(),'utf8'));
+ assert.equal(saved.version,3);
+ assert.deepEqual(saved.boundary.probes.map(a=>a[0]),[8,11,9,10]);
+ await p.click('#knob-map-on');await ready();
+ const reopen=async data=>{
+   await p.click('#btn-file-menu');
+   const [picker]=await Promise.all([p.waitForEvent('filechooser'),p.click('#btn-load')]);
+   await picker.setFiles({name:'map.finding.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(data))});
+ };
+ const notice=hasText=>p.locator('#app-toast').filter({hasText}).waitFor();
+ const malformed=structuredClone(saved);
+ malformed.boundary.probes[0][0]=7;
+ await reopen(malformed);await notice('Invalid or unsupported');
+ // Preserve the final interval but falsify a sample in both paths.
+ const altered=structuredClone(saved);
+ altered.boundary.probes.at(-1)[1][1]++;
+ altered.boundary.probes.at(-1)[2][1]++;
+ await reopen(altered);await p.click('#guard-confirm');await notice('Midpoint readings differ');
+ assert.equal(await measure.innerText(),'Measure 8');
+ await undo.click();await ready();
+ await reopen(saved);await p.click('#guard-confirm');await notice('Boundary and traces');
+ assert.match(await edge.innerText(),/9: step .*10: same/);
+ assert.equal(await measure.isDisabled(),true);
+ await back.press('Enter');
+ assert.equal(await measure.innerText(),'Measure 10');
+ await p.click('#mix-next');
+ assert.equal(await measure.innerText(),'Measure 8');
+ await p.click('#mix-prev');
+ assert.equal(await measure.innerText(),'Measure 10');
  assert.equal(await p.evaluate(()=>JSON.stringify(app.diagram.toJSON())),start);
 };

@@ -12,6 +12,22 @@
 // the knob stays where it is. How something is wired is shown apart from them: that is no measurement.
 // Undo of what was turned, and the stops to go back to, are in app-trail.js.
 
+const boundaryEvidence = new WeakMap();
+
+function boundaryMidpoint(key, {lo,hi}) {
+  const mid = lo + (hi-lo)/2;
+  const candidate = WIRE_KNOBS.includes(key) ? Number(mid.toPrecision(12)) : Math.floor(mid);
+  return candidate > lo && candidate < hi ? candidate : null;
+}
+
+function narrowBoundary(bracket, mid, delta) {
+  return !!delta === !!bracket.a ? {...bracket,lo:mid,a:delta} : {...bracket,hi:mid,b:delta};
+}
+
+function sameFindingPath(values, saved) {
+  return values.length === saved.length && saved.every((v, i) => readsSame(v, values[i]));
+}
+
 class AppKnob {
   // Open on a wire or node, or move the open knob to it. The watched node stays put.
   _openKnob(id, following = false, initial = {}) {
@@ -764,7 +780,10 @@ class AppKnob {
       }
       this._drawMap();
     }
-    if (finding?.boundary && !over()) this._checkReopened(finding);
+    if (finding?.boundary && !over()) {
+      await this._checkReopened(finding);
+      if (over()) return;
+    }
     // The ends first: they set the scale.
     for (const v of [...k.range.slice(-1), ...k.range]) {
       if (k.lines.has(v)) continue;
@@ -1553,29 +1572,44 @@ class AppKnob {
 
   // One measured pair at a time, outside the grid. Retain the half whose
   // endpoints still disagree, not a claim that the other half is uniform.
-  async _measureBetween() {
+  // Reopening replays the same measurements as Measure. Commit the chain
+  // only after every pair matches; a cancelled or partial replay is not a stop.
+  async _measureBetween(probes = null) {
     const k = this._knob, m = k.map, impact = m?.impact, state = impact?.active;
     if (!state || state.pending || state.mid == null || !m.playPair) return;
-    const {playPair} = m, {mid,history,row} = state, bracket = history.at(-1);
+    const {playPair} = m, {history,row} = state, at = k.at;
     const pending = state.pending = {job:k.job};
     const current = () => this._knob === k && k.job === pending.job && k.map === m && m.impact === impact &&
       impact.active === state && state.pending === pending && m.playPair === playPair && impact.edges.length;
     this._showBoundary();
+    const verified = [];
+    let bracket = history.at(-1);
     try {
-      const base = await playPair(mid,impact.baseline);
-      if (!current()) return;
-      const trial = await playPair(mid,row);
-      if (!current()) return;
-      if (!this._reading(base) || !this._reading(trial) ||
-          (impact.by === 'step' && impact.step > Math.max(base.last,trial.last))) {
-        state.failed = true;
-      } else {
+      for (const probe of probes || [null]) {
+        const mid = boundaryMidpoint(k.key,bracket);
+        if (mid == null || (probe && mid !== probe[0])) return false;
+        const base = await playPair(mid,impact.baseline);
+        if (!current()) return;
+        const trial = await playPair(mid,row);
+        if (!current() || (probes && k.at !== at)) return;
+        const a = base && this._reading(base), b = trial && this._reading(trial);
+        if (!a || !b || (impact.by === 'step' && impact.step > Math.max(base.last,trial.last))) {
+          state.failed = true;
+          return false;
+        }
+        if (probe && (!sameFindingPath(a,probe[1]) || !sameFindingPath(b,probe[2]))) return false;
         const delta = this._mixDelta(trial,impact.by,impact.step,base);
-        history.push(!!delta === !!bracket.a ? {...bracket,lo:mid,a:delta} : {...bracket,hi:mid,b:delta});
-        state.failed = false;
+        bracket = narrowBoundary(bracket,mid,delta);
+        // Keep just this pair of series, not entire runs. Captures share
+        // immutable brackets; evidence is deliberately outside the Trail key.
+        boundaryEvidence.set(bracket,[mid,[...a],[...b]]);
+        verified.push(bracket);
       }
+      history.push(...verified);
+      state.failed = false;
+      return true;
     } catch {
-      if (current()) state.failed = true;
+      if (current()) { state.failed = true; return false; }
     } finally {
       if (current()) {
         state.pending = null;
@@ -1630,9 +1664,8 @@ class AppKnob {
     const state = impact.active = states.get(key);
     if (state.pending?.job !== k.job) state.pending = null;
     const bracket = state.history.at(-1), {lo,hi} = bracket;
-    const whole = !WIRE_KNOBS.includes(k.key), mid = lo + (hi-lo)/2;
-    const candidate = whole ? Math.floor(mid) : Number(mid.toPrecision(12));
-    state.mid = candidate > lo && candidate < hi ? candidate : null;
+    const whole = !WIRE_KNOBS.includes(k.key);
+    state.mid = boundaryMidpoint(k.key,bracket);
     const label = v => v === 0 ? this._knobText(k,v,true) : String(v);
     const text = `Boundary ${index+1}/${edges.length} · row ${this._knobText(k.two,state.row,true)} vs ${this._knobText(k.two,impact.baseline,true)}`;
     this._write(box.querySelector('b'),text + (state.history.length > 1 ? ` · within ${label(m.cols[x-1])}–${label(m.cols[x])}` : ''));
