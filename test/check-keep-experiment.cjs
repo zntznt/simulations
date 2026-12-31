@@ -36,6 +36,16 @@ module.exports = async function checkKeepExperiment(page, assert) {
   const at36 = await sales.innerText();
   const why36 = await page.innerText('#experiment-evidence');
   assert.equal(at36, '67 → 69');
+  // The kept prediction and its evidence survive a new model and batch.
+  const held = page.locator('#experiment-observations');
+  await held.getByRole('button', { name: 'Compare observations…' }).click();
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'),
+    held.getByRole('button', { name: 'Sales', exact:true }).click()]);
+  await picker.setFiles({name:'actual.json', mimeType:'application/json',
+    buffer:Buffer.from('[{"step":36,"sales":67},{"step":50,"sales":95}]')});
+  await held.getByRole('radio', {name:'sales', exact:true}).check();
+  await held.getByRole('button', { name:'Compare', exact:true }).click();
+  assert.match(await held.innerText(), /Observed 67 · Original 67 · Trial 69/);
   await page.fill('#experiment-name', 'Shelf meets again');
   await page.click('#experiment-end');
   assert.equal(await sales.innerText(), '93 → 95');
@@ -75,6 +85,9 @@ module.exports = async function checkKeepExperiment(page, assert) {
   assert.equal(await sales.innerText(), '93 → 95');
   await page.click('#experiment-moment');
   assert.equal(await sales.innerText(), at36);
+  assert.match(await held.innerText(), /Observed 67 · Original 67 · Trial 69/);
+  await held.getByRole('button', { name:'Original first difference at step 50' }).click();
+  assert.match(await held.innerText(), /Observed 95 · Original 93 · Trial 95/);
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await page.locator('#experiments-modal').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   await page.click('#experiment-remove');

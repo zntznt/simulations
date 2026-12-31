@@ -46,7 +46,7 @@ class AppObservations {
     return { headers, rows };
   }
 
-  _chooseObservations(button) {
+  _chooseObservations(button, compare = null) {
     const picker = document.createElement('input');
     picker.type = 'file'; picker.accept = '.csv,.json';
     picker.onchange = async () => {
@@ -55,7 +55,7 @@ class AppObservations {
       try {
         if (file.size > 1024 * 1024) throw new Error('Choose a file up to 1 MiB.');
         const records = this._observationRecords(await file.text(), /\.json$/i.test(file.name));
-        if (button.isConnected) this._previewObservations(button, records);
+        if (button.isConnected) this._previewObservations(button, records, compare);
       } catch (err) {
         this._toast(err instanceof SyntaxError ? 'Invalid JSON records.' : err.message);
       }
@@ -63,7 +63,7 @@ class AppObservations {
     picker.click();
   }
 
-  _previewObservations(button, { headers, rows }) {
+  _previewObservations(button, { headers, rows }, compare = null) {
     const panel = document.createElement('div');
     panel.className = 'var-body';
     // A mapping change is not a property edit (including when a run is live).
@@ -84,13 +84,17 @@ class AppObservations {
       input.oninput = update;
       return input;
     };
-    this._section(panel, 'Local observations', 'custom-vars');
+    if (compare) el(panel, 'b', 'Held out · ' + compare.label);
+    else this._section(panel, 'Local observations', 'custom-vars');
     let key = headers.findIndex(h => h.toLowerCase() === 'step'), byField = false;
     let base = 'Observed';
-    while (this._nameTaken(base)) base += '_';
-    el(panel, 'div', 'Series name', 'var-field-label');
-    const name = field(panel, 'Observation name', base);
-    el(panel, 'p', 'Pick the step key, then check the values to keep. Blank, null and ? mean missing.', 'field-label');
+    if (!compare) {
+      while (this._nameTaken(base)) base += '_';
+      el(panel, 'div', 'Series name', 'var-field-label');
+    }
+    const name = compare ? null : field(panel, 'Observation name', base);
+    el(panel, 'p', (compare ? 'Choose the step key and one measured column.' : 'Pick the step key, then check the values to keep.') +
+      ' Blank, null and ? mean missing.', 'field-label');
     const fields = headers.map((header, i) => {
       const line = el(panel, 'div', '', 'type-row');
       const step = el(line, 'button', 'Step', 'var-chip');
@@ -99,7 +103,9 @@ class AppObservations {
       const label = el(line, 'label');
       label.style.overflowWrap = 'anywhere';
       const use = el(label, 'input');
-      use.type = 'checkbox'; use.onchange = update;
+      use.type = compare ? 'radio' : 'checkbox';
+      if (compare) use.name = 'observed-column';
+      use.onchange = update;
       label.append(' ' + header);
       const options = el(panel, 'div', '', 'type-row');
       const alias = field(options, 'Alias: ' + header, header.trim().replace(/\W+/g, '_'));
@@ -115,10 +121,11 @@ class AppObservations {
     sort.onclick = () => { byField = !byField; update(); };
     const preview = el(panel, 'pre');
     preview.style.cssText = 'overflow:auto;max-height:12em;font-size:12px;user-select:text';
-    el(panel, 'p', 'Apply blocks share links and embeds for this diagram. Files and browser storage keep the data.', 'field-label');
+    el(panel, 'p', compare ? 'Only this kept comparison changes. Saved readings will include the selected data.'
+      : 'Apply blocks share links and embeds for this diagram. Files and browser storage keep the data.', 'field-label');
     const cancel = el(panel, 'button', 'Cancel', 'btn');
     cancel.onclick = () => { panel.remove(); button.hidden = false; button.focus(); };
-    const apply = el(panel, 'button', 'Apply & reset', 'btn btn-primary');
+    const apply = el(panel, 'button', compare ? 'Compare' : 'Apply & reset', 'btn btn-primary');
     const app = this;
     function update() {
       const ids = [];
@@ -167,12 +174,13 @@ class AppObservations {
         preview.textContent = errors.slice(0, 100).map(e => (e.r + 1) + ' / ' + headers[e.i] + ': ' + e.reason).join('\n');
         return;
       }
-      const rv = { name: name.value.trim(), kind: 'series', columns, rows: values.sort((a,b) => a[0] - b[0]) };
+      const rv = { name: name ? name.value.trim() : base, kind: 'series', columns, rows: values.sort((a,b) => a[0] - b[0]) };
       try {
         validateSeries(rv);
         if (!VALID_IDENT.test(rv.name) || ['step', '__proto__', '__prev'].includes(rv.name))
           throw new Error('Choose a valid series name.');
-        for (const id of [rv.name, ...tableFields(rv).map(([k]) => k)])
+        if (compare && columns[0].length > 128) throw new Error('Shorten the column name to 128 characters.');
+        if (!compare) for (const id of [rv.name, ...tableFields(rv).map(([k]) => k)])
           if (app._nameTaken(id)) throw new Error(id + ' is already used.');
       } catch (e) { status.textContent = e.message; return; }
       preview.textContent = seriesText(rv, '\n');
@@ -185,6 +193,10 @@ class AppObservations {
     apply.onclick = () => {
       const series = update();
       if (!panel.isConnected || !series) return;
+      if (compare) {
+        compare.attach(series.columns[0], series.rows);
+        return;
+      }
       if (document.getElementById('btn-reset').disabled) {
         app._toast('Exit replay before applying observations.');
         return;
@@ -196,7 +208,7 @@ class AppObservations {
       app._toast('Observations added · Links and embeds blocked');
     };
     update();
-    name.focus();
+    (name || fields[0].step).focus();
   }
 }
 

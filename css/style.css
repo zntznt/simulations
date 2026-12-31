@@ -1560,6 +1560,17 @@ input[type="range"] {
   #experiment-save { width: 100%; }
 }
 #experiments-modal .run-bar { padding-block: 6px; }
+#experiment-observations { margin: 4px 18px 10px; font-size: 13px; }
+#experiment-observations .btn { font-size: 12px; padding: 5px 9px; white-space: normal; }
+#experiment-observations :is(.held-actions, .held-score, .held-targets):not([hidden]) {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0;
+}
+#experiment-observations .held-targets { max-height: 180px; overflow: auto; }
+#experiment-observations .held-score small { flex-basis: 100%; }
+#experiment-observations small { color: var(--text-dim); }
+#experiment-observations .held-current { color: var(--accent); font-family: var(--mono); margin: 6px 0; }
+#experiment-observations .var-body { flex-basis: 100%; background: var(--canvas); border-radius: 8px; }
+#experiment-observations [hidden] { display: none; }
 #run-keep { margin-left: auto; }
 #run-change #run-return { margin-left: 0; }
 #mc-modal .mc-section-head:has(#mc-kept:not([hidden])) { flex-wrap: wrap; }

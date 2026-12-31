@@ -140,6 +140,35 @@ function measuredSweep(data) {
     counts, ends, paths, drawStep, drawsMatched, decision: decision && { step: decision.step, label: decision.label } };
 }
 
+// A held-out column belongs only to a kept pair. Never publish it as a
+// diagram variable, or index a continuation as though it began at reset.
+function heldOutColumn(entry, data) {
+  const sweep = entry.origin === 'sweep-reset';
+  if (!data || (sweep ? data.target !== null : !entry.rows.some(r => r.id === data.target)) ||
+      typeof data.column !== 'string' || data.column.length > 128 ||
+      !Array.isArray(data.rows) || data.rows.length > 5000)
+    throw Error('Invalid held-out reading.');
+  validateSeries({ columns: [data.column], rows: data.rows });
+  const rows = data.rows.map(([step, value]) => Object.freeze([step, value]));
+  return Object.freeze({ target: data.target, column: data.column, rows: Object.freeze(rows) });
+}
+
+function scoreHeldOut(path, start, observed) {
+  let paired = 0, missing = 0, absent = 0, different = 0, first = null;
+  for (let i = 0; i < path.length; i++) {
+    const step = start + i;
+    if (!observed.has(step)) { absent++; continue; }
+    const value = observed.get(step);
+    if (value === null) { missing++; continue; }
+    paired++;
+    if (!readsSame(value, path[i])) {
+      different++;
+      if (first === null) first = step;
+    }
+  }
+  return { paired, missing, absent, different, first, outside: observed.size - paired - missing };
+}
+
 class AppReplay {
   // runs: the trial indices the arrows go through, in order. at: a step, or null for the end.
   _openRun(base, res, runs, at = null, sweep = null) {
@@ -925,13 +954,15 @@ class AppReplay {
       const data = entry.origin === 'sweep-reset'
         ? { format: 'simulations.readings', version: 2, ...measuredSweep(entry) }
         : { format: 'simulations.readings', version: 1, ...measuredExperiment(entry) };
+      if (entry.heldOut) data.heldOut = heldOutColumn(entry, entry.heldOut);
       const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
       if (blob.size > READINGS_BYTES) throw Error('Readings exceed 16 MiB.');
       const href = URL.createObjectURL(blob);
       const download = this._exportFilename('readings.json', entry.name.trim() || 'Run ' + entry.run + ' step ' + entry.moment);
       Object.assign(document.createElement('a'), { href, download }).click();
       setTimeout(() => URL.revokeObjectURL(href), 30000);
-      note.textContent = 'Download requested. Use File → Open file to read both outcomes without running the model.';
+      note.textContent = entry.heldOut ? 'Private file requested. Includes held-out observations.'
+        : 'Download requested. Use File → Open file to read both outcomes without running the model.';
     } catch (err) {
       note.textContent = 'Could not save readings. ' + err.message;
     }
@@ -941,6 +972,7 @@ class AppReplay {
     if (file.size > READINGS_BYTES) throw Error('Readings exceed 16 MiB.');
     if (data?.format !== 'simulations.readings' || ![1, 2].includes(data.version)) throw Error('Unsupported readings file or version.');
     const entry = data.version === 2 ? measuredSweep(data) : measuredExperiment(data);
+    if (data.heldOut !== undefined) entry.heldOut = heldOutColumn(entry, data.heldOut);
     if (this._experiments.length >= 8) {
       this._showExperiment(this._experiments[0], 'Not opened. Remove one of the eight experiments first. ');
       return;
@@ -949,6 +981,106 @@ class AppReplay {
     entry.number = ++this._experimentNumber;
     this._experiments.unshift(entry);
     this._showExperiment(entry);
+  }
+
+  _heldOutPanel(entry, scan, drawPair) {
+    const panel = document.getElementById('experiment-observations');
+    const sweep = entry.origin === 'sweep-reset', held = entry.heldOut;
+    const start = sweep ? 0 : entry.at + 1;
+    const choices = sweep ? [{ id: null, name: entry.reading }] : entry.rows;
+    panel.replaceChildren();
+    const add = (parent, tag, label, click) => {
+      const el = document.createElement(tag);
+      el.textContent = label;
+      if (click) { el.className = 'btn'; el.onclick = click; }
+      parent.appendChild(el);
+      return el;
+    };
+    const actions = add(panel, 'div', '');
+    actions.className = 'held-actions';
+    const save = document.getElementById('experiment-save');
+    save.textContent = held ? 'Save private readings' : 'Save readings';
+    const change = (next, undo = false) => {
+      if (undo) delete entry.previousHeldOut;
+      else entry.previousHeldOut = held || null;
+      if (next) entry.heldOut = next;
+      else delete entry.heldOut;
+      this._heldOutPanel(entry, scan, drawPair);
+      panel.querySelector('button').focus();
+    };
+    const pick = (button, row) => this._chooseObservations(button, {
+      label: row.name,
+      attach: (column, rows) => change(heldOutColumn(entry, { target: row.id, column, rows })),
+    });
+    const choose = add(actions, 'button', held ? 'Replace observations' : 'Compare observations…', () => {
+      if (choices.length === 1) return pick(choose, choices[0]);
+      const box = add(panel, 'div', '');
+      actions.hidden = true;
+      add(box, 'b', 'Which reading?');
+      const targets = add(box, 'div', '');
+      targets.className = 'held-targets';
+      choices.forEach(row => {
+        const button = add(targets, 'button', row.name, () => {
+          const selected = add(box, 'button', 'Choose file for ' + row.name, () => pick(selected, row));
+          targets.remove();
+          pick(selected, row);
+        });
+      });
+      add(box, 'button', 'Back', () => { box.remove(); actions.hidden = false; choose.focus(); });
+      targets.querySelector('button').focus();
+    });
+    if (held) add(actions, 'button', 'Detach', () => change(null));
+    if (Object.hasOwn(entry, 'previousHeldOut'))
+      add(actions, 'button', 'Undo attachment change', () => change(entry.previousHeldOut, true));
+
+    // Continuations normally scrub only the shared range. While scoring,
+    // the original may have measurements beyond the trial's last step.
+    if (!sweep) {
+      const last = held ? entry.horizon : entry.last;
+      scan.max = last;
+      const end = document.getElementById('experiment-end');
+      end.textContent = 'End ' + last;
+      end.onclick = () => { scan.value = last; scan.oninput(); };
+    }
+    scan.oninput = drawPair;
+    if (!held) { scan.oninput(); return; }
+
+    const row = choices.find(r => r.id === held.target);
+    const paths = sweep ? entry.paths : [row.a, row.b];
+    const labels = sweep ? entry.settings.map(value => entry.parameter + ' ' + value) : ['Original', 'Trial'];
+    const observed = new Map(held.rows);
+    add(panel, 'b', row.name + ' vs ' + held.column + ' · held out');
+    const current = add(panel, 'div', '');
+    current.className = 'held-current';
+    current.setAttribute('aria-live', 'polite');
+    paths.forEach((path, k) => {
+      const s = scoreHeldOut(path, start, observed);
+      const line = add(panel, 'div', '');
+      line.className = 'held-score';
+      add(line, 'b', labels[k]);
+      add(line, 'span', s.paired ? s.paired + '/' + path.length + ' compared · ' + s.different +
+        (s.different === 1 ? ' differs' : ' differ') : 'No overlap');
+      if (s.first !== null) {
+        add(line, 'button', 'First difference · ' + s.first, () => {
+          scan.value = s.first; scan.oninput(); scan.focus();
+        }).setAttribute('aria-label', labels[k] + ' first difference at step ' + s.first);
+      }
+      const count = (n, unit) => n + ' ' + unit + (n === 1 ? '' : 's');
+      add(line, 'small', count(s.absent, 'absent step') + ' · ' + count(s.missing, 'missing cell') +
+        ' · ' + count(s.outside, 'row') + ' outside prediction');
+    });
+    add(panel, 'small', 'Private · Saved readings include this column. The model is unchanged.');
+    scan.oninput = () => {
+      drawPair();
+      const step = Number(scan.value), value = observed.get(step);
+      const actual = value === undefined ? 'no row' : value === null ? 'missing' : value;
+      const predicted = paths.map((path, k) => {
+        const v = path[step - start];
+        return labels[k] + ' ' + (v === undefined ? 'ended' : v);
+      });
+      current.textContent = 'Step ' + step + ' · Observed ' + actual + ' · ' + predicted.join(' · ');
+    };
+    scan.oninput();
   }
 
   _initExperiments() {
@@ -1037,6 +1169,7 @@ class AppReplay {
   _showExperiment(entry, notice = '') {
     const shelf = this._experiments, $ = id => document.getElementById(id);
     const list = $('experiments-list'), scan = $('experiment-scan'), name = $('experiment-name');
+    $('experiment-observations').replaceChildren();
     const open = $('mc-kept');
     open.textContent = `Kept experiments (${shelf.length})`;
     open.hidden = !shelf.length;
@@ -1055,7 +1188,7 @@ class AppReplay {
     const titleOf = item => item.name.trim() || (item.origin === 'sweep-reset'
       ? item.reading + ' · ' + item.parameter + ' ' + item.settings.join(' → ') : item.edits);
     $('experiments-note').textContent = notice + (entry.file
-      ? 'Read-only · ' + entry.file + ' · Imported measurements, not a rerun.'
+      ? 'Read-only predictions · ' + entry.file + ' · Imported measurements, not a rerun.'
       : 'Kept until close or reload. Save readings to reopen with File → Open file.');
     name.readOnly = !!entry.file;
     $('experiment-save').onclick = () => this._saveReadings(entry);
@@ -1105,6 +1238,7 @@ class AppReplay {
     }
     if (sweep) this._drawSweepRecord(entry);
     else this._drawMeasuredRows(entry.rows, entry.at, 'experiment', entry.evidence);
+    this._heldOutPanel(entry, scan, scan.oninput);
     const opening = $('experiments-overlay').classList.contains('hidden');
     if (opening) this._showModal('experiments-overlay');
     selected.focus();
@@ -1285,6 +1419,12 @@ class AppReplay {
         jumps.append(b);
       }
       show.push(i => {
+        if (i >= row.b.length) {
+          el.className = 'same';
+          trial.textContent = 'ended at ' + (at + row.b.length);
+          pair.replaceChildren(fmtStat(row.a[i]) + ' → ', trial);
+          return;
+        }
         const a = row.a[i], b = row.b[i], same = readsSame(a, b);
         el.className = same ? 'same' : 'different';
         const exact = !same && fmtStat(a) === fmtStat(b);

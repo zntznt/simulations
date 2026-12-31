@@ -62,6 +62,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ['rate: send refused units to a drain', require('./check-overflow.cjs')],
     ['triggers: choose one', require('./check-choice.cjs')],
     ['variables: local observations', require('./check-observation-import.cjs')],
+    ['readings: compare held-out observations', require('./check-held-out.cjs')],
     ['sharing: protected observations', require('./check-local-links.cjs')],
     ['variables: step series', require('./check-step-series.cjs')],
     ['rate: fractional requests', require('./check-request-odds.cjs')],

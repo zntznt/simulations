@@ -421,6 +421,26 @@ for the whole model, and resets the run. Undo reverses the edit. Cancel
 leaves the diagram unchanged. The original file is not linked or uploaded.
 To reuse the data offline, save the diagram and keep that file private.
 
+### Check a prediction against held-out observations
+
+To check a prediction **without feeding measurements to the model**, open a
+kept Monte Carlo or Sweep comparison. Choose **Compare observations…**, pick
+the reading if prompted, and map a step and one numeric column from a local
+CSV or JSON file. Match units yourself. This changes the comparison only;
+it does not create variables, rerun the model or change a saved source file.
+
+Each side reports the number of steps compared out of its own measured
+steps. A continuation starts *after* the edit. A sweep includes step 0.
+A missing row, a missing cell, and a row outside that side’s prediction
+are counted separately. Zero counts. No overlap is not agreement.
+Use **First difference** to inspect a mismatch, then scrub the other steps.
+Agreement uses the same numeric tolerance as the comparison.
+
+**Save private readings** includes the selected column, even its rows outside
+the prediction. Reopen with **File → Open file**. **Detach** before saving
+to omit that column. You can undo the most recent attachment change until
+you close or reload the page. This does not erase earlier downloads.
+
 ### Signed balances and delayed repayment
 
 Open [repayment.econ](repayment.econ) with **File → Open file…** or run
