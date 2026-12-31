@@ -7045,6 +7045,41 @@ test("diagramFormulaProblems lists every formula a run would evaluate", () => {
     ['register bad: unknown function pick', 'S -> P condition: not defined: nope', 'variable r: not defined: typo'].sort().join(' | '));
 });
 
+test('repayment: pending transfers count against bills, not spendable cash', () => {
+  const text = fs.readFileSync(path.join(__dirname, '..', 'docs', 'repayment.econ'), 'utf8');
+  const read = e => Object.fromEntries([...e.diagram.nodes.values()].map(n => [n.label, n.chartValue]));
+  for (const [wage, cap, lag] of [[2, 3, 2], [1, 1, 4], [9, 7, 1], [0, 3, 2]]) {
+    const { d, e } = setup();
+    d.loadJSON(dslParse(text.replace('wage = 2', 'wage = ' + wage)
+      .replace('limitPerStep = 3', 'limitPerStep = ' + cap).replace('delay=2', 'delay=' + lag)));
+    d.loadJSON(dslParse(dslSerialize(d.toJSON())));
+    e.reset();
+    const fork = new SimEngine(new Diagram());
+    const sent = [];
+    for (let i = 1; i <= 24; i++) {
+      const before = read(e);
+      const grant = Math.min(before.Wallet, cap, before.Due);
+      sent.push(grant);
+      e.doStep();
+      const { Wallet, Paid, Charges, Pending, Due, Balance, Arrears } = read(e);
+      eq(Wallet, before.Wallet + wage - grant);
+      eq(Paid, before.Paid + (sent[i - lag - 1] || 0));
+      eq(Charges, Math.min(i, 5) * 3);
+      eq(Arrears, Charges - Paid);
+      eq(Due, Arrears - Pending);
+      eq(Balance, 1 + wage * i - Charges);
+      eq(Balance, Wallet + Pending - Arrears);
+      assert(Wallet >= 0 && Pending >= 0 && Due >= 0);
+      if (i === 3) fork.restoreState(e.captureState());
+      if (i > 3) {
+        fork.doStep();
+        eq(JSON.stringify(read(fork)), JSON.stringify(read(e)));
+      }
+    }
+    eq(read(e).Paid, wage ? 15 : 1);
+  }
+});
+
 test('restock template matches the documented shop, including its seed and player', () => {
   const text = fs.readFileSync(path.join(__dirname, '..', 'docs', 'restock.econ'), 'utf8');
   const expected = new Diagram();

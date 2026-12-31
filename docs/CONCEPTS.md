@@ -340,6 +340,27 @@ the run exit with code 2.
 
 ---
 
+### Signed balances and delayed repayment
+
+Open [repayment.econ](repayment.econ) with **File → Open file…** or run
+`node cli.js docs/repayment.econ --steps 13 --check`. The wallet starts with
+1. Each step brings in 2 and the first five steps each add a bill of 3.
+A payment takes two steps to arrive. The chart tracks three different questions:
+
+| Register | What it measures | Step 5 | Step 8 | Step 10 |
+|---|---|---:|---:|---:|
+| Balance | Opening cash + earnings − bills | −4 | 2 | 6 |
+| Arrears | Bills − payments received | 10 | 4 | 0 |
+| Due | Arrears − payments in transit | 6 | 0 | 0 |
+
+The wallet requests `min(limitPerStep, Due)` from the previous close. The
+pool caps that request at its available cash. At step 8, all 4 outstanding
+units are already on their way. To see why that matters, change **Due** to
+**Arrears** in the wire formula. At step 9 the wallet sends 2 too many.
+By step 12 the creditor has received 19 against bills of 15. The books still
+balance: `Balance == Wallet + Pending - Arrears`. That is why the model also
+checks `Paid + Pending <= Charges` at every step.
+
 ## 9. Time modes
 
 - **Synchronous (`sync`)** — turn‑based. Every automatic node fires once per step.
@@ -439,7 +460,8 @@ the diagram seed regardless.
 - **Integer granularity & non‑negative values.** Time advances in whole steps;
   connection rates *and* modifier deltas become whole units (a fraction rounds up with
   chance equal to the fraction, so averages stay exact), and resource counts never
-  fall below 0. There is no concept of debt or a negative balance: model a loss by
+  fall below 0. [Registers can track debt](#signed-balances-and-delayed-repayment)
+  without making it spendable. Model a loss of stock by
   **draining** resources out or applying a **negative‑`factor` modifier** (which stops
   at 0), not a negative quantity. Random draws on a *rate* are non‑negative too, so
   model downside with a drain or a negative modifier rather than a negative rate.

@@ -1,0 +1,29 @@
+economy v1
+name: What is still due?
+seed: settlement
+param wage = 2
+param limitPerStep = 3
+param billSteps = 5
+
+source Pay @ 100,120
+pool Wallet @ 350,120 = 1
+delay Pending @ 600,120 delay=2
+drain Paid @ 850,120
+source Invoice @ 100,610
+pool Charges @ 350,370
+register Arrears @ 850,370 = "billed - settled"
+register Due @ 600,370 = "Arrears - pending"
+register Balance @ 100,370 = "1 + earned - billed"
+
+Pay -> Wallet : (wage)
+Wallet -> Pending : (min(limitPerStep, Due))
+Pending -> Paid : 1
+Invoice -> Charges : (step <= billSteps ? 3 : 0)
+Pay ~> Balance name=earned
+Charges ~> Balance name=billed
+Paid ~> Arrears name=settled
+Pending ~> Due name=pending
+chart "Balance, unpaid bills and unsent amount" @ 540,490 480x230 type=step tracks=Balance,Arrears,Due
+assert "always Due >= 0"
+assert "always Balance == Wallet + Pending - Arrears"
+assert "always Paid + Pending <= Charges"

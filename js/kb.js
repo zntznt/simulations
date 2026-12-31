@@ -382,16 +382,15 @@ const KB_ARTICLES = [
   },
   {
     id: 'losses', category: 'Logic and control', title: 'Losses, debt and negative values',
-    keywords: 'negative below zero debt loss overdraft deficit floor clamp downside drain spend minimum volatile',
-    body: 'Resource counts never go below zero in this model, so there is no debt or '
-      + 'negative balance. A pool asked to give more than it holds simply gives what '
-      + 'it has and stops at zero. To model spending, loss or a shrinking stock, '
-      + 'route resources into a drain or apply a negative-factor modifier, which '
-      + 'decays the pool but floors at zero. Random rates are non-negative as well, '
-      + 'so model a volatile, sometimes-falling quantity with a negative modifier or '
-      + 'a drain rather than a negative rate. If you genuinely need a value that can '
-      + 'sit below zero (a temperature, a profit-and-loss line), track it as an '
-      + 'offset from a baseline instead.',
+    keywords: 'negative below zero debt loss overdraft deficit floor clamp downside drain spend minimum volatile arrears payment balance ledger',
+    body: 'A register can show a negative balance. A pool cannot spend it. Keep cash '
+      + 'in a pool and record the balance in a register: opening cash plus earnings '
+      + 'minus bills. The pool can send only what it holds. '
+      + 'If payments take time, separate unpaid bills from money still to send. '
+      + 'With 15 billed, 11 received and 4 in transit, the creditor is waiting for 4 '
+      + 'but you should send 0. Subtract both received and in-transit payments from '
+      + 'the bills before requesting another payment. For a loss of stock, use a '
+      + 'drain or a negative modifier rather than a negative rate.',
   },
 
   // ── Values and formulas ────────────────────────────────────────────────────
