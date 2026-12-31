@@ -33,6 +33,14 @@ module.exports = async function checkHeldOut(page, assert) {
   await open(base);
   await attach('step,count,omit\n0,1,private\n3,0,x\n4,?,x\n6,9,x', false, 'Sales');
   assert.match(await current.textContent(), /Observed 0 · Original 0 · Trial 1/);
+  const prev = button('Previous observation'), next = button('Next observation');
+  assert(await prev.isDisabled(), 'outside step zero must not be reachable');
+  assert.match(await next.textContent(), /6/);
+  await next.click();
+  assert.match(await current.textContent(), /Step 6 · Observed 9 · Original 3 · Trial ended/);
+  assert(await next.isDisabled());
+  await prev.click();
+  assert.match(await current.textContent(), /Step 3 · Observed 0/);
   const scores = box.locator('.held-score');
   assert.match(await scores.first().textContent(), /2\/4 compared · 1 differ.*1 absent step · 1 missing cell · 1 row outside/);
   assert.match(await scores.last().textContent(), /1\/3 compared · 1 differ/);
@@ -46,6 +54,7 @@ module.exports = async function checkHeldOut(page, assert) {
   await button('Trial first difference at step 3').click();
   await attach('step,count\n1,0', true, 'Sales');
   assert.equal(await box.getByText('No overlap', {exact:true}).count(), 2);
+  assert(await box.locator('.held-nav').isHidden());
   await button('Undo attachment change').click();
   assert.match(await current.textContent(), /Observed 0/);
   const saved = await save();
@@ -66,6 +75,13 @@ module.exports = async function checkHeldOut(page, assert) {
   assert.match(await scores.first().textContent(), /2\/2 compared · 0 differ/);
   await button('price 5 first difference at step 0').click();
   assert.match(await current.textContent(), /Observed 0 · price 3 0 · price 5 1/);
+  await next.focus();
+  await next.press('Enter'); await next.press('Enter');
+  assert.match(await current.textContent(), /Step 2 · Observed 0 · price 3 ended · price 5 0/);
+  assert(await next.isDisabled());
+  assert(await next.evaluate(el => el === document.activeElement));
+  await page.click('#experiment-moment');
+  assert.match(await current.textContent(), /Step 0 · Observed 0/);
   const swept = await save();
   assert.deepEqual(swept.paths, sweep.paths);
   await page.click('#experiments-close');

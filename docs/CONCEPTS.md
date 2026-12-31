@@ -433,7 +433,10 @@ Each side reports the number of steps compared out of its own measured
 steps. A continuation starts *after* the edit. A sweep includes step 0.
 A missing row, a missing cell, and a row outside that side’s prediction
 are counted separately. Zero counts. No overlap is not agreement.
-Use **First difference** to inspect a mismatch, then scrub the other steps.
+Use **First difference** to inspect a mismatch. **Previous** and **Next**
+jump between numeric observations within either prediction, including
+agreements and zeroes. The slider still visits gaps. **Kept** returns to
+the original bookmark.
 Agreement uses the same numeric tolerance as the comparison.
 
 **Save private readings** includes the selected column, even its rows outside

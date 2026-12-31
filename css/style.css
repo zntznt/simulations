@@ -1565,6 +1565,11 @@ input[type="range"] {
 #experiment-observations :is(.held-actions, .held-score, .held-targets):not([hidden]) {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 6px 0;
 }
+#experiment-observations .held-nav {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px;
+}
+#experiment-observations .held-nav span { color: var(--text-dim); font-size: 12px; }
+#experiment-observations .held-nav [aria-disabled=true] { opacity: .55; cursor: default; }
 #experiment-observations .held-targets { max-height: 180px; overflow: auto; }
 #experiment-observations .held-score small { flex-basis: 100%; }
 #experiment-observations small { color: var(--text-dim); }

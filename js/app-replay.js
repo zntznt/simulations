@@ -1050,6 +1050,34 @@ class AppReplay {
     const labels = sweep ? entry.settings.map(value => entry.parameter + ' ' + value) : ['Original', 'Trial'];
     const observed = new Map(held.rows);
     add(panel, 'b', row.name + ' vs ' + held.column + ' · held out');
+    // A kept step or first mismatch can be far from the next actual
+    // measurement. Include agreements and zeroes, but never missing cells,
+    // or a row beyond both predictions. Do not move the kept bookmark.
+    const steps = held.rows.filter(([t, v]) => v !== null && t >= start && t <= Number(scan.max))
+      .map(([t]) => t);
+    const nav = add(panel, 'div', '');
+    nav.className = 'held-nav';
+    nav.hidden = !steps.length;
+    const jump = (label, direction) => {
+      let target;
+      const b = add(nav, 'button', label, () => {
+        if (target == null) return;
+        scan.value = target;
+        scan.oninput();
+      });
+      b.setAttribute('aria-label', label + ' observation');
+      return t => {
+        target = t;
+        // Keep keyboard focus when the last click reaches an endpoint.
+        b.setAttribute('aria-disabled', String(t == null));
+        b.textContent = direction < 0 ? '← Previous' : 'Next →';
+        if (t != null) b.textContent = direction < 0 ? '← Previous · ' + t : 'Next · ' + t + ' →';
+        b.title = t == null ? 'No ' + label.toLowerCase() + ' observation' : 'Observation at step ' + t;
+      };
+    };
+    const previous = jump('Previous', -1);
+    const position = add(nav, 'span', '');
+    const next = jump('Next', 1);
     const current = add(panel, 'div', '');
     current.className = 'held-current';
     current.setAttribute('aria-live', 'polite');
@@ -1073,6 +1101,17 @@ class AppReplay {
     scan.oninput = () => {
       drawPair();
       const step = Number(scan.value), value = observed.get(step);
+      let lo = 0, hi = steps.length;
+      while (lo < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (steps[mid] < step) lo = mid + 1;
+        else hi = mid;
+      }
+      const here = steps[lo] === step;
+      previous(steps[lo - 1]);
+      next(steps[here ? lo + 1 : lo]);
+      position.textContent = here ? 'Observation ' + (lo + 1) + ' of ' + steps.length
+        : steps.length + (steps.length === 1 ? ' observation' : ' observations');
       const actual = value === undefined ? 'no row' : value === null ? 'missing' : value;
       const predicted = paths.map((path, k) => {
         const v = path[step - start];
