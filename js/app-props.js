@@ -3288,8 +3288,8 @@ class AppProps {
           // A node that acts on a click or a trigger only never asks these settings (see _connFires).
           // The guide behind the ? says what to do instead.
           const acts = moverOf(this.diagram, conn);
-          if (acts?.activation === ActivationMode.INTERACTIVE) this._info(panel, 'Clicks and Player actions skip Interval, Chance and Condition');
-          if (acts?.activation === ActivationMode.PASSIVE) this._info(panel, 'Triggers skip Interval, Chance and Condition');
+          if (acts?.activation === ActivationMode.INTERACTIVE) this._info(panel, 'Clicks & Player skip timing + condition');
+          if (acts?.activation === ActivationMode.PASSIVE) this._info(panel, 'Triggers skip timing and condition');
 
           this._field(panel, 'Interval', 'number', conn.interval, v => {
             conn.interval = Math.max(1, parseInt(v) || 1);
