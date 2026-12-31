@@ -2953,19 +2953,38 @@ class AppProps {
           node.completeBatch = mode === 'complete';
           this._renderProps();
         }, 'Converter outputs');
-      if (node.completeBatch) {
-        this._readout(panel, [['Last firing', () => {
-          const result = this.engine.batchAt(node.id, this._scrubIndex);
-          if (!result) return '—';
-          const b = result.blocked;
-          const made = result.conversions + (result.conversions === 1 ? ' batch' : ' batches');
-          if (!b) return made;
-          const target = this.diagram.nodes.get(b.target);
-          const name = target?.label || target?.type || 'Output';
-          return (result.conversions ? made + ' · ' : '') + 'Held · ' + name
-            + ' room ' + fmtStat(b.room) + '/' + fmtStat(b.required);
-        }]]);
-      }
+      const status = document.createElement('div');
+      const cap = this._field(panel, 'Batches / step', 'number', node.batchLimit || '', v => {
+        node.batchLimit = Math.max(0, Math.min(10000, Math.floor(Number(v) || 0)));
+        status.hidden = !node.completeBatch && !node.batchLimit;
+        this._refreshLive();
+      }, 'Unlimited');
+      cap.min = 0; cap.max = 10000;
+      cap.addEventListener('change', () => { cap.value = node.batchLimit || ''; });
+      status.hidden = !node.completeBatch && !node.batchLimit;
+      this._readout(status, [['Last firing', () => {
+        const result = this.engine.batchAt(node.id, this._scrubIndex);
+        if (!result) return '—';
+        const b = result.blocked;
+        if (result.limit) {
+          const used = result.completed + '/' + result.limit;
+          if (result.stop === 'limit') return used + ' · Limit reached';
+          if (result.stop === 'rate') return used + ' · Zero output';
+          if (result.short) {
+            const part = result.short;
+            const name = part.color && (this.diagram.resourceTypeName(part.color) || this.diagram.resourceOrigin(part.color));
+            return used + ' · ' + (name || 'Input') + ' ' + fmtStat(part.has) + '/' + fmtStat(part.need);
+          }
+          if (!b) return used;
+        }
+        const made = result.conversions + (result.conversions === 1 ? ' batch' : ' batches');
+        if (!b) return made;
+        const target = this.diagram.nodes.get(b.target);
+        const name = target?.label || target?.type || 'Output';
+        const prefix = result.limit ? result.completed + '/' + result.limit + ' · ' : result.conversions ? made + ' · ' : '';
+        return prefix + 'Held · ' + name + ' room ' + fmtStat(b.room) + '/' + fmtStat(b.required);
+      }]]);
+      panel.appendChild(status);
     }
 
     if (node.type === NodeType.TRADER) {

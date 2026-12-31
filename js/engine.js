@@ -489,6 +489,7 @@ class SimEngine {
     this._receipts = new Map();
     this._poolNet = new Map();
     this._pendingReceipts = new Map();
+    this._batchCounts = new Map();
     this._histStride = 1; // record every Nth step; doubles as runs grow long
     // Flow accumulator for spike attribution (see reset). Seeded here too: a
     // fresh engine can be stepped without a reset first, which is exactly what
@@ -685,6 +686,7 @@ class SimEngine {
   }
 
   _resetRun() {
+    this._batchCounts.clear();
     this.diagram.invalidateAdjacency();
     this.step = 0;
     this._baselineSaved = false;
@@ -788,6 +790,7 @@ class SimEngine {
       stepBuiltin: this._stepBuiltin,
       trigCounts: [...(this._trigCounts || new Map())],
       splitCredit: [...(this._splitCredit || new Map())],
+      batchCounts: [...this._batchCounts],
       fairTurn: [...(this._fairTurn || new Map())],
       gateBags: [...(this._gateBags || new Map())],
       prevStateVals: [...(this._prevStateVals || new Map())],
@@ -833,6 +836,7 @@ class SimEngine {
     this.marks = new Map(s.marks || []);
     this._trigCounts = new Map(s.trigCounts);
     this._splitCredit = new Map(s.splitCredit || []);
+    this._batchCounts = new Map(s.batchCounts || []);
     this._fairTurn = new Map(s.fairTurn || []);
     this._gateBags = new Map(s.gateBags || []);
     this._prevStateVals = new Map(s.prevStateVals);
@@ -859,6 +863,7 @@ class SimEngine {
     Object.defineProperty(this.diagram.variables, '__prev', { value: { ...this.diagram.variables, step: this.step }, writable: true, configurable: true, enumerable: false });
     // The step being run is published first, so per-step variables read it.
     this.step++;
+    this._batchCounts.clear();
     // From the end: a run can hold thousands of clicks, and what is due was added last.
     for (let i = this.moves.length - 1; i >= 0 && this.moves[i].step >= this.step - 1; i--) {
       const m = this.moves[i], c = m.key && m.step === this.step && this.diagram.connections.get(m.id);
@@ -2116,7 +2121,9 @@ class SimEngine {
     const recipe = node.inputRecipe && node.inputRecipe.length ? node.inputRecipe : null;
     const need = recipe ? 0 : Math.max(1, Math.round(node.inputAmount || 1));
     const defaultColor = node.outputColor || DEFAULT_COLOR;
-    let conversions = 0, guard = 0, blocked = null;
+    // Manual clicks and triggered firings share the displayed step's budget.
+    const prior = this._batchCounts.get(node.id) || 0, limit = node.batchLimit;
+    let conversions = 0, guard = 0, blocked = null, capped = false, noOutput = false;
     const asked = this.why && outs.map(() => ({ need: 0, got: 0 }));   // over all its goes in this step
 
     while (guard++ < 10000) {
@@ -2131,12 +2138,18 @@ class SimEngine {
         if (node.resources < need) break;
       }
 
+      // A cap is the reason for stopping only when another input batch
+      // exists. Never roll an output rate to explain unattempted work.
+      if (limit && prior + conversions >= limit) { capped = true; break; }
+
       // Sample once per wire. A complete batch checks the combined demand
       // at each destination before reserving anything, even for parallel wires.
       const grants = [], demand = node.completeBatch ? new Map() : null;
+      let full = null;
       outs.forEach((c, i) => {
         const rate = this._connRate(c), want = Math.max(0, roundUnits(rate));
         const amt = demand ? want : this._acceptable(c.targetId, want, ctx);
+        if (limit && want > 0 && !amt && !full) full = { target: c.targetId, room: 0, required: want };
         if (amt > 0) {
           if (demand) demand.set(c.targetId, (demand.get(c.targetId) || 0) + amt);
           else this._reserve(c.targetId, amt, ctx);
@@ -2152,7 +2165,7 @@ class SimEngine {
         if (blocked) break;
         for (const [target, amount] of demand) this._reserve(target, amount, ctx);
       }
-      if (!grants.length) break; // every output full — stop, keep the inputs
+      if (!grants.length) { blocked = full; noOutput = !full; break; }
 
       // Consume inputs
       if (recipe) {
@@ -2172,16 +2185,31 @@ class SimEngine {
         this._give(g.c.targetId, outColor, g.amt, g.c.id, ctx);
       }
     }
-    if (node.completeBatch) {
+    const completed = prior + conversions;
+    if (conversions) this._batchCounts.set(node.id, completed);
+    if (node.completeBatch || limit) {
       const batches = this._spanFlows.batches ||= {};
-      batches[node.id] = { step: this.step, conversions, blocked };
+      const result = batches[node.id] = { step: this.step, conversions, blocked };
+      if (limit) {
+        result.completed = completed;
+        result.limit = limit;
+        if (capped) result.stop = 'limit';
+        else if (noOutput) result.stop = 'rate';
+        else if (!blocked) {
+          const short = this._inputShort(node, recipe, need).find(p => p.has < p.need);
+          if (short) result.short = short;
+          else if (completed >= limit) result.stop = 'limit';
+        }
+      }
     }
     if (asked) outs.forEach((c, i) => {
       const { need: n, got, rate } = asked[i];
-      if (rate === undefined) this._say(c.id, 'input', { recipe: !!recipe, parts: this._inputShort(node, recipe, need) });
+      if (capped && rate === undefined) this._say(c.id, 'capped', {});
+      else if (rate === undefined) this._say(c.id, 'input', { recipe: !!recipe, parts: this._inputShort(node, recipe, need) });
       else if (n <= 0) this._say(c.id, 'rate', { need: 0, rate });
-      else if (blocked) this._say(c.id, 'batch', { need: n, ...blocked });
+      else if (blocked && node.completeBatch) this._say(c.id, 'batch', { need: n, ...blocked });
       else this._say(c.id, got >= n ? 'sent' : this._crowded(outs, asked, i) ? 'crowd' : 'room', { need: n, has: got });
+      if (capped) this.why.get(c.id).batchLimit = limit;
     });
     return conversions > 0;
   }
@@ -3698,8 +3726,10 @@ function flowReadout(w, diagram) {
     tickets: () => ['No tickets left'],
     never: () => ['Sends nothing'],
     untraced: () => [`Not traced for a ${w.kind}`],
+    capped: () => [],  // the batch limit below is the whole reason
     sent: () => [],
   }[w.why]();
+  if (w.batchLimit) limit.push(`Batch limit ${fmtStat(w.batchLimit)}/step`);
   const gate = w.gate ? [`${label(w.gate)} had ${fmtStat(w.had)}`, ...(w.full ? ['Full now'] : [])] : [];
   return w.sent > 0 ? [`Sent ${part(w.sent, w.need)}`, ...limit, ...gate] : [...limit, ...gate];
 }
@@ -3804,6 +3834,7 @@ function knobsOf(diagram, id) {
     if ([NodeType.POOL, NodeType.CONVERTER].includes(n.type) && isFinite(n.capacity)) out.push(knob('capacity', 'Capacity', n.capacity, whole(n.capacity)));
     if (n.type === NodeType.DELAY) out.push(knob('delay', 'Delay steps', n.delay, whole(n.delay), 1));
     if (n.type === NodeType.CONVERTER && !n.inputRecipe?.length) out.push(knob('inputAmount', 'Consumes', n.inputAmount, whole(n.inputAmount), 1));
+    if (n.type === NodeType.CONVERTER && n.batchLimit) out.push(knob('batchLimit', 'Batches / step', n.batchLimit, Math.min(10000, whole(n.batchLimit)), 1));
     if (n.type === NodeType.QUEUE) {
       if (!n.processFormula) out.push(knob('processTime', 'Process time', n.processTime, whole(n.processTime), 1));
       out.push(knob('servers', 'Servers', n.servers, whole(n.servers), 1));

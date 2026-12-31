@@ -499,6 +499,98 @@ test('available rate: whole pulls never take half a duplicated color claim', () 
   eq(t.resources, 0); eq(other.resources, 3); eq(s.resources, 2);
 });
 
+test('batch limit: caps consumption, not output units, survives .econ and exposes a knob', () => {
+  const d = new Diagram();
+  d.loadJSON(dslParse(`economy v1
+pool Stock = 6
+converter Mill in=2 batchLimit=1
+pool Left
+pool Right
+Stock -> Mill : available
+Mill -> Left : 2
+Mill -> Right : 1`));
+  const text = dslSerialize(d.toJSON());
+  assert(text.includes('batchLimit=1'), text);
+  d.loadJSON(dslParse(text));
+  const [, m, left, right] = d.nodes.values(), wire = [...d.connections.values()][1];
+  const k = knobsOf(d, m.id).find(k => k.key === 'batchLimit');
+  eq(k.value, 1); eq(k.min, 1);
+  const e = new SimEngine(d); e.why = new Map();
+  steps(e, 1);
+  eq(m.resources, 6); eq(e.batchAt(m.id).short.has, 0);
+  for (let i = 1; i <= 3; i++) {
+    e.doStep();
+    eq(m.resources, 6 - 2*i); eq(left.resources, 2*i); eq(right.resources, i);
+    eq(e.batchAt(m.id).completed, 1);
+    const why = flowReadout(e.why.get(wire.id), d);
+    eq(why[0], 'Sent 2/2');
+    eq(why.includes('Batch limit 1/step'), i < 3, 'only if another input batch was ready');
+  }
+  turnKnob(d, k, 2); steps(e, 2);
+  eq(m.resources, 2); eq(left.resources, 4);
+  m.batchLimit = 0; steps(e, 2);
+  eq(m.resources, 0); eq(left.resources, 6);
+  assert(!knobsOf(d, m.id).some(k => k.key === 'batchLimit'));
+  assert(!dslSerialize(d.toJSON()).includes('batchLimit='));
+});
+
+test('batch limit: repeated clicks and restored checkpoints share the budget, even at step zero', () => {
+  const { d, e } = setup();
+  const m = node(d, NodeType.CONVERTER), out = node(d, NodeType.POOL);
+  m.activation = ActivationMode.INTERACTIVE; m.setCount(5); m.batchLimit = 1;
+  conn(d, m, out).rate = 1;
+  e.fireInteractive(m.id); e.fireInteractive(m.id);
+  eq(out.resources, 1); eq(e.batchAt(m.id).completed, 1);
+  const fork = new SimEngine(new Diagram()); fork.restoreState(e.captureState());
+  for (const run of [e, fork]) {
+    const bin = run.diagram.nodes.get(out.id);
+    run.fireInteractive(m.id); eq(bin.resources, 1);
+    run.doStep(); run.fireInteractive(m.id); run.fireInteractive(m.id);
+    eq(bin.resources, 2); eq(run.batchAt(m.id).completed, 1);
+    run.reset(); run.fireInteractive(m.id); eq(bin.resources, 1);
+  }
+});
+
+test('batch limit: blocking never spends a slot; a successful retry stops before another roll', () => {
+  for (const complete of [false, true]) {
+    const { d, e } = setup();
+    const m = node(d, NodeType.CONVERTER), out = node(d, NodeType.POOL);
+    m.activation = ActivationMode.INTERACTIVE; m.setCount(5); m.batchLimit = 1;
+    m.completeBatch = complete; out.capacity = 1; out.setCount(1);
+    const wire = conn(d, m, out); wire.rateMode = RateMode.DICE; wire.dice = '1d6';
+    let rolls = 0; const rate = e._connRate.bind(e);
+    e._connRate = c => { rolls++; return rate(c); };
+    e.reset('work'); e.fireInteractive(m.id);
+    eq(e.batchAt(m.id).completed, 0); eq(e.batchAt(m.id).blocked.room, 0);
+    out.capacity = 20; e.fireInteractive(m.id);
+    eq(m.resources, 4); eq(rolls, 2);
+    const after = e._rng;
+    e.fireInteractive(m.id);
+    // Restoring a seed normalizes its signed representation to uint32.
+    eq(rolls, 2); eq(e._rng >>> 0, after >>> 0); eq(m.resources, 4);
+    e.why = new Map(); e.fireInteractive(m.id);
+    eq(flowReadout(e.why.get(wire.id), d).join(), 'Batch limit 1/step');
+    eq(rolls, 2);
+  }
+});
+
+test('batch limit: triggered colored recipes share the same allowance and keep unused inputs', () => {
+  const { d, e } = setup();
+  const go = node(d, NodeType.SOURCE), drain = node(d, NodeType.DRAIN);
+  go.activation = ActivationMode.INTERACTIVE; conn(d, go, drain).rate = 1;
+  const m = node(d, NodeType.CONVERTER), out = node(d, NodeType.POOL);
+  m.activation = ActivationMode.PASSIVE; m.batchLimit = 1; m.completeBatch = true;
+  m.resources = m._initialResources = 6;
+  m.colorMap = { '#ff0000': 3, '#0000ff': 3 }; m._initialColorMap = { ...m.colorMap };
+  m.inputRecipe = Object.keys(m.colorMap).map(color => ({ color, amount: 1 }));
+  conn(d, m, out).rate = 1;
+  conn(d, go, m, ConnectionType.STATE).trigger = true;
+  e.reset(); e.fireInteractive(go.id); e.fireInteractive(go.id);
+  eq(out.resources, 1); eq(m.colorMap['#ff0000'], 2); eq(m.colorMap['#0000ff'], 2);
+  e.doStep(); e.fireInteractive(go.id);
+  eq(out.resources, 2); eq(m.resources, 2);
+});
+
 test('complete batch: partial remains default, two outlets wait together and retry after room opens', () => {
   for (const complete of [false, true]) {
     const d = new Diagram();

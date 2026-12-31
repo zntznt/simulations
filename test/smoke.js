@@ -58,6 +58,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ['replay: separate the player reading from the wire result', require('./check-replay-decision.cjs')],
     ['replay: distinguish rejected shares from missing stock', require('./check-shares.cjs')],
     ['converter: complete output batches', require('./check-batches.cjs')],
+    ['converter: per-step throughput', require('./check-throughput.cjs')],
     ['rate: request eligible stock', require('./check-available.cjs')],
     ['player: distinguish the decision reading from actual wire movement', require('./check-rule-timing.cjs')],
     ['preview: carry the selected outcome and clock into Try settings', require('./check-outcome-preview.cjs')],

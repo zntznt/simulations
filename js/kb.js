@@ -95,7 +95,7 @@ const KB_ARTICLES = [
   },
   {
     id: 'node-converter', category: 'Nodes', title: 'Converter',
-    keywords: 'convert craft refine recipe transform input output exchange multi ingredient',
+    keywords: 'convert craft refine recipe transform input output exchange multi ingredient throughput batches per step limit',
     body: 'A converter turns one or more resource types into one or more outputs, '
       + 'consuming a fixed amount each conversion. In single-input mode the '
       + '"consumes" number sets how many held resources of any color are used per '
@@ -111,7 +111,10 @@ const KB_ARTICLES = [
       + 'An output with no color of its own uses the converter’s. Allow partial sends what fits '
       + 'and consumes the inputs if any output moves. Complete batch keeps the inputs unless '
       + 'all requested outputs fit together. Wires to the same destination share its room. '
-      + 'A zero rate needs no room. A held batch never cancels an earlier completed batch.',
+      + 'A zero rate needs no room. A held batch never cancels an earlier completed batch. '
+      + 'Batches / step limits completed conversions, not output units. Leave it blank for no limit. '
+      + 'Clicks and triggers share the same allowance until the step advances. A blocked attempt '
+      + 'uses no slot. Limit reached means another input batch was ready, not that the outputs would fit.',
   },
   {
     id: 'node-register', category: 'Nodes', title: 'Register',
@@ -524,7 +527,7 @@ const KB_ARTICLES = [
     body: 'Turn one setting and see what it does before you keep it. Select a wire or a node and '
       + 'choose Try a change, in its settings or with a right click. A wire turns its rate, interval or '
       + 'chance, a wire out of a gate its weight, and a node its starting amount. A pool or converter with a limit also turns its capacity, '
-      + 'a converter what it consumes, a delay how long it holds arrivals, and a queue its process time and number of servers. A formula can set process time while you still change how many units the queue serves at once. Max line limits waiting units; Patience limits waiting steps. For either, 0 (∞) means no limit. '
+      + 'a converter what it consumes and its batch limit when set, a delay how long it holds arrivals, and a queue its process time and number of servers. A formula can set process time while you still change how many units the queue serves at once. Max line limits waiting units; Patience limits waiting steps. For either, 0 (∞) means no limit. '
       + 'Watch picks the node you care about. It stays while you '
       + 'select other wires and nodes to turn those too. '
       + 'What you turned stays turned when you go on to another setting, and is listed in the mixer: Circuit Lab, Consumes 3 → 10. '

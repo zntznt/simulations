@@ -831,6 +831,7 @@ class MNode {
       this.value = 0;
       this.formula = '';
     } else if (type === NodeType.CONVERTER) {
+      this.batchLimit = 0;      // completed conversions per step; zero is unlimited
       this.completeBatch = false; // require room for every output before consuming inputs
       this.inputAmount = 1;     // resources consumed per conversion (legacy single-input mode)
       this.outputColor = '#ffa726';
@@ -997,6 +998,7 @@ class MNode {
     if (this.type === NodeType.GATE) d.gateMode = this.gateMode;
     if (this.type === NodeType.REGISTER) { d.value = this.value; d.formula = this.formula; }
     if (this.type === NodeType.CONVERTER) {
+      if (this.batchLimit) d.batchLimit = this.batchLimit;
       if (this.completeBatch) d.completeBatch = true;
       d.inputAmount = this.inputAmount; d.outputColor = this.outputColor;
       if (this.inputRecipe && this.inputRecipe.length) d.inputRecipe = this.inputRecipe.map(i => ({ ...i }));
@@ -1039,6 +1041,7 @@ class MNode {
     }
     if (this.type === NodeType.TRADER) this.trades = 0;
     if (this.type === NodeType.CONVERTER) {
+      this.batchLimit = Number.isFinite(this.batchLimit) ? Math.min(10000, Math.max(0, Math.floor(this.batchLimit))) : 0;
       this.inputRecipe = Array.isArray(d.inputRecipe) ? d.inputRecipe.map(i => ({ ...i })) : [];
     }
     return this;

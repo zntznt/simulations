@@ -40,7 +40,7 @@ optional **end/goal condition**. Resource‑holding nodes track a `colorMap`
 | **Source** | Emits resources. Infinite by default; toggle **Limited** for a finite stock that runs dry. | `resourceColor`, `limited`, `produced` |
 | **Drain** | Consumes resources; tallies `drained`. | `flowMode`, `pullPolicy` |
 | **Gate** | Routes incoming resources across outputs by weight. | `gateMode` (`deterministic` / `probabilistic` / `bag` / `priority` / `least` / `all`) |
-| **Converter** | Consumes `inputAmount` held resources (or a multi‑colour `inputRecipe`) per conversion, emits what fits by default. **Complete batch** keeps the inputs unless all outputs fit together. | `inputAmount`, `inputRecipe`, `outputColor`, `capacity`, `completeBatch` |
+| **Converter** | Consumes `inputAmount` held resources (or a multi‑colour `inputRecipe`) per conversion, emits what fits by default. **Complete batch** keeps the inputs unless all outputs fit together. | `inputAmount`, `inputRecipe`, `outputColor`, `capacity`, `completeBatch`, `batchLimit` |
 | **Register** | Computed value from a formula over variables. | `formula`, `value` |
 | **Delay** | Holds a batch for `delay` steps, then releases it together. | `delay` |
 | **Queue** | FIFO line feeding `servers` parallel servers; each unit takes `processTime` steps, so throughput is `servers ÷ processTime`. Optional `maxLine` (balk) and `patience` (renege) model lost demand; an optional `processFormula` draws each unit its own service time. Tracks live metrics (throughput, waiting time, peak line, balked/reneged losses), published as `<Label>_waiting`, `_served`, `_avgWait`, `_maxWait`, `_peak`, `_balked` and `_reneged` for formulas and assertions. | `processTime`, `servers`, `maxLine`, `patience`, `processFormula` |
@@ -234,6 +234,16 @@ A **Pull all** receiver rejects a share that cannot fill its whole request.
 For example, two such receivers asking for two units each from a pool of
 two both reject their one-unit shares. Neither receives anything. A rejected
 share in replay is the offer, not a transfer or the pool's total stock.
+
+### Converter throughput
+
+Set **Batches / step** to limit input-consuming conversions (for example,
+`converter Mill in=2 batchLimit=1`). Blank or zero keeps the default unlimited
+behavior. One conversion may send several units on several wires. A failed
+attempt spends no allowance. Clicks, triggers and scheduled firings share
+the displayed step’s allowance. Changing the limit does not undo deliveries.
+After the last allowed batch, the converter checks for remaining ingredients
+without rolling another output rate.
 
 ### Capacity & conservation
 
