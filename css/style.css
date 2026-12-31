@@ -2261,9 +2261,10 @@ body:not(.docked) #mc-replay-step, #mc-replay-step[hidden], #mc-reset[hidden], #
 /* Activator live status card (16b): green while allowing, red while blocking. */
 .act-status {
   border: 1px solid var(--green); border-radius: 8px; background: rgba(76,175,80,0.08);
-  color: var(--green); font-size: 12px; padding: 8px 11px; margin-bottom: 10px;
+  color: var(--green); font-size: 12px; padding: 8px 11px; margin-bottom: 10px; overflow-wrap: anywhere;
 }
 .act-status.blocking { border-color: var(--red); background: rgba(239,83,80,0.08); color: var(--red); }
+.act-status.unrecorded { color: var(--text-dim); border-color: var(--border); background: transparent; }
 .act-status:empty { display: none; }
 
 /* Role glyphs on the state-connection role chips keep their fixed colors. */

@@ -257,7 +257,11 @@ const KB_ARTICLES = [
       + 'register, so you can gate on a computed value, unlocking a stage only once a '
       + 'level register reaches 5, say. When the test fails, the target simply does '
       + 'nothing that step. '
-      + 'A range written a..b includes both ends.',
+      + 'A range written a..b includes both ends. The wire shows its own permission, not whether the target fired. '
+      + 'Scheduled actions read permission at the start of a step. A change by the end is visible to the next scheduled step. '
+      + 'To act once on opening rather than repeatedly while open, use a 0/1 register named Open. '
+      + 'Make a second register with the formula (Open == 1 and prev(Open, 0) == 0) ? 1 : 0 and use it as the activator source with == 1. '
+      + 'The default 0 counts an initially open state as an opening. Use prev(Open, 1) instead to wait for a reopening.',
   },
   {
     id: 'conditions', category: 'Logic and control', title: 'Conditions, chance and intervals',

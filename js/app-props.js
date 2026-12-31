@@ -3606,20 +3606,45 @@ class AppProps {
     }
   }
 
-  // Green "allowing" / red "blocking" card for an activator connection.
+  // One activator's permission, not a claim that the target fired.
   _fillActStatus(container, conn) {
     const src = this.diagram.nodes.get(conn.sourceId);
-    const tgt = this.diagram.nodes.get(conn.targetId);
-    if (!conn.activator || !src || !tgt) { container.innerHTML = ''; return; }
-    let ok = true;
-    try {
-      const val = this.engine._stateValueOf(src);
-      ok = this.engine._evalCond(val, conn.actOperator, conn.actValue, conn.actValue2);
-    } catch { return; }
+    if (!conn.activator || !src || !this.diagram.nodes.has(conn.targetId)) {
+      container.textContent = '';
+      return;
+    }
+    const e = this.engine, i = this._scrubIndex;
+    let value, prior, label;
+    if (i == null) {
+      value = e._stateValueOf(src);
+      prior = e.stepStart?.get(src.id);
+      label = 'Step ' + e.step;
+    } else {
+      const now = e.history[i], prev = e.history[i - 1];
+      label = 'Replay ' + (now?.step ?? '—');
+      // Source history holds stock (or nothing), not cumulative production.
+      // Never substitute today's live reading or bridge a sampling gap.
+      if (src.type !== NodeType.SOURCE) {
+        value = now?.snap?.[src.id];
+        if (prev && now?.step === prev.step + 1) prior = prev.snap?.[src.id];
+      }
+    }
+    const name = src.label || src.type;
+    const missing = !Number.isFinite(value);
+    container.classList.toggle('unrecorded', missing);
+    if (missing) {
+      container.classList.remove('blocking');
+      container.textContent = label + ' · ' + name + ' not recorded for this condition';
+      return;
+    }
+    const passes = n => e._evalCond(n, conn.actOperator, conn.actValue, conn.actValue2);
+    const ok = passes(value), pair = Number.isFinite(prior);
+    const state = ok ? 'Allowing' : 'Blocking';
+    const status = !pair ? state : passes(prior) === ok ? 'Still ' + state.toLowerCase()
+      : ok ? 'Blocking → Allowing' : 'Allowing → Blocking';
+    const reading = pair && prior !== value ? prior + ' → ' + value : String(value);
     container.classList.toggle('blocking', !ok);
-    container.textContent = ok
-      ? `Allowing: ${tgt.label || tgt.type} may fire`
-      : `Blocking: ${tgt.label || tgt.type} cannot fire`;
+    container.textContent = label + ' · ' + name + ' ' + reading + ' · ' + status;
   }
 }
 
