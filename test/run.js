@@ -6856,6 +6856,83 @@ test('cli rejects a malformed numeric option instead of running a different econ
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('cli --compare finds hidden path differences and matches seeded CSV runs', () => {
+  const { spawnSync } = require('child_process');
+  const run = (model, ...args) => spawnSync(process.execPath, [path.join(__dirname, '..', 'cli.js'),
+    path.join(__dirname, '..', 'docs', model + '.econ'), ...args], { encoding: 'utf8' });
+  const pair = run('repayment', '--compare', 'wage=2:3', '--steps', '14');
+  eq(pair.status, 0, pair.stderr);
+  const result = JSON.parse(pair.stdout);
+  eq(result.seed, 'settlement');
+  const paid = result.nodes.find(n => n.label === 'Paid');
+  eq(paid.firstDifference.step, 5);
+  eq(paid.lastDifference.step, 9);
+  eq(paid.sustainedAgreementFrom, 10);
+  eq(paid.lastShared.from, 15);
+  eq(paid.lastShared.to, 15);
+  const args = ['--steps', '12', '--seed', '42'];
+  const out = run('restock', ...args, '--compare', 'delivery=1:5');
+  eq(out.status, 0, out.stderr);
+  const shop = JSON.parse(out.stdout);
+  eq(shop.nodes.find(n => n.label === 'Shelf').firstDifference.step, 1);
+  eq(shop.nodes.find(n => n.label === 'Sales').firstDifference.step, 6);
+  for (const side of ['from', 'to']) {
+    const csv = run('restock', ...args, '--param', 'delivery=' + shop.parameter[side]).stdout.trim().split('\n');
+    const labels = csv.shift().split(',');
+    for (const n of shop.nodes) for (const point of [n.firstDifference, n.lastDifference, n.lastShared]) {
+      if (point) eq(point[side], Number(csv[point.step].split(',')[labels.indexOf(n.label)]));
+    }
+  }
+  for (const bad of [['--emit', 'out.js'], ['--runs', '2'], ['--param', 'delivery=3'], ['--check']])
+    eq(run('restock', '--compare', 'delivery=1:5', ...bad).status, 1);
+  eq(run('restock', '--compare', 'absent=1:2').status, 1);
+});
+
+test('cli --compare keeps reset, duplicate labels and unequal endings distinct', () => {
+  const { spawnSync } = require('child_process');
+  const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'compare-'));
+  try {
+    const file = path.join(dir, 'model.json');
+    const { d } = setup();
+    d.params = { rate: 1 };
+    const source = node(d, NodeType.SOURCE), pool = node(d, NodeType.POOL);
+    pool.endEnabled = true; pool.endOperator = '>='; pool.endValue = 4;
+    const c = conn(d, source, pool);
+    c.rateMode = RateMode.FORMULA; c.formula = 'rate';
+    const other = node(d, NodeType.POOL);
+    pool.label = other.label = 'Shared';
+    const reg = node(d, NodeType.REGISTER); reg.formula = 'rate';
+    const text = JSON.stringify(d.toJSON());
+    fs.writeFileSync(file, text);
+    const run = (...args) => spawnSync(process.execPath, [path.join(__dirname, '..', 'cli.js'), file,
+      '--compare', 'rate=1:2', ...args], { encoding: 'utf8' });
+    eq(run().status, 1, 'requires seed');
+    const out = run('--seed', 'pair');
+    eq(out.status, 0, out.stderr);
+    const report = JSON.parse(out.stdout), byId = id => report.nodes.find(n => n.id === id);
+    eq(report.fromEnd.step, 4);
+    eq(report.toEnd.step, 2);
+    eq(report.sharedThrough, 2);
+    eq(byId(reg.id).firstDifference.step, 0);
+    eq(byId(other.id).firstDifference, null);
+    eq(byId(pool.id).lastShared.from, 2);
+    eq(byId(pool.id).lastShared.to, 4);
+    eq(byId(pool.id).lastDifference.step, 2);
+    eq(fs.readFileSync(file, 'utf8'), text);
+    pool.endEnabled = false;
+    c.formula = 'step == 601 ? rate : 0';
+    fs.writeFileSync(file, JSON.stringify(d.toJSON()));
+    const long = run('--seed', 'pair', '--steps', '610');
+    eq(long.status, 0, long.stderr);
+    eq(JSON.parse(long.stdout).nodes.find(n => n.id === pool.id).firstDifference.step, 601);
+    c.formula = 'unknownRate';
+    fs.writeFileSync(file, JSON.stringify(d.toJSON()));
+    const broken = run('--seed', 'pair');
+    eq(broken.status, 2);
+    eq(broken.stdout, '', 'no misleading comparison for a broken formula');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('cli static inspection and validation run without constructing an engine', () => {
   const { spawnSync } = require('child_process');
   const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'static-model-'));

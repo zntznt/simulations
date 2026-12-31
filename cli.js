@@ -9,6 +9,9 @@
 //                      stats instead of a single-run trace (default 1)
 //   --seed S           seed the RNG (same seed, same results)
 //   --param name=val   override a diagram parameter (repeatable)
+//   --compare p=a:b    compare two single runs as JSON, including first and
+//                      last differences on shared steps. Needs a saved seed
+//                      or --seed. Also accepts --steps and other --param values.
 //   --sweep p=a:b:n    run a --runs batch at n evenly spaced values of param p
 //                      from a to b, all on one seed, and print each node's
 //                      mean with its 95% interval (CSV with --csv), then
@@ -106,7 +109,7 @@ function loadEngine() {
     fs.readFileSync(path.join(base, 'codegen.js'), 'utf8') + '\n' +
     fs.readFileSync(path.join(base, 'loops.js'), 'utf8') + '\n' +
     fs.readFileSync(path.join(base, 'attribution.js'), 'utf8') + '\n' +
-    'return { ConnectionType, diagramVariableNames, poolReadings, NodeType, Diagram, SimEngine, SimRandom, dslSerialize, dslParse,' +
+    'return { compareRuns, runGap, ConnectionType, diagramVariableNames, poolReadings, NodeType, Diagram, SimEngine, SimRandom, dslSerialize, dslParse,' +
     ' parseAssertion, AssertionChecker, summarizeAverages, buildEconomyModule, detectLoops, attributeChange,' +
     ' diagramFormulaProblems, formulaRuntimeErrors, fmtStat, goalSummary, meanReadout, quantile, MARK_COLUMNS, markRows, markMetrics, seekTarget, resourceLabel, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange };';
   // eslint-disable-next-line no-new-func
@@ -137,6 +140,7 @@ function parseArgs(argv) {
     if (argv.length !== 2 || files.length !== 1) fail(mode + ' takes only a model file');
     return { file: files[0], mode, params: {} };
   }
+  const comparing = argv.includes('--compare');
   const opts = {
     steps: 200, runs: 1, seed: null, params: {}, csv: false, file: null,
     asserts: [], passRate: 100, emit: null, toDsl: false, toJson: false, check: false, loops: false, sinks: false,
@@ -144,7 +148,15 @@ function parseArgs(argv) {
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--steps') opts.steps = num(argv[++i], '--steps');
+    if (comparing && a.startsWith('-') && !['--compare', '--param', '--steps', '--seed'].includes(a))
+      fail('--compare only accepts --steps, --seed and --param');
+    if (a === '--compare') {
+      if (opts.compare) fail('--compare takes one parameter pair');
+      const m = String(argv[++i] || '').match(/^([A-Za-z_$][A-Za-z0-9_$]*)=([^:]+):([^:]+)$/);
+      if (!m) fail('--compare expects name=from:to');
+      opts.compare = { name: m[1], from: num(m[2], '--compare from'), to: num(m[3], '--compare to') };
+    }
+    else if (a === '--steps') opts.steps = num(argv[++i], '--steps');
     else if (a === '--runs') opts.runs = num(argv[++i], '--runs');
     else if (a === '--seed') opts.seed = argv[++i];
     else if (a === '--csv') opts.csv = true;
@@ -214,6 +226,8 @@ function parseArgs(argv) {
     } else if (!a.startsWith('-') && !opts.file) opts.file = a;
     else fail(`Unknown option: ${a}`);
   }
+  if (comparing && (!opts.compare || !Number.isSafeInteger(opts.steps) || opts.seed === undefined))
+    fail('--compare needs a pair, whole steps and a value for any --seed');
   if (!opts.file) fail('Usage: node cli.js <diagram.json|economy.econ> [--steps N] [--runs N] [--seed S] [--param k=v] [--assert A] [--to-dsl] [--emit out.js]');
   if (!isFinite(opts.steps) || opts.steps < 1) fail('--steps must be a positive integer');
   if (!isFinite(opts.runs) || opts.runs < 1) fail('--runs must be a positive integer');
@@ -230,7 +244,7 @@ function csvCell(s) {
 
 const opts = parseArgs(process.argv.slice(2));
 const {
-  ConnectionType, diagramVariableNames, poolReadings, NodeType, Diagram, SimEngine, SimRandom,
+  compareRuns, runGap, ConnectionType, diagramVariableNames, poolReadings, NodeType, Diagram, SimEngine, SimRandom,
   dslSerialize, dslParse, parseAssertion, AssertionChecker, summarizeAverages, fmtStat, goalSummary, meanReadout, quantile, MARK_COLUMNS, markRows, markMetrics, seekTarget, resourceLabel, pairedDiff, fmtDiff, elasticity, sensitivityRows, sensitivityScores, interaction, faucetSinkReport, sweepFlows, balancePoints, balanceText, balanceRanges, runsFor, zoomRange, buildEconomyModule, detectLoops, attributeChange,
   diagramFormulaProblems, formulaRuntimeErrors,
 } = loadEngine();
@@ -247,14 +261,14 @@ if (json === null) {
   try { json = dslParse(raw); }
   catch (e) { fail(`Cannot parse ${opts.file}: ${e.message}`); }
 }
-if (opts.mode && (!Array.isArray(json.nodes) || !Array.isArray(json.connections)))
+if ((opts.mode || opts.compare) && (!Array.isArray(json.nodes) || !Array.isArray(json.connections)))
   fail('Expected a diagram with nodes and connections');
 for (const k of Object.keys(opts.params)) {
   if (!Object.hasOwn(json.params || {}, k)) {
     fail(`--param: unknown param "${k}". Params: ${Object.keys(json.params || {}).join(', ') || 'none'}`);
   }
 }
-for (const [flag, sw] of [['--sweep', opts.sweep], ['--sweep', opts.sweep2], ['--find', opts.find]]) if (sw && !Object.hasOwn(json.params || {}, sw.name)) {
+for (const [flag, sw] of [['--compare', opts.compare], ['--sweep', opts.sweep], ['--sweep', opts.sweep2], ['--find', opts.find]]) if (sw && !Object.hasOwn(json.params || {}, sw.name)) {
   fail(`${flag}: unknown param "${sw.name}". Params: ${Object.keys(json.params || {}).join(', ') || 'none'}`);
 }
 json.params = { ...(json.params || {}), ...opts.params };
@@ -265,7 +279,7 @@ const diagram = new Diagram();
 try { diagram.loadJSON(json); } catch (e) { fail(`Invalid diagram: ${e.message}`); }
 
 // ── Conversion / codegen modes (no simulation) ──────────────────────────────
-if (opts.mode) {
+function graphIssues() {
   // Use original IDs: loading into Maps can hide a duplicate. Never reset
   // an engine to discover names: reset evaluates registers and rolls dice.
   const issues = [];
@@ -286,6 +300,10 @@ if (opts.mode) {
       if (!nodes.has(c[key])) issues.push(c.id + ': unknown ' + key + ' ' + c[key]);
     }
   }
+  return issues;
+}
+if (opts.mode) {
+  const issues = graphIssues();
   const names = diagramVariableNames(diagram);
   const readings = [...poolReadings(diagram).keys()].sort();
   for (const p of diagramFormulaProblems(diagram, ['step', ...names, ...readings]))
@@ -307,6 +325,13 @@ if (opts.mode) {
   } else console.log('Static checks passed. No simulation or assertions executed.');
   process.exitCode = issues.length ? 2 : 0;
   return;
+}
+if (opts.compare) {
+  if (!diagram.seed) fail('--compare needs --seed or a seed in the model');
+  if (Object.hasOwn(opts.params, opts.compare.name)) fail('--param cannot override the compared parameter');
+  if ((diagram.nodes.size + 1) * (opts.steps + 1) > 2000000) fail('--compare: too many readings, reduce --steps');
+  const issues = graphIssues();
+  if (issues.length) fail(issues.join('\n'));
 }
 if (opts.toDsl) {
   process.stdout.write(dslSerialize(diagram.toJSON()));
@@ -390,6 +415,53 @@ function reportRuntimeErrors() {
   return [...formulaRuntimeErrors.keys()].filter(f => !known.has(f)).length;
 }
 const tracked = [...diagram.nodes.values()].filter(n => n.type !== NodeType.SOURCE || n.limited);
+
+// CLI runs start at reset, not the browser's Play (which can reroll
+// variables). Sample every step, not history, which thins after 600 samples.
+function singleSteps(run, visit) {
+  run.reset();
+  visit();
+  while (run.step < opts.steps && !run.ended) {
+    run.doStep();
+    visit();
+  }
+}
+
+if (opts.compare) {
+  if (formulaProblems.length) process.exit(2);
+  const { name, from, to } = opts.compare;
+  const trace = value => {
+    const d = new Diagram();
+    d.loadJSON(structuredClone({ ...json, params: { ...json.params, [name]: value } }));
+    const run = new SimEngine(d), dice = [];
+    const values = new Map(tracked.map(n => [n.id, []]));
+    singleSteps(run, () => {
+      dice.push(run._rng);
+      for (const [id, series] of values) series.push(d.nodes.get(id).chartValue);
+    });
+    if (reportRuntimeErrors()) process.exit(2);
+    return { values, dice, last: run.step, ended: Boolean(run.ended) };
+  };
+  const a = trace(from), b = trace(to);
+  const sharedThrough = Math.min(a.last, b.last);
+  const randomSplit = a.dice.findIndex((value, i) => i <= sharedThrough && value !== b.dice[i]);
+  const nodes = tracked.map(({ id, label, type }) => {
+    const gap = runGap(a, b, id), diff = compareRuns(a, b, id);
+    const at = step => ({ step, from: a.values.get(id)[step], to: b.values.get(id)[step] });
+    return {
+      id, label, type, firstDifference: gap && at(gap.first), lastDifference: gap && at(gap.last),
+      sustainedAgreementFrom: diff.same, lastShared: at(sharedThrough),
+    };
+  });
+  const end = run => ({ step: run.last, goalReached: run.ended });
+  console.log(JSON.stringify({
+    seed: diagram.seed, steps: opts.steps, overrides: opts.params, parameter: opts.compare,
+    fromEnd: end(a), toEnd: end(b), sharedThrough,
+    firstRandomStateDifference: randomSplit < 0 ? null : randomSplit,
+    nodes,
+  }, null, 2));
+  return;
+}
 
 // --why "Node@step": resolve specs up front so typos fail before a long run.
 if (opts.whys.length && opts.runs > 1) fail('--why needs a single run (drop --runs)');
@@ -653,19 +725,13 @@ if (opts.sensitivity) {
   process.exit(reportRuntimeErrors() > 0 ? 2 : 0);
 }
 if (opts.runs === 1) {
-  // Single run → per-step CSV trace on stdout. reset() seeds SimRandom from
-  // diagram.seed (set from --seed above, or carried in the saved file).
-  engine.reset();
   const checker = parsedAsserts.length ? new AssertionChecker(parsedAsserts) : null;
-  if (checker) checker.check(engine);
   const header = ['step', ...tracked.map(n => csvCell(n.label || n.type))];
   process.stdout.write(header.join(',') + '\n');
-  process.stdout.write(['0', ...tracked.map(n => n.chartValue)].join(',') + '\n');
-  for (let s = 0; s < opts.steps && !engine.ended; s++) {
-    engine.doStep();
+  singleSteps(engine, () => {
     if (checker) checker.check(engine);
     process.stdout.write([engine.step, ...tracked.map(n => n.chartValue)].join(',') + '\n');
-  }
+  });
   SimRandom.seed(null);
   if (engine.ended) {
     process.stderr.write(engine.ended.tied

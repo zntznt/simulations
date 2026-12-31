@@ -262,6 +262,29 @@ Both accept only a model file. Neither resets the engine, samples values or
 tests outcomes. Exit 0 means no static findings, 1 a usage or load error,
 2 findings. Use `--check` to actually run the saved assertions.
 
+### Compare two paths, not just their endings
+
+```bash
+node cli.js docs/repayment.econ --steps 14 --compare wage=2:3
+node cli.js docs/repayment.econ --steps 14 --param wage=2 --why Paid@5
+node cli.js docs/repayment.econ --steps 14 --param wage=3 --why Paid@5
+```
+
+Both runs finish with **15 paid**. The JSON comparison shows that Paid first
+differs at step 5 (5 vs 6), last differs at 9 and agrees from 10 onward.
+The two `--why` runs show what entered Paid at step 5: 2 vs 3 from Pending.
+
+`--compare name=from:to` uses the saved seed or `--seed`. Other `--param`
+overrides apply to both sides. It compares ordinary CLI readings by node ID
+from reset through the last shared step, never extending an early finish.
+A null first difference means no measured difference in that overlap.
+First and last differences need not span a continuous disagreement.
+As in Fieldwork, sustained agreement requires equal run lengths and a
+matching tail after a difference of at least two samples and at least 10%
+of the step count. A shared seed does not guarantee matched draws:
+`firstRandomStateDifference` flags the first observed split in random state.
+For batch statistics across many runs, use `--sweep` instead.
+
 ### Economy‑as‑code workflows
 
 ```bash
