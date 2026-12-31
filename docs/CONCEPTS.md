@@ -359,6 +359,37 @@ the run exit with code 2.
 
 ---
 
+### Step series: is that zero an observation?
+
+In **Vars → Add step series**, paste rows like these, then leave the field to
+apply the whole edit. The example uses the series name `Visits`.
+
+```text
+step count cost
+1 0 12
+3 6 ?
+```
+
+The key is the simulation step (including 0), even if a parameter is named
+`step`. Use increasing whole keys without duplicates. Unlike a random Table
+or `lookup`, no row is sampled, interpolated or carried forward.
+
+| Step | Visits | Visits_count | Visits_count_known | Visits_cost_known |
+|---|---:|---:|---:|---:|
+| 1: recorded zero | 1 | 0 | 1 | 1 |
+| 2: no row | 0 | 0 | 0 | 0 |
+| 3: missing cost | 1 | 6 | 1 | 0 |
+
+The series name reports row presence. Missing numeric cells fall back to 0;
+**check the column flag before using the number**. For example, use a register
+`Visits_cost_known ? Visits_cost : -1` when costs are always nonnegative.
+For signed readings, compare a second register containing the known flag
+alongside the value. Choose distinct names for these variables and other
+model readings. Columns cannot be named `step` or end in `_known`.
+
+Rows are part of the diagram, including saved files and model share links.
+Use non-sensitive data.
+
 ### Signed balances and delayed repayment
 
 Open [repayment.econ](repayment.econ) with **File → Open file…** or run

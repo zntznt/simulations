@@ -1471,10 +1471,12 @@ class SimEngine {
       if (VALID_IDENT.test(k) && typeof v === 'number' && isFinite(v) && !(k in d.variables)) d.variables[k] = v;
     }
     for (const rv of d.customVars || []) {
-      if (which !== 'all' && (rv.update || 'step') !== which) continue;
-      rv.value = sampleCustomVar(rv, d.variables);
+      const series = rv.kind === 'series';
+      if (which !== 'all' && (series ? 'step' : rv.update || 'step') !== which) continue;
+      // Use the engine clock even when the model shadows the name step.
+      rv.value = series ? Number(!!seriesRow(rv, this.step)) : sampleCustomVar(rv, d.variables);
       if (rv.name && VALID_IDENT.test(rv.name)) d.variables[rv.name] = rv.value;
-      if (rv.kind === 'table' && rv.name) for (const [k, v] of tableFields(rv)) d.variables[k] = v;
+      if ((series || rv.kind === 'table') && rv.name) for (const [k, v] of tableFields(rv, this.step)) d.variables[k] = v;
     }
   }
 
@@ -1531,8 +1533,9 @@ class SimEngine {
     for (const rv of d.customVars || []) {
       if (!rv.name || !VALID_IDENT.test(rv.name)) continue;
       owned.add(rv.name);
+      if (rv.kind === 'series') rv.value = Number(!!seriesRow(rv, this.step));
       if (isFinite(rv.value)) d.variables[rv.name] = rv.value;
-      if (rv.kind === 'table') for (const [k, v] of tableFields(rv)) { owned.add(k); d.variables[k] = v; }
+      if (rv.kind === 'table' || rv.kind === 'series') for (const [k, v] of tableFields(rv, this.step)) { owned.add(k); d.variables[k] = v; }
     }
     for (const conn of d.connections.values()) {
       if (conn.type !== ConnectionType.STATE) continue;

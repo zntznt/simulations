@@ -225,7 +225,7 @@ class App {
       if (n.type === NodeType.GATE && (n.gateMode === 'random' || n.gateMode === 'probabilistic' || n.gateMode === 'bag')) return true;
     }
     for (const v of (this.diagram.customVars || []))
-      if (v && v.kind && v.kind !== 'math') return true;
+      if (v && v.kind && v.kind !== 'math' && v.kind !== 'series') return true;
     return false;
   }
 

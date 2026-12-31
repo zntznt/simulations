@@ -910,7 +910,11 @@ class AppProps {
     const d = this.diagram;
     if (name === except) return false;
     for (const k of Object.keys(d.params || {})) if (k !== except && k === name) return true;
-    for (const rv of d.customVars || []) if (rv.name !== except && rv.name === name) return true;
+    for (const rv of d.customVars || []) {
+      if (rv.name === except) continue;
+      if (rv.name === name || ((rv.kind === 'series' || rv.kind === 'table') &&
+          tableFields(rv).some(([key]) => key === name))) return true;
+    }
     for (const n of d.nodes.values()) {
       if (n.type === NodeType.REGISTER && n.label !== except && n.label === name) return true;
     }
@@ -1872,12 +1876,17 @@ class AppProps {
         if (!nk || !VALID_IDENT.test(nk)) { name.value = rv.name; return; }
         // Both rows survive here, but the shared store keeps one value for the
         // name, so the duplicate silently shadows the other at run time.
-        if (this._nameTaken(nk, rv.name)) {
+        if (this._nameTaken(nk, rv.name) || (rv.kind === 'series' &&
+            (['step', '__proto__', '__prev'].includes(nk) ||
+             tableFields({ ...rv, name: nk }).some(([key]) => this._nameTaken(key, rv.name))))) {
           name.value = rv.name;
           this._toast(`"${nk}" is already used by another parameter or variable.`);
           return;
         }
-        if (nk !== rv.name) { rv.name = nk; this._commit(); }
+        if (nk !== rv.name) {
+          rv.name = nk; this._commit();
+          if (rv.kind === 'series') this._renderProps();
+        }
       });
 
       const del = document.createElement('button');
@@ -1888,6 +1897,13 @@ class AppProps {
 
       header.appendChild(name); header.appendChild(del);
       card.appendChild(header);
+
+      if (rv.kind === 'series') {
+        name.setAttribute('aria-label', 'Series name');
+        this._stepSeriesEditor(card, rv);
+        panel.appendChild(card);
+        return;
+      }
 
       // ── Kind tabs ────────────────────────────────────────────────────────
       const tabs = document.createElement('div');
@@ -2033,6 +2049,81 @@ class AppProps {
       this._commit();
     });
     panel.appendChild(addBtn);
+
+    const addSeries = document.createElement('button');
+    addSeries.className = 'btn var-add-btn';
+    addSeries.textContent = '+ Add step series';
+    addSeries.addEventListener('click', () => {
+      const spec = parseSeriesSpec('step count; 0 ?');
+      let name = 'Visits';
+      while (this._nameTaken(name) || this._nameTaken(name + '_count') || this._nameTaken(name + '_count_known')) name += '_';
+      vars.push({ name, kind: 'series', ...spec });
+      this._renderProps(); this._commit();
+      const input = [...document.querySelectorAll('#props-content textarea[data-series]')].at(-1);
+      input?.focus(); input?.select();
+    });
+    panel.appendChild(addSeries);
+  }
+
+  _stepSeriesEditor(card, rv) {
+    const body = document.createElement('div');
+    body.className = 'var-body';
+    const label = document.createElement('label');
+    label.className = 'field-label';
+    label.textContent = 'Step series · ? for missing';
+    const input = document.createElement('textarea');
+    input.dataset.series = '';
+    input.className = 'var-wide-input';
+    input.style.cssText = 'height:7em;font-family:var(--mono);resize:vertical';
+    input.spellcheck = false;
+    input.id = this._uid(); label.htmlFor = input.id;
+    input.value = seriesText(rv, '\n');
+    const error = document.createElement('div');
+    error.setAttribute('role', 'alert');
+    error.className = 'field-label';
+    const preview = document.createElement('div');
+    const hint = document.createElement('div');
+    hint.className = 'field-label';
+    hint.textContent = 'Saved and shared with the model';
+    let draft = null;
+    const refresh = (data = rv) => {
+      const at = () => this._scrubIndex == null ? this.engine.step : this.engine.history[this._scrubIndex]?.step;
+      preview.replaceChildren();
+      this._readout(preview, [
+        [data === rv ? 'Step' : 'Preview', () => at() + (seriesRow(data, at()) ? ' · recorded' : ' · no row')],
+        ...data.columns.map((col, i) => [rv.name + '_' + col, () => {
+          const row = seriesRow(data, at());
+          return row ? row[i + 1] ?? 'Missing' : '—';
+        }]),
+      ]);
+    };
+    input.addEventListener('input', () => {
+      try {
+        const spec = parseSeriesSpec(input.value);
+        for (const [key] of tableFields({ ...rv, ...spec })) {
+          if (this._nameTaken(key, rv.name)) throw new Error(key + ' is already in use');
+        }
+        draft = spec;
+        input.classList.remove('invalid');
+        input.setAttribute('aria-invalid', 'false');
+        error.textContent = '';
+        refresh(draft);
+      } catch (err) {
+        draft = null;
+        refresh();
+        input.classList.add('invalid');
+        input.setAttribute('aria-invalid', 'true');
+        error.textContent = err.message + ' · Showing last valid rows';
+      }
+    });
+    // Only commit a complete edit. A valid prefix of an invalid paste
+    // must never silently replace the previous records.
+    input.addEventListener('change', () => {
+      if (draft) { Object.assign(rv, draft); draft = null; refresh(); this._commit(); }
+    });
+    refresh();
+    body.append(label, input, error, preview, hint);
+    card.appendChild(body);
   }
 
   // Named resource types editor + live per-type totals (diagram panel).

@@ -310,7 +310,7 @@ class AppFields {
     for (const k of Object.keys(this.diagram.params || {})) names.add(k);
     for (const v of (this.diagram.customVars || [])) {
       if (v && v.name) names.add(v.name);
-      if (v && v.kind === 'table' && v.name) for (const [k] of tableFields(v)) names.add(k);
+      if (v && (v.kind === 'table' || v.kind === 'series') && v.name) for (const [k] of tableFields(v)) names.add(k);
     }
     for (const c of this.diagram.connections.values())
       if (c.type === ConnectionType.STATE && c.variableName) names.add(c.variableName);

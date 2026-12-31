@@ -145,7 +145,7 @@ function poolReadings(d) {
     if (c.type === ConnectionType.STATE) taken.add(c.variableName || c.label);
   for (const v of d.customVars || []) {
     taken.add(v.name);
-    if (v.kind === 'table') for (const [name] of tableFields(v)) taken.add(name);
+    if (v.kind === 'table' || v.kind === 'series') for (const [name] of tableFields(v)) taken.add(name);
   }
   const readings = new Map();
   for (const [base, n] of pools) {
@@ -666,8 +666,59 @@ function tableSpecText(t) {
     r.join(' ') + ((t.weights || [])[i] !== undefined && t.weights[i] !== 1 ? ` x${t.weights[i]}` : ''))].join('; ');
 }
 
+// Step series are ordered observations, not weighted draws. Null is a
+// missing cell; a missing row has no key. Validate before replacing a model.
+function validateSeries({ columns, rows }) {
+  if (!Array.isArray(columns) || !columns.length || columns.some(c =>
+      typeof c !== 'string' || !VALID_IDENT.test(c) || c === 'step' || c.endsWith('_known')))
+    throw new Error('Use column names other than step or names ending in _known');
+  if (new Set(columns).size !== columns.length) throw new Error('Duplicate column name');
+  if (!Array.isArray(rows) || !rows.length) throw new Error('Add a step and its values');
+  let last = -1;
+  for (const row of rows) {
+    if (!Array.isArray(row) || row.length !== columns.length + 1)
+      throw new Error('Each step needs ' + columns.length + ' values. Use ? for a gap.');
+    if (!Number.isSafeInteger(row[0]) || row[0] < 0) throw new Error('Steps must be nonnegative whole numbers');
+    if (row[0] <= last) throw new Error(row[0] === last ? 'Duplicate step ' + last : 'List steps in increasing order');
+    if (row.slice(1).some(n => n !== null && !Number.isFinite(n))) throw new Error('Use numbers or ? at step ' + row[0]);
+    last = row[0];
+  }
+}
+
+function parseSeriesSpec(text) {
+  const records = text.split(/[;\n]/).map(line => line.trim()).filter(Boolean);
+  const [key, ...columns] = (records.shift() || '').split(/\s+/);
+  if (key !== 'step') throw new Error('Start with step and column names');
+  const rows = records.map(line => line.split(/\s+/).map(s => s === '?' ? null : Number(s)));
+  validateSeries({ columns, rows });
+  return { columns, rows };
+}
+
+function seriesText(rv, separator = '; ') {
+  return ['step ' + rv.columns.join(' '), ...rv.rows.map(row =>
+    row.map(v => v === null ? '?' : v).join(' '))].join(separator);
+}
+
+function seriesRow(rv, step) {
+  let lo = 0, hi = rv.rows.length;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2), row = rv.rows[mid];
+    if (row[0] === step) return row;
+    if (row[0] < step) lo = mid + 1;
+    else hi = mid;
+  }
+  return null;
+}
+
 // The columns a table variable publishes, as [name, value] for its drawn row.
-function tableFields(rv) {
+function tableFields(rv, step = 0) {
+  if (rv.kind === 'series') {
+    const row = seriesRow(rv, step);
+    return rv.columns.flatMap((c, i) => {
+      const key = rv.name + '_' + c, value = row?.[i + 1];
+      return [[key, value ?? 0], [key + '_known', value == null ? 0 : 1]];
+    });
+  }
   const row = (rv.rows || [])[Math.round(rv.value) - 1];
   return (rv.columns || []).map((c, i) => [`${rv.name}_${c}`, row ? row[i] : 0]);
 }
@@ -1575,6 +1626,7 @@ class Diagram {
       params: Object.keys(this.params).length ? { ...this.params } : undefined,
       customVars: this.customVars.length
         ? this.customVars.map(r => ({ ...r, values: Array.isArray(r.values) ? [...r.values] : undefined,
+            columns: Array.isArray(r.columns) ? [...r.columns] : undefined,
             rows: Array.isArray(r.rows) ? r.rows.map(x => [...x]) : undefined }))
         : undefined,
       timeMode: this.timeMode !== 'sync' ? this.timeMode : undefined,
@@ -1605,6 +1657,12 @@ class Diagram {
   }
 
   loadJSON(data) {
+    for (const rv of data.customVars || data.randomVars || []) {
+      if (rv?.kind !== 'series') continue;
+      if (!VALID_IDENT.test(rv.name) || typeof rv.name !== 'string' || ['step', '__proto__', '__prev'].includes(rv.name))
+        throw new Error('Invalid series name');
+      validateSeries(rv);
+    }
     // Migration point: files without `version` predate the marker and parse
     // as v1. When v2 lands, transform `data` here before loading.
     const v = data.version || 1;

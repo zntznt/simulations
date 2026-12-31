@@ -1191,6 +1191,50 @@ test('a table variable draws one weighted row per step and publishes its columns
   eq(JSON.stringify(dslParse(text).customVars[0].rows), '[[6,4,2],[4,0,1]]', 'and parses back');
 });
 
+test('step series: zero, absent rows and missing cells survive export, analysis and resume', () => {
+  const { d, e } = setup();
+  d.loadJSON(dslParse(`economy v1
+var Visits = series(step count cost; 0 2 -4; 1 0 12; 3 6 ?)
+register Recorded = "Visits"
+register Count = "Visits_count"
+register Known = "Visits_count_known"
+register Cost = "Visits_cost_known ? Visits_cost : -1"`));
+  const json = d.toJSON(), text = dslSerialize(json);
+  assert(text.includes('series(step count cost; 0 2 -4; 1 0 12; 3 6 ?)'));
+  d.loadJSON(dslParse(text));
+  const fork = new SimEngine(new Diagram());
+  const compare = new SimEngine(Diagram.analysisCopy(json));
+  e.reset('exact'); compare.reset('different');
+  const seed = e._rng >>> 0;
+  const read = engine => [...engine.diagram.nodes.values()].map(n => n.value).join();
+  const expected = ['1,2,1,-4', '1,0,1,12', '0,0,0,-1', '1,6,1,-1', '0,0,0,-1'];
+  for (let k = 0; k < expected.length; k++) {
+    if (k) { e.doStep(); compare.doStep(); }
+    if (k === 1) fork.restoreState(e.captureState());
+    if (k > 1) { fork.doStep(); eq(read(fork), expected[k]); }
+    eq(read(e), expected[k]); eq(read(compare), expected[k]);
+    eq(e._rng >>> 0, seed);
+  }
+  d.customVars[0].rows[1][1] = 80;
+  eq(compare.diagram.customVars[0].rows[1][1], 0);
+});
+
+test('step series: reject malformed records before replacing a diagram', () => {
+  for (const spec of ['step n; 2 1; 2 4', 'step n; 3 1; 2 1', 'step n n; 1 2 3',
+    'step n_known; 0 1', 'step n; ? 1', 'step n; 1.2 4', 'step n; 1 Infinity',
+    'step n; 1', 'step n; 1 random()', 'step n; 1 2 x3']) {
+    let rejected = false;
+    try { dslParse('economy v1\nvar Obs = series(' + spec + ')'); } catch { rejected = true; }
+    assert(rejected, spec);
+  }
+  const { d } = setup(), existing = node(d, NodeType.POOL);
+  let rejected = false;
+  try { d.loadJSON({ nodes: [], connections: [], customVars: [
+    { kind: 'series', name: 'Obs', columns: ['x'], rows: [[1, '2']] },
+  ] }); } catch { rejected = true; }
+  assert(rejected && d.nodes.has(existing.id));
+});
+
 test('a self-referencing register advances once per step beside other registers', () => {
   // With a second register present, R = R + 1 was evaluated once per settling
   // pass and climbed 2, 4, 6 instead of 1, 2, 3.
