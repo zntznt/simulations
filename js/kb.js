@@ -768,6 +768,8 @@ const KB_ARTICLES = [
       + 'for that reading alone. Comparison stops at the original horizon or an earlier trial ending. '
       + 'Compare profile runs another saved Player profile from reset, using the same batch seed and run number. First difference compares shared steps only: did any Player rule attempt the action, did the mover fire, and how much crossed this wire? '
       + 'An attempt can be blocked. “Same” applies only to that reading. No attempt comparison appears without decisions on both sides. '
+      + 'Earlier amount differences lists wires feeding the selected wire’s source whose amounts first differed before this wire’s first amount difference. '
+      + 'Follow one to that step, then go back to your previous wire and step. Earlier does not mean responsible. '
       + 'The same seed starts the same random sequence. A rule can use a different position in it even if both runs finish the step in sync. '
       + 'Jump to the first different draw position for a matching goal rule on the selected mover, or the first shared step that ends out of sync. '
       + 'Only a single goal rule on each side with the same goal, target and chance can be paired, and both must draw. Neither marker explains a result by itself. '

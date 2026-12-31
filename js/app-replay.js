@@ -290,7 +290,7 @@ class AppReplay {
     });
   }
 
-  _pickRunWire(id) {
+  _pickRunWire(id, following = false) {
     const v = this._runView;
     if (!v.run) return;
     const before = v.wire;
@@ -300,7 +300,10 @@ class AppReplay {
     v.renderer.render();
     this._sayRunWire();
     if (v.profile) {
-      if (before !== v.wire && v.profile.other != null) this._previewProfile(v.profile);
+      if (before !== v.wire && v.profile.other != null) {
+        if (!following) v.profile.trail.length = 0;
+        this._previewProfile(v.profile, following);
+      }
       return;
     }
     if (v.change && before !== v.wire) {
@@ -370,7 +373,7 @@ class AppReplay {
     const names = labels.map((label, i) => labels.indexOf(label) === labels.lastIndexOf(label)
       ? label : label + (i ? ' · ' + i : ' · default'));
     const choices = $('profile-choices');
-    const p = v.profile = { wire: v.wire, step: v.run.engine.step, names, original, job: 0 };
+    const p = v.profile = { wire: v.wire, step: v.run.engine.step, names, original, job: 0, trail: [] };
     for (const id of ['run-no', 'run-prev', 'run-next']) $(id).disabled = true;
     for (const id of ['run-controls', 'run-try', 'run-profiles', 'run-why-text']) $(id).hidden = true;
     $('profile-compare').hidden = false;
@@ -382,6 +385,7 @@ class AppReplay {
       b.textContent = name;
       b.onclick = () => {
         for (const item of choices.children) item.setAttribute('aria-pressed', item === b);
+        p.trail.length = 0;
         p.other = i;
         this._previewProfile(p);
       };
@@ -427,13 +431,26 @@ class AppReplay {
     trial.why = new Map();
     trial.reset();
     trial._checkEnd();
-    const track = engine => {
+    // Compare inbound transfers at the source, not the possibly pulling mover.
+    // Keep only the first differing step per wire, never a second trace table.
+    const source = diagram.connections.get(wire).sourceId;
+    const inputs = new Set(diagram.incoming(source)
+      .filter(c => c.type === ConnectionType.RESOURCE && c.id !== wire).map(c => c.id));
+    const earlier = new Map();
+    const track = (engine, amounts) => {
       const d = engine.diagram, mover = moverOf(d, d.connections.get(wire));
       const rules = d.playerRules.filter(r => r.nodeId === mover.id);
       let fired, moved;
       engine.onStep = (_, nodes, transfers) => {
         fired = nodes.includes(mover.id);
-        moved = transfers.reduce((sum, t) => t.connId === wire ? sum + t.amount : sum, 0);
+        moved = 0;
+        amounts.clear();
+        for (const t of transfers) {
+          if (t.connId === wire) moved += t.amount;
+          else if (!firstAmount && inputs.has(t.connId)) {
+            amounts.set(t.connId, (amounts.get(t.connId) || 0) + t.amount);
+          }
+        }
       };
       return () => {
         const decisions = rules.map(rule => engine.playerDecisions.get(rule));
@@ -448,7 +465,8 @@ class AppReplay {
         return { action, fired, moved, why, attempted };
       };
     };
-    const left = track(ref.engine), right = track(trial);
+    const leftIn = new Map(), rightIn = new Map();
+    const left = track(ref.engine, leftIn), right = track(trial, rightIn);
     // Only compare the same unambiguous goal decision, never rule indices.
     const singleGoal = d => {
       const mover = moverOf(d, d.connections.get(wire));
@@ -477,6 +495,14 @@ class AppReplay {
         if (comparable && !firstAttempt && original.attempted !== alternate.attempted) firstAttempt = trial.step;
         if (!firstFire && original.fired !== alternate.fired) firstFire = trial.step;
         if (!firstAmount && original.moved !== alternate.moved) firstAmount = trial.step;
+        if (!firstAmount && (leftIn.size || rightIn.size)) {
+          for (const id of new Set([...leftIn.keys(), ...rightIn.keys()])) {
+            if ((leftIn.get(id) || 0) !== (rightIn.get(id) || 0)) {
+              earlier.set(id, trial.step);
+              inputs.delete(id);
+            }
+          }
+        }
         if (!firstEnd && differ(ref.engine._rng, trial._rng)) firstEnd = trial.step;
         if (paired && !firstRule && differ(ref.engine.playerDecisions.get(a)?.drawPosition,
             trial.playerDecisions.get(b)?.drawPosition)) firstRule = trial.step;
@@ -489,10 +515,10 @@ class AppReplay {
       yield;
     }
     return { rows, ends: [ref.last, trial.step], firstRule, firstEnd,
-      firstAttempt, comparable, firstFire, firstAmount };
+      firstAttempt, comparable, firstFire, firstAmount, earlier: firstAmount ? earlier : null };
   }
 
-  async _previewProfile(p) {
+  async _previewProfile(p, following = false) {
     const v = this._runView, $ = id => document.getElementById(id);
     const job = ++p.job, current = () => v.profile === p && job === p.job;
     const status = $('profile-status'), scan = $('profile-step');
@@ -551,8 +577,33 @@ class AppReplay {
       reading('Amount', r.value.firstAmount);
       jump('Rule draw position first differs at step ', firstRule);
       jump('Random draws first out of sync after step ', firstEnd);
+      const links = $('profile-inputs'), earlier = r.value.earlier;
+      links.replaceChildren();
+      links.hidden = !p.trail.length && !earlier?.size;
+      if (!links.hidden) {
+        const names = new Map(Array.from(v.wires.options, o => [o.value, o.text]));
+        const link = (prefix, id, step, back) => {
+          const button = document.createElement('button');
+          button.className = 'btn';
+          button.textContent = prefix + names.get(id) + ' · step ' + step;
+          button.onclick = () => {
+            if (back) p.trail.pop();
+            else p.trail.push({ id: v.wire, step: p.step });
+            p.step = step;
+            this._pickRunWire(id, true);
+          };
+          links.append(button);
+        };
+        const previous = p.trail[p.trail.length - 1];
+        if (previous) link('Back to ', previous.id, previous.step, true);
+        if (earlier?.size) {
+          links.append('Earlier amount differences');
+          for (const [id, step] of earlier) link('', id, step, false);
+        }
+      }
       scan.oninput();
       $('profile-result').hidden = false;
+      if (following) scan.focus();
     } catch {
       if (current()) status.textContent = 'Could not verify the comparison. No results shown.';
     }

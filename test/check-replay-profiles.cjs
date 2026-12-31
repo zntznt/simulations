@@ -63,7 +63,8 @@ Load -> Store : 1`;
   const goal = nodeId => ({ nodeId, mode: 'goal', goalId: 'n5', target: 10, chance: 40 });
   const a = goal('n1'), b = goal('n3');
   const alternatives = [{ name: 'Swap', rules: [b, a] }, { name: 'Solo', rules: [a] },
-    { name: 'Duplicate', rules: [a, a] }, { name: 'Same', rules: [a, b] }];
+    { name: 'Duplicate', rules: [a, a] }, { name: 'Same', rules: [a, b] },
+    { name: 'Dispatch', rules: [a, b, { ...rule(1), nodeId: 'n6' }] }];
   const stochastic = `economy v1
 player enabled rules=${JSON.stringify([a,b])} profiles=${JSON.stringify(alternatives)}
 source Fill @ 120,160 interactive
@@ -71,6 +72,13 @@ drain Out @ 380,160
 source Load @ 120,360 interactive
 drain Exit @ 380,360
 pool Target @ 640,160 = 0
+source Send @ 120,520 interactive
+delay Queue @ 380,520 delay=2 cap=5
+drain Done @ 640,520
+source Idle @ 120,680 interactive
+Send -> Queue : 1
+Idle -> Queue : 1
+Queue -> Done : 1
 Fill -> Out : 1
 Load -> Exit : 1`;
   await page.click('#btn-file-menu');
@@ -104,5 +112,23 @@ Load -> Exit : 1`;
     if (name === 'Same') assert.deepEqual(await first.locator('span').allTextContents(),
       ['Attempt · same', 'Firing · same', 'Amount · same']);
   }
+  await page.selectOption('#run-wire', { label: 'Queue → Done' });
+  await scan.waitFor();
+  const inputs = page.locator('#profile-inputs button');
+  assert.equal(await inputs.count(), 0);
+  await page.locator('#profile-choices').getByRole('button', {name:'Dispatch'}).click();
+  await scan.waitFor();
+  await scan.press('End');
+  assert.deepEqual(await inputs.allTextContents(), ['Send → Queue · step 1']);
+  await inputs.click();
+  await scan.waitFor();
+  assert.equal(await scan.inputValue(), '1');
+  assert.equal(await page.innerText('#run-wire option:checked'), 'Send → Queue');
+  assert.equal(await inputs.innerText(), 'Back to Queue → Done · step 4');
+  await inputs.click();
+  await scan.waitFor();
+  assert.equal(await scan.inputValue(), '4');
+  await page.click('#profile-return');
+  assert.equal(await page.innerText('#run-wire option:checked'), 'Fill → Out');
   await page.click('#run-close');
 };
