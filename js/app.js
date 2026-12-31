@@ -216,7 +216,7 @@ class App {
     for (const c of this.diagram.connections.values()) {
       if (c.rateMode === RateMode.DICE || c.rateMode === RateMode.DISTRIBUTION ||
           (c.rateMode === RateMode.DRAW && !c.colorFilter)) return true;
-      if (Number(c.chance) < 100) return true;
+      if (Number(c.chance) < 100 || SimEngine.fixedRequestOdds(this.diagram, c)) return true;
       if (Number(c.triggerChance) < 100 && (c.reverseTrigger || !this.diagram.commandOptions(this.diagram.nodes.get(c.sourceId)))) return true;
     }
     for (const n of this.diagram.nodes.values()) {

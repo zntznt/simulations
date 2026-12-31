@@ -114,11 +114,30 @@ split itself can shift as the run unfolds (e.g. send more flow down the hard
 branch as `difficulty` climbs). An invalid or negative formula weight routes
 nothing down that output.
 
-The engine works in whole resources. A fractional rate is rounded up with chance
-equal to its fraction (0.3 moves 1 unit 30% of the time), so its average is exact:
-2% churn from a small pool still drains it, where rounding to the nearest unit
-would stall it once 2% of the pool fell under half a unit. A whole rate draws no
-random number.
+The engine requests whole resources. A fixed rate of 0.3 asks for 1 with
+30% probability and 0 otherwise, **not** exactly 3 every ten steps. Stock
+and room may reduce delivery. The inspector shows request odds, not wire
+activation chance. Whole requests use no rounding draw.
+
+### Choose what happens to a fraction
+
+- **Random event:** use 0.3 for an occasional whole request.
+- **Divisible amount:** for exactly $0.30, count cents and request 30.
+  Scale opening stock, capacity, prices and thresholds together. Use a
+  separate stock for indivisible goods. A shared capacity counts raw units,
+  not their economic value. Two competing claims can split 100 cents evenly
+  but cannot split one whole item. A queue serving one unit at a time sees
+  100 cents as 100 jobs: queue the order, not its price.
+  Keep counts and intermediate integer calculations
+  within the safe range (at most 9,007,199,254,740,991).
+- **Scheduled release:** on an automatic source, use
+  `floor(step * 3 / 10) - floor((step - 1) * 3 / 10)` to request one
+  whole item at steps 4, 7 and 10. A full destination at step 4 misses
+  that release. For a continuing obligation, give the source a single
+  output and publish its cumulative production as `sent` on a state wire.
+  Use `max(0, floor(step * 3 / 10) - sent)` instead. If the first slot
+  opens at step 6 the missed item is requested again. This clock accrues
+  even while blocked. For settlement delays, [count pending payments too](#signed-balances-and-delayed-repayment).
 
 ---
 

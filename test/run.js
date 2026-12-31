@@ -326,6 +326,54 @@ test('pool allocation is work-conserving when one target is full', () => {
   eq(a.resources, 1, 'A stays full');
 });
 
+test('fractional requests: previewing odds never samples, and split weights have no rounding odds', () => {
+  const { d, e } = setup();
+  const s = node(d, NodeType.SOURCE), tank = node(d, NodeType.POOL);
+  const c = conn(d, s, tank);
+  c.rate = 2.25;
+  e.reset('odds');
+  const fork = new SimEngine(new Diagram());
+  fork.restoreState(e.captureState());
+  for (let i = 0; i < 100; i++) {
+    const { low, up } = SimEngine.fixedRequestOdds(d, c);
+    eq(low, 2); eq(up, 0.25);
+    const before = tank.resources;
+    e.doStep(); fork.doStep();
+    assert([2, 3].includes(tank.resources - before));
+    eq(tank.resources, fork.diagram.nodes.get(tank.id).resources);
+  }
+  for (const rate of [0, 1, 1 + 1e-10, 2 - 1e-10, Infinity, NaN]) {
+    eq(SimEngine.fixedRequestOdds(d, c, rate), null);
+  }
+  for (const kind of [NodeType.DELAY, NodeType.QUEUE, NodeType.GATE]) {
+    eq(SimEngine.fixedRequestOdds(d, conn(d, node(d, kind), tank), 0.3), null);
+  }
+});
+
+test('fractional requests: a missed scheduled release expires unless the formula tracks delivery', () => {
+  for (const retry of [false, true]) {
+    const { d, e } = setup();
+    d.loadJSON(dslParse(`economy v1
+source Tap
+pool Tank = 1 cap=1
+drain Used
+register Outstanding = "floor(step * 3 / 10) - sent"
+Tap ~> Outstanding name=sent
+Tap -> Tank : (floor(step * 3 / 10) - ${retry ? 'sent' : 'floor((step-1) * 3 / 10)'})
+Tank -> Used : (step >= 5 ? 1 : 0)`));
+    const [tap, tank, used, outstanding] = d.nodes.values();
+    e.reset();
+    for (let step = 1; step <= 10; step++) {
+      e.doStep();
+      eq(tank.resources + used.drained, 1 + tap.produced);
+      eq(outstanding.value, Math.floor(step * 3 / 10) - tap.produced);
+      if (step === 4) eq(outstanding.value, 1);
+      if (step === 6) eq(tap.produced, retry ? 1 : 0);
+    }
+    eq(tap.produced, retry ? 3 : 2);
+  }
+});
+
 test('a fractional capacity is floored, never overfilled', () => {
   const { d, e } = setup();
   const s = node(d, NodeType.SOURCE);

@@ -3310,7 +3310,23 @@ class AppProps {
             return conn.colorFilter ? fmtStat(count) + ' of ' + fmtStat(src.resources) : fmtStat(count);
           }]]);
         } else if (conn.rateMode === RateMode.FIXED) {
-          rateField();
+          const input = rateField();
+          input.step = 'any';
+          const odds = document.createElement('div');
+          odds.id = 'request-odds';
+          odds.setAttribute('aria-live', 'polite');
+          input.setAttribute('aria-describedby', odds.id);
+          panel.appendChild(odds);
+          this._readout(odds, [['Request', () => {
+            const index = this._scrubIndex;
+            const rate = index == null ? this.engine.valueOf(conn, 'rate')
+              : this.engine.valueAt(conn, 'rate', this.engine.history[index]?.step);
+            const pick = SimEngine.fixedRequestOdds(this.diagram, conn, rate);
+            odds.hidden = !pick;
+            if (!pick) return '';
+            const pct = p => p < 0.0001 ? '<0.01%' : p > 0.9999 ? '>99.99%' : +(p * 100).toFixed(2) + '%';
+            return pick.low + ' at ' + pct(1 - pick.up) + ' · ' + (pick.low + 1) + ' at ' + pct(pick.up);
+          }]]);
         } else if (conn.rateMode === RateMode.DICE) {
           this._field(panel, 'Dice', 'text', conn.dice, v => {
             conn.dice = v; this.renderer.render();

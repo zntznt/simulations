@@ -3,9 +3,13 @@
 // for every amount under 0.5, so 2% churn stalled at 24 players and a 0.3
 // flow never ran. A whole amount draws no random number, so integer models
 // keep their exact traces. Sign-aware, for negative modifier deltas.
+function unitUpChance(frac) {
+  return frac < 1e-9 ? 0 : frac > 1 - 1e-9 ? 1 : frac;
+}
+
 function roundUnits(x) {
-  const a = Math.abs(x), f = Math.floor(a), frac = a - f;
-  const n = frac < 1e-9 ? f : frac > 1 - 1e-9 ? f + 1 : f + (SimRandom.random() < frac ? 1 : 0);
+  const a = Math.abs(x), f = Math.floor(a), chance = unitUpChance(a - f);
+  const n = f + (chance === 1 || (chance !== 0 && SimRandom.random() < chance) ? 1 : 0);
   return x < 0 ? -n : n;
 }
 
@@ -461,6 +465,17 @@ class SimEngine {
   // plugins, so batches run in-page while any are registered.
   static plugins = [];
   static _warnedPlugins = new WeakSet();
+
+  // Conditional on asking, not on having stock or room. Delay and queue
+  // outputs split releases by weight; their rates are not unit requests.
+  static fixedRequestOdds(diagram, conn, rate = conn.rate) {
+    if (conn.type !== ConnectionType.RESOURCE || conn.rateMode !== RateMode.FIXED ||
+        !(rate > 0) || !Number.isFinite(rate) || Number.isInteger(rate)) return null;
+    const src = diagram.nodes.get(conn.sourceId);
+    if (![NodeType.SOURCE, NodeType.POOL, NodeType.CONVERTER, NodeType.TRADER].includes(src?.type)) return null;
+    const low = Math.floor(rate), up = unitUpChance(rate - low);
+    return up > 0 && up < 1 ? { low, up } : null;
+  }
 
   static use(plugin) {
     SimEngine.plugins.push(plugin);

@@ -412,9 +412,12 @@ const KB_ARTICLES = [
   },
   {
     id: 'rate-modes', category: 'Values and formulas', title: 'Rate modes',
-    keywords: 'rate available draw one sample without replacement overflow spill waste drain all stock color fixed dice formula distribution normal uniform exponential poisson random seed',
-    body: 'A connection’s rate mode sets how much it moves each time it '
-      + 'fires. Fixed is a constant number. Available requests all matching stock held by a pool '
+    keywords: 'rate decimal fractional rounding cents available draw one sample without replacement overflow spill waste drain all stock color fixed dice formula distribution normal uniform exponential poisson random seed',
+    body: 'A rate sets the request, not guaranteed delivery. A fixed request of 0.3 '
+      + 'asks for one unit 30% of the time and zero otherwise. It does not save up '
+      + 'tenths or retry a missed payment. For exact amounts, count cents instead of '
+      + 'dollars and scale stocks, limits and prices together. Keep whole items separate. '
+      + 'Available requests all matching stock held by a pool '
       + 'or limited source when asked. With two red and three blue, a red wire requests two. '
       + 'Room and other requests can reduce what moves. Pull all rejects a partial share. '
       + 'New arrivals become available next step. Draw one takes one random item without replacement '
