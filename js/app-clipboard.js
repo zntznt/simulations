@@ -20,12 +20,13 @@ class AppClipboard {
     const nodes = [...ids].map(id => this.diagram.nodes.get(id)).filter(Boolean).map(n => n.toJSON());
     const conns = [...this.diagram.connections.values()]
       .filter(c => ids.has(c.sourceId) && ids.has(c.targetId)).map(c => c.toJSON());
-    this._clipboard = { nodes, conns };
+    this._clipboard = { nodes, conns, blockSharing: this.diagram.linksBlocked };
   }
 
   _paste() {
     const cb = this._clipboard;
     if (!cb || !cb.nodes.length) return;
+    if (cb.blockSharing) this.diagram.meta.blockSharing = true;
     const idMap = new Map();
     const newIds = [];
     for (const nd of cb.nodes) {

@@ -1494,6 +1494,11 @@ class App {
         closeAll(willOpen ? m : null);
         pop.classList.toggle('hidden', !willOpen);
         btn.setAttribute('aria-expanded', String(willOpen));
+        if (willOpen && m.id === 'menu-file') {
+          const blocked = this.diagram.linksBlocked;
+          document.getElementById('btn-share').textContent = blocked ? 'Share link blocked' : 'Copy share link';
+          document.getElementById('btn-embed').textContent = blocked ? 'Embed code blocked' : 'Copy embed code';
+        }
         if (willOpen) pop.querySelector('.menu-item')?.focus();
       });
       pop.addEventListener('click', (e) => {
@@ -2439,7 +2444,7 @@ _scrollRails() {
         add('New diagram', 'file', () => document.getElementById('btn-new').click());
         add('Open file…', 'folder-open', () => document.getElementById('btn-load').click());
         add('Save as JSON', 'download', () => document.getElementById('btn-save').click());
-        add('Copy share link', 'link', () => document.getElementById('btn-share').click());
+        add(this.diagram.linksBlocked ? 'Share link blocked' : 'Copy share link', 'link', () => document.getElementById('btn-share').click());
         sep();
         add('Help', 'circle-question', () => this._showModal('help-overlay'));
       });

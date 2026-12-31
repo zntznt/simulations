@@ -387,8 +387,39 @@ For signed readings, compare a second register containing the known flag
 alongside the value. Choose distinct names for these variables and other
 model readings. Columns cannot be named `step` or end in `_known`.
 
-Rows are part of the diagram, including saved files and model share links.
-Use non-sensitive data.
+By default, manually entered rows go into share links and embeds. In **Vars**,
+choose **Block links and embeds** before entering sensitive values. This stops
+both actions for the whole diagram, even after deleting a series. Saved
+components and pasted nodes carry the block into their destination. Undo
+restores the previous state. Existing links are not revoked.
+
+This is not encryption. Browser storage, local copies and file exports can
+contain the observations or derived results. Keep them private. Both JSON and
+`.econ` files preserve the block when reopened in a supporting version.
+
+### Import observations from a local file
+
+Use **Vars → Import observations…** with a UTF-8 CSV with headers or a JSON
+array of records (up to 1 MiB, 32 columns, 5,000 records). For example:
+
+```csv
+day,visits,cost
+1,0,12
+3,6,
+```
+
+Choose **Step** beside `day`, check the numeric columns to retain, and edit
+their names if needed. A unit suffix such as `USD` makes the column
+`cost_USD`; it does not convert the numbers. The preview sorts by step.
+It reports gaps between records separately from missing cells. Blank cells,
+`?`, JSON null and absent JSON fields are missing; zero is a measurement.
+Duplicate steps, invalid keys and nonnumeric selected cells prevent apply.
+Formulas in cells are not evaluated.
+
+**Apply & reset** stores only the mapped step series, blocks links and embeds
+for the whole model, and resets the run. Undo reverses the edit. Cancel
+leaves the diagram unchanged. The original file is not linked or uploaded.
+To reuse the data offline, save the diagram and keep that file private.
 
 ### Signed balances and delayed repayment
 

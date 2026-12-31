@@ -644,7 +644,7 @@ const KB_ARTICLES = [
   },
   {
     id: 'custom-vars', category: 'Values and formulas', title: 'Custom variables',
-    keywords: 'custom variable list array interval dice math random gaussian uniform values table row record column weight series missing observation exact step known',
+    keywords: 'custom variable list array interval dice math random gaussian uniform values table row record column weight series missing observation exact step known import csv json local',
     body: 'Custom variables are named values that any formula can read, defined in '
       + 'the Custom variables panel of the diagram settings rail. Each one is one of '
       + 'six kinds. Step series reads the exact simulation step, without rolling or filling gaps. '
@@ -652,6 +652,9 @@ const KB_ARTICLES = [
       + 'Visits is 1 for a recorded row, 0 otherwise. Visits_count_known is 1 for a number, even zero. '
       + 'Use Visits_count only when known: missing values have a numeric fallback of 0. '
       + 'Track the known flag alongside a reading when comparing runs. '
+      + 'Import observations reads a local CSV or JSON array. Choose the step key and check the '
+      + 'columns to keep. Units are name suffixes, not conversions. Apply & reset stores the selected '
+      + 'readings in the model and blocks links and embeds. Saved files still include the data. '
       + 'Interval picks a random number between a min and a max. Array '
       + 'picks one entry at random from a list of numbers you supply, such as a '
       + 'set of loot values. Dice rolls notation such as 2d6. Table draws one row '
@@ -1275,6 +1278,10 @@ const KB_ARTICLES = [
     body: 'Click Copy share link in the File menu (the ☰ menu in a narrow window) to encode the current diagram into '
       + 'a URL and copy it to your clipboard. The link contains the whole diagram, so anyone you send it to opens '
       + 'the same model in their browser, with no sign-in or file transfer required. '
+      + 'For a step series, Vars → Block links and embeds stops the whole diagram from being copied '
+      + 'as a URL or iframe. Removing a series does not remove the block: other nodes may still hold '
+      + 'its results. Undo the change to return to the earlier model. Saved files, local storage and '
+      + 'downloads can still contain data. This does not revoke existing links or encrypt files. '
       + 'For a clean view without the editing chrome, add ?embed to the URL or '
       + 'append #embed to the hash; all the toolbars and panels hide, leaving only '
       + 'the canvas, useful for a presentation or a published page. To put a live '

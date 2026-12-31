@@ -326,6 +326,8 @@ class AppExport {
   // survive chat apps and email). #d= is the older plain base64 JSON; it is
   // still read, and still written where CompressionStream is missing.
   async _encodeDiagram() {
+    // Stop before serialization, including the uncompressed fallback.
+    if (this.diagram.linksBlocked) return null;
     const json = JSON.stringify(this.diagram.toJSON());
     if (typeof CompressionStream === 'undefined') return 'd=' + btoa(unescape(encodeURIComponent(json)));
     const buf = await new Response(new Blob([json]).stream()
@@ -376,20 +378,29 @@ class AppExport {
   // An <iframe> for pasting into a web page: the diagram in embed mode
   // (editing chrome hidden), playing on load (?play; delete it to start paused).
   async _embedCode() {
-    const src = location.origin + location.pathname + '?embed&play#' + await this._encodeDiagram();
     const title = this._esc(this.diagram.meta.name || 'Simulation');
+    const payload = await this._encodeDiagram();
+    if (!payload || this.diagram.linksBlocked) return null;
+    const src = location.origin + location.pathname + '?embed&play#' + payload;
     return `<iframe src="${src.replace(/&/g, '&amp;')}" title="${title}" width="100%" height="480" style="border:0" loading="lazy"></iframe>`;
+  }
+
+  _blockedLinkNotice() {
+    this._toast('Links and embeds blocked for this diagram. Saved files still include the data.');
   }
 
   async _copyEmbedCode() {
     if (!this.diagram.nodes.size) { this._toast('Nothing to embed yet. Add a node first.'); return; }
     const code = await this._embedCode();
+    if (!code || this.diagram.linksBlocked) return this._blockedLinkNotice();
     this._copyText(code, this._longLinkNote(code, 'Embed code copied to clipboard'), 'Copy this embed code:');
   }
 
   async _shareURL() {
     if (!this.diagram.nodes.size) { this._toast('Nothing to share yet. Add a node first.'); return; }
-    const url = location.origin + location.pathname + '#' + await this._encodeDiagram();
+    const payload = await this._encodeDiagram();
+    if (!payload || this.diagram.linksBlocked) return this._blockedLinkNotice();
+    const url = location.origin + location.pathname + '#' + payload;
     this._copyText(url, this._longLinkNote(url, 'Share link copied to clipboard'), 'Copy this share link:');
     // Deliberately NOT written into the address bar. The link goes to the
     // clipboard (or the prompt fallback above), which is how it reaches anyone.

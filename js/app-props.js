@@ -2063,6 +2063,26 @@ class AppProps {
       input?.focus(); input?.select();
     });
     panel.appendChild(addSeries);
+    const file = document.createElement('button');
+    file.className = 'btn var-add-btn';
+    file.textContent = 'Import observations…';
+    file.addEventListener('click', () => this._chooseObservations(file));
+    panel.appendChild(file);
+
+    if (this.diagram.linksBlocked) {
+      this._section(panel, 'Links and embeds blocked', 'sharing');
+      this._info(panel, 'Saved files still include the data');
+    } else if (vars.some(v => v.kind === 'series')) {
+      const block = document.createElement('button');
+      block.className = 'btn var-add-btn';
+      block.textContent = 'Block links and embeds';
+      block.addEventListener('click', () => {
+        this.diagram.meta.blockSharing = true;
+        this._commit(); this._renderProps();
+        this._toast('Links and embeds blocked for this diagram. Undo to reverse.');
+      });
+      panel.appendChild(block);
+    }
   }
 
   _stepSeriesEditor(card, rv) {
@@ -2084,7 +2104,7 @@ class AppProps {
     const preview = document.createElement('div');
     const hint = document.createElement('div');
     hint.className = 'field-label';
-    hint.textContent = 'Saved and shared with the model';
+    hint.textContent = this.diagram.linksBlocked ? 'Included in saved files' : 'Included in files, links and embeds';
     let draft = null;
     const refresh = (data = rv) => {
       const at = () => this._scrubIndex == null ? this.engine.step : this.engine.history[this._scrubIndex]?.step;

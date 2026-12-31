@@ -1439,6 +1439,10 @@ class Diagram {
   addConnection(c) { this._adj = null; this.connections.set(c.id, c); return c; }
   removeConnection(id) { this._adj = null; this.connections.delete(id); }
 
+  // Protect the entire model: derived values can outlive their input rows.
+  // New diagrams start unmarked. Undo takes the data and flag back together.
+  get linksBlocked() { return !!this.meta.blockSharing; }
+
   // Insert a saved component ({nodes, conns, params?} as JSON) with fresh ids,
   // offset so it does not cover the original. Each param the component uses
   // gets the value from `values` (else its saved default) under its own name,
@@ -1447,6 +1451,7 @@ class Diagram {
   // Returns the new node ids.
   // offset: a number (same shift on both axes) or { x, y }.
   insertComponent(comp, values = {}, offset = 40) {
+    if (comp.blockSharing) this.meta.blockSharing = true;
     const ox = typeof offset === 'object' ? offset.x : offset;
     const oy = typeof offset === 'object' ? offset.y : offset;
     const rename = {};

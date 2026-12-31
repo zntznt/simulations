@@ -238,6 +238,7 @@ function dslSerialize(json) {
     const extras = [];
     if (meta.scheme && meta.scheme !== 'default') extras.push(`scheme=${_econAttrValue(meta.scheme)}`);
     if (meta.bgColor) extras.push(`bgColor=${_econAttrValue(meta.bgColor)}`);
+    if (meta.blockSharing) extras.push('blockSharing=true');
     if (meta.font) extras.push(`font=${_econAttrValue(meta.font)}`);
     if (extras.length) out.push(`meta ${extras.join(' ')}`);
   }
@@ -1103,6 +1104,7 @@ function normalizeEconJSON(json) {
   if (m.bgColor) meta.bgColor = m.bgColor;
   if (m.scheme && m.scheme !== 'default') meta.scheme = m.scheme;
   if (m.font) meta.font = m.font;
+  if (m.blockSharing) meta.blockSharing = true;
   if (Object.keys(meta).length) out.meta = meta;
   // Canonical key order everywhere, so comparisons are order-insensitive
   // (arrays keep their order; it is semantic).

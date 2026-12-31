@@ -1191,6 +1191,35 @@ test('a table variable draws one weighted row per step and publishes its columns
   eq(JSON.stringify(dslParse(text).customVars[0].rows), '[[6,4,2],[4,0,1]]', 'and parses back');
 });
 
+test('link protection: restore the block and the complete offline model together', () => {
+  const { d, e } = setup();
+  d.loadJSON(dslParse(`economy v1
+meta blockSharing=true
+var Visits = series(step count; 1 42)
+register Score = "Visits_count"`));
+  e.reset(); e.doStep();
+  const json = d.toJSON(), text = dslSerialize(json);
+  assert(text.includes('blockSharing=true'));
+  assert(normalizeEconJSON(json).meta.blockSharing);
+  for (const data of [JSON.parse(JSON.stringify(json)), dslParse(text)]) {
+    const copy = Diagram.analysisCopy(data);
+    assert(copy.linksBlocked);
+    eq(copy.customVars[0].rows[0][1], 42);
+    copy.customVars = [];
+    assert(copy.linksBlocked);
+  }
+  const fork = new SimEngine(new Diagram());
+  fork.restoreState(e.captureState());
+  assert(fork.diagram.linksBlocked);
+  eq([...fork.diagram.nodes.values()][0].value, 42);
+  const recipient = new Diagram();
+  assert(!recipient.linksBlocked);
+  recipient.insertComponent({ nodes: json.nodes, conns: [], blockSharing: true });
+  assert(recipient.linksBlocked);
+  recipient.loadJSON(dslParse('economy v1\npool Empty'));
+  assert(!recipient.linksBlocked);
+});
+
 test('step series: zero, absent rows and missing cells survive export, analysis and resume', () => {
   const { d, e } = setup();
   d.loadJSON(dslParse(`economy v1

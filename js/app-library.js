@@ -183,7 +183,7 @@ class AppLibrary {
     // Fresh read, so a save here does not drop what another tab added.
     const list = this._getComponents();
     const params = componentParams(nodes, conns, this.diagram.params || {});
-    list.push({ id: this._entryKey(), name, date: new Date().toLocaleString(), nodes, conns, params });
+    list.push({ id: this._entryKey(), name, date: new Date().toLocaleString(), nodes, conns, params, blockSharing: this.diagram.linksBlocked || undefined });
     if (!this._saveComponents(list)) {
       this._toast(`Could not save "${name}". Browser storage is full or blocked.`);
       return;
