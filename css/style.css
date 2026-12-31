@@ -1575,6 +1575,12 @@ input[type="range"] {
 #experiment-observations small { color: var(--text-dim); }
 #experiment-observations .held-current { color: var(--accent); font-family: var(--mono); margin: 6px 0; }
 #experiment-observations .var-body { flex-basis: 100%; background: var(--canvas); border-radius: 8px; }
+#experiment-observations .observation-revision { line-height: 1.6; margin-block: 8px; }
+#experiment-observations .observation-revision pre {
+  max-height: 10em; overflow: auto; white-space: pre-wrap; margin: 4px 0;
+  padding: 6px 10px; font: 12px/1.6 var(--mono); background: var(--panel); border-radius: 6px;
+}
+#experiment-observations summary { cursor: pointer; color: var(--accent); }
 #experiment-observations [hidden] { display: none; }
 #run-keep { margin-left: auto; }
 #run-change #run-return { margin-left: 0; }

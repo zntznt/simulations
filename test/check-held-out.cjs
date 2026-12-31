@@ -11,13 +11,14 @@ module.exports = async function checkHeldOut(page, assert) {
     await picker.setFiles({name:'test.readings.json', mimeType:'application/json', buffer:Buffer.from(JSON.stringify(data))});
     await modal.waitFor();
   };
-  const attach = async (text, replace = false, target = null) => {
+  const attach = async (text, replace = false, target = null, review = false) => {
     const start = button(replace ? 'Replace observations' : 'Compare observations…');
     if (target) await start.click();
     const [picker] = await Promise.all([page.waitForEvent('filechooser'), (target ? button(target) : start).click()]);
     await picker.setFiles({name:'private.csv', mimeType:'text/csv', buffer:Buffer.from(text)});
     await box.getByRole('radio', {name:'count', exact:true}).check();
-    await button('Compare').click();
+    if (review) return;
+    await button(replace ? 'Apply replacement' : 'Compare').click();
   };
   const save = async () => {
     const [file] = await Promise.all([page.waitForEvent('download'), page.click('#experiment-save')]);
@@ -59,13 +60,55 @@ module.exports = async function checkHeldOut(page, assert) {
   assert.match(await current.textContent(), /Observed 0/);
   const saved = await save();
   assert.deepEqual(saved.rows, base.rows);
-  assert.deepEqual(saved.heldOut, {target:'s',column:'count',rows:[[0,1],[3,0],[4,null],[6,9]]});
+  const { readAt, ...values } = saved.heldOut;
+  assert.equal(new Date(readAt).toISOString(), readAt);
+  assert.deepEqual(values, {target:'s',column:'count',rows:[[0,1],[3,0],[4,null],[6,9]]});
   assert.doesNotMatch(JSON.stringify(saved), /private|omit|previousHeldOut/);
   await button('Detach').click();
   assert.equal((await save()).heldOut, undefined);
   await page.click('#experiments-close');
   await open(saved);
   assert.match(await current.textContent(), /Original 0 · Trial 1/);
+  await page.click('#experiments-close');
+  // Older files have no read time. Preview must not replace their rows
+  // or consume undo until applied. A smaller error count can hide lost data.
+  const old = {...base, moment:4, last:6, horizon:7,
+    rows:[{id:'s', name:'Sales', a:[1,0,1,3,2], b:[0,2,3,3]}],
+    heldOut:{target:'s', column:'count', rows:[[3,1],[4,0],[5,1],[6,3]]}};
+  await open(old);
+  assert.match(await box.innerText(), /File read time unknown/);
+  const revision = box.locator('.observation-revision');
+  const apply = button('Apply replacement');
+  await attach('step,count\n6,3\n3,1\n4,0\n5,1', true, null, true);
+  assert(await apply.isDisabled());
+  assert.equal(await revision.textContent(), 'No changes');
+  await box.getByLabel('Unit: count').fill('USD');
+  assert.match(await revision.innerText(), /Mapping: Sales \/ count → Sales \/ count_USD/);
+  assert(await apply.isEnabled());
+  await button('Cancel').click();
+  assert.deepEqual((await save()).heldOut, old.heldOut);
+  await page.locator('#experiment-scan').press('ArrowLeft');
+  await attach('step,count\n3,0\n4,?\n6,3\n7,2', true, null, true);
+  assert.match(await revision.innerText(), /1 added · 1 removed · 2 changed/);
+  assert.match(await revision.innerText(), /4\/4 compared, 3 mismatches → 2\/4 compared, 0 mismatches/);
+  assert.equal(await revision.locator('pre').textContent(),
+    'Step 3   1 → 0\nStep 4   0 → missing\nStep 5   1 → no row\nStep 7   no row → 2');
+  assert.deepEqual((await save()).heldOut, old.heldOut);
+  await apply.click();
+  const revised = await save();
+  assert.deepEqual(revised.rows, old.rows);
+  assert.equal(revised.moment, 4);
+  assert.deepEqual(revised.heldOut.rows, [[3,0],[4,null],[6,3],[7,2]]);
+  assert.equal(new Date(revised.heldOut.readAt).toISOString(), revised.heldOut.readAt);
+  await button('Undo attachment change').click();
+  assert.equal(await page.inputValue('#experiment-scan'), '3');
+  assert.deepEqual((await save()).heldOut, old.heldOut);
+  await page.click('#experiment-moment');
+  assert.match(await current.textContent(), /Step 4 · Observed 0/);
+  await page.click('#experiments-close');
+  await open(revised);
+  assert.deepEqual((await save()).heldOut, revised.heldOut);
+  assert.match(await current.textContent(), /Step 4 · Observed missing/);
   await page.click('#experiments-close');
   const sweep = { ...common, version:2, origin:'sweep-reset', runs:1, moment:0, horizon:2, parameter:'price',
     settings:[3,5], reading:'Sales', counts:[0,1,0], ends:[1,2], paths:[[0,0],[1,0,0]],
@@ -90,7 +133,7 @@ module.exports = async function checkHeldOut(page, assert) {
   assert.equal(await before(), unchanged);
   const rejects = await page.evaluate(file => {
     const size = app._experiments.length;
-    for (const heldOut of [null, {...file.heldOut, target:'unknown'}, {...file.heldOut,rows:[[1,1],[1,2]]},
+    for (const heldOut of [null, {...file.heldOut, readAt:42}, {...file.heldOut, target:'unknown'}, {...file.heldOut,rows:[[1,1],[1,2]]},
       {...file.heldOut,rows:[[1,'0']]}, {...file.heldOut,rows:[[1,1,2]]}]) {
       try { app._openReadings({...file,heldOut}, {size:100}); } catch { continue; }
       return false;

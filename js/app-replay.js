@@ -150,7 +150,14 @@ function heldOutColumn(entry, data) {
     throw Error('Invalid held-out reading.');
   validateSeries({ columns: [data.column], rows: data.rows });
   const rows = data.rows.map(([step, value]) => Object.freeze([step, value]));
-  return Object.freeze({ target: data.target, column: data.column, rows: Object.freeze(rows) });
+  // Older recordings have no file-read time. Never substitute the
+  // simulation's recording date, or the time the shelf was reopened.
+  const { readAt } = data;
+  if (readAt !== undefined && (typeof readAt !== 'string' || readAt.length !== 24 ||
+      !Number.isFinite(Date.parse(readAt)) || new Date(readAt).toISOString() !== readAt))
+    throw Error('Invalid observation read time.');
+  return Object.freeze({ target: data.target, column: data.column, rows: Object.freeze(rows),
+    ...(readAt ? { readAt } : {}) });
 }
 
 function scoreHeldOut(path, start, observed) {
@@ -167,6 +174,26 @@ function scoreHeldOut(path, start, observed) {
     }
   }
   return { paired, missing, absent, different, first, outside: observed.size - paired - missing };
+}
+
+// Compare the actual numeric cells, not rounded screen labels or the
+// prediction tolerance. An absent key and an explicit null are distinct.
+function observationRevision(before, after) {
+  const old = new Map(before.rows), next = new Map(after.rows);
+  const keys = [...new Set([...old.keys(), ...next.keys()])].sort((a, b) => a - b);
+  const cell = v => v === undefined ? 'no row' : v === null ? 'missing' : String(v);
+  const changes = [];
+  let added = 0, removed = 0, changed = 0;
+  for (const step of keys) {
+    const a = old.get(step), b = next.get(step);
+    if (a === b) continue;
+    if (!old.has(step)) added++;
+    else if (!next.has(step)) removed++;
+    else changed++;
+    changes.push('Step ' + step + '   ' + cell(a) + ' → ' + cell(b));
+  }
+  const remapped = before.target !== after.target || before.column !== after.column;
+  return { old, next, added, removed, changed, changes, remapped };
 }
 
 class AppReplay {
@@ -1008,9 +1035,39 @@ class AppReplay {
       this._heldOutPanel(entry, scan, drawPair);
       panel.querySelector('button').focus();
     };
-    const pick = (button, row) => this._chooseObservations(button, {
-      label: row.name,
-      attach: (column, rows) => change(heldOutColumn(entry, { target: row.id, column, rows })),
+    const labels = sweep ? entry.settings.map(value => entry.parameter + ' ' + value) : ['Original', 'Trial'];
+    const source = held && choices.find(r => r.id === held.target);
+    const pathsFor = r => sweep ? entry.paths : [r.a, r.b];
+    const pick = (button, row, cancel) => this._chooseObservations(button, {
+      label: row.name, cancel,
+      review: held && ((box, column, rows) => {
+        const delta = observationRevision(held, { target: row.id, column, rows });
+        const same = !delta.remapped && !delta.changes.length;
+        add(box, 'b', same ? 'No changes' : delta.added + ' added · ' + delta.removed + ' removed · ' +
+          delta.changed + ' changed');
+        if (delta.remapped) add(box, 'div', 'Mapping: ' + source.name + ' / ' + held.column +
+          ' → ' + row.name + ' / ' + column);
+        if (same) return false;
+        const score = (path, readings) => {
+          const s = scoreHeldOut(path, start, readings);
+          return s.paired ? s.paired + '/' + path.length + ' compared, ' + s.different +
+            (s.different === 1 ? ' mismatch' : ' mismatches') : 'No overlap';
+        };
+        const prior = pathsFor(source);
+        pathsFor(row).forEach((path, i) => {
+          const line = add(box, 'div', '');
+          add(line, 'b', labels[i] + ' · ');
+          line.append(score(prior[i], delta.old) + ' → ');
+          add(line, 'strong', score(path, delta.next));
+        });
+        if (delta.changes.length) {
+          const list = add(box, 'pre', delta.changes.join('\n'));
+          list.tabIndex = 0;
+          list.setAttribute('aria-label', 'Changed observations by step');
+        }
+        return true;
+      }),
+      attach: (column, rows, readAt) => change(heldOutColumn(entry, { target: row.id, column, rows, readAt })),
     });
     const choose = add(actions, 'button', held ? 'Replace observations' : 'Compare observations…', () => {
       if (choices.length === 1) return pick(choose, choices[0]);
@@ -1019,14 +1076,15 @@ class AppReplay {
       add(box, 'b', 'Which reading?');
       const targets = add(box, 'div', '');
       targets.className = 'held-targets';
+      const back = () => { box.remove(); actions.hidden = false; choose.focus(); };
       choices.forEach(row => {
-        const button = add(targets, 'button', row.name, () => {
-          const selected = add(box, 'button', 'Choose file for ' + row.name, () => pick(selected, row));
+        add(targets, 'button', row.name, () => {
+          const selected = add(box, 'button', 'Choose file for ' + row.name, () => pick(selected, row, back));
           targets.remove();
-          pick(selected, row);
+          pick(selected, row, back);
         });
       });
-      add(box, 'button', 'Back', () => { box.remove(); actions.hidden = false; choose.focus(); });
+      add(box, 'button', 'Back', back);
       targets.querySelector('button').focus();
     });
     if (held) add(actions, 'button', 'Detach', () => change(null));
@@ -1045,11 +1103,10 @@ class AppReplay {
     scan.oninput = drawPair;
     if (!held) { scan.oninput(); return; }
 
-    const row = choices.find(r => r.id === held.target);
-    const paths = sweep ? entry.paths : [row.a, row.b];
-    const labels = sweep ? entry.settings.map(value => entry.parameter + ' ' + value) : ['Original', 'Trial'];
+    const paths = pathsFor(source);
     const observed = new Map(held.rows);
-    add(panel, 'b', row.name + ' vs ' + held.column + ' · held out');
+    add(panel, 'b', source.name + ' vs ' + held.column + ' · held out');
+    add(panel, 'small', held.readAt ? ' · File read ' + new Date(held.readAt).toLocaleString() : ' · File read time unknown');
     // A kept step or first mismatch can be far from the next actual
     // measurement. Include agreements and zeroes, but never missing cells,
     // or a row beyond both predictions. Do not move the kept bookmark.

@@ -439,6 +439,18 @@ agreements and zeroes. The slider still visits gaps. **Kept** returns to
 the original bookmark.
 Agreement uses the same numeric tolerance as the comparison.
 
+**Replace observations** previews a revised local file before you apply it.
+The preview distinguishes deleted rows from missing cells and shows changes
+to the reading or column name. It compares the exact numeric values in the
+files, even if the prediction tolerance treats a small change as a match.
+Check both coverage and mismatches: fewer mismatches can simply mean fewer
+observations. An identical selection leaves the previous attachment alone.
+
+**File read** is when this local file was read for attachment, not the date
+the observations were made. Older recordings may not have a time. There is
+no live file link or automatic refresh. **Undo attachment change** restores
+the previous data and its read time without changing either prediction.
+
 **Save private readings** includes the selected column, even its rows outside
 the prediction. Reopen with **File → Open file**. **Detach** before saving
 to omit that column. You can undo the most recent attachment change until

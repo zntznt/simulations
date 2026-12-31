@@ -55,7 +55,7 @@ class AppObservations {
       try {
         if (file.size > 1024 * 1024) throw new Error('Choose a file up to 1 MiB.');
         const records = this._observationRecords(await file.text(), /\.json$/i.test(file.name));
-        if (button.isConnected) this._previewObservations(button, records, compare);
+        if (button.isConnected) this._previewObservations(button, records, compare, new Date().toISOString());
       } catch (err) {
         this._toast(err instanceof SyntaxError ? 'Invalid JSON records.' : err.message);
       }
@@ -63,7 +63,7 @@ class AppObservations {
     picker.click();
   }
 
-  _previewObservations(button, { headers, rows }, compare = null) {
+  _previewObservations(button, { headers, rows }, compare, readAt) {
     const panel = document.createElement('div');
     panel.className = 'var-body';
     // A mapping change is not a property edit (including when a run is live).
@@ -119,13 +119,19 @@ class AppObservations {
     status.setAttribute('role', 'status');
     const sort = el(panel, 'button', 'Sort errors by column', 'var-chip');
     sort.onclick = () => { byField = !byField; update(); };
-    const preview = el(panel, 'pre');
+    const review = compare?.review ? el(panel, 'div', '', 'observation-revision') : null;
+    const full = review ? el(panel, 'details') : panel;
+    if (review) el(full, 'summary', 'All replacement rows');
+    const preview = el(full, 'pre');
     preview.style.cssText = 'overflow:auto;max-height:12em;font-size:12px;user-select:text';
     el(panel, 'p', compare ? 'Only this kept comparison changes. Saved readings will include the selected data.'
       : 'Apply blocks share links and embeds for this diagram. Files and browser storage keep the data.', 'field-label');
     const cancel = el(panel, 'button', 'Cancel', 'btn');
-    cancel.onclick = () => { panel.remove(); button.hidden = false; button.focus(); };
-    const apply = el(panel, 'button', compare ? 'Compare' : 'Apply & reset', 'btn btn-primary');
+    cancel.onclick = () => {
+      if (compare?.cancel) return compare.cancel();
+      panel.remove(); button.hidden = false; button.focus();
+    };
+    const apply = el(panel, 'button', review ? 'Apply replacement' : compare ? 'Compare' : 'Apply & reset', 'btn btn-primary');
     const app = this;
     function update() {
       const ids = [];
@@ -140,6 +146,7 @@ class AppObservations {
       apply.disabled = true;
       sort.hidden = true;
       preview.textContent = '';
+      if (review) { review.replaceChildren(); full.hidden = true; }
       if (key < 0 || !ids.length) {
         status.textContent = rows.length + ' records · Choose a step and at least one value';
         return;
@@ -185,8 +192,13 @@ class AppObservations {
       } catch (e) { status.textContent = e.message; return; }
       preview.textContent = seriesText(rv, '\n');
       const first = rv.rows[0][0], last = rv.rows.at(-1)[0];
-      status.textContent = 'Steps ' + first + '–' + last + ' · ' + rows.length + ' rows · ' +
-        (last - first - (rows.length - 1)) + ' absent steps · ' + missing + ' missing cells';
+      const count = (n, unit) => n + ' ' + unit + (n === 1 ? '' : 's');
+      status.textContent = 'Steps ' + first + '–' + last + ' · ' + count(rows.length, 'row') + ' · ' +
+        count(last - first - (rows.length - 1), 'absent step') + ' · ' + count(missing, 'missing cell');
+      if (review) {
+        full.hidden = false;
+        if (!compare.review(review, columns[0], rv.rows)) return;
+      }
       apply.disabled = false;
       return rv;
     }
@@ -194,7 +206,7 @@ class AppObservations {
       const series = update();
       if (!panel.isConnected || !series) return;
       if (compare) {
-        compare.attach(series.columns[0], series.rows);
+        compare.attach(series.columns[0], series.rows, readAt);
         return;
       }
       if (document.getElementById('btn-reset').disabled) {
