@@ -57,8 +57,13 @@ module.exports = async function checkMixPreview(p,assert) {
  assert.deepEqual(await marked(),[['1','9'],['1','10']]);
  assert.match(await edge.innerText(),/1 ?\/ ?4/);
  assert.match(await edge.innerText(),/9: step .*10: same/);
+ const stops=p.locator('#knob-stops .kept');
+ const capture=async n=>{await p.click('#knob-capture');assert.equal(await stops.count(),n);};
+ await capture(1);
  await p.click('#mix-next');
  assert.deepEqual(await marked(),[['2','9'],['2','10']]);
+ await capture(2);
+ assert.match(await stops.nth(1).getAttribute('aria-label'),/row 2.*9.*10/);
  await p.press('#mix-prev','Enter');await p.press('#mix-prev','Enter');
  assert.deepEqual(await marked(),[['5','9'],['5','10']]);
  // A partial grid must not keep stale boundaries or bridge an unplayed column.
@@ -226,11 +231,13 @@ module.exports = async function checkMixPreview(p,assert) {
  const measure=p.locator('#mix-between'), back=p.locator('#mix-wider');
  for (const v of [8,11,9,10]) {
    assert.equal(await measure.innerText(),'Measure '+v);
+   if(v===10)await capture(3);
    await measure.press('Enter');
    await p.waitForFunction(v=>document.getElementById('mix-between').innerText!=='Measure '+v &&
      !document.getElementById('mix-between').getAttribute('aria-busy'),v);
  }
  assert.equal(await measure.isDisabled(),true);
+ await capture(4);
  assert.match(await edge.innerText(),/within 3–14/);
  assert.match(await edge.innerText(),/9: step .*10: same/);
  assert.equal(await staged(),wide);
@@ -260,5 +267,33 @@ module.exports = async function checkMixPreview(p,assert) {
  assert.match(await assembly.locator('.mix-near span').innerText(),/step .*→/);
  await next.press('Enter');await ready();
  assert.equal(await assembly.locator('input[type=number]').inputValue(),'6');
+ // A cold Map must recover a specific question, not just the 25 cells.
+ const recall=async i=>{
+   await stops.nth(i).click();
+   await p.waitForFunction(()=>app._knob.map && app._cellRuns().length===25);
+   await edge.waitFor();
+ };
+ await p.click('#knob-close');
+ await p.click('#field-entry');
+ await ready();
+ await recall(0);
+ assert.deepEqual(await marked(),[['1','9'],['1','10']]);
+ await recall(1);
+ assert.deepEqual(await marked(),[['2','9'],['2','10']]);
+ await undo.click();await edge.waitFor();
+ assert.deepEqual(await marked(),[['1','9'],['1','10']]);
+ await recall(2);
+ assert.equal(await measure.innerText(),'Measure 10');
+ await recall(3);
+ assert.match(await edge.innerText(),/9: step .*10: same/);
+ await back.press('Enter');
+ assert.equal(await measure.innerText(),'Measure 10');
+ await p.click('#mix-next');
+ assert.equal(await measure.innerText(),'Measure 8');
+ await p.click('#mix-prev');
+ assert.equal(await measure.innerText(),'Measure 10');
+ await recall(3);
+ assert.match(await edge.innerText(),/9: step .*10: same/);
+ await capture(4); // unchanged recall deduplicates, even after Wider
  assert.equal(await p.evaluate(()=>JSON.stringify(app.diagram.toJSON())),start);
 };

@@ -622,7 +622,9 @@ const KB_ARTICLES = [
       + 'step, so a plain patch is where a setting stops mattering to it. Move through the second setting to see what brings its effect back. '
       + 'That goes for these values and this seed, not for every value in between. Point at a cell, or use the arrow keys, to see its line in the chart above. '
       + '\n\nClick it or press Enter to turn both settings to it. The underlined cell is your model as it is. With other settings held there is none, because every cell has those too. Pick another second setting and the one before it is held. Type a value further away and the map moves there. For many '
-      + 'runs per cell, use a sweep with two parameters.',
+      + 'runs per cell, use a sweep with two parameters.'
+      + '\n\nWhen you open a changed Mixer strip, a boundary marks two neighboring columns where a row switches between matching and differing from the reference row in that column. '
+      + 'Capture keeps the selected boundary and completed measurements for this visit. Recall it and use Wider to step back through the intervals. These stops are not included in finding files.',
   },
   {
     related: [['fieldwork', 'Back to Fieldwork']],

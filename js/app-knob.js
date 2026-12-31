@@ -1149,7 +1149,12 @@ class AppKnob {
     // Other held values give other runs, at the same places.
     if (k.map?.key !== key) {
       const picked = same && this._activeLens() && k.map.restoreInspect;
+      const boundary = same && k.map.boundary;
       k.map = { key, axes, cols: same ? k.map.cols : [], rows: same ? k.map.rows : [], runs: new Map() };
+      if (boundary) {
+        const { selected, others, ...context } = boundary;
+        k.map.impact = { ...context, restore:boundary };
+      }
       k.inspect = k.cell = picked || null;
     }
     const m = k.map, near = (old, x, value, start) => { if (old.includes(value)) return old; const own = knobNear({ ...x, value: start }); return own.includes(value) ? own : knobNear({ ...x, value: start }, value); };
@@ -1226,6 +1231,7 @@ class AppKnob {
       const state = this._knob.map?.impact?.active;
       if (!state || state.pending || state.history.length < 2) return;
       state.history.pop();
+      this._showTrail();
       state.failed = false;
       this._showBoundary();
     };
@@ -1573,7 +1579,30 @@ class AppKnob {
       if (current()) {
         state.pending = null;
         this._showBoundary();
+        this._showTrail();
       }
+    }
+  }
+
+  // Only reattach within this visit, after every cell is measured.
+  // Edge indices are transient: match the row and the original bracket.
+  _restoreBoundary(m, edges) {
+    const impact = m.impact, { selected, others } = impact.restore;
+    delete impact.restore;
+    impact.intervals = new Map();
+    for (const saved of [selected, ...others]) {
+      const {row, history} = saved;
+      const first = history[0];
+      const index = edges.findIndex(({x,y,a,b}) => m.rows[y] === row &&
+        m.cols[x-1] === first.lo && m.cols[x] === first.hi && a === first.a && b === first.b);
+      if (index < 0) {
+        m.impact = null;
+        this._toast('Captured boundary unavailable. No boundary selected.');
+        return;
+      }
+      const {x,y} = edges[index];
+      impact.intervals.set(x + ',' + y, { row, history:history.slice() });
+      if (saved === selected) impact.edge = index;
     }
   }
 
@@ -1615,6 +1644,7 @@ class AppKnob {
     if (state.mid == null && document.activeElement === measure) back.focus({preventScroll:true});
     measure.disabled = state.mid == null;
     if (state.pending) measure.setAttribute('aria-busy','true'); else measure.removeAttribute('aria-busy');
+    if (move) this._showTrail();
     this._write(measure, state.pending ? 'Measuring…' : state.mid == null ? (whole ? 'Adjacent values' : 'Precision limit') : 'Measure ' + label(state.mid));
   }
 
@@ -1705,7 +1735,11 @@ class AppKnob {
         reading + (lens ? ', step ' + lens.step + (hit ? ', match' : tie ? ', step only' : '') : '');
       c.setAttribute('aria-label', `${names[0]} ${this._knobText(k,v)}, ${names[1]} ${this._knobText(k.two,w)}: ${observation}${impact ? ', ' + c.title : ''}`);
     }));
-    if (impact) impact.edges = this._cellRuns().length === m.cols.length * m.rows.length ? edges : [];
+    if (impact) {
+      const complete = this._cellRuns().length === m.cols.length * m.rows.length;
+      impact.edges = complete ? edges : [];
+      if (complete && impact.restore) this._restoreBoundary(m, edges);
+    }
     this._showBoundary();
     this._showGaps();
     this._matchResponses(grid, lens, names);

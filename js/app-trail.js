@@ -181,7 +181,7 @@ class AppTrail {
         break;
       }
       if (e.whole) {
-        if (e.model !== k.modelKey && (e.whole.routes.length || e.whole.patchOpen || e.whole.routeTargets?.size)) continue;
+        if (e.model !== k.modelKey && (e.whole.routes.length || e.whole.patchOpen || e.whole.routeTargets?.size || e.whole.grid?.boundary)) continue;
         if (e.whole.lens && !this._readingFor(e.whole)) {
           this._showTrail();
           return this._sayTrail('Lens reading unavailable. Nothing changed');
@@ -204,6 +204,19 @@ class AppTrail {
   }
 
   // ── The whole experiment ──
+  // Keep the selected boundary and completed refinements, never a grid
+  // cache or pending job. Brackets are immutable; Wider pops the array.
+  _boundaryStop(m) {
+    const impact = m?.impact;
+    if (impact?.restore) return impact.restore;
+    if (!impact?.active) return null;
+    const { from, to, baseline, by, step, watch, measure, active, intervals } = impact;
+    const save = s => ({ row:s.row, history:s.history.slice() });
+    const others = [...intervals.values()].filter(s => s !== active && s.history.length > 1)
+      .sort((a,b) => a.row - b.row || a.history[0].lo - b.history[0].lo);
+    return { from, to, baseline, by, step, watch, measure, selected:save(active), others:others.map(save) };
+  }
+
   _experiment() {
     const k = this._knob, r = this._activeLens();
     return {
@@ -216,7 +229,7 @@ class AppTrail {
       flow: this._flowOn(), wire: k.wire ?? null, map: this._mapOn(), two: k.two && { id: k.two.id, key: k.two.key },
       // An inspection is not a turn. Keep its coordinates, never a transient hover or a copy of a forgotten run.
       lens: r ? { id:r.id, step:r.step, second:k.lensB ?? null, family:k.family || null, whatIf:k.whatIf ?? null, ifPreview:k.ifPreview ?? null, prediction:k.prediction || null, shift:k.lensShift || '', hold:k.lensHold || '', side:k.lensSide || '', overview:!!k.lensLoop && !!k.loopOverview, loop:k.lensSide === 'both' ? k.lensLoop || null : null, intervals:k.lensSide === 'both' && !!k.lensIntervals, probe:k.lensSide === 'both' ? k.lensProbe || null : null, back:k.lensSide ? k.lensReturn || null : null, byPath:!!k.byPath, openedMap:!!k.lensOpenedMap, inspect:k.inspect?.slice() || null } : null,
-      grid: k.map && { cols: k.map.cols, rows: k.map.rows },
+      grid: k.map && { cols: k.map.cols, rows: k.map.rows, boundary: this._boundaryStop(k.map) },
     };
   }
 
@@ -265,7 +278,7 @@ class AppTrail {
   // is not in them but compared first: it can be long, and these are made on every move of the mouse.
   _playedKey(e) { return JSON.stringify([e.steps, e.routes, e.tried.map(t => [t.id, t.key, t.value]).sort()]); }
   _wholeKey(e) { return JSON.stringify([this._playedKey(e), e.id, e.key, e.pins.map(p => this._knobRef(p)).sort(), e.watch, e.measure || '', e.at, e.fieldMode, e.countBy, e.marks, e.lens, e.blend,
-    e.patchOpen && [e.routeId, e.routeTargets?.get(e.routeId)], e.flow && (e.wire ?? this._flowWire()), e.map && [e.two, e.grid?.cols, e.grid?.rows],
+    e.patchOpen && [e.routeId, e.routeTargets?.get(e.routeId)], e.flow && (e.wire ?? this._flowWire()), e.map && [e.two, e.grid?.cols, e.grid?.rows, e.grid?.boundary],
     // Back is part of an explicit capture, even while Flow is hidden. Automatic stops still use _playedKey.
     e.jumps.map(j => [j.at, j.watch, j.wire, !!j.automatic])]); }
 
@@ -312,6 +325,13 @@ class AppTrail {
       detail.push('Back to ' + label(back.watch) + (back.at == null ? '' : ' at step ' + back.at) +
         (wire ? ' · ' + label(wire.sourceId) + ' → ' + label(wire.targetId) : '') +
         (e.jumps.length > 1 ? ' · ' + e.jumps.length + ' jumps' : ''));
+    }
+    const boundary = e.grid?.boundary;
+    if (boundary) {
+      const { row, history } = boundary.selected, { lo, hi } = history.at(-1);
+      const rowText = v => this._knobText(e.two,v);
+      detail.push('Boundary row ' + rowText(row) + ' vs ' + rowText(boundary.baseline) +
+        ', ' + this._knobText(e,lo) + '–' + this._knobText(e,hi));
     }
     if (e.blend) detail.push('Blend ' + e.blend.a + ' → ' + e.blend.b + ' · ' +
       (e.blend.percent == null ? 'Custom' : e.blend.percent + '% B'));
