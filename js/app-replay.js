@@ -373,11 +373,25 @@ class AppReplay {
     const names = labels.map((label, i) => labels.indexOf(label) === labels.lastIndexOf(label)
       ? label : label + (i ? ' · ' + i : ' · default'));
     const choices = $('profile-choices');
-    const p = v.profile = { wire: v.wire, step: v.run.engine.step, names, original, job: 0, trail: [] };
+    const p = v.profile = { wire: v.wire, step: v.run.engine.step, names, original, index: v.run.index, job: 0, trail: [] };
     for (const id of ['run-no', 'run-prev', 'run-next']) $(id).disabled = true;
     for (const id of ['run-controls', 'run-try', 'run-profiles', 'run-why-text']) $(id).hidden = true;
     $('profile-compare').hidden = false;
-    $('profile-source').textContent = 'Canvas: ' + names[original] + ' · step ' + p.step;
+    $('profile-source').textContent = 'Canvas: ' + names[original] + ' · run ' + (p.index + 1) + ' · step ' + p.step;
+    $('profile-all').onclick = () => this._compareAllProfiles(p);
+    $('profile-resume').hidden = true;
+    $('profile-resume').onclick = () => {
+      const saved = p.saved;
+      p.saved = null;
+      p.index = v.run.index;
+      p.step = saved.step;
+      p.other = saved.other;
+      for (const button of choices.children) button.setAttribute('aria-pressed', button === saved.choice);
+      p.trail = saved.trail;
+      $('profile-resume').hidden = true;
+      if (saved.wire !== v.wire) this._pickRunWire(saved.wire, true);
+      else this._previewProfile(p, true);
+    };
     names.forEach((name, i) => {
       if (i === original) return;
       const b = document.createElement('button');
@@ -409,6 +423,8 @@ class AppReplay {
     v.profile = null;
     $('profile-compare').hidden = $('profile-result').hidden = true;
     $('profile-choices').replaceChildren();
+    $('profile-counts').replaceChildren();
+    $('profile-all').onclick = $('profile-resume').onclick = null;
     $('profile-step').oninput = null;
     for (const id of ['run-no', 'run-prev', 'run-next']) $(id).disabled = false;
     $('run-controls').hidden = $('run-profiles').hidden = $('run-why-text').hidden = false;
@@ -421,9 +437,9 @@ class AppReplay {
 
   // One private alternate from reset, not a mid-run edit or a new batch sample.
   // Rules belong to each side; the wire and mover, not rule positions, align.
-  *_profilePair(v, wire, other) {
-    const { base, res, run } = v;
-    const ref = new TrialReplay(base, res, run.index);
+  *_profilePair(v, wire, other, index, summary = false) {
+    const { base, res } = v;
+    const ref = new TrialReplay(base, res, index);
     const diagram = Diagram.analysisCopy(base);
     diagram.aiPlayer.active = other;
     diagram.seed = ref.diagram.seed;
@@ -447,7 +463,7 @@ class AppReplay {
         amounts.clear();
         for (const t of transfers) {
           if (t.connId === wire) moved += t.amount;
-          else if (!firstAmount && inputs.has(t.connId)) {
+          else if (!summary && !firstAmount && inputs.has(t.connId)) {
             amounts.set(t.connId, (amounts.get(t.connId) || 0) + t.amount);
           }
         }
@@ -457,6 +473,7 @@ class AppReplay {
         const count = decisions.filter(x => x?.attempt).length;
         const attempted = decisions.length && decisions.every(x => x?.step === engine.step && typeof x.attempt === 'boolean')
           ? count > 0 : null;
+        if (summary) return { fired, moved, attempted };
         const action = !rules.length ? 'No rule'
           : attempted == null ? 'Decision unavailable'
           : !count ? 'Player waited'
@@ -483,13 +500,16 @@ class AppReplay {
     for (;;) {
       const step = play.next();
       if (step.done) {
-        if (step.value !== null) throw Error('Batch mismatch');
+        if (step.value !== null) {
+          if (summary) return null;
+          throw Error('Batch mismatch');
+        }
         break;
       }
       if (!trial.ended) {
         trial.doStep();
         const original = left(), alternate = right();
-        rows.push([original, alternate]);
+        if (!summary) rows.push([original, alternate]);
         // Compare any attempt on the mover, not the number or order of its rules.
         if (original.attempted == null || alternate.attempted == null) comparable = false;
         if (comparable && !firstAttempt && original.attempted !== alternate.attempted) firstAttempt = trial.step;
@@ -518,15 +538,115 @@ class AppReplay {
       firstAttempt, comparable, firstFire, firstAmount, earlier: firstAmount ? earlier : null };
   }
 
+  // Opt-in scan over the whole captured batch, not just the chart selection.
+  // Retain one example per reading, not all the pairs or their step histories.
+  async _compareAllProfiles(p) {
+    const v = this._runView, wire = v.wire, total = v.res.runs;
+    const all = document.getElementById('profile-all'), out = document.getElementById('profile-counts');
+    const idle = 'Compare all ' + total + ' runs';
+    if (p.batch || p.finished) {
+      p.batch = null;
+      p.finished = false;
+      out.replaceChildren();
+      out.hidden = true;
+      all.textContent = idle;
+      return;
+    }
+    const job = p.batch = {};
+    const current = () => v.profile === p && p.batch === job;
+    p.countWire = wire;
+    p.countOther = p.other;
+    all.textContent = 'Cancel comparison';
+    out.hidden = false;
+    out.textContent = 'Checking 0 / ' + total;
+    const groups = ['firstAttempt', 'firstFire', 'firstAmount'].map(key => ({ key, count: 0 }));
+    let shared = 0, decisions = 0, unequal = 0, empty = 0, failed = 0, drift = 0;
+    try {
+      let start = performance.now();
+      for (let index = 0; index < total; index++) {
+        const work = this._profilePair(v, wire, p.other, index, true);
+        let result;
+        do {
+          if (performance.now() - start >= 10) {
+            out.textContent = 'Checking ' + index + ' / ' + total;
+            await new Promise(done => requestAnimationFrame(done));
+            if (!current()) return;
+            start = performance.now();
+          }
+          result = work.next();
+        } while (!result.done);
+        const pair = result.value;
+        if (!pair) { failed++; continue; }
+        if (!Math.min(...pair.ends)) { empty++; continue; }
+        shared++;
+        if (pair.comparable) decisions++;
+        if (pair.ends[0] !== pair.ends[1]) unequal++;
+        if (pair.firstRule || pair.firstEnd) drift++;
+        for (const group of groups) {
+          if (group.key === 'firstAttempt' && !pair.comparable) continue;
+          if (!pair[group.key]) continue;
+          if (!group.count) group.example = { index, step: pair[group.key] };
+          group.count++;
+        }
+      }
+      out.replaceChildren('Pairs differing on shared steps');
+      const labels = ['Attempt', 'Firing', 'Amount'];
+      groups.forEach(({ count, example }, i) => {
+        const n = i ? shared : decisions;
+        const el = document.createElement(example ? 'button' : 'span');
+        el.textContent = labels[i] + (n ? ' ' + count + '/' + n : ' unavailable');
+        if (example) {
+          el.className = 'btn';
+          el.textContent += ' · run ' + (example.index + 1);
+          el.onclick = () => {
+            if (!p.saved) p.saved = { wire, step: p.step, trail: p.trail, other: p.other,
+              choice: document.querySelector('#profile-choices [aria-pressed=true]') };
+            p.trail = [];
+            p.index = example.index;
+            p.step = example.step;
+            document.getElementById('profile-resume').hidden = false;
+            this._previewProfile(p, true);
+          };
+        }
+        out.append(el);
+      });
+      const notes = [];
+      if (decisions < shared) notes.push((shared - decisions) + ' without paired decisions');
+      if (unequal) notes.push(unequal + ' with unequal lengths');
+      if (empty) notes.push(empty + ' without shared steps');
+      if (failed) notes.push(failed + ' unverified');
+      if (drift) notes.push(drift + ' with observed draw shifts');
+      if (notes.length) out.append(notes.join(' · '));
+      p.finished = true;
+      all.textContent = 'Hide counts';
+    } catch {
+      if (!current()) return;
+      out.textContent = 'Could not check the batch. No counts shown.';
+      all.textContent = idle;
+    } finally {
+      if (current()) p.batch = null;
+    }
+  }
+
   async _previewProfile(p, following = false) {
     const v = this._runView, $ = id => document.getElementById(id);
     const job = ++p.job, current = () => v.profile === p && job === p.job;
     const status = $('profile-status'), scan = $('profile-step');
+    p.batch = null;
+    const all = $('profile-all');
+    all.hidden = !v.wire || v.res.runs < 2;
+    all.textContent = 'Compare all ' + v.res.runs + ' runs';
+    const counts = $('profile-counts');
+    if (p.countWire !== v.wire || p.countOther !== p.other || !p.finished) {
+      counts.replaceChildren();
+      counts.hidden = true;
+      p.finished = false;
+    } else all.textContent = 'Hide counts';
     scan.oninput = null;
     $('profile-result').hidden = true;
     if (!v.wire) { status.textContent = 'Select a wire to compare.'; return; }
     status.textContent = 'Checking from reset…';
-    const work = this._profilePair(v, v.wire, p.other);
+    const work = this._profilePair(v, v.wire, p.other, p.index);
     try {
       let r;
       do {
@@ -538,7 +658,7 @@ class AppReplay {
       const { rows, ends, firstRule, firstEnd } = r.value;
       const d = v.run.diagram, mover = moverOf(d, d.connections.get(v.wire));
       if (!rows.length) { status.textContent = 'No shared action steps.'; return; }
-      status.textContent = 'Mover: ' + (mover.label || mover.type) + ' · From reset · run ' + (v.run.index + 1) + ' · same seed'
+      status.textContent = 'Mover: ' + (mover.label || mover.type) + ' · From reset · run ' + (p.index + 1) + ' · same seed'
         + (ends[0] === ends[1] ? ' · through step ' + ends[0] : ' · last steps ' + ends.join(' / '));
       scan.max = rows.length;
       scan.value = Math.min(rows.length, Math.max(1, p.step));
