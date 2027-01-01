@@ -787,6 +787,7 @@ body:not(.workspace) #field-hint { display: none; }
 .wide #knob-stops .kept::before, .wide #knob-stops .kept::after { font: 11px var(--mono); white-space: nowrap; }
 .wide #knob-stops .kept::before { content: attr(data-name); order: 1; flex: none; max-width: min(14ch, 20cqi); overflow: hidden; text-overflow: ellipsis; }
 .wide #knob-stops .kept::after { content: attr(data-values); order: 2; flex: none; }
+.wide #knob-stops .kept.trail-edge::after { content: '· ' attr(data-values); }
 .wide #knob-trail { flex: none; margin: 0; padding-bottom: 0; }
 .wide #knob-held > #knob-trail { position: static; }
 .wide .knob-side > #knob-trail { order: 20; position: sticky; bottom: -12px; padding-bottom: 12px; margin-bottom: -12px; background: var(--panel); }

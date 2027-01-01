@@ -258,15 +258,30 @@ module.exports = async function checkMixPreview(p,assert) {
  await p.waitForFunction(()=>app._knob.map && app._cellRuns().length===25);
  assert.deepEqual(await marked(),[['1','3'],['1','14']]);
  const measure=p.locator('#mix-between'), back=p.locator('#mix-wider');
+ const saveFinding=async()=>{
+   await p.click('#btn-file-menu');
+   const [download]=await Promise.all([p.waitForEvent('download'),p.click('#btn-finding')]);
+   return JSON.parse(require('node:fs').readFileSync(await download.path(),'utf8'));
+ };
+ // Two files from one chain, either side of its last measurement.
+ const early={}, late={};
  for (const v of [8,11,9,10]) {
    assert.equal(await measure.innerText(),'Measure '+v);
-   if(v===10)await capture(3);
+   if(v===10){
+     await capture(3);
+     early.text=await edge.innerText();
+     early.file=await saveFinding();
+   }
    await measure.press('Enter');
    await p.waitForFunction(v=>document.getElementById('mix-between').innerText!=='Measure '+v &&
      !document.getElementById('mix-between').getAttribute('aria-busy'),v);
  }
  assert.equal(await measure.isDisabled(),true);
  await capture(4);
+ late.text=await edge.innerText();
+ late.file=await saveFinding();
+ assert.deepEqual(early.file.boundary.probes.map(a=>a[0]),[8,11,9]);
+ assert.deepEqual(late.file.boundary.probes.map(a=>a[0]),[8,11,9,10]);
  assert.match(await edge.innerText(),/within 3–14/);
  assert.match(await edge.innerText(),/9: step .*10: same/);
  assert.equal(await staged(),wide);
@@ -297,11 +312,12 @@ module.exports = async function checkMixPreview(p,assert) {
  await next.press('Enter');await ready();
  assert.equal(await assembly.locator('input[type=number]').inputValue(),'6');
  // A cold Map must recover a specific question, not just the 25 cells.
- const recall=async i=>{
-   await stops.nth(i).click();
+ const recallStop=async stop=>{
+   await stop.click();
    await p.waitForFunction(()=>app._knob.map && app._cellRuns().length===25);
    await edge.waitFor();
  };
+ const recall=i=>recallStop(stops.nth(i));
  await p.click('#knob-close');
  await p.click('#field-entry');
  await ready();
@@ -324,9 +340,7 @@ module.exports = async function checkMixPreview(p,assert) {
  await recall(3);
  assert.match(await edge.innerText(),/9: step .*10: same/);
  await capture(4); // unchanged recall deduplicates, even after Wider
- await p.click('#btn-file-menu');
- const [download]=await Promise.all([p.waitForEvent('download'),p.click('#btn-finding')]);
- const saved=JSON.parse(require('node:fs').readFileSync(await download.path(),'utf8'));
+ const saved=await saveFinding();
  assert.equal(saved.version,3);
  assert.deepEqual(saved.boundary.probes.map(a=>a[0]),[8,11,9,10]);
  await p.click('#knob-map-on');await ready();
@@ -356,4 +370,74 @@ module.exports = async function checkMixPreview(p,assert) {
  await p.click('#mix-prev');
  assert.equal(await measure.innerText(),'Measure 10');
  assert.equal(await p.evaluate(()=>JSON.stringify(app.diagram.toJSON())),start);
+
+ // A later visit: the same model from autosave, an empty Trail, both files.
+ await p.reload();
+ await p.waitForFunction(()=>window.app?.diagram?.nodes?.size>0 && app._docked);
+ // The id counter may move on load. It is not part of the model.
+ const model=json=>{const o=JSON.parse(json);delete o._idSeq;return o;};
+ const current=()=>p.evaluate(()=>JSON.stringify(app.diagram.toJSON()));
+ assert.deepEqual(model(await current()),model(start));
+ assert.equal(await p.locator('#knob-stops li').count(),0);
+ const guard=p.locator('#guard-message');
+ for (const [i,finding] of [early,late].entries()) {
+   await reopen(finding.file);
+   await guard.waitFor();
+   finding.guard=await guard.innerText();
+   await p.click('#guard-confirm');
+   // The capture and its toast come together, so the count rules out the last file's toast.
+   await stops.nth(i).waitFor();
+   const said=await p.locator('#app-toast').textContent();
+   assert.match(said,/^Boundary and traces match the file\. Captured as \d+\.$/);
+   // Automatic stops share the numbering. Take the number from the toast, not the position.
+   finding.stop=stops.filter({hasText:new RegExp('^'+said.match(/as (\d+)/)[1]+'$')});
+   assert.equal(await finding.stop.count(),1);
+   assert.equal(await edge.innerText(),finding.text);
+ }
+ assert.equal(await stops.count(),2);
+ assert.match(early.guard,/Measured: 8 → 11 → 9\s+9: /);
+ assert.match(late.guard,/Measured: 8 → 11 → 9 → 10\s+9: /);
+ // Pointing at a stop must tell them apart, whatever the buttons themselves show.
+ for (const finding of [early,late]) {
+   await finding.stop.hover();
+   Object.assign(finding,await p.locator('#knob-trail-said').evaluate(el=>({
+     line:el.textContent})));
+   finding.label=await finding.stop.getAttribute('aria-label');
+   finding.face=await finding.stop.evaluate(b=>[b.dataset.name,b.dataset.values].join(' '));
+ }
+ assert.match(early.line,/9.*11/);
+ assert.match(late.line,/9.*10/);
+ assert.notEqual(early.line,late.line);
+ // The distinguishing interval must be visible without recalling either stop.
+ assert.equal(early.face,'row 1 9–11');
+ assert.equal(late.face,'row 1 9–10');
+ assert.match(early.label,/Boundary row 1 vs 3, 9–11/);
+ assert.match(late.label,/Boundary row 1 vs 3, 9–10/);
+ const shows=async finding=>{
+   await recallStop(finding.stop);
+   assert.equal(await edge.innerText(),finding.text);
+ };
+ // Leave each stop for an interval neither one holds. Otherwise the recall
+ // finds itself already there and would prove nothing.
+ const widerTo=async v=>{await back.press('Enter');assert.equal(await measure.innerText(),'Measure '+v);};
+ await shows(early);
+ await measure.press('Enter');
+ await p.waitForFunction(()=>document.getElementById('mix-between').innerText==='Adjacent values');
+ assert.equal(await edge.innerText(),late.text);
+ assert.deepEqual((await saveFinding()).boundary,late.file.boundary);
+ await widerTo(10);await widerTo(9);
+ await shows(early);
+ await widerTo(9);
+ await shows(late);
+ await widerTo(10);await widerTo(9);
+ await shows(early);
+ await widerTo(9);
+ await shows(late);
+ assert.equal(await stops.count(),2);
+ for (const finding of [early,late]) {
+   await finding.stop.hover();
+   assert.equal((await finding.stop.getAttribute('aria-label')).replace(', same changes as now',''),
+     finding.label.replace(', same changes as now',''));
+ }
+ assert.deepEqual(model(await current()),model(start));
 };

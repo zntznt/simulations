@@ -736,7 +736,7 @@ class AppAnalysis {
     return groups;
   }
 
-  _bindSweepPairs(out, base, { name, values, results }) {
+  _bindSweepPairs(out, { base, key: sourceKey }, { name, values, results }) {
     const panel = document.createElement('section');
     panel.className = 'sweep-detail';
     panel.hidden = true;
@@ -851,7 +851,7 @@ class AppAnalysis {
         get('.final').textContent = 'Final ' + x.samples[i] + ' → ' + y.samples[i];
         const ticket = ++generation;
         if (cursor?.index !== i) cursor = { index: i };
-        this._sweepReplay(get('.trace'), pair, settings, base, name, x.id, cursor, groups.map(g => g.length), () => generation === ticket);
+        this._sweepReplay(get('.trace'), pair, settings, base, sourceKey, name, x.id, cursor, groups.map(g => g.length), () => generation === ticket);
       };
       buttons.forEach((b,k) => { b.onclick = () => { selected = { group: k, offset: 0 }; show(); }; });
       get('.prev').onclick = () => { selected.offset--; show(); };
@@ -966,7 +966,7 @@ class AppAnalysis {
   }
 
   // Recreate only the requested pair from the sweep snapshot, never the editor.
-  async _sweepReplay(trace, pair, settings, base, name, id, cursor, counts, current) {
+  async _sweepReplay(trace, pair, settings, base, sourceKey, name, id, cursor, counts, current) {
     const i = cursor.index;
     trace.textContent = 'Checking both runs…';
     try {
@@ -1003,7 +1003,7 @@ class AppAnalysis {
       keep.onclick = () => {
         if (!current()) return;
         keep.focus({ preventScroll: true });
-        this._keepSweep({ ...evidence, recorded: new Date().toISOString(), moment: +slider.value }, token);
+        this._keepSweep({ ...evidence, recorded: new Date().toISOString(), moment: +slider.value }, token, sourceKey);
       };
       trace.append(keep);
       this._renderSweepMarks(trace, slider, evidence);
@@ -1085,7 +1085,7 @@ class AppAnalysis {
       // drew fresh luck and the run-by-run comparison paired nothing.
       const seed = this._mcSeed() || Math.random().toString(36).slice(2, 10);
       if (name2) { await this._runSweepGrid(out, name, values, name2, runs, steps, seed); return; }
-      const base = this._mcKept.base;
+      const source = this._mcKept, { base } = source;
       const results = [];
       for (let i = 0; i < values.length; i++) {
         const json = typeof structuredClone === 'function'
@@ -1206,7 +1206,7 @@ class AppAnalysis {
       // Export and paired replay both use the completed sweep.
       this._sweepLast = { name, values, results };
       out.innerHTML = html;
-      this._bindSweepPairs(out, base, this._sweepLast);
+      this._bindSweepPairs(out, source, this._sweepLast);
       this._markMCStale();
       document.getElementById('mc-export-sweep')
         .addEventListener('click', () => this._exportSweepCSV());

@@ -1226,7 +1226,8 @@ class AppReplay {
       row.wire ? { ...row, name: wires.selectedOptions[0].text + ' · moved' } : row);
   }
 
-  _keepSweep(data, token) {
+  // sourceKey: modelKey of the model the sweep froze, not of the canvas now.
+  _keepSweep(data, token, sourceKey) {
     const shelf = this._experiments;
     const same = shelf.find(s => s.token === token && s.moment === data.moment);
     if (same) return this._showExperiment(same);
@@ -1238,6 +1239,7 @@ class AppReplay {
     try { entry = measuredSweep(data); }
     catch (err) { this._toast('Could not keep this pair. ' + err.message); return; }
     entry.token = token;
+    entry.sourceKey = sourceKey;   // this visit only: measuredSweep leaves it out of files
     entry.number = ++this._experimentNumber;
     shelf.unshift(entry);
     this._showExperiment(entry, 'Kept. ');
@@ -1338,8 +1340,12 @@ class AppReplay {
     const right = document.createElement('strong');
     right.textContent = sweep ? entry.settings[1] : 'Trial';
     $('experiment-sides').replaceChildren((sweep ? entry.settings[0] : 'Original') + ' → ', right);
+    // The canvas cannot change under this dialog, so checking on each showing is
+    // enough. A file carries no key: say so, or silence would read as a match.
+    const provenance = !sweep ? '' : entry.file ? ' · Source model not verified'
+      : entry.sourceKey !== modelKey(this.diagram.toJSON()) ? ' · Model differs from the canvas' : '';
     $('experiment-source').textContent = sweep
-      ? `${entry.model} · From reset · ${entry.parameter} ${entry.settings.join(' → ')} · batch seed ${entry.seed} · run ${entry.run} of ${entry.runs}`
+      ? `${entry.model}${provenance} · From reset · ${entry.parameter} ${entry.settings.join(' → ')} · batch seed ${entry.seed} · run ${entry.run} of ${entry.runs}`
         + ` · ${entry.horizon} steps · Final values: Lower ${entry.counts[0]} · Same ${entry.counts[1]} · Higher ${entry.counts[2]}`
         + (entry.ends.some(t => t < entry.horizon) ? ' · Last steps ' + entry.ends.join(' → ') : '')
       : `${entry.model} · ${new Date(entry.recorded).toLocaleString()} · batch seed ${entry.seed} · run ${entry.run} · after step ${entry.at}: ${entry.edits}`

@@ -428,11 +428,16 @@ class AppTrail {
         (e.jumps.length > 1 ? ' · ' + e.jumps.length + ' jumps' : ''));
     }
     const boundary = e.grid?.boundary;
+    let edge = null;
     if (boundary) {
       const { row, history } = boundary.selected, { lo, hi } = history.at(-1);
       const rowText = v => this._knobText(e.two,v);
-      detail.push('Boundary row ' + rowText(row) + ' vs ' + rowText(boundary.baseline) +
-        ', ' + this._knobText(e,lo) + '–' + this._knobText(e,hi));
+      // Ends as exact as beside the map: rounded, two narrow intervals could read the same.
+      const end = (v, compact) => v === 0 ? this._knobText(e,v,compact) : String(v);
+      const text = 'Boundary row ' + rowText(row) + ' vs ' + rowText(boundary.baseline) + ', ' + end(lo) + '–' + end(hi);
+      detail.push(text);
+      // With the map closed the boundary is not what was looked at.
+      if (e.map) edge = { says: text, name: 'row ' + this._knobText(e.two,row,true), values: end(lo,true) + '–' + end(hi,true) };
     }
     if (e.blend) detail.push('Blend ' + e.blend.a + ' → ' + e.blend.b + ' · ' +
       (e.blend.percent == null ? 'Custom' : e.blend.percent + '% B'));
@@ -445,7 +450,7 @@ class AppTrail {
       (e.lens.hold ? ' · held ' + e.lens.hold : '') + (e.lens.shift ? ' · nudge ' + e.lens.shift : '') + (e.lens.family ? ' ×' + e.lens.family.distance + (e.lens.family.strip ? ' · extended' : '') + (e.lens.family.filters.length ? ' · group of ' + e.lens.family.filters.at(-1).ids.length : '') : '') + (e.lens.loop ? ' · loop ' + e.lens.loop.join('–') : '') + (e.lens.probe ? ' · tracing ' + label(e.lens.probe) : '') + (e.lens.side ? ' · preview ' + e.lens.side : '') + (e.lens.inspect ? ' · inspecting ' + e.lens.inspect.join(' × ') : ''));
     const name = this._readingName(e.watch,e.measure), moved = said(read), result = `${name} ${moved}`, at = said(step);
     const says = [`${result} at step ${at}`, [...turned, ...(e.routes || []).map(t => t.add ? 'Link added' : t.targetId ? 'Link redirected' : 'Link cut')].join(', ') || 'As in the model', ...detail, ...(e.flow ? ['Compare flow'] : []), ...(e.map ? ['Map'] : [])].join('. ');
-    return { says, reading: `${result} · t${at}`, name, values: `${moved} · t${at}` };
+    return { says, reading: `${result} · t${at}`, name, values: `${moved} · t${at}`, edge };
   }
 
   // The step pointed at on the way to the button is part of it.
@@ -767,19 +772,29 @@ class AppTrail {
       b.classList.toggle('like', like);
       b.setAttribute('aria-current', String(here));
       b.setAttribute('aria-disabled', String(other || missing));
-      const label = `${s.kept ? 'Captured ' : ''}${s.n}${other ? ', other version of the model' : missing ? ', Lens reading forgotten' : like ? ', same changes as now' : ''}. ${s.says}`;
+      // A captured boundary says its row and interval first: the line is cut at the end, and the rest can be the same.
+      const edge = s.kept && s.edge, says = edge ? s.says.replace('. ' + edge.says, '') : s.says;
+      const label = `${edge ? edge.says + '. ' : ''}${s.kept ? 'Captured ' : ''}${s.n}${other ? ', other version of the model' : missing ? ', Lens reading forgotten' : like ? ', same changes as now' : ''}. ${says}`;
       if (b.getAttribute('aria-label') !== label) b.setAttribute('aria-label', label);
     });
     this._showBlend();
-    // Where it is now is in sight, without moving the panel.
-    const at = rows.find(li => li.firstChild.getAttribute('aria-current') === 'true') || rows.findLast(li => li.firstChild.classList.contains('like'));
-    if (at && k.inSight !== at && list.clientWidth) { k.inSight = at; if (at.offsetLeft < list.scrollLeft || at.offsetLeft + at.offsetWidth > list.scrollLeft + list.clientWidth) list.scrollLeft = at.offsetLeft - list.clientWidth / 2; }
     $('knob-capture').disabled = !this._played();
     $('knob-undo').disabled = !last;
     this._write($('knob-undo'), last?.whole ? 'Undo recall' : last?.routes ? 'Undo patch' : last?.discovery ? 'Undo pair' : 'Undo turn');
     $('knob-undo').title = last ? `Undo ${last.says}. The model stays as it is.` : 'Undo what you turned here, not the model';
     $('knob-unstay').hidden = k.at == null;
     this._write($('knob-unstay').firstChild, `Step ${k.at}`);
+    this._sightStop();   // last: the buttons beside the list take their room first
+  }
+
+  // Where it is now is in sight, without moving the panel. Whole if it fits, else from its number on.
+  _sightStop(resized = false) {
+    const k = this._knob, list = document.getElementById('knob-stops'), rows = [...list.children];
+    const at = rows.find(li => li.firstChild.getAttribute('aria-current') === 'true') || rows.findLast(li => li.firstChild.classList.contains('like'));
+    if (!k || !at || !list.clientWidth || (!resized && k.inSight === at)) return;
+    k.inSight = at;
+    if (at.offsetLeft < list.scrollLeft || at.offsetLeft + at.offsetWidth > list.scrollLeft + list.clientWidth)
+      list.scrollLeft = at.offsetLeft - Math.max(0, (list.clientWidth - at.offsetWidth) / 2);
   }
 
   _stopRow(stop) {
@@ -788,8 +803,11 @@ class AppTrail {
     const percent = stop.e.blend?.percent;
     b.dataset.reading = percent == null ? stop.reading : percent + '% · ' + stop.reading;
     // The same for the eye in two parts, so a long name is cut and its numbers are not.
-    b.dataset.name = stop.name;
-    b.dataset.values = (percent == null ? '' : percent + '% · ') + stop.values;
+    // A boundary shows its row and interval instead: several of them often share one reading.
+    const shown = stop.edge || stop;
+    b.dataset.name = shown.name;
+    b.dataset.values = (percent == null ? '' : percent + '% · ') + shown.values;
+    b.classList.toggle('trail-edge', !!stop.edge);
     li.stop = stop;
     b.onclick = () => this._goToStop(stop);
     b.onpointerenter = b.onfocus = () => this._sayTrail(b.getAttribute('aria-label'), 'passing');
@@ -844,6 +862,8 @@ class AppTrail {
     const $ = i => document.getElementById(i), range = $('knob-range'), held = by => this._isHeld(by), up = () => this._release(), ours = e => held('pointer') && this._knob.drag.id === e.pointerId;   // not another finger
     this._bindResponse();
     this._bindBlend();
+    // A narrower window or another button beside the list can cut off the stop that is current.
+    new ResizeObserver(() => this._sightStop(true)).observe($('knob-stops'));
     this._holdable($('knob-blend-range'));
     this._holdable(range);
     document.addEventListener('pointerup', e => { if (ours(e)) up(); }, true);
