@@ -39,6 +39,8 @@ class ComparisonSession {
   #current = null;
   #anchor = null;
   #pending = null;
+  #scan = null;
+  #sampled = new WeakMap();
   #kept = new Map();
   #past = [];
   #closed = false;
@@ -87,20 +89,26 @@ class ComparisonSession {
   get canUndo() { return this.#past.length > 0; }
   source(side) { return this.#sources[side].info; }
 
+  static #validValue(control, value) {
+    return Number.isFinite(value) && value >= control.min && value <= control.max &&
+      (value === control.value || (WIRE_KNOBS.includes(control.key) && control.key !== 'interval') || Number.isInteger(value));
+  }
+
   // Pass the actual control and listener from source(side), not a label or
   // an id that might coincidentally exist in a different revision.
   #selection(side, input) {
     const { control, listener, value, steps, at } = input;
     const info = this.source(side);
     if (!info.controls.includes(control) || !info.listeners.includes(listener)) throw Error('Setting or reading from another revision');
-    if (!Number.isFinite(value) || value < control.min || value > control.max ||
-        (value !== control.value && (!WIRE_KNOBS.includes(control.key) || control.key === "interval") && !Number.isInteger(value))) throw RangeError('Invalid setting');
+    if (!ComparisonSession.#validValue(control, value)) throw RangeError('Invalid setting');
     if (!Number.isInteger(steps) || steps < 1 || steps > 1000 ||
         !Number.isInteger(at) || at < 0 || at > steps) throw RangeError('Invalid step');
     return Object.freeze({ control, listener, value, steps, at });
   }
 
-  async #measure(side, selection, job, prior = null) {
+  // A scan passes its own source and liveness, so it neither cancels nor
+  // depends on the pending preview.
+  async #measure(side, selection, job, prior = null, source = this.#sources[side], live = () => job === this.#pending) {
     const { control, listener, value, steps } = selection;
     const previous = prior ?? this.#current?.[side] ?? (side === 0 ? this.#anchor : null);
     const reuse = samples => {
@@ -109,9 +117,9 @@ class ComparisonSession {
       return queueReadings.get(samples)?.[listener.measure];
     };
     const run = async knob => {
-      const trace = traceRun(this.#sources[side].data, knob, value, steps, null, [], null, listener.measure !== undefined);
+      const trace = traceRun(source.data, knob, value, steps, null, [], null, listener.measure !== undefined);
       let start = performance.now();
-      while (job === this.#pending) {
+      while (live()) {
         const next = trace.next();
         if (next.done) {
           if (listener.measure !== undefined) {
@@ -137,11 +145,11 @@ class ComparisonSession {
       return null;
     };
     const baseline = reuse(previous?.baseline) ?? await run(null);
-    if (job !== this.#pending) return null;
+    if (!live()) return null;
     const unchanged = previous?.control === control && previous.value === value;
     const trial = value === control.value ? baseline :
       (unchanged ? reuse(previous.trial) : null) ?? await run(control);
-    if (job !== this.#pending) return null;
+    if (!live()) return null;
     const events = baseline === previous?.baseline && trial === previous.trial ? previous.events
       : Object.freeze(readingTransitions(baseline, trial).map(Object.freeze));
     return Object.freeze({ ...selection, baseline, trial, events, first: events[0]?.first ?? null });
@@ -175,6 +183,7 @@ class ComparisonSession {
   // edits. A superseded request returns null. Only a complete pair is visible.
   async preview(left, right, expected = null) {
     if (this.#closed) throw Error('Comparison closed');
+    this.#scan = null;
     const job = this.#pending = {};
     try {
       const inputs = [left, right].map((input, i) => this.#selection(i, input));
@@ -192,6 +201,100 @@ class ComparisonSession {
     } finally {
       if (job === this.#pending) this.#pending = null;
     }
+  }
+
+  // Up to nine numbers that are legal for both fixed Rates. This aligns the
+  // numbers only. It says nothing about the units on either side.
+  commonRates() {
+    const pair = this.#current;
+    if (this.#closed || !pair || pair.some(x => x.control.key !== 'rate')) return [];
+    const controls = pair.map(x => x.control);
+    const lo = Math.max(...controls.map(c => c.min)), hi = Math.min(...controls.map(c => c.max));
+    const rates = new Set();
+    const add = v => {
+      if (controls.every(c => ComparisonSession.#validValue(c, v))) rates.add(v);
+    };
+    add(lo);
+    add(hi);
+    for (const x of pair) add(x.value);
+    const shared = pair[0].value;
+    if (shared === pair[1].value) for (const d of [-1, 1]) add(Number((shared + d).toPrecision(12)));
+    // Fill the widest gaps with whole numbers.
+    while (rates.size > 1 && rates.size < 9) {
+      const sorted = [...rates].sort((a,b) => a-b);
+      let best = null, width = 0;
+      for (let i = 1; i < sorted.length; i++) {
+        const a = sorted[i-1], b = sorted[i], mid = Math.round((a+b)/2);
+        if (mid > a && mid < b && b-a > width) { best = mid; width = b-a; }
+      }
+      if (best === null) break;
+      add(best);
+      if (rates.size === sorted.length) break;
+    }
+    return [...rates].sort((a,b) => a-b);
+  }
+
+  // Measure both frozen sides at each common rate. The current pair, a pending
+  // preview and the recall history stay as they are. Null: cancelled.
+  async sampleRates(stale = () => false, onProgress = () => {}) {
+    if (this.#closed) return null;
+    const scan = this.#scan = {}, pair = this.#current, sources = this.#sources;
+    const live = () => !this.#closed && this.#scan === scan && this.#current === pair && this.#sources === sources && !stale();
+    // Validate every rate on both sides before the first run.
+    const plans = this.commonRates().map(value =>
+      ({ value, inputs: pair.map((x,i) => this.#selection(i, { ...x, value })) }));
+    const points = [];
+    try {
+      for (const { value, inputs } of plans) {
+        const readings = [];
+        for (const [i, input] of inputs.entries()) {
+          // Completed current and linked trials need no second run.
+          const linked = pair.link?.[i], prior = linked?.value === value ? linked : pair[i];
+          const reading = await this.#measure(i, input, scan, prior, sources[i], live);
+          if (!reading || !live()) return null;
+          readings.push(reading);
+        }
+        points.push(ComparisonSession.#ratePoint(value, Object.freeze(readings)));
+        onProgress(points.length, plans.length);
+        // Short runs never yield by themselves. Let progress and input through.
+        await new Promise(done => setTimeout(done, 0));
+        if (!live()) return null;
+      }
+      if (!live()) return null;
+      for (const point of points) this.#sampled.set(point, pair);
+      return Object.freeze(points);
+    } catch (error) {
+      if (live()) throw error;
+      return null;
+    } finally {
+      if (this.#scan === scan) this.#scan = null;
+    }
+  }
+
+  // Left trial against right trial. Each reading's own `first` still compares
+  // that trial with its local baseline.
+  static #ratePoint(value, pair) {
+    const [a,b] = pair;
+    return Object.freeze({ value, pair, ...ComparisonSession.sharedHistory(a.trial, b.trial, Math.max(a.steps,b.steps)) });
+  }
+
+  static sharedHistory(a, b, steps) {
+    const events = readingTransitions(a, b);
+    const first = events.find(e => e.kind === 'Split')?.first ?? null;
+    const again = events.find(e => e.kind === 'Return')?.first ?? null;
+    let last = -1, incomplete = false;
+    for (let t = 0; t <= steps; t++) {
+      if (Number.isFinite(a[t]) && Number.isFinite(b[t])) last = t;
+      else incomplete = true;
+    }
+    return { first, again, last, incomplete };
+  }
+
+  // Adopt the exact pair heard, including each side's original cursor.
+  tryRates(sample) {
+    if (this.busy || !this.#current || this.#sampled.get(sample) !== this.#current)
+      throw Error('Measure the shared rates again');
+    return this.#current = this.#knownPair(...sample.pair);
   }
 
   // The picker needs all readings, but kept pairs retain only one. Replay
@@ -309,6 +412,7 @@ class ComparisonSession {
     if (!origin || this.#kept.get(stop) !== sources) throw Error('Overlay unavailable');
     const local = this.#selection(side, { ...origin[side], listener });
     const other = this.#selection(side, { ...stop[side], listener, at: local.at });
+    this.#scan = null;
     const job = this.#pending = {};
     try {
       const reading = await this.#measure(side, local, job);
@@ -367,7 +471,7 @@ class ComparisonSession {
       : { ...pair.link[i], at: x.at });
   }
 
-  cancel() { this.#pending = null; }
+  cancel() { this.#pending = this.#scan = null; }
 
   keep() {
     if (!this.#current || this.busy) throw Error('Wait for both readings');

@@ -59,8 +59,12 @@ body:not([data-dock=diagrams]) .wide #diagrams { display: none; }
 #diagrams :is(.dia-help, .dia-close) { flex: none; width: 28px; padding: 0; background: transparent; }
 
 /* A hold auditions both settings without moving either local step. */
-.dia-link { display: flex; flex: none; gap: 3px; max-width: min(100%, 260px); }
+.dia-link { display: flex; flex: none; gap: 3px; max-width: min(100%, 360px); }
 .dia-link .btn { white-space: nowrap; }
+.dia-link .btn:not(.dia-hold) { flex: none; }   /* only the values in Hold give way */
+#diagrams [data-dia=shared][aria-expanded=true] { border-color: var(--accent); background: var(--accent-tint); color: var(--accent); }
+@container diagrams (max-width: 950px) { .dia-link { max-width: min(100%, 300px); } }
+@container diagrams (max-width: 860px) { .dia-link { max-width: min(100%, 260px); } }
 .dia-hold { touch-action: none; user-select: none; -webkit-touch-callout: none; min-width: 0; }
 .dia-hold span { overflow: hidden; text-overflow: ellipsis; }
 #diagrams .dia-hold[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--panel); }
@@ -71,6 +75,76 @@ body:not([data-dock=diagrams]) .wide #diagrams { display: none; }
   [aria-busy=false] .dia-busy:has([data-dia=status]:empty) { display: none; }
   .dia-kept { flex-basis: 0; }
   .dia-kept ol:not(:empty) { min-width: 72px; }
+}
+
+/* Shared rate: one value on both sides. A diamond splits, a disc matches, a dashed ring is a reading that stops short. */
+.dia-shared {
+  flex: none; display: grid; grid-template: "names names status" auto "points points points" auto "reading reading actions" minmax(28px, auto) / minmax(0, 1fr) auto auto;
+  align-items: center; gap: 4px 10px; min-width: 0; padding: 4px 14px; border-top: 1px solid var(--border-soft); background: var(--panel2);
+}
+.dia-shared-names { grid-area: names; display: flex; min-width: 0; line-height: 16px; white-space: pre; color: var(--text); }
+.dia-shared-names > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+#diagrams .dia-shared-names strong { flex: none; max-width: 75%; color: var(--less); }   /* the seeds stay, the settings give way */
+.dia-shared-status { grid-area: status; font: 11px/16px var(--mono); text-align: right; color: var(--text-dim); }
+/* The fade says there is more. The room at the end keeps the last rate out of it. */
+.dia-shared-points {
+  grid-area: points; display: flex; gap: 4px; min-width: 0; min-height: 36px; padding-right: 20px; scroll-padding-inline: 4px 24px;
+  overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;
+  -webkit-mask-image: linear-gradient(to left, transparent, #000 20px); mask-image: linear-gradient(to left, transparent, #000 20px);
+}
+.dia-shared-reading { grid-area: reading; min-width: 0; overflow-wrap: anywhere; font: 11px/14px var(--mono); color: var(--text); }
+.dia-shared-actions { grid-area: actions; display: flex; justify-content: flex-end; gap: 4px; }
+.dia-shared-actions .btn { flex: none; justify-content: center; white-space: nowrap; }
+.dia-shared-actions [data-dia=shared-jump] { min-width: 120px; }   /* as wide at the split as before it */
+#diagrams .dia-shared-actions [aria-disabled=true] { opacity: .5; background: transparent; cursor: default; }
+/* The mark and the rate, over what came of it. */
+#diagrams .dia-shared [data-rate] { display: grid; grid-template-columns: auto auto; flex: 1 0 auto; place-content: center; align-items: center; gap: 2px 5px; min-width: 60px; max-width: 110px; height: 36px; min-height: 36px; padding: 0 5px; background: var(--canvas); border-color: var(--border); color: var(--text); font: 12px/14px var(--mono); white-space: nowrap; }
+[data-rate] small { grid-column: 1 / -1; text-align: center; font: 10px/12px var(--mono); }
+.dia-plot .dia-split { stroke: var(--less); stroke-width: 1.5; stroke-dasharray: 2 3; }
+#diagrams .dia-shared [data-rate]:hover { border-color: var(--text-faint); }
+#diagrams .dia-shared [data-rate]:focus-visible { outline: 2px solid var(--text-bright); outline-offset: -3px; }   /* the strip that scrolls would cut it */
+#diagrams .dia-shared [data-rate][aria-pressed=true] { border-color: var(--accent); background: var(--accent-tint); box-shadow: inset 0 -2px var(--accent); color: var(--text-bright); font-weight: 700; }
+[data-rate]::before { content: ''; justify-self: end; box-sizing: border-box; width: 8px; height: 8px; border: 1px solid var(--text-dim); border-radius: 50%; }
+[data-rate][data-result=split]::before { border: 0; border-radius: 0; background: var(--less); transform: rotate(45deg); }
+[data-rate][data-result=match]::before { border: 0; background: var(--more); }
+[data-rate][data-result=partial]::before { width: 10px; height: 10px; border: 2px dashed var(--text); }
+/* The sides are locked meanwhile. What can be turned there gives its room to the plots, and the pickers only name what
+   they hold. All of it is back as soon as the strip is closed. */
+#diagrams:has(> .dia-shared:not([hidden])) .dia-link .btn:not([data-dia=shared]) { display: none; }
+#diagrams:has(> .dia-shared:not([hidden])) .dia-kept { visibility: hidden; }
+#diagrams .dia-shared:not([hidden]) ~ .dia-sides .dia-side { grid-template: 24px minmax(72px, 1fr) auto auto / minmax(0, 2fr) minmax(0, 3fr); gap: 4px 8px; padding-block: 4px; }
+#diagrams .dia-shared:not([hidden]) ~ .dia-sides .dia-side > :not(.dia-name, .dia-picks) { grid-column: 1 / -1; }
+#diagrams .dia-shared:not([hidden]) ~ .dia-sides :is(.dia-turn, .dia-name .btn, [data-dia=first], [data-dia=meet]) { display: none; }
+#diagrams .dia-shared:not([hidden]) ~ .dia-sides .dia-name { height: 24px; }
+#diagrams .dia-shared:not([hidden]) ~ .dia-sides .dia-picks { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+#diagrams .dia-shared:not([hidden]) ~ .dia-sides .dia-pick { height: 24px; min-height: 24px; padding: 0 2px; background: transparent; border-color: transparent; color: var(--text-dim); }
+#diagrams .dia-shared:not([hidden]) ~ .dia-sides .dia-scrub { min-height: 26px; }
+#diagrams .dia-shared:not([hidden]) ~ .dia-sides .dia-scrub input { opacity: .4; }
+#diagrams .dia-shared:not([hidden]) ~ .dia-sides .dia-read { height: 26px; }
+#diagrams .dia-shared:not([hidden]) ~ .dia-sides [data-trace] { height: 24px; border-color: transparent; }
+/* A low dock is raised while the strip is open, up to half the window. The height it was given stays in --dock. */
+.docked[data-dock=diagrams]:not(.dock-focus) #main:has(.dia-shared:not([hidden])) { grid-template-rows: minmax(0, 1fr) auto max(var(--dock, 0px), min(336px, 50vh)) auto; }
+@container diagrams (max-width: 760px) {
+  #diagrams:has(> .dia-shared:not([hidden])) .dia-kept { display: none; }
+}
+@container diagrams (min-width: 421px) and (max-width: 760px) {
+  #diagrams .dia-shared:not([hidden]) ~ .dia-sides .dia-read { height: 52px; }   /* two lines, as without the strip */
+}
+@container diagrams (max-width: 550px) {
+  .dia-shared { grid-template: "names" auto "status" auto "points" auto "reading" minmax(28px, auto) "actions" auto / minmax(0, 1fr); gap: 4px; padding-inline: 12px; }
+  .dia-shared-status { text-align: left; }
+  .dia-shared-points { min-height: 48px; }
+  #diagrams .dia-shared [data-rate] { height: 48px; min-height: 48px; }
+  .dia-shared-actions { flex-wrap: wrap; }
+  .dia-shared-actions .btn { flex: 1 1 auto; }
+  /* The title, Shared rate, Help and Close on one line. */
+  #diagrams:has(> .dia-shared:not([hidden])) .dia-link { order: 0; }
+  #diagrams:has(> .dia-shared:not([hidden])) .dia-head::after { display: none; }
+}
+@container diagrams (max-width: 420px) {
+  #diagrams .dia-shared:not([hidden]) ~ .dia-sides .dia-side { grid-template-rows: 24px 80px auto auto; }   /* both plots in one screen */
+  #diagrams .dia-shared:not([hidden]) ~ .dia-sides .dia-read { flex-wrap: nowrap; }
+  #diagrams .dia-shared:not([hidden]) ~ .dia-sides .dia-read::after { display: none; }
 }
 
 /* Library */

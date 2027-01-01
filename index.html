@@ -544,6 +544,7 @@
                   <i class="fa-solid fa-lock-open" aria-hidden="true"></i><span data-dia="hold-label"></span>
                 </button>
                 <button class="btn" data-dia="unlink" hidden>Unlink</button>
+                <button type="button" class="btn" data-dia="shared" aria-expanded="false" aria-controls="dia-shared" title="Try both diagrams at the same rate" hidden>Shared rate</button>
               </div>
               <div class="dia-kept" data-only="pair">
                 <ol data-dia="pairs" aria-label="Kept pairs"></ol>
@@ -557,6 +558,19 @@
               <button class="btn dia-help" data-kb-article="compare-diagrams" title="Compare diagrams guide" aria-label="Compare diagrams guide"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></button>
               <button class="btn dia-close" data-dia="close" title="Close" aria-label="Close Compare diagrams"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
             </header>
+
+            <!-- One rate on both sides. The buttons in shared-points come from the scan: data-rate, data-result, aria-pressed -->
+            <div class="dia-shared" id="dia-shared" data-dia="shared-panel" data-only="pair" role="group" aria-label="Shared rate" hidden>
+              <span class="dia-shared-names" data-dia="shared-names"></span>
+              <div class="dia-shared-points" data-dia="shared-points" role="group" aria-label="Rates to try on both sides"></div>
+              <span class="dia-shared-status" data-dia="shared-status" role="status"></span>
+              <output class="dia-shared-reading" data-dia="shared-reading"></output>
+              <div class="dia-shared-actions">
+                <button type="button" class="btn" data-dia="shared-jump" title="Go to the first step where the two sides split">Go to split</button>
+                <button type="button" class="btn" data-dia="shared-try" title="Turn both sides to this rate">Use on both</button>
+                <button type="button" class="btn" data-dia="shared-back" title="Back to the readings from before (Esc)">Exit preview</button>
+              </div>
+            </div>
 
             <!-- Which saved diagram -->
             <div class="dia-chooser" data-only="choose">

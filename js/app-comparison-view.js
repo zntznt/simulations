@@ -10,8 +10,12 @@ class ComparisonView {
     this.choiceListeners = new WeakMap();
   }
 
+  // A hold or a shared-rate sample is on the charts. Neither is the current pair.
+  get previewing() { return !!(this.holding || this.shared?.shown); }
+
   stopChoosing() {
     this.releaseHold();
+    this.closeShared();
     this.candidate?.close();
     this.candidate = null;
     this.el('chooser-progress').hidden = true;
@@ -79,6 +83,7 @@ class ComparisonView {
   }
 
   async preview(expected = null) {
+    this.closeShared();
     const session = this.session, pass = this.pass = {};
     const pending = session.preview(...this.draft, expected);
     this.busy(true);
@@ -127,6 +132,7 @@ class ComparisonView {
   }
 
   restore(pair, clearTiming = true) {
+    this.closeShared();
     if (clearTiming) this.timing = [];
     this.drag = null;
     this.pass = null;
@@ -148,6 +154,7 @@ class ComparisonView {
 
   close() {
     this.releaseHold();
+    this.closeShared();
     this.pass = null;
     this.session?.close();
     this.session = null;
@@ -239,6 +246,7 @@ class ComparisonView {
       else this.title();
     };
     this.bindLink();
+    this.bindShared();
     get('library').onclick = () => {
       // The empty-state button disappears on save. Return focus to the
       // search field instead, even if the Library closes before the save.
@@ -296,6 +304,7 @@ class ComparisonView {
       if (e.key !== 'Escape') return;
       e.stopPropagation();
       if (this.holding) { e.preventDefault(); return this.releaseHold(); }
+      if (this.shared) { e.preventDefault(); return this.closeShared(true); }
       if (this.drag) {
         e.preventDefault();
         return this.drag.cancel();
@@ -312,14 +321,14 @@ class ComparisonView {
   bindLink() {
     const hold = this.el('hold');
     const toggle = on => {
-      if (this.session.busy || this.holding || this.drag) return;
+      if (this.session.busy || this.holding || this.drag || this.shared) return;
       this.restore(this.session.linkValues(on), false);
       this.el(on ? 'hold' : 'link').focus();
     };
     this.el('link').onclick = () => toggle(true);
     this.el('unlink').onclick = () => toggle(false);
     const start = id => {
-      if (this.holding || this.drag) return;
+      if (this.holding || this.drag || this.shared) return;
       const picker = this.root.querySelector('[data-picking] [aria-expanded=true]');
       if (picker) picker.click();
       const pair = this.session?.linkedPreview();
@@ -360,6 +369,187 @@ class ComparisonView {
     this.el('sides').inert = this.root.querySelector('.dia-kept').inert = false;
     this.paint(this.session.current);
     this.app._announce('Returned to the previous readings');
+  }
+
+  bindShared() {
+    const get = key => this.el(key), points = get('shared-points');
+    get('shared').setAttribute('aria-expanded', 'false');
+    get('shared').onclick = () => this.shared ? this.closeShared(true) : this.openShared();
+    get('shared-back').onclick = () => this.closeShared(true);
+    get('shared-jump').onclick = () => {
+      const state = this.shared, first = state?.shown?.first;
+      if (first == null || state.at === first) return;
+      state.at = first;
+      this.drawShared();
+      this.app._announce('Both charts at step ' + first);
+    };
+    get('shared-try').onclick = () => {
+      const sample = this.shared?.shown;
+      if (!sample || this.session.busy) return;
+      this.closeShared(true);
+      // Keep both clocks and adopt the samples already heard, without a rerun.
+      this.show(this.session.tryRates(sample));
+      this.busy(false);
+    };
+    points.onkeydown = e => {
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const buttons = [...points.children], i = buttons.indexOf(e.target.closest('[data-rate]'));
+      if (i < 0) return;
+      const to = { ArrowLeft: Math.max(0, i-1), ArrowRight: Math.min(buttons.length-1, i+1),
+        Home: 0, End: buttons.length-1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault();
+      e.stopPropagation();
+      buttons[to].focus();
+      this.audition(to);
+    };
+  }
+
+  // Samples stay in this state only. The session's pair, link and steps, and
+  // the editable draft, do not change until Try both.
+  async openShared() {
+    const session = this.session, get = key => this.el(key);
+    if (!session?.current || session.busy || this.holding || this.drag || !session.commonRates().length) return;
+    if (this.root.querySelector('[data-picking]')) return;
+    const pair = session.current, trigger = get('shared'), status = get('shared-status');
+    const state = this.shared = { samples: null, shown: null, at: null };
+    const stale = () => this.shared !== state || this.session !== session || session.current !== pair;
+    get('sides').inert = this.root.querySelector('.dia-kept').inert = true;
+    for (const key of ['link', 'hold', 'unlink']) get(key).disabled = true;
+    trigger.setAttribute('aria-expanded', 'true');
+    trigger.focus({ preventScroll: true });
+    const sources = [0,1].map(i => session.source(i));
+    const names = get('shared-names');
+    const settings = document.createElement('span');
+    settings.textContent = pair.map((x,i) => sources[i].name + ': ' + x.control.owner + ' ' + x.control.label +
+      ', listening to ' + x.listener.label).join(' | ');
+    names.replaceChildren(settings);
+    if (sources[0].seed !== sources[1].seed) {
+      // On its own, so a long setting name cannot cut it off.
+      const seeds = document.createElement('strong');
+      seeds.textContent = ' · Seeds differ: ' + sources.map(x => x.seed).join(' / ');
+      names.append(seeds);
+    }
+    names.title = names.textContent;
+    get('shared-points').replaceChildren();
+    get('shared-reading').textContent = get('shared-reading').title = '';
+    get('shared-jump').hidden = true;
+    get('shared-try').disabled = true;
+    get('shared-try').textContent = 'Use on both';
+    status.textContent = 'Measuring…';
+    get('shared-panel').hidden = false;
+    let samples;
+    try {
+      samples = await session.sampleRates(stale, (done,total) => {
+        if (!stale()) status.textContent = 'Measuring ' + done + '/' + total;
+      });
+    } catch (e) {
+      if (!stale()) status.textContent = 'Cannot measure shared rates: ' + e.message;
+      return;
+    }
+    if (this.shared !== state) return;
+    if (!samples || stale()) return this.closeShared();
+    state.samples = samples;
+    const counts = { split:0, match:0, partial:0 };
+    const buttons = samples.map((sample,i) => {
+      const { value, first, last } = sample, result = ComparisonView.sharedResult(sample);
+      counts[result]++;
+      if (sample.incomplete && result === "split") counts.partial++;
+      const b = document.createElement('button'), rate = document.createElement('b'), cue = document.createElement('small');
+      b.type = 'button';
+      b.className = 'btn';
+      b.dataset.rate = value;
+      b.dataset.result = result;
+      b.setAttribute('aria-pressed', 'false');
+      rate.textContent = value;
+      // The mark and step say the result without its color.
+      cue.textContent = result === 'split' ? 'split @' + first : result === 'match' ? 'same' : last < 0 ? 'no data' : 'ends @' + last;
+      b.append(rate, ' ', cue);
+      b.title = 'Rate ' + value + ' · ' + ComparisonView.sharedHistory(sample);
+      b.setAttribute('aria-label', b.title);
+      b.onclick = () => this.audition(i);
+      return b;
+    });
+    get('shared-points').replaceChildren(...buttons);
+    get('shared-reading').textContent = 'Choose a rate to preview both diagrams. Each chart has its own vertical scale.';
+    status.textContent = samples.length + ' rates: ' + counts.split + ' split, ' + counts.match + ' match' +
+      (counts.partial ? ', ' + counts.partial + ' partial' : '');
+    const start = Math.max(0, samples.findIndex(x => x.value === pair[0].value));
+    buttons.forEach((b,i) => { b.tabIndex = i === start ? 0 : -1; });
+    // Do not pull focus from anything chosen while the rates were measured.
+    if (document.activeElement === trigger) buttons[start]?.focus({ preventScroll: true });
+  }
+
+  static sharedResult({first, incomplete}) { return first != null ? 'split' : incomplete ? 'partial' : 'match'; }
+
+  static sharedHistory({first, again, last, incomplete}) {
+    if (last < 0) return 'No shared readings';
+    const history = first == null ? 'Same through ' + last :
+      'Split at ' + first + (again == null ? ', no return through ' + last : ', same again at ' + again);
+    return history + (incomplete ? ' · Incomplete, last shared step ' + last : '');
+  }
+
+  audition(i) {
+    const state = this.shared, sample = state?.samples?.[i];
+    if (!sample) return;
+    if (state.shown !== sample) state.at = null; // Back to the local steps.
+    state.shown = sample;
+    this.drawShared();
+  }
+
+  drawShared() {
+    const { samples, shown, at } = this.shared, { pair, value, first, again, last, incomplete } = shown;
+    const get = key => this.el(key);
+    [...get('shared-points').children].forEach((b,i) => {
+      b.setAttribute('aria-pressed', String(samples[i] === shown));
+      b.tabIndex = samples[i] === shown ? 0 : -1;
+    });
+    const t = first ?? last, raw = pair.map(x => x.trial[t]);
+    const read = v => Number.isFinite(v) ? fmtStat(v) : 'Missing';
+    // Rounding should not make a split look equal.
+    const exact = first != null && read(raw[0]) === read(raw[1]);
+    const lead = document.createElement('strong');
+    lead.textContent = 'Rate ' + value + ' · ' + (first != null ? 'splits at step ' + first : last < 0 ? 'no shared readings' :
+      incomplete ? 'no split, readings end at step ' + last : 'same through step ' + last);
+    const text = format => (t < 0 ? '' : (first != null ? ' · At the split: ' : ' · Step ' + t + ': ') + pair.map((x,i) =>
+      this.session.source(i).name + ' ' + x.listener.label + ' ' + format(raw[i])).join(' | ')) +
+      (first == null ? '' : again == null ? ' · No return through ' + last : ' · Same again at ' + again) +
+      (first != null && incomplete ? ' · Incomplete, last shared step ' + last : '');
+    const out = get('shared-reading'), jump = get('shared-jump');
+    out.replaceChildren(lead, text(exact ? String : read));
+    out.title = lead.textContent + text(String) + ' · Each chart has its own vertical scale';
+    jump.hidden = first == null;
+    jump.textContent = (at === first ? 'At split ' : 'Jump to split ') + first;
+    jump.setAttribute('aria-disabled', String(at === first));
+    get('shared-try').disabled = false;
+    get('shared-try').textContent = 'Use ' + value + ' on both';
+    this.paint(at == null ? pair : pair.map(x => ({ ...x, at })));
+    // The split is marked before a jump. The next paint takes the mark away.
+    if (first != null) pair.forEach((x,i) => {
+      const mark = document.createElementNS('http://www.w3.org/2000/svg','path');
+      mark.setAttribute('class','dia-split');
+      mark.setAttribute('vector-effect','non-scaling-stroke');
+      mark.setAttribute('d','M' + (300*first/x.steps) + ' 0V100');
+      this.el('plot',this.el('sides').children[i]).querySelector('svg').append(mark);
+    });
+  }
+
+  closeShared(focus = false) {
+    const state = this.shared;
+    if (!state) return;
+    this.shared = null; // Also makes a scan in progress stale.
+    const get = key => this.el(key);
+    get('shared-panel').hidden = true;
+    get('shared-points').replaceChildren();
+    get('shared').setAttribute('aria-expanded', 'false');
+    get('sides').inert = this.root.querySelector('.dia-kept').inert = false;
+    for (const key of ['link', 'hold', 'unlink']) get(key).disabled = false;
+    const pair = this.session?.current;
+    if (pair) {
+      this.updateLink(pair);
+      if (state.shown) this.paint(pair);
+    }
+    if (focus) get('shared').focus({ preventScroll: true });
   }
 
   place() {
@@ -551,11 +741,13 @@ class ComparisonView {
       const kind = b.dataset.pick, setting = kind === 'setting', find = get('find');
       const close = () => {
         delete side.dataset.picking;
+        this.el('shared').disabled = !!this.root.querySelector('[data-picking]');
         buttons.forEach(x => x.setAttribute('aria-expanded','false'));
         b.focus();
       };
       if (side.dataset.picking === kind) return close();
       side.dataset.picking = kind;
+      this.el('shared').disabled = true;
       buttons.forEach(x => x.setAttribute('aria-expanded', String(x === b)));
       find.value = '';
       find.placeholder = setting ? 'Find a setting' : 'Find a reading';
@@ -713,7 +905,7 @@ class ComparisonView {
     const { baseline, trial, at, steps } = reading;
     this.drawMeetings(i,reading);
     let nav = this.timing[i];
-    if (this.holding || this.session.busy) nav = null;
+    if (this.previewing || this.session.busy) nav = null;
     else if (nav && (nav.reading.baseline !== baseline || nav.reading.trial !== trial ||
         nav.reading.control !== reading.control || nav.reading.listener !== reading.listener))
       nav = this.timing[i] = null;
@@ -766,6 +958,7 @@ class ComparisonView {
       pick.setAttribute('aria-disabled', String(on && pick.hasAttribute('data-both')));
     }
     for (const key of ['link', 'hold', 'unlink']) this.el(key).disabled = on;
+    this.el('shared').setAttribute('aria-disabled', String(on)); // Keeps focus after Try both.
     if (!on && this.session.current) this.updateLink(this.session.current);
     this.session.current?.forEach((reading,i) => this.drawTiming(i,reading));
     if (on) this.status('Measuring…');
@@ -779,6 +972,8 @@ class ComparisonView {
 
   updateLink(pair) {
     const link = this.el('link'), hold = this.el('hold');
+    this.el('shared').hidden = !this.session.commonRates().length;
+    this.el('shared').disabled = !!this.root.querySelector('[data-picking]');
     link.hidden = !!pair.link;
     link.disabled = this.session.busy || pair.some(x => x.value === x.control.value);
     hold.hidden = this.el('unlink').hidden = !pair.link;
@@ -832,7 +1027,7 @@ class ComparisonView {
       } catch {
         scan.failed = true;
       }
-      if (!stale() && !this.holding) {
+      if (!stale() && !this.previewing) {
         const reading = this.session.current[side];
         this.drawNotice(this.el('sides').children[side], this.overlay, reading.at);
         this.drawMeetings(side,reading);
@@ -874,7 +1069,7 @@ class ComparisonView {
 
   drawMeetings(i, {at,steps}) {
     const side = this.el('sides').children[i], button = this.el('meet',side);
-    const overlay = !this.holding && this.overlay?.side === i ? this.overlay : null;
+    const overlay = !this.previewing && this.overlay?.side === i ? this.overlay : null;
     this.drawMovement(side,overlay,at);
     const intervals = overlay?.scan?.meetings;
     button.hidden = !intervals?.matches.length;
@@ -1053,7 +1248,7 @@ class ComparisonView {
       get('step').setAttribute('aria-valuetext', listener.label + ', step ' + at + ' of ' + steps +
         ', Model ' + get('model').textContent + ', Tried ' + get('tried').textContent +
         (ended ? '' : ', difference ' + get('gap').textContent.slice(2)));
-      const overlay = !this.holding && this.overlay?.side === i ? this.overlay : null;
+      const overlay = !this.previewing && this.overlay?.side === i ? this.overlay : null;
       if (cursorSide === null) {
         const pick = side.querySelector('[data-pick=listener]'), back = get('listen-back');
         pick.toggleAttribute('data-both', !!overlay);
@@ -1110,7 +1305,8 @@ class ComparisonView {
       }
       // Keep each model's own scale steady across press and release.
       const current = this.session.current;
-      const extent = current.link ? [...current[i].trial, ...current.link[i].trial] : trial;
+      // All shared samples use one scale per side, so none is clipped.
+      const extent = this.shared?.shown ? this.shared.samples.flatMap(x => x.pair[i].trial) : current.link ? [...current[i].trial, ...current.link[i].trial] : trial;
       const extra = this.overlay?.side === i ? this.overlay.kept.trial : [];
       const lo = Math.min(...baseline,...extent,...extra), hi = Math.max(...baseline,...extent,...extra);
       const points = values => values.map((v,t) => (300*t/steps) + ',' + (hi === lo ? 50 : 94-88*(v-lo)/(hi-lo))).join(' ');
