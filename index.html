@@ -585,6 +585,32 @@
               </div>
             </div>
 
+            <!-- No request on one incoming wire for a while. Moved under the plot of its side while it is open -->
+            <div class="dia-pause" id="dia-pause" data-dia="pause-panel" role="group" aria-label="Pause input preview" aria-busy="false" hidden>
+              <div class="dia-pause-head">
+                <span class="dia-pause-wire">Input <b data-dia="pause-wire"></b></span>
+                <span class="dia-pause-from" data-dia="pause-from"></span>
+                <button type="button" class="btn" data-dia="pause-next" hidden></button>
+                <button type="button" class="btn" data-dia="pause-exit" title="Back to the readings from before (Esc)">Exit</button>
+              </div>
+              <div class="dia-pause-row">
+                <label for="dia-pause-duration">Pause for</label>
+                <input type="range" id="dia-pause-duration" data-dia="pause-duration" min="0" max="0" step="1" value="0">
+                <output data-dia="pause-length" for="dia-pause-duration" aria-live="off"></output>
+              </div>
+              <div class="dia-pause-row">
+                <label for="dia-pause-step">Read step</label>
+                <input type="range" id="dia-pause-step" data-dia="pause-step" min="0" max="0" step="1" value="0">
+                <output data-dia="pause-tick" for="dia-pause-step" aria-live="off"></output>
+              </div>
+              <div class="dia-pause-key">
+                <span data-line="model">Model <b data-dia="pause-model"></b></span>
+                <span data-line="tried">Tried <b data-dia="pause-tried"></b></span>
+                <span data-line="paused">Paused <b data-dia="pause-paused"></b></span>
+              </div>
+              <div class="dia-pause-status" data-dia="pause-status" role="status"></div>
+            </div>
+
             <!-- Which saved diagram -->
             <div class="dia-chooser" data-only="choose">
               <div class="dia-search">
@@ -640,6 +666,7 @@
                 <div class="dia-scrub">
                   <input type="range" data-dia="step" min="0" step="1" aria-label="Step looked at">
                   <button class="btn" data-dia="meet" hidden></button>
+                  <button type="button" class="btn" data-dia="pause-input" aria-label="Pause input preview" hidden>Pause<span> input</span></button>
                   <output data-dia="tick"></output>
                   <div class="dia-hop" data-dia="hop" role="group" aria-label="Trace changes" hidden>
                     <button type="button" class="btn" data-dia="prev-change" aria-label="Previous change">‹</button>

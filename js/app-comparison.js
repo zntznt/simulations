@@ -110,15 +110,19 @@ class ComparisonSession {
       }
       if (!controls.length || !listeners.length) throw Error(name + ': needs a setting and a reading');
       const info = Object.freeze({ name, seed: data.seed, controls: Object.freeze(controls), listeners: Object.freeze(listeners) });
-      const wires = new Map(), counts = new Map();
+      const wires = new Map(), counts = new Map(), inputs = [];
       for (const c of d.connections.values()) {
         if (c.type !== ConnectionType.RESOURCE) continue;
         const route = label(d.nodes.get(c.sourceId)) + ' → ' + label(d.nodes.get(c.targetId));
         const n = (counts.get(route) || 0) + 1;
         counts.set(route,n);
         wires.set(c.id,{ id:c.id, name: n === 1 ? route : route + ' (' + n + ')', order:wires.size });
+        const from = d.nodes.get(c.sourceId).type, to = d.nodes.get(c.targetId).type;
+        if (c.rateMode === RateMode.FIXED && [NodeType.SOURCE, NodeType.POOL].includes(from) &&
+            [NodeType.POOL, NodeType.QUEUE].includes(to))
+          inputs.push({ id:c.id, targetId:c.targetId, rate:Number(c.rate) || 0 });
       }
-      return { data, info, wires };
+      return { data, info, wires, inputs };
     });
   }
 
@@ -375,6 +379,69 @@ class ComparisonSession {
     }));
     return { rows, movement: source.wires.size ? movement : null,
       wireSplits: ComparisonSession.wireSplits(movement) };
+  }
+
+  // Fixed wires feeding the stock being listened to, at their Tried rate.
+  // Queue losses are counters, not stock, so they have no inputs to pause.
+  pauseInputs(side) {
+    const reading = this.#current?.[side], source = this.#sources[side];
+    if (this.#closed || !reading || !source || reading.listener.measure) return [];
+    const { control, listener, value } = reading;
+    return source.inputs.filter(x => x.targetId === listener.id &&
+        (control.id === x.id && control.key === 'rate' ? value : x.rate) > 0)
+      .map(({ id }) => Object.freeze({ id, name: source.wires.get(id).name }));
+  }
+
+  // Replay one Tried side with one input asking for nothing in the `duration`
+  // steps after the local cursor. Nothing in the session changes. Null: cancelled,
+  // or the pair or revision changed meanwhile.
+  async previewPause(side, wireId, duration, live = () => true) {
+    const pair = this.#current, sources = this.#sources;
+    const current = () => !this.#closed && !this.busy && this.#current === pair && this.#sources === sources && live();
+    if (!pair || !current()) return null;
+    const reading = pair[side], source = sources[side];
+    if (!this.pauseInputs(side).some(x => x.id === wireId)) throw Error('Input unavailable');
+    const { control, listener, value, steps, at: origin, trial: original } = reading;
+    if (!Number.isInteger(duration) || duration < 0 || duration > steps - origin) throw RangeError('Invalid duration');
+    if (duration === 0) return Object.freeze({ trial: original, zero: null, refill: null, incomplete: false });
+    const end = origin + duration;
+    try {
+      // The same arguments as the measured trial, so only the pause differs.
+      const trace = traceRun(source.data, value === control.value ? null : control, value, steps, null, [], null,
+        listener.measure !== undefined, null, null, { id: wireId, from: origin + 1, to: end });
+      let start = performance.now();
+      while (current()) {
+        const next = trace.next();
+        if (next.done) {
+          const trial = traceSeries(next.value, listener.id, listener.measure);
+          if (!trial) throw Error('Reading unavailable');
+          if (!this.#sameTrace(trial.slice(0, origin + 1), original.slice(0, origin + 1))) throw Error('Trial changed');
+          return current() ? ComparisonSession.#pauseReading(Object.freeze(trial), origin + 1, end) : null;
+        }
+        if (performance.now() - start >= 8) {
+          await new Promise(done => setTimeout(done, 0));
+          start = performance.now();
+        }
+      }
+      return null;
+    } catch (error) {
+      if (current()) throw error;
+      return null;
+    }
+  }
+
+  // Only recorded samples count. A missing one is neither zero nor positive.
+  static #pauseReading(trial, from, to) {
+    let zero = null, refill = null;
+    const missing = firstMissing(trial, from, to);
+    for (let t = from; t < missing && zero === null; t++) {
+      if (readsSame(trial[t], 0)) zero = t;
+    }
+    for (let t = to + 1; missing > to && zero !== null && refill === null && t < trial.length; t++) {
+      if (!Number.isFinite(trial[t])) break;
+      if (trial[t] > 0 && !readsSame(trial[t], 0)) refill = t;
+    }
+    return Object.freeze({ trial, zero, refill, incomplete: missing <= to });
   }
 
   // First measured difference per wire id. Labels may repeat or be renamed.

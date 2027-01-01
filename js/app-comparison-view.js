@@ -10,10 +10,11 @@ class ComparisonView {
     this.choiceListeners = new WeakMap();
   }
 
-  // A hold, a shared-rate sample or lined-up steps are on the charts. None is the current pair.
-  get previewing() { return !!(this.holding || this.shared?.shown || this.lineup); }
+  // A hold, a shared-rate sample, lined-up steps or a paused input are on the charts. None is the current pair.
+  get previewing() { return !!(this.holding || this.shared?.shown || this.lineup || this.pause); }
 
   stopChoosing() {
+    this.closePause();
     this.releaseHold();
     this.closeShared();
     this.closeLineup();
@@ -84,6 +85,7 @@ class ComparisonView {
   }
 
   async preview(expected = null) {
+    this.closePause();
     this.closeShared();
     this.closeLineup();
     const session = this.session, pass = this.pass = {};
@@ -134,6 +136,7 @@ class ComparisonView {
   }
 
   restore(pair, clearTiming = true) {
+    this.closePause();
     this.closeShared();
     this.closeLineup();
     if (clearTiming) this.timing = [];
@@ -156,6 +159,7 @@ class ComparisonView {
   }
 
   close() {
+    this.closePause();
     this.releaseHold();
     this.closeShared();
     this.closeLineup();
@@ -252,6 +256,7 @@ class ComparisonView {
     this.bindLink();
     this.bindShared();
     this.bindLineup();
+    this.bindPause();
     get('library').onclick = () => {
       // The empty-state button disappears on save. Return focus to the
       // search field instead, even if the Library closes before the save.
@@ -264,6 +269,7 @@ class ComparisonView {
     get('close').onclick = () => this.hide();
     get('cancel').onclick = () => this.cancel();
     get('keep').onclick = () => {
+      if (this.pause) return;
       const pair = this.session.keep();
       if (!this.stops.includes(pair)) {
         const n = this.stops.push(pair), li = this.clone('pair'), button = li.firstElementChild;
@@ -289,7 +295,7 @@ class ComparisonView {
         const toggle = li.querySelector('[data-overlay]');
         li.prepend(toggle);
         toggle.onclick = () => {
-          if (this.session.busy || this.holding) return;
+          if (this.session.busy || this.holding || this.pause) return;
           this.root.querySelector('[data-picking] [aria-expanded=true]')?.click();
           this.overlay = this.overlay?.stop === pair ? null : { stop: pair };
           this.show(this.session.current);
@@ -308,6 +314,7 @@ class ComparisonView {
     this.root.onkeydown = e => {
       if (e.key !== 'Escape') return;
       e.stopPropagation();
+      if (this.pause) { e.preventDefault(); return this.closePause(true); }
       if (this.holding) { e.preventDefault(); return this.releaseHold(); }
       if (this.shared) { e.preventDefault(); return this.closeShared(true); }
       if (this.lineup) { e.preventDefault(); return this.closeLineup(true); }
@@ -327,14 +334,14 @@ class ComparisonView {
   bindLink() {
     const hold = this.el('hold');
     const toggle = on => {
-      if (this.session.busy || this.holding || this.drag || this.shared || this.lineup) return;
+      if (this.session.busy || this.holding || this.drag || this.shared || this.lineup || this.pause) return;
       this.restore(this.session.linkValues(on), false);
       this.el(on ? 'hold' : 'link').focus();
     };
     this.el('link').onclick = () => toggle(true);
     this.el('unlink').onclick = () => toggle(false);
     const start = id => {
-      if (this.holding || this.drag || this.shared || this.lineup) return;
+      if (this.holding || this.drag || this.shared || this.lineup || this.pause) return;
       const picker = this.root.querySelector('[data-picking] [aria-expanded=true]');
       if (picker) picker.click();
       const pair = this.session?.linkedPreview();
@@ -415,7 +422,7 @@ class ComparisonView {
   // the editable draft, do not change until Try both.
   async openShared() {
     const session = this.session, get = key => this.el(key);
-    if (!session?.current || session.busy || this.holding || this.drag || this.lineup || !session.commonRates().length) return;
+    if (!session?.current || session.busy || this.holding || this.drag || this.lineup || this.pause || !session.commonRates().length) return;
     if (this.root.querySelector('[data-picking]')) return;
     const pair = session.current, trigger = get('shared'), status = get('shared-status');
     const state = this.shared = { samples: null, shown: null, at: null };
@@ -569,10 +576,11 @@ class ComparisonView {
     };
     // A press on a locked chart leaves the keyboard on the page itself.
     document.addEventListener('keydown', e => {
-      if (e.key !== 'Escape' || !this.lineup || e.target !== document.body || this.app._modalOpen()) return;
+      if (e.key !== 'Escape' || !(this.lineup || this.pause) || e.target !== document.body || this.app._modalOpen()) return;
       e.preventDefault();
       e.stopPropagation();
-      this.closeLineup(true);
+      if (this.pause) this.closePause(true);
+      else this.closeLineup(true);
     }, true);
   }
 
@@ -580,7 +588,7 @@ class ComparisonView {
   // kept here: the session's cursors and any followed trace stay as they are.
   openLineup() {
     const session = this.session, get = key => this.el(key);
-    if (!session?.current || session.busy || this.holding || this.drag || this.shared) return;
+    if (!session?.current || session.busy || this.holding || this.drag || this.shared || this.pause) return;
     if (this.root.querySelector('[data-picking]')) return;
     this.lineup = { pair: session.current, ordinal: 0 };
     get('sides').inert = this.root.querySelector('.dia-kept').inert = true;
@@ -671,7 +679,181 @@ class ComparisonView {
     if (focus) get('lineup').focus({ preventScroll: true });
   }
 
-  // A low dock is raised by the style sheet while the steps are lined up.
+  bindPause() {
+    const get = key => this.el(key);
+    get('pause-exit').onclick = () => this.closePause(true);
+    get('pause-duration').oninput = e => this.turnPause(e.target.valueAsNumber);
+    get('pause-step').oninput = e => this.inspectPause(e.target.valueAsNumber);
+    get('pause-next').onclick = () => {
+      const state = this.pause;
+      if (!state) return;
+      state.index = (state.index + 1) % state.inputs.length;
+      this.turnPause(0); // A duration belongs to the wire it was turned on.
+      this.app._announce('Input ' + state.inputs[state.index].name + ', not paused');
+    };
+  }
+
+  // One side from its own step. The duration and the step read are kept here
+  // only: the session's pair and cursor, and the other side, are not touched.
+  openPause(i) {
+    const session = this.session;
+    if (!session?.current || session.busy || this.holding || this.drag || this.shared || this.lineup || this.pause) return;
+    const pair = session.current, { at, steps, baseline, trial, control, value } = pair[i];
+    const inputs = session.pauseInputs(i);
+    if (!inputs.length || at >= steps) return;
+    this.root.querySelector('[data-picking] [aria-expanded=true]')?.click();
+    const get = key => this.el(key), sides = [...get('sides').children], side = sides[i], panel = get('pause-panel');
+    this.pause = { session, pair, side: i, inputs, index: 0, origin: at, at, duration: 0, pass: null, result: null, error: null,
+      lo: Math.min(...baseline, ...trial), hi: Math.max(...baseline, ...trial) };
+    sides[1-i].inert = this.root.querySelector('.dia-kept').inert = true;
+    for (const part of side.querySelectorAll('.dia-name, .dia-picks')) part.inert = true;
+    get('pause-duration').max = steps - at;
+    get('pause-step').max = steps;
+    get('pause-from').textContent = 'from step ' + at + ', with ' + control.label + ' ' + value;
+    get('pause-from').title = 'Tried: ' + control.owner + ' ' + control.label + ' ' + value + '. The pause starts after step ' + at;
+    this.el('plot', side).after(panel);
+    side.dataset.pausing = '';
+    this.root.dataset.pause = '';
+    panel.hidden = false;
+    this.resized();
+    this.turnPause(0);
+    get('pause-duration').focus({ preventScroll: true });
+    side.scrollIntoView({ block: 'nearest' });
+    panel.scrollIntoView({ block: 'nearest' });
+  }
+
+  async turnPause(duration) {
+    const state = this.pause;
+    if (!state) return;
+    const { session, pair, side } = state, pass = state.pass = {}, panel = this.el('pause-panel');
+    const live = () => this.pause === state && state.pass === pass && this.session === session && session.current === pair;
+    state.duration = duration;
+    state.result = null;
+    state.error = null;
+    panel.setAttribute('aria-busy', String(duration > 0));
+    if (!duration) {
+      // No pause is the completed trial itself.
+      state.result = { duration, trial: pair[side].trial, zero: null, refill: null, incomplete: false };
+      return this.drawPause();
+    }
+    this.drawPause();
+    // Coalesce rapid turns.
+    await new Promise(done => setTimeout(done, 30));
+    if (!live()) return;
+    let result = null, reason = '';
+    try {
+      result = await session.previewPause(side, state.inputs[state.index].id, duration, live);
+    } catch (e) {
+      reason = ': ' + e.message;
+    }
+    if (!live()) return;
+    state.result = result && { ...result, duration };
+    if (!result) state.error = 'Cannot measure this pause' + reason;
+    this.drawPause();
+    panel.setAttribute('aria-busy', 'false');
+  }
+
+  // Reads the samples already measured, never a new run.
+  inspectPause(t) {
+    if (!this.pause || this.pause.at === t) return;
+    this.pause.at = t;
+    this.drawPause();
+  }
+
+  // What was sampled, and when. Other wires and settings act as well, so this
+  // never says that the pause made a reading change.
+  static pauseText({ trial, zero, refill, incomplete, duration }, at, origin, steps) {
+    const read = t => Number.isFinite(trial[t]) ? fmtStat(trial[t]) : 'Missing';
+    const a = trial[at-1], b = trial[at], known = Number.isFinite(a) && Number.isFinite(b), same = known && readsSame(a,b);
+    // Rounding should not make a change look equal.
+    const exact = known && !same && read(at-1) === read(at);
+    const move = !at ? read(at) + ', no earlier step' : (exact ? a + '→' + b : read(at-1) + '→' + read(at)) +
+      (!known ? '' : same ? ' no change' : b > a ? ' up' : ' down');
+    const text = ['Step ' + at + ': ' + move];
+    if (!duration) return text.concat('Not paused, same as Tried').join(' · ');
+    const end = origin + duration;
+    if (zero == null) text.push(incomplete ? 'Zero unknown, readings missing during pause' : 'No zero during pause');
+    else {
+      text.push((incomplete ? 'First recorded zero at ' : 'First zero at ') + zero);
+      text.push(refill != null ? 'First positive after pause at ' + refill : end >= steps ? 'No steps after pause' :
+        firstMissing(trial, end + 1, steps) <= steps ? 'Positive after pause unknown, readings missing' :
+        'No positive after pause through ' + steps);
+      if (incomplete) text.push('Readings missing during pause');
+    }
+    return text.join(' · ');
+  }
+
+  drawPause() {
+    const state = this.pause, { origin, at, duration, result, inputs, index, error } = state;
+    const { baseline, trial, steps, listener } = state.pair[state.side], get = key => this.el(key);
+    const read = v => Number.isFinite(v) ? fmtStat(v) : 'Missing';
+    const name = inputs[index].name, next = get('pause-next'), length = get('pause-duration'), step = get('pause-step');
+    get('pause-panel').setAttribute('aria-label', 'Pause input preview, ' + name);
+    get('pause-wire').textContent = name;
+    next.hidden = inputs.length < 2;
+    if (!next.hidden) {
+      next.textContent = 'Input ' + (index+1) + '/' + inputs.length + ' ›';
+      next.title = 'Show ' + inputs[(index+1) % inputs.length].name;
+      next.setAttribute('aria-label', next.textContent + ' · ' + next.title);
+    }
+    const span = (origin+1) + (duration > 1 ? '–' + (origin+duration) : '');
+    length.value = duration;
+    length.setAttribute('aria-valuetext', duration + (duration === 1 ? ' step' : ' steps') + (duration ? ', ' + span.replace('–',' to ') : '') + ', ' + name);
+    get('pause-length').textContent = duration ? duration + ' · ' + span : '0 steps';
+    step.value = at;
+    step.setAttribute('aria-valuetext', listener.label + ', step ' + at + ' of ' + steps);
+    get('pause-tick').textContent = at + '/' + steps;
+    get('pause-model').textContent = read(baseline[at]);
+    get('pause-tried').textContent = read(trial[at]);
+    get('pause-paused').textContent = result ? read(result.trial[at]) : '—';
+    get('pause-paused').parentElement.hidden = !duration;
+    const text = error || (result ? ComparisonView.pauseText(result, at, origin, steps) : '');
+    if (get('pause-status').textContent !== text) get('pause-status').textContent = text;
+
+    // The scale only grows, so it is steady while the duration turns.
+    if (result) for (const v of result.trial) if (Number.isFinite(v)) {
+      state.lo = Math.min(state.lo, v);
+      state.hi = Math.max(state.hi, v);
+    }
+    const { lo, hi } = state, x = t => 300*t/steps, y = v => hi === lo ? 50 : 94-88*(v-lo)/(hi-lo);
+    const points = values => values.map((v,t) => x(t) + ',' + y(v)).join(' ');
+    // Up to the origin it is Tried. A missing sample leaves a gap.
+    let line = '', joined = false;
+    if (result?.duration) for (let t = origin; t <= steps; t++) {
+      const v = result.trial[t], known = Number.isFinite(v);
+      if (known) line += (joined ? 'L' : 'M') + x(t) + ' ' + y(v);
+      joined = known;
+    }
+    const plot = this.el('plot', get('sides').children[state.side]);
+    delete plot.dataset.follow;
+    plot.innerHTML = '<svg viewBox="0 0 300 100" preserveAspectRatio="none" aria-hidden="true" fill="none">' +
+      (duration ? '<rect class="dia-paused-span" x="' + x(origin) + '" y="0" width="' + x(duration) + '" height="100"/>' : '') +
+      '<polyline class="mc-band-median" vector-effect="non-scaling-stroke" stroke-width="2" points="' + points(trial) + '"/>' +
+      '<polyline class="knob-before" vector-effect="non-scaling-stroke" stroke-width="1.5" points="' + points(baseline) + '"/>' +
+      (line ? '<path class="dia-paused-line" vector-effect="non-scaling-stroke" d="' + line + '"/>' : '') +
+      '<path class="dia-pause-origin" vector-effect="non-scaling-stroke" d="M' + x(origin) + ' 0V100"/>' +
+      '<path stroke="currentColor" vector-effect="non-scaling-stroke" d="M' + x(at) + ' 0V100"/></svg>';
+  }
+
+  closePause(focus = false) {
+    const state = this.pause;
+    if (!state) return;
+    this.pause = this.drag = null; // Also makes a run in progress stale.
+    const sides = [...this.el('sides').children], side = sides[state.side], panel = this.el('pause-panel');
+    panel.hidden = true;
+    panel.setAttribute('aria-busy', 'false');
+    this.el('pause-status').textContent = '';
+    this.el('sides').before(panel); // A new pair replaces the sides.
+    delete side.dataset.pausing;
+    delete this.root.dataset.pause;
+    sides[1-state.side].inert = this.root.querySelector('.dia-kept').inert = false;
+    for (const part of side.querySelectorAll('.dia-name, .dia-picks')) part.inert = false;
+    this.resized();
+    if (this.session?.current) this.paint(this.session.current);
+    if (focus) this.el('pause-input', side).focus();
+  }
+
+  // A low dock is raised by the style sheet while the steps are lined up or an input is paused.
   resized() {
     if (!this.app._wide) return;
     this.app.renderer._rect = null;
@@ -776,7 +958,12 @@ class ComparisonView {
     get('value').onchange = e => turn(e.target.valueAsNumber);
     get('base').onclick = () => turn(this.draft[i].control.value);
     const step = get('step'), plot = get('plot');
+    get('pause-input').onclick = () => this.openPause(i);
     const scrub = t => {
+      if (this.pause) {
+        if (this.pause.side === i) this.inspectPause(t);
+        return;
+      }
       if (this.draft[i].at === t) return;
       if (this.session.busy) {
         this.draft[i].at = t;
@@ -836,7 +1023,7 @@ class ComparisonView {
     plot.onpointerdown = e => {
       if (e.button !== 0 || this.drag || this.session.busy) return;
       e.preventDefault();
-      step.focus({ preventScroll: true });
+      (this.pause ? this.el('pause-step') : step).focus({ preventScroll: true });
       if (e.target.closest('.dia-meetings') && !e.target.hasAttribute('data-gap')) {
         const rect = plot.getBoundingClientRect(), t = (e.clientX-rect.left)*this.draft[i].steps/rect.width;
         const distance = m => Math.max(m.start-t,t-m.end,0);
@@ -844,7 +1031,7 @@ class ComparisonView {
           !best || distance(m)<distance(best) ? m : best, null);
         if (near && distance(near)*rect.width/this.draft[i].steps <= 9) return visit(near.start);
       }
-      const at = this.draft[i].at, id = e.pointerId;
+      const at = (this.pause || this.draft[i]).at, id = e.pointerId;
       this.drag = { id, plot, cancel: () => {
         this.drag = null;
         if (plot.hasPointerCapture(id)) plot.releasePointerCapture(id);
@@ -1030,6 +1217,9 @@ class ComparisonView {
     const side = this.el('sides').children[i], get = key => this.el(key,side);
     const { baseline, trial, at, steps } = reading;
     this.drawMeetings(i,reading);
+    const pause = get('pause-input');
+    pause.disabled = this.session.busy || at >= steps;
+    pause.title = at >= steps ? 'Move to an earlier step to pause an input' : 'Preview no request on one input after step ' + at;
     let nav = this.timing[i];
     if (this.previewing || this.session.busy) nav = null;
     else if (nav && (nav.reading.baseline !== baseline || nav.reading.trial !== trial ||
@@ -1365,6 +1555,7 @@ class ComparisonView {
           input.value = value;
         }
         get('step').max = steps;
+        get('pause-input').hidden = !this.session.pauseInputs(i).length;
       }
       get('step').value = at;
       get('tick').textContent = at + '/' + steps;

@@ -4126,7 +4126,8 @@ function turnKnob(diagram, { id, key }, value) {
 // `also` lists other knobs with their values, turned as well. Each writes a field of its own, so their order is free.
 // Optional parallel wires share the same run and clock, even when the selected wire is absent.
 // `observeWhy` turns on the record of why wires moved what they did, and gets the engine after each step to read it.
-function* traceRun(base, knob, value, steps, wire = null, also = [], parallel = null, listen = false, observeTransfers = null, observeWhy = null) {
+// `pause` = { id, from, to }: that fixed-rate wire asks for nothing in steps from..to, and for its own (turned) rate in all others.
+function* traceRun(base, knob, value, steps, wire = null, also = [], parallel = null, listen = false, observeTransfers = null, observeWhy = null, pause = null) {
   const d = new Diagram(), seq = _idSeq;
   // Loading builds nodes with throwaway ids first. Trying things must not use ids up.
   try { d.loadJSON(structuredClone(base)); } finally { _idSeq = seq; }
@@ -4157,7 +4158,12 @@ function* traceRun(base, knob, value, steps, wire = null, also = [], parallel = 
     if (moved) moved[step] = transfers.reduce((t,m)=>t + (m.connId === wire ? m.amount : 0),0);
     if (alongside) alongside[step] = transfers.reduce((t,m)=>t + (parallel.has(m.connId) ? m.amount : 0),0);
   };
-  while (eng.step < steps && !eng.ended) { eng.doStep(); note(); if (observeWhy) observeWhy(eng); yield eng.step; }
+  const paused = pause && d.connections.get(pause.id), rate = paused?.rate;
+  if (pause && (paused?.type !== ConnectionType.RESOURCE || paused.rateMode !== RateMode.FIXED)) throw Error('Only a fixed rate can pause');
+  while (eng.step < steps && !eng.ended) {
+    if (paused) paused.rate = eng.step + 1 >= pause.from && eng.step + 1 <= pause.to ? 0 : rate;
+    eng.doStep(); note(); if (observeWhy) observeWhy(eng); yield eng.step;
+  }
   return { last: eng.step, values, dice, ended: eng.ended, moved, ...(losses ? {losses} : {}), ...(alongside ? {alongside} : {}) };
 }
 

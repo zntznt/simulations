@@ -209,6 +209,64 @@ body:not([data-dock=diagrams]) .wide #diagrams { display: none; }
   #diagrams[data-lineup] .dia-read::after { display: none; }
 }
 
+/* Pause input: one side only. The panel is under the plot of that side, in place of what is turned and read there. The
+   other side stays as it is. Cyan is still Tried, the orange line is Tried with the input paused, from the origin on. */
+#diagrams [data-dia=pause-input] { flex: none; gap: 0; padding: 0 7px; font-size: 11px; white-space: pre; }
+.dia-pause { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 4px 8px; border-radius: 6px; background: var(--panel2); color: var(--text); }
+.dia-pause-head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+.dia-pause-head .btn { flex: none; white-space: nowrap; }
+.dia-pause-wire { flex: 1 1 120px; min-width: 0; overflow-wrap: anywhere; }
+/* A line of its own under the wire and the buttons: the value that is tried is at its end. */
+.dia-pause-from { order: 1; flex: 1 0 100%; min-width: 0; overflow-wrap: anywhere; font: 11px/14px var(--mono); color: var(--text-dim); }
+.dia-pause-row { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 24px; }
+.dia-pause-row label { flex: none; width: 58px; font-size: 11px; white-space: nowrap; }
+.dia-pause-row input { flex: 1; min-width: 50px; margin: 0; }
+#diagrams [data-dia=pause-duration] { accent-color: var(--less); }
+#diagrams [data-dia=pause-step] { accent-color: var(--more); }
+.dia-pause-row output { flex: none; min-width: 12ch; text-align: right; font: 11px var(--mono); white-space: nowrap; }
+.dia-pause-key { display: flex; flex-wrap: wrap; gap: 0 12px; font: 11px/16px var(--mono); white-space: nowrap; }
+.dia-pause-key span::before { content: ''; display: inline-block; width: 14px; margin-right: 6px; vertical-align: 3px; border-top: 2px dashed #b9bcc8; }
+.dia-pause-key [data-line=tried]::before { border-top: 2px solid var(--more); }
+.dia-pause-key [data-line=paused]::before { border-top: 2px solid var(--less); }
+#diagrams .dia-pause-key [data-line=tried] b { color: var(--more); }
+#diagrams .dia-pause-key [data-line=paused] b { color: var(--less); }
+.dia-pause-status { min-height: 32px; font: 11px/16px var(--mono); color: var(--text-bright); overflow-wrap: anywhere; }
+/* The last result belongs to another duration until this one is measured. */
+.dia-pause[aria-busy=true] :is(.dia-pause-status, [data-line=paused]) { visibility: hidden; }
+.dia-side:has(> .dia-pause[aria-busy=true]) .dia-plot :is(.dia-paused-line, .dia-paused-span) { opacity: .35; }
+.dia-plot .dia-paused-line { stroke: var(--less); stroke-width: 2; }
+.dia-plot .dia-paused-span { fill: var(--less); fill-opacity: .16; }
+.dia-plot .dia-pause-origin { stroke: var(--text-dim); stroke-width: 1.5; stroke-dasharray: 4 4; }
+
+#diagrams[data-pause] :is(.dia-link, .dia-lineup-open, .dia-kept) { visibility: hidden; }
+#diagrams .dia-side[data-pausing] { grid-template: 24px minmax(72px, 1fr) auto / fit-content(40%) minmax(0, 1fr); gap: 4px 8px; padding-block: 4px; scroll-margin-top: 52px; }
+#diagrams .dia-side[data-pausing] > :not(.dia-name, .dia-picks) { grid-column: 1 / -1; }
+#diagrams .dia-side[data-pausing] :is(.dia-turn, .dia-position, .dia-read, .dia-overlay, .dia-name > :not(h3)) { display: none; }
+#diagrams .dia-side[data-pausing] .dia-name { height: 24px; }
+#diagrams .dia-side[data-pausing] .dia-picks { grid-template-columns: minmax(0, 1fr) fit-content(50%); }
+#diagrams .dia-side[data-pausing] .dia-pick { height: 24px; min-height: 24px; padding: 0 2px; background: transparent; border-color: transparent; color: var(--text-dim); }
+/* Raises a low dock while it is open. Its own height stays in --dock. */
+.docked[data-dock=diagrams]:not(.dock-focus) #main:has(#diagrams[data-pause]) { grid-template-rows: minmax(0, 1fr) auto max(var(--dock, 0px), min(346px, 50vh)) auto; }
+@container diagrams (max-width: 760px) {
+  #diagrams[data-pause] :is(.dia-link, .dia-lineup-open, .dia-kept) { display: none; }
+  #diagrams[data-pause] .dia-head::after { display: none; }
+  .dia-scrub { flex-wrap: wrap; }
+  .dia-scrub:has(.dia-hop:not([hidden])) [data-dia=pause-input] { display: none; }   /* no room beside the changes */
+  .dia-pause-row { flex-wrap: wrap; gap: 0 8px; }
+}
+@container diagrams (min-width: 421px) and (max-width: 760px) {
+  [data-dia=pause-input] span { display: none; }
+}
+@container diagrams (max-width: 420px) {
+  #diagrams .dia-side[data-pausing] { grid-template-rows: 24px 120px auto; }
+}
+@media (pointer: coarse) {
+  .dia-pause-row { min-height: 40px; }
+  .dia-pause-row input { min-height: 40px; touch-action: pan-y; }
+  /* The taller rows should not come out of the plot. */
+  .docked[data-dock=diagrams]:not(.dock-focus) #main:has(#diagrams[data-pause]) { grid-template-rows: minmax(0, 1fr) auto max(var(--dock, 0px), min(392px, 50vh)) auto; }
+}
+
 /* Library */
 .dia-chooser { flex: 1; display: flex; flex-direction: column; gap: 8px; min-height: 0; padding: 4px 14px 14px; }
 .dia-search { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--text); }
