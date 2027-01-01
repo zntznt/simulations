@@ -1,20 +1,15 @@
 'use strict';
 
 module.exports = async function checkReplayChange(page, assert) {
-  const model = require('node:fs').readFileSync(require('node:path').join(__dirname, '../docs/restock.econ'), 'utf8');
-  await page.evaluate(async text => {
-    const $ = id => document.getElementById(id);
-    app._clearAll();
-    app.diagram.loadJSON(dslParse(text));
-    app._resetHistory();
-    app.engine.reset();
-    app.renderer.render();
-    app._openMonteCarlo();
-    $('mc-runs').value = '200';
-    $('mc-steps').value = '50';
-    $('mc-seed').value = 'stock';
-    await app._runMonteCarlo();
-  }, model);
+  await page.click('#btn-file-menu');
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('#btn-load')]);
+  await chooser.setFiles(require.resolve('../docs/restock.econ'));
+  await page.locator('#canvas .node').filter({ hasText: 'Restock' }).waitFor();
+  await page.click('[data-tab=batch]');
+  await page.fill('#mc-runs', '200');
+  await page.fill('#mc-steps', '50');
+  await page.fill('#mc-seed', 'stock');
+  await page.click('#mc-run');
   await page.locator('#mc-outcomes tbody tr').filter({ hasText: 'Sales' }).locator('button').first().click();
   await page.selectOption('#mc-at', '11');
   const selection = await page.innerText('#mc-selection');
@@ -25,6 +20,28 @@ module.exports = async function checkReplayChange(page, assert) {
     assert.equal(await page.inputValue('#run-step'), '11');
   };
   await open();
+
+  // The missed attempt empties the shelf. The next delivery lands too late for that step's demand.
+  const why = async label => {
+    await page.selectOption('#run-wire', { label });
+    return page.innerText('#run-why-text');
+  };
+  const shelfAt = async (step, count) => assert.match(await page.getAttribute('#run-canvas', 'aria-label'),
+    new RegExp(`^Run 110, step ${step}\\..*\\bShelf ${count}\\b`));
+  const missed = await why('Restock → Shelf');
+  assert.match(missed, /Player waits[\s\S]*chance missed[\s\S]*Shelf = 2 before transfers/);
+  assert.match(await why('Shelf → Sales'), /Sent 2\/2/);
+  await shelfAt(11, 0);
+  await page.click('#run-forward');
+  const unmet = await why('Shelf → Sales');
+  assert.match(unmet, /Stock 0/);
+  assert.doesNotMatch(unmet, /Sent/);
+  assert.match(await why('Restock → Shelf'), /Sent 5\/5[\s\S]*Player attempted: Shelf = 0 before transfers/);
+  await shelfAt(12, 5);
+  await page.click('#run-back');
+  assert.equal(await page.inputValue('#run-step'), '11');
+  assert.equal(await page.innerText('#run-why-text'), missed);
+
   await page.selectOption('#run-wire', { index: 1 });
   const state = () => page.evaluate(() => {
     const v = app._runView;
@@ -83,6 +100,49 @@ module.exports = async function checkReplayChange(page, assert) {
   assert.ok(await page.locator('#run-result').isHidden());
   await page.click('#run-return');
   assert.equal(await state(), original);
+
+  // The canvas and its wire line keep their own step while the comparison moves.
+  const wireText = () => page.innerText('#run-why-text');
+  const plain = await wireText();
+  assert.equal(plain, missed);
+  const trial = async () => {
+    await page.click('#run-try');
+    await value.fill('6');
+    await page.waitForSelector('#run-result:visible');
+  };
+  const returned = async () => {
+    assert.ok(await page.locator('#run-change').isHidden());
+    assert.ok(await page.locator('#run-overlay').isVisible());
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'run-try');
+    assert.equal(await page.textContent('#run-anchor'), '');
+    assert.equal(await wireText(), plain);
+    assert.equal(await state(), original);
+  };
+  await trial();
+  await row('Restock').getByText('Split 13').click();
+  assert.equal(await page.innerText('#run-at'), '13');
+  assert.match(await page.innerText('#run-anchor'), /Original.*Canvas at step 11$/);
+  assert.match(await wireText(), /^Original canvas · step 11: Player waits/);
+  assert.match(await evidence.last().innerText(), /Sent 6\/6/);
+
+  // Something inside the trial may use Escape first. The next one goes back.
+  await page.evaluate(() => document.getElementById('run-scan')
+    .addEventListener('keydown', e => e.preventDefault(), { once: true }));
+  await page.locator('#run-scan').press('Escape');
+  assert.ok(await page.locator('#run-change').isVisible());
+  await page.locator('#run-scan').press('Escape');
+  await returned();
+
+  // The same with focus on the page itself, as after a click on plain text.
+  await trial();
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press('Escape');
+  await returned();
+  await page.keyboard.press('Escape');
+  assert.ok(await page.locator('#run-overlay').isHidden());
+  assert.equal(await page.innerText('#mc-selection'), selection);
+  await open();
+
   await page.click('#run-try');
   await value.fill('6');
   await page.click('#run-close');

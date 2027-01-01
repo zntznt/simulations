@@ -1,19 +1,28 @@
 'use strict';
 
 module.exports = async function checkMixPreview(p,assert) {
- const x=await p.evaluate(()=>{
-   app._demoFactory();app.diagram.seed='perf';app._resetHistory();app.engine.reset();app.renderer.render();
-   const id=name=>[...app.diagram.nodes.values()].find(n=>n.label===name).id;
-   document.getElementById('knob-steps').value='80';
-   app._knobWatch=id('Shipping');app._openKnob(id('Circuit Lab'));
-   return id("Circuit Lab")+" inputAmount";
- });
- await p.selectOption('#field-any',x);
  const ready=()=>p.waitForFunction(()=>app._played() && app._mixed().every(x=>{
    const m=app._knob.meters.get(app._knobRef(x));
    return m && m.now.size===m.points.length;
  }));
- await ready();
+ const listen=label=>p.selectOption('#knob-watch',{label});
+ // Arrive as a visitor does: an empty canvas, the template, a run seed, then Fieldwork.
+ await p.click('#field-entry');
+ await p.getByRole('button',{name:'Load Megafactory Line',exact:true}).click();
+ await p.click('#guard-confirm');
+ const seed=p.getByRole('textbox',{name:'Run seed',exact:true});
+ await seed.fill('perf');await seed.press('Enter');
+ assert.equal(await p.evaluate(()=>app.diagram.seed),'perf');
+ await p.click('#field-entry');await ready();
+ await p.fill('#knob-steps','80');await p.press('#knob-steps','Enter');await ready();
+ await listen('Shipping');
+ await p.selectOption('#field-any',{label:'Circuit Lab, Consumes'});await ready();
+ // Fieldwork opens on an upstream setting, so its starter strips do not include the station.
+ await p.selectOption('#knob-add',{label:'Assembly Station, Process time'});await ready();
+ assert.deepEqual(await p.evaluate(()=>{
+   const k=app._knob, name=id=>app.diagram.nodes.get(id).label;
+   return [name(k.id),k.key,name(k.watch),k.steps,k.tried.size];
+ }),['Circuit Lab','inputAmount','Shipping',80,0]);
  const row=name=>p.locator('#knob-held-list li').filter({hasText:name});
  const assembly=row('Assembly Station'), lab=row('Circuit Lab');
  const targets=()=>assembly.locator('.mix-near button[data-value]:enabled').evaluateAll(bs=>bs.map(b=>Number(b.dataset.value)));
@@ -92,13 +101,19 @@ module.exports = async function checkMixPreview(p,assert) {
  await p.click('#gap-next');assert.equal(await points.count(),0);
  await p.click('#gap-prev');assert.equal(await points.count(),4);
  // A new listener must invalidate a pending expansion, including cached reads.
+ // Only the held reading is injected. The switch itself uses the visible Watch menu.
+ await p.evaluate(()=>{
+   const m=app._knob.map, held=window.heldGap={map:m,original:m.playPair};
+   m.playPair=()=>new Promise(resolve=>{held.finish=resolve;});
+   held.pending=app._followGap();
+ });
+ assert.equal(await p.locator('#gap-follow').innerText(),'Measuring…');
+ await listen('Gear Press');
+ // Finish before restoring playPair, so the listener alone must cancel the expansion.
  await p.evaluate(async()=>{
-   const m=app._knob.map, original=m.playPair;
-   let finish;
-   m.playPair=()=>new Promise(resolve=>{finish=resolve;});
-   const pending=app._followGap();
-   app._watch([...app.diagram.nodes.values()].find(n=>n.label==='Gear Press').id);
-   m.playPair=original;finish(null);await pending;
+   const {map,original,finish,pending}=window.heldGap;
+   finish(null);await pending;
+   map.playPair=original;delete window.heldGap;
  });
  assert.equal(await p.locator('#gap-area').isVisible(),false);
  assert.equal(await points.count(),0);
@@ -121,6 +136,20 @@ module.exports = async function checkMixPreview(p,assert) {
    assert.match(await links.innerText(),/Trace \(3,1\) → \(5,1\)/);
    assert.match(await p.innerText('#trial-scope'),/staged \(10,3\) · Preview 0/);
    assert.ok(await links.evaluate(el=>[...el.querySelectorAll('[role=status] > *')].every(x=>x.scrollWidth<=x.clientWidth && x.getBoundingClientRect().bottom<=el.getBoundingClientRect().bottom)));
+   if (width>1060) continue;
+   // scrollWidth is rounded and can miss an ellipsis. Measure the whole name on a loose copy.
+   const fit=await links.evaluate(el=>{
+     const name=el.querySelector('[data-wire]'), status=name.parentNode, copy=name.cloneNode(true);
+     copy.style.cssText='position:absolute;width:max-content;max-width:none;overflow:visible';
+     status.append(copy);
+     const need=copy.getBoundingClientRect().width;
+     copy.remove();
+     const box=name.getBoundingClientRect(), amount=status.querySelector('strong').getBoundingClientRect();
+     return {need,has:box.width,clear:box.right<=amount.left,
+       inside:amount.right<=status.getBoundingClientRect().right+.5 && el.scrollWidth<=el.clientWidth};
+   });
+   assert.ok(fit.need<=fit.has+.01,`link name needs ${fit.need}, has ${fit.has} at ${width}`);
+   assert.ok(fit.clear && fit.inside);
  }
  await p.setViewportSize(viewport);
  const firstLink=await links.locator('[data-wire]').getAttribute('data-wire');
@@ -198,7 +227,7 @@ module.exports = async function checkMixPreview(p,assert) {
  await check.press('Enter');assert.equal(await points.count(),4);
  // Undo respects a newer listener instead of restoring incompatible samples.
  await take.click();await ready();
- await p.evaluate(()=>app._watch([...app.diagram.nodes.values()].find(n=>n.label==='Shipping').id));
+ await listen('Shipping');
  await undo.click();await ready();
  assert.equal(await take.isVisible(),false);
  assert.equal(await staged(),beforeMap);

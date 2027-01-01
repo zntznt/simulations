@@ -261,7 +261,21 @@ class AppReplay {
     svg.addEventListener('pointermove', e => { if (svg.hasPointerCapture(e.pointerId)) renderer.setPan(renderer._panX + e.movementX, renderer._panY + e.movementY); });
     $('run-close').onclick = () => this._hideModal('run-overlay');
     $('run-overlay').addEventListener('click', e => { if (e.target.id === 'run-overlay') this._hideModal('run-overlay'); });
+    // Escape leaves a private trial first, and the replay only after that. This is bound before
+    // _modalize, whose own Escape closes the dialog. One already used inside the trial does neither.
+    const escape = e => {
+      if (e.key !== 'Escape' || !v.change) return;
+      const used = e.defaultPrevented || e.isComposing;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!used) this._leaveRunChange(true);
+    };
+    $('run-overlay').addEventListener('keydown', escape);
     this._modalize('run-overlay');
+    // A click on plain text leaves focus on <body>, outside the overlay. Not with a dialog on top.
+    document.addEventListener('keydown', e => {
+      if (App.MODAL_IDS.findLast(id => $(id)?.classList.contains('hidden') === false) === 'run-overlay') escape(e);
+    });
     return v;
   }
 
@@ -429,12 +443,14 @@ class AppReplay {
   }
 
   _sayRunWire() {
-    const { run, wire, timer, ready } = this._runView, out = document.getElementById('run-why-text');
+    const { run, wire, timer, ready, change } = this._runView, out = document.getElementById('run-why-text');
     if (!ready) return;
     const [head, ...rest] = this._wireDetails(run, wire);
     out.setAttribute('aria-live', timer ? 'off' : 'polite');
     const el = (tag, textContent, className = '') => Object.assign(document.createElement(tag), { textContent, className });
-    out.replaceChildren(...(wire ? [el('b', head || ''), ...rest.flatMap(t => [el('i', ', ', 'sr-only'), el('span', t)])] : []));
+    // In a trial the comparison has a step of its own. This line stays with the canvas.
+    const owner = change ? [el('b', `Original canvas · step ${run.engine.step}: `)] : [];
+    out.replaceChildren(...(wire ? [...owner, el('b', head || ''), ...rest.flatMap(t => [el('i', ', ', 'sr-only'), el('span', t)])] : []));
   }
 
   _compareProfiles() {
@@ -823,7 +839,8 @@ class AppReplay {
     $('run-controls').hidden = $('run-try').hidden = true;
     $('run-change').hidden = false;
     $('run-result').hidden = true;
-    $('run-anchor').textContent = `Canvas at step ${at}`;
+    $('run-anchor').textContent = `Original · Canvas at step ${at}`;
+    this._sayRunWire();
     const start = $('run-start');
     start.max = run.last;
     start.value = at + 1;
@@ -874,6 +891,8 @@ class AppReplay {
     c.resize.disconnect();
     for (const id of ['run-no', 'run-prev', 'run-next']) $(id).disabled = false;
     $('run-change').hidden = true;
+    $('run-anchor').textContent = '';
+    this._sayRunWire();   // without the trial's prefix
     $('run-controls').hidden = $('run-try').hidden = false;
     $('run-params').replaceChildren();
     $('run-readings').replaceChildren();

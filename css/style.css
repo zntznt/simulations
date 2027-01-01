@@ -726,7 +726,10 @@ body:not(.workspace) #field-hint { display: none; }
   #field-links small { max-width: none; }
 }
 @media (max-width: 1060px) {
-  #field-links [role=status] { font-size: 10px; gap: 0 2px; }
+  /* The short amount has the last column, so the link's name can run on under the step. */
+  #field-links [role=status] { grid-template-columns: minmax(0, 1fr) auto auto; font-size: 10px; gap: 0 2px; }
+  #field-links :is(b, span) { grid-column: span 2; }
+  #field-links strong { text-align: right; }
 }
 #field-links span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 #field-links button { color: var(--text-bright); background: var(--panel2); width: 24px; height: 23px; flex: none; border-radius: 4px; border: 1px solid var(--border); font-size: 16px; cursor: pointer; }
