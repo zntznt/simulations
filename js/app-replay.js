@@ -686,7 +686,11 @@ class AppReplay {
           group.count++;
         }
       }
-      out.replaceChildren('Pairs differing on shared steps');
+      // The header's "2/9 selected" is the arrows' scope, never the one counted here.
+      const scope = document.createElement('b');
+      scope.textContent = 'Whole batch: all ' + total + ' runs'
+        + (v.runs.length < total ? ', not just the ' + v.runs.length + ' selected' : '');
+      out.replaceChildren(scope, 'Pairs differing on shared steps');
       groups.forEach(({ label, count, example, needsDecisions, unchanged }) => {
         if (unchanged && !count) return;
         const n = needsDecisions ? decisions : shared;
@@ -694,14 +698,17 @@ class AppReplay {
         el.textContent = label + (n ? ' ' + count + '/' + n : ' unavailable');
         if (example) {
           el.className = 'btn';
-          el.textContent += ' · run ' + (example.index + 1);
+          el.textContent += ' · example run ' + (example.index + 1);
           el.onclick = () => {
             if (!p.saved) p.saved = { wire, step: p.step, trail: p.trail, other: p.other,
               choice: document.querySelector('#profile-choices [aria-pressed=true]') };
             p.trail = [];
             p.index = example.index;
             p.step = example.step;
-            document.getElementById('profile-resume').hidden = false;
+            // The step compared before, which need not be the canvas step.
+            const resume = document.getElementById('profile-resume');
+            resume.textContent = 'Back to comparison · run ' + (v.run.index + 1) + ' · step ' + p.saved.step;
+            resume.hidden = false;
             this._previewProfile(p, true);
           };
         }
@@ -755,8 +762,11 @@ class AppReplay {
       const { rows, ends, firstRule, firstEnd } = r.value;
       const d = v.run.diagram, mover = moverOf(d, d.connections.get(v.wire));
       if (!rows.length) { status.textContent = 'No shared action steps.'; return; }
-      status.textContent = 'Mover: ' + (mover.label || mover.type) + ' · From reset · run ' + (p.index + 1) + ' · same seed'
-        + (ends[0] === ends[1] ? ' · through step ' + ends[0] : ' · last steps ' + ends.join(' / '));
+      const who = document.createElement('b');
+      who.textContent = (p.saved ? 'Example run ' : 'Run ') + (p.index + 1)
+        + (v.runs.includes(p.index) ? '' : ' · outside selection');
+      status.replaceChildren(who, ' · Mover: ' + (mover.label || mover.type) + ' · From reset · same seed'
+        + (ends[0] === ends[1] ? ' · through step ' + ends[0] : ' · last steps ' + ends.join(' / ')));
       scan.max = rows.length;
       scan.value = Math.min(rows.length, Math.max(1, p.step));
       scan.oninput = () => {
