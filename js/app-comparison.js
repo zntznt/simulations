@@ -76,7 +76,7 @@ class ComparisonSession {
         const route = label(d.nodes.get(c.sourceId)) + ' → ' + label(d.nodes.get(c.targetId));
         const n = (counts.get(route) || 0) + 1;
         counts.set(route,n);
-        wires.set(c.id,{ name: n === 1 ? route : route + ' (' + n + ')', order:wires.size });
+        wires.set(c.id,{ id:c.id, name: n === 1 ? route : route + ' (' + n + ')', order:wires.size });
       }
       return { data, info, wires };
     });
@@ -232,7 +232,17 @@ class ComparisonSession {
       const [a,b] = runs.map(run => traceSeries(run,listener.id,listener.measure) || []);
       return [listener, ComparisonSession.readingHistory(a,b)];
     }));
-    return { rows, movement: source.wires.size ? movement : null };
+    return { rows, movement: source.wires.size ? movement : null,
+      wireSplits: ComparisonSession.wireSplits(movement) };
+  }
+
+  // First measured difference per wire id. Labels may repeat or be renamed.
+  static wireSplits(movement) {
+    const splits = new Map();
+    movement.forEach((changes,t) => {
+      for (const {wire} of changes) if (!splits.has(wire.id)) splits.set(wire.id,t);
+    });
+    return splits;
   }
 
   static wireTotals(wires, transfers) {

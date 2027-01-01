@@ -290,6 +290,84 @@ class AppWorkspace {
     return {role:'changed', summary, detail, samples:[lost[0], gained[0]].filter(v => v !== undefined)};
   }
 
+  // Settings not in the mixer on the resource paths from what was turned to what is watched, nearest first.
+  // Not asked of _mixed, which moves strips.
+  _discoverable(k, source) {
+    const d = this.diagram, x = k.all.get(source), {watch} = k;
+    if (!x || k.routeKey) return [];
+    const wires = [...d.connections.values()].filter(c => c.type === ConnectionType.RESOURCE && c.sourceId !== watch);
+    const reach = (from, near, far) => {
+      const at = new Map([[from, 0]]), next = new Map();
+      for (const c of wires) {
+        if (!next.has(c[near])) next.set(c[near], []);
+        next.get(c[near]).push(c[far]);
+      }
+      for (const [id, n] of at) for (const to of next.get(id) || []) if (!at.has(to)) at.set(to, n + 1);
+      return at;
+    };
+    const ahead = reach(d.connections.get(x.id)?.targetId ?? x.id, 'sourceId', 'targetId'), back = reach(watch, 'targetId', 'sourceId');
+    const mixed = new Set([source, this._knobRef(k), ...k.pins.keys(), ...k.tried.keys()]), found = [];
+    for (const [ref, {id}] of k.all) {
+      if (mixed.has(ref)) continue;
+      const c = d.connections.get(id);
+      if (c ? c.type !== ConnectionType.RESOURCE || c.sourceId === watch || !back.has(c.targetId) : !back.has(id)) continue;
+      // A link comes between its two nodes.
+      const at = c ? ahead.get(c.sourceId) + 0.5 : ahead.get(id);
+      if (at >= 0) found.push({ref, at});
+    }
+    return found.sort((a, b) => a.at - b.at).map(f => f.ref);
+  }
+
+  // Play up to four of those on both sides of one turn, and count as their meters would. Nothing of k is written.
+  // Null: stopped. Counted together at the end, so all of them are read at the same step.
+  async _discoverGroup(k, turn, refs, stale) {
+    const {base, steps, watch} = k;
+    const over = () => this._knob !== k || !!k.drag || !!k.routeKey || k.base !== base || k.steps !== steps || k.watch !== watch || stale();
+    if (over()) return null;
+    let t0 = performance.now();
+    const play = async also => {
+      const run = traceRun(base, null, null, steps, null, also, null, true);
+      for (;;) {
+        const r = run.next();
+        if (r.done) {
+          const {last, values, losses} = r.value;
+          return { last, values: new Map([[watch, values.get(watch)]]), losses: losses?.has(watch) ? new Map([[watch, losses.get(watch)]]) : null };
+        }
+        if (over()) return null;
+        if (performance.now() - t0 < 10) continue;
+        await new Promise(done => setTimeout(done, 0));
+        if (over()) return null;
+        t0 = performance.now();
+      }
+    };
+    const list = refs.filter(ref => ref !== turn.source && k.all.has(ref)).slice(0, 4).map(ref => ({ ref, x: k.all.get(ref), points: knobSamples(k.all.get(ref)), sides: [] }));
+    for (const tried of [turn.before, turn.after]) {
+      const staged = await play([...tried.values()]);
+      if (!staged) return null;
+      for (const {ref, x, points, sides} of list) {
+        const own = tried.get(ref)?.value ?? x.value, others = [...tried].filter(([r]) => r !== ref).map(([, t]) => t), runs = new Map();
+        for (const v of points) {
+          const run = v === own ? staged : await play([...others, { id: x.id, key: x.key, value: v }]);
+          if (!run) return null;
+          runs.set(v, run);
+        }
+        sides.push({staged, runs});
+      }
+    }
+    if (over()) return null;
+    const {by, step} = this._counted();
+    return list.map(({ref, points, sides}) => {
+      // A missing reading or a shorter run cannot certify a collapse.
+      const complete = run => run.last === sides[0].staged.last && (by !== 'step' || step <= run.last)
+        && this._reading(run)?.length === run.last + 1;
+      if (!sides.every(s => complete(s.staged) && [...s.runs.values()].every(complete)))
+        return { ref, before: null, after: null, total: points.length, lost: [], gained: [] };
+      const [before, after] = sides.map(s => this._ways({points}, s.runs));
+      const [was, now] = sides.map(s => points.filter(v => this._mixDelta(s.runs.get(v), by, step, s.staged)));
+      return { ref, before, after, total: points.length, lost: was.filter(v => !now.includes(v)), gained: now.filter(v => !was.includes(v)) };
+    });
+  }
+
   _showNearStrip(li, m, ready, impact) {
     const box = li.querySelector('.mix-near'), ref = li.dataset.ref, k = this._knob;
     const x = k.all.get(ref), value = k.tried.get(ref)?.value ?? x.value;

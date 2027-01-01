@@ -348,6 +348,7 @@
             <!-- The mixer: what else is turned and what was added to see what it can do -->
             <div id="knob-held" role="group" aria-label="Mixer" hidden>
               <div class="knob-row"><span id="knob-held-said"></span><button class="btn" id="knob-heard"><b></b><span></span><span></span></button><label id="knob-counts">Count <select id="knob-count"><option value="path">Whole runs</option><option value="end">Last values</option><option value="step">Values at the step</option></select></label><button class="btn" id="knob-put" title="Every setting as in the model">All back</button><button class="btn" id="knob-bring" title="Turn to what you tried before All back">Bring back</button></div>
+              <div id="knob-discover" hidden><button type="button" class="btn" id="discover-scan">What else changed?</button><span id="discover-status" role="status"></span><div id="discover-results"></div><button type="button" class="btn" id="discover-back" hidden>Back to turn</button></div>
               <ul id="knob-held-list"></ul>
               <select id="knob-add" aria-label="Add a setting to the mixer"></select>
             </div>
@@ -401,6 +402,7 @@
                 <button class="btn" id="knob-next-flow" hidden>Next change</button>
                 <button class="btn" id="knob-back" title="Back to the step and node from before the jump">Back</button>
               </div>
+              <div id="flow-proof" hidden><button class="btn" id="proof-read">Inspect decisions</button><button class="btn" id="proof-next" hidden></button><span id="proof-said" role="status"></span></div>
             </div>
             <div id="knob-map" hidden>
               <section id="knob-lens" aria-label="Lens" hidden>

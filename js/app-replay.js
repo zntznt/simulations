@@ -217,6 +217,21 @@ function heldMismatchText(path, start, old, next) {
   return 'Previous mismatches: ' + parts.join(' · ') + (fresh ? '. New mismatches: ' + fresh : '');
 }
 
+// What flowReadout reads of a wire's record. A full delivery also carries the
+// rate before rounding and limits it got past, which decided nothing.
+function wireEvidence(w) {
+  if (w.why !== 'sent') return w;
+  const { why, need, sent, draw, spilled, drain, batchLimit, gate, had, full } = w;
+  return { why, need, sent, draw, spilled, drain, batchLimit, gate, had, full };
+}
+
+// Compare the recorded numbers, not their rounded labels.
+function sameEvidence(a, b) {
+  if (typeof a === 'number' && typeof b === 'number') return readsSame(a, b);
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return a === b;
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].every(key => sameEvidence(a[key], b[key]));
+}
+
 class AppReplay {
   // runs: the trial indices the arrows go through, in order. at: a step, or null for the end.
   _openRun(base, res, runs, at = null, sweep = null) {
@@ -482,6 +497,52 @@ class AppReplay {
     const more = all.length - shown.length;
     return ['Trigger arrivals at ' + name(mover.id) + ' before transfers: ' + shown.map(say).join(', ')
       + (more ? ' and ' + more + ' more' : '')];
+  }
+
+  // Why the Flow wire moved what it did, in the model and in the full trial. Both are played
+  // again exactly as _playKnob did, and count only if they match what it measured.
+  // Null: no such pair, a link is rewired, it was left behind, or a replay differs.
+  async _wireProof(k, flow, stale) {
+    if (!k || !flow || this._knob !== k || k.routeKey) return null;
+    const { base, value, steps, before, after, watch, measure } = k, { wire, a, b } = flow;
+    const over = () => stale() || this._knob !== k || k.doc !== this._doc || k.flow !== flow || k.flowKey !== flow.key;
+    if (over() || !before || !after || k.played !== value || !a.moved || !b.moved) return null;
+    const knob = { id: k.id, key: k.key }, others = this._tried(k);
+    const same = (x, y) => !!x && !!y && x.length === y.length && x.every((v, i) => Object.is(v, y[i]));
+    const replay = async (knob, value, also, measured, heard) => {
+      const facts = [];
+      const run = traceRun(base, knob, value, steps, wire, also, null, true, null, engine => {
+        const evidence = engine.why.get(wire);
+        // No record is a gap. An idle wire has one, which says what it waits for.
+        if (evidence) facts[engine.step] = { evidence: wireEvidence(evidence),
+          text: this._wireDetails({ engine, diagram: engine.diagram }, wire).filter(Boolean).join(' · ') || 'No recorded detail' };
+      });
+      let r;
+      do {
+        const start = performance.now();
+        do r = run.next(); while (!r.done && performance.now() - start < 10);
+        if (!r.done) await new Promise(done => setTimeout(done, 0));
+        if (over()) return null;
+      } while (!r.done);
+      const reading = traceSeries(r.value, watch, measure);
+      return same(r.value.moved, measured.moved) && same(r.value.dice, measured.dice)
+        && [measured, heard].every(t => same(reading, traceSeries(t, watch, measure))) ? facts : null;
+    };
+    const original = await replay(null, null, [], a, before);
+    if (!original) return null;
+    const staged = a === b ? original : await replay(knob, value, others, b, after);
+    if (!staged) return null;
+    const at = new Map();
+    let first = null;
+    for (let step = 1; step < Math.min(original.length, staged.length); step++) {
+      const x = original[step], y = staged[step];
+      if (!x || !y) continue;
+      at.set(step, { a: x.text, b: y.text });
+      // Not traced is not a decision, so it can't differ from one.
+      if (first === null && x.evidence.why !== 'untraced' && y.evidence.why !== 'untraced'
+          && (x.text !== y.text || !sameEvidence(x.evidence, y.evidence))) first = step;
+    }
+    return { first, at };
   }
 
   _sayRunWire() {

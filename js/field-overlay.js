@@ -21,6 +21,9 @@ class FieldOverlay {
     // never hides live counts or labels a live wire as trial activity.
     this.trial = svgEl('g', { ...layer, class: 'field-trial-values' });
     r.root.insertBefore(this.trial, r.chartLayer);
+    // What a discovery measured. Not part of clear(): the small panel has no field, and shows these too.
+    this.found = svgEl('g', { ...layer, class: 'field-found' });
+    r.root.insertBefore(this.found, r.chartLayer);
 
     // The stock renderer continues updating behind the comparison. Scope
     // styling to this SVG; exports clone the original content layers only.
@@ -42,6 +45,7 @@ class FieldOverlay {
         else this._position(m, node);
       }
       if (this.sample) this._positionTrial();
+      this._positionFound();
       this.tune(this.tunedId);
       if (this.transfer) this.showTransfer(this.transfer);
     };
@@ -99,6 +103,31 @@ class FieldOverlay {
       if (!visible) continue;
       const radius = NODE_R[node.type] || 32;
       setAttr(chip, 'transform', `translate(${node.x + radius} ${node.y - radius - 5}) scale(${scale})`);
+    }
+  }
+
+  // The nodes whose settings a discovery found to change something. Each call replaces the one before.
+  discover(ids) {
+    const nodes = this.renderer.diagram.nodes;
+    this.found.replaceChildren(...[...new Set(ids)].filter(id => nodes.has(id)).map(id => {
+      const { type } = nodes.get(id), register = type === NodeType.REGISTER, r = NODE_R[type] || 32;
+      const x = (register ? 45 : r) + 24, y = register ? 20 : r * 0.6;
+      const d = [-1, 1].map(s => `M${s * x} ${-y} Q${s * (x + 9)} 0 ${s * x} ${y}`).join(' ');
+      const mark = svgEl('g', { 'data-found-node': id, 'data-type': type });
+      mark.append(svgEl('path', { class: 'rim', d }), svgEl('path', { d }));
+      return mark;
+    }));
+    this._positionFound();
+  }
+
+  _positionFound() {
+    if (!this.found.firstChild) return;
+    const r = this.renderer, closed = document.getElementById('knob').classList.contains('hidden');
+    for (const mark of [...this.found.children]) {
+      const id = mark.dataset.foundNode, node = r.diagram.nodes.get(id);
+      if (closed || !node || node.type !== mark.dataset.type) { mark.remove(); continue; }
+      setAttr(mark, 'visibility', r.isHidden(id) ? 'hidden' : 'visible');
+      setAttr(mark, 'transform', `translate(${node.x} ${node.y})`);
     }
   }
 
@@ -267,3 +296,10 @@ class FieldOverlay {
     for (const [id, m] of this.marks) if (!keep.has(id)) this._remove(id, m);
   }
 }
+
+// The overlay is made when it is first needed, so the page listens and not the overlay.
+document.addEventListener('field-discovery', e => {
+  const app = window.app, ids = e.detail || [];
+  if (app && ids.length) app._overlay ||= new FieldOverlay(app.renderer);
+  app?._overlay?.discover(ids);
+});

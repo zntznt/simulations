@@ -4125,7 +4125,8 @@ function turnKnob(diagram, { id, key }, value) {
 // wire, also what it `moved` in each step: all transfers on it added up. Reset is null, no step yet.
 // `also` lists other knobs with their values, turned as well. Each writes a field of its own, so their order is free.
 // Optional parallel wires share the same run and clock, even when the selected wire is absent.
-function* traceRun(base, knob, value, steps, wire = null, also = [], parallel = null, listen = false, observeTransfers = null) {
+// `observeWhy` turns on the record of why wires moved what they did, and gets the engine after each step to read it.
+function* traceRun(base, knob, value, steps, wire = null, also = [], parallel = null, listen = false, observeTransfers = null, observeWhy = null) {
   const d = new Diagram(), seq = _idSeq;
   // Loading builds nodes with throwaway ids first. Trying things must not use ids up.
   try { d.loadJSON(structuredClone(base)); } finally { _idSeq = seq; }
@@ -4145,6 +4146,7 @@ function* traceRun(base, knob, value, steps, wire = null, also = [], parallel = 
     }
     dice.push(eng._rng);
   };
+  if (observeWhy) eng.why = new Map();
   eng.reset();
   eng._beginRun();
   note();
@@ -4155,7 +4157,7 @@ function* traceRun(base, knob, value, steps, wire = null, also = [], parallel = 
     if (moved) moved[step] = transfers.reduce((t,m)=>t + (m.connId === wire ? m.amount : 0),0);
     if (alongside) alongside[step] = transfers.reduce((t,m)=>t + (parallel.has(m.connId) ? m.amount : 0),0);
   };
-  while (eng.step < steps && !eng.ended) { eng.doStep(); note(); yield eng.step; }
+  while (eng.step < steps && !eng.ended) { eng.doStep(); note(); if (observeWhy) observeWhy(eng); yield eng.step; }
   return { last: eng.step, values, dice, ended: eng.ended, moved, ...(losses ? {losses} : {}), ...(alongside ? {alongside} : {}) };
 }
 

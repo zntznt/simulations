@@ -2997,3 +2997,33 @@ textarea.wide-input { height: auto; min-height: 60px; }
 .trial-steps button:hover:not(:disabled) { border-color: var(--accent); }
 .trial-steps button:disabled { opacity: .45; cursor: default; }
 .param-preview .trial-heading + .prop-row > .inline-row { margin-bottom: 0; }
+
+/* What else a turn changed, over the strips. The results scroll sideways, so finding more moves nothing under them. */
+:is(#knob-discover, #flow-proof)[hidden], :is(#knob-discover, #flow-proof) [hidden] { display: none; }
+#knob-discover:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; margin-top: 4px; }
+:is(#knob-discover, #flow-proof) .btn { flex: none; min-height: 26px; height: 26px; padding: 0 8px; font-size: 11px; }
+#discover-status { min-width: 0; font: 11px var(--mono); color: var(--text-dim); overflow-wrap: anywhere; }
+#discover-results { flex: 1 1 140px; display: flex; align-items: flex-start; gap: 4px; min-width: 0; height: 36px; padding: 2px; overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: thin; }   /* with room for a scrollbar */
+#discover-results:empty { display: none; }
+#discover-results .discover-hit { border-color: var(--border); font: 11px var(--mono); }
+#discover-results .discover-hit:is(:hover, :focus-visible) { border-color: var(--accent); }
+#discover-results .discover-hit:focus-visible { outline-offset: -2px; }   /* the scrolling part would cut it */
+#discover-back { margin-left: auto; }
+.wide #knob-held > #knob-discover { grid-column: 1 / -1; margin: 0; }
+.wide #knob-held:has(> #knob-discover:not([hidden])) { grid-template-rows: auto auto minmax(70px, 1fr) auto; }
+/* Last in the flow, so a longer reading moves no other control. */
+#flow-proof:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; }
+#proof-said { flex: 1 1 140px; min-width: 0; font: 11px/1.5 var(--mono); color: var(--text); overflow-wrap: anywhere; }
+@media (pointer: coarse) {
+  :is(#knob-discover, #flow-proof) .btn { min-height: 40px; height: 40px; }
+  #discover-results { height: 48px; }
+}
+/* Brackets beside what a discovery measured: a shape of its own, apart from the halos and the corners of what is watched. */
+.field-found path { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.field-found path.rim { stroke: var(--canvas); stroke-width: 7; }
+body:has(#knob.hidden) .field-found, .docked:has(#dock-live[aria-pressed=true]) .field-found { display: none; }   /* they are about the trial, not the run */
+/* Keep the number and its unit on the same visible card in the phone panel. */
+@media (max-width: 600px) {
+  #discover-results { flex-basis: 100%; height: 58px; }
+  #discover-results .discover-hit { max-width: 100%; height: 46px; white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
+}

@@ -88,6 +88,8 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ['workspace: keep queue measurements across Fieldwork and Compare', require('./check-queue-compare.cjs')],
     ['workspace: first library save from Compare and back', require('./check-compare-entry.cjs')],
     ['workspace: compare diagrams, scrub, keep and undo', require('./check-comparison-ui.cjs')],
+    ['workspace: follow a second wire and return', require('./check-wire-navigation.cjs')],
+    ['workspace: discover changed responses and inspect decisions', require('./check-discovery.cjs')],
     ['workspace: distinguish kept readings at the same step', require('./check-evidence.cjs')],
     ['workspace: follow changes within a local Compare trace', require('./check-timing.cjs')],
     ['workspace: reversible linked values with independent steps', require('./check-linked.cjs')],

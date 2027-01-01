@@ -140,12 +140,16 @@ div.dia-empty:not([hidden]) { display: flex; flex-direction: column; align-items
 .dia-plot .knob-before { stroke: #b9bcc8; stroke-dasharray: 4 3; }
 .dia-plot:empty::after { content: 'Measuring…'; position: absolute; inset: 0; display: grid; place-items: center; font: 11px var(--mono); }
 [data-outcome=missing] .dia-plot:empty::after { content: 'No reading'; color: var(--less); }
-.dia-movement:not([hidden]) { display: flex; gap: 6px; align-items: center; height: 20px; white-space: nowrap; font: 11px var(--mono); }
+.dia-movement:not([hidden]) { display: flex; gap: 6px; align-items: center; height: 24px; white-space: nowrap; font: 11px var(--mono); }   /* as high as its buttons, also at a step without them */
 .dia-movement span { min-width: 3ch; overflow: hidden; text-overflow: ellipsis; }
 .dia-movement :is(b,strong) { min-width: 0; max-width: 30%; overflow: hidden; text-overflow: ellipsis; }
 #diagrams .dia-movement b { color: var(--less); }
 #diagrams .dia-movement strong { color: var(--more); }
 #diagrams[aria-busy=true] .dia-movement { visibility: hidden; }
+#diagrams[aria-busy=true] .dia-movement-actions { visibility: hidden; }
+.dia-movement-actions:not([hidden]) { display: flex; gap: 4px; flex-wrap: wrap; }
+#diagrams .dia-movement-actions .btn { flex: none; min-width: 24px; min-height: 24px; height: 24px; padding: 0 5px; font: 11px var(--mono); }
+#diagrams .dia-movement-actions .btn:focus-visible { outline-offset: -2px; }
 .dia-scrub { display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 26px; }
 .dia-hop:not([hidden]) { display: flex; align-items: center; gap: 3px; flex: 0 1 auto; min-width: 0; }
 #diagrams .dia-hop .btn { flex: none; min-width: 28px; padding: 0 5px; font: 11px var(--mono); }
@@ -254,7 +258,8 @@ div.dia-empty:not([hidden]) { display: flex; flex-direction: column; align-items
   #diagrams .btn, #diagrams :is(.dia-pick, .dia-name .btn), #diagrams :is(input[type=search], input[type=number]) { min-height: 40px; height: 40px; }
   #diagrams [data-entry] { height: 52px; }
   #diagrams :is(.dia-help, .dia-close) { width: 40px; }
-  .dia-name, .dia-read, .dia-busy { height: 40px; }
+  #diagrams .dia-movement-actions .btn { min-width: 40px; min-height: 40px; height: 40px; }
+  .dia-name, .dia-read, .dia-busy, .dia-movement:not([hidden]) { height: 40px; }
   .dia-kept ol { min-height: 44px; }
   @container diagrams (max-width: 760px) { .dia-read { height: 76px; } .dia-read .dia-outcome { line-height: 40px; } }
   .dia-plot, .dia-turn input, .dia-scrub input { touch-action: pan-y; }

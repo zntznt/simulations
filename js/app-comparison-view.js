@@ -469,6 +469,7 @@ class ComparisonView {
       this.show(this.session.scrub(i, t), i);
     };
     this.bindTiming(side, i, scrub);
+    this.bindMovement(side, i, scrub);
     step.oninput = e => scrub(e.target.valueAsNumber);
     step.title = 'Arrow keys: one step · Shift + Left or Right: previous or next split or return';
     step.setAttribute('aria-keyshortcuts', 'Shift+ArrowLeft Shift+ArrowRight');
@@ -634,6 +635,79 @@ class ComparisonView {
     });
   }
 
+  // The chosen wire and its way back live on the overlay, so replacing the
+  // overlay drops both. The buttons stay outside the readout they act on.
+  bindMovement(side, i, scrub) {
+    const actions = document.createElement('div');
+    actions.className = 'dia-movement-actions';
+    actions.dataset.dia = 'movement-actions';
+    actions.setAttribute('role','group');
+    actions.setAttribute('aria-label','Changed wires');
+    actions.hidden = true;
+    const button = (key, act) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn';
+      b.dataset.dia = key;
+      b.onclick = () => {
+        const overlay = this.overlay;
+        if (this.session.busy || this.holding || overlay?.side !== i || b.getAttribute('aria-disabled') === 'true') return;
+        act(overlay, this.session.current[i].at);
+        const {at} = this.session.current[i], {changes,index} = ComparisonView.movementAt(overlay,at);
+        const shown = changes[index];
+        if (shown) this.app._announce('Step ' + at + ' · ' + shown.wire.name + ': #' + overlay.n + ' ' + shown.kept + ' / Tried ' + shown.tried);
+      };
+      actions.append(b);
+    };
+    button('wire-next', (overlay,at) => {
+      const {changes,index} = ComparisonView.movementAt(overlay,at);
+      overlay.wire = changes[(index+1) % changes.length].wire.id;
+      this.drawMovement(side,overlay,at);
+    });
+    button('wire-jump', (overlay,at) => {
+      const back = overlay.wireBack;
+      if (back) {
+        delete overlay.wireBack;
+        overlay.wire = back.wire;
+        return scrub(back.at);
+      }
+      const {changes,index} = ComparisonView.movementAt(overlay,at), {id} = changes[index].wire;
+      overlay.wire = id;
+      overlay.wireBack = { at, wire:id };
+      scrub(overlay.scan.wireSplits.get(id));
+    });
+    this.el('movement',side).after(actions);
+  }
+
+  // The chosen wire where it differs at this step, else the first in diagram order.
+  static movementAt(overlay, at) {
+    const changes = overlay?.scan?.movement?.[at] || [];
+    return { changes, index: Math.max(0, changes.findIndex(x => x.wire.id === overlay.wire)) };
+  }
+
+  drawMovementActions(side, overlay, at) {
+    const next = this.el('wire-next',side), jump = this.el('wire-jump',side);
+    const {changes,index} = ComparisonView.movementAt(overlay,at);
+    if (overlay?.wireBack?.at === at) delete overlay.wireBack;
+    const back = overlay?.scan?.movement && overlay.wireBack;
+    this.el('movement-actions',side).hidden = !changes.length && !back;
+    next.hidden = changes.length < 2;
+    jump.hidden = !changes.length && !back;
+    const label = (button, text, title, off) => {
+      button.textContent = text;
+      button.title = title;
+      button.setAttribute('aria-label', text + ' · ' + title);
+      button.setAttribute('aria-disabled', String(off || this.session.busy));
+    };
+    if (!next.hidden) label(next, 'Wire ' + (index+1) + '/' + changes.length + ' ›',
+      'Show ' + changes[(index+1) % changes.length].wire.name, false);
+    if (back) label(jump, 'Back to ' + back.at, 'Return to the step before the wire jump', false);
+    else if (changes.length) {
+      const {id,name} = changes[index].wire, first = overlay.scan.wireSplits.get(id);
+      label(jump, 'First split ' + first, 'First measured difference on ' + name, first === at);
+    }
+  }
+
   drawTiming(i, reading) {
     const side = this.el('sides').children[i], get = key => this.el(key,side);
     const { baseline, trial, at, steps } = reading;
@@ -753,6 +827,7 @@ class ComparisonView {
         if (!result || stale()) return;
         scan.rows = result.rows;
         scan.movement = result.movement;
+        scan.wireSplits = result.wireSplits;
         scan.meetings = ComparisonSession.meetings(scan.rows,local.steps);
       } catch {
         scan.failed = true;
@@ -770,20 +845,21 @@ class ComparisonView {
     const out = this.el('movement',side), step = this.el('step',side);
     const movement = overlay?.scan?.movement;
     out.hidden = !movement;
+    this.drawMovementActions(side,overlay,at);
     if (!movement) {
       step.removeAttribute('aria-describedby');
       return;
     }
     out.id = 'dia-movement-' + side.dataset.side;
     step.setAttribute('aria-describedby',out.id);
-    const changes = movement[at];
+    const changes = movement[at], {index} = ComparisonView.movementAt(overlay,at);
     if (!changes?.length) {
       out.textContent = !at ? 'Reset · no transfers yet' : !changes ? 'Flow not measured' : 'Wire amounts match';
       out.title = out.textContent;
       out.removeAttribute('aria-label');
       return;
     }
-    const {wire,kept,tried} = changes[0];
+    const {wire,kept,tried} = changes[index];
     const label = document.createElement('span'), a = document.createElement('b'), b = document.createElement('strong');
     label.textContent = wire.name;
     // Rounding should not make a differing transfer look equal.
@@ -791,7 +867,6 @@ class ComparisonView {
     a.textContent = ' #' + overlay.n + ' ' + (rounded ? kept : fmtStat(kept));
     b.textContent = 'Tried ' + (rounded ? tried : fmtStat(tried));
     out.replaceChildren('Moved ',label,a,' / ',b);
-    if (changes.length > 1) out.append(' +' + (changes.length-1));
     out.title = 'Step ' + at + ' · #' + overlay.n + ' / Tried · ' +
       changes.map(x=>x.wire.name + ': ' + x.kept + ' / ' + x.tried).join('; ');
     out.setAttribute('aria-label',out.title);

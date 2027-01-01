@@ -10,6 +10,7 @@
 // all the others as they are, and as in the model, and the runs that differ for the watched node are counted.
 // Marks on the canvas say which nodes read differently, from the same two runs. Clicking one watches its node, and
 // the knob stays where it is. How something is wired is shown apart from them: that is no measurement.
+// What else changed looks past the mixer after one turn, a few settings at a time, and only when asked.
 // Undo of what was turned, and the stops to go back to, are in app-trail.js.
 
 const boundaryEvidence = new WeakMap();
@@ -116,6 +117,7 @@ class AppKnob {
     $('knob-bring').onclick = () => put(new Map([...this._knob.tried, ...this._knob.put.map(t => [this._knobRef(t), t])]), null);
     $('knob-pin').onclick = () => { const k = this._knob, ref = this._knobRef(k); if (!k.pins.delete(ref)) k.pins.set(ref, { id: k.id, key: k.key }); this._refreshKnob(); };
     $('knob-add').onchange = () => { const ref = $('knob-add').value, { id, key } = this._knob.all.get(ref); this._knob.pins.set(ref, { id, key }); this._refreshKnob(); [...$('knob-held-list').children].find(li => li.dataset.ref === ref)?.scrollIntoView({ block: 'nearest' }); };
+    this._bindDiscovery();
     this._bindFlow();
     this._bindMap();
     this._bindTrail();
@@ -230,6 +232,7 @@ class AppKnob {
     this._showMoves();
     this._showTake();
     this._listAny();
+    this._syncDiscovery();
   }
 
   _knobText(x, value, compact = false) {
@@ -471,6 +474,7 @@ class AppKnob {
   // it is the last that both runs have.
   _showMarks() {
     const k = this._knob, R = this.renderer, old = R.marks;
+    this._syncDiscovery();
     this._showField();
     if (!k) { if (old) R.setMarks(null); return; }
     if (this._runShown) { this._listWatch(); if (old) R.setMarks(null); return; }   // the canvas shows the run
@@ -588,6 +592,158 @@ class AppKnob {
     const lo = Math.min(...ends), hi = Math.max(...ends), said = [`${x.label} ${m.points.length > 1 ? `${fmtStat(m.points[0])} to ${fmtStat(m.points.at(-1))}, ${m.points.length} values` : fmtStat(m.points[0])}`];
     if (ends.length) said.push(`${this._readingName()} ${fmtStat(lo)}${sameReading(lo, hi) ? '' : ` to ${fmtStat(hi)}`} at ${lasts.size > 1 ? 'the end' : `step ${[...lasts][0]}`}`);
     return [...said, this._meterSays(m)];
+  }
+
+  // ── What else changed ──
+  // After one setting was turned: which of the others, not in the mixer, now do something else to the watched node.
+  // k.turnBase is what was turned after the last edit, k.turn the edit itself if it was of one setting. A drag is one
+  // edit. k.discovery has what was measured for it, and goes with the first move away, so a run still on its way is
+  // not taken for one of the same value reached again.
+  _syncDiscovery() {
+    const k = this._knob;
+    if (k) {
+      const from = k.turnBase;
+      if (!from || from.doc !== k.doc || from.model !== k.modelKey || k.routeKey) {
+        Object.assign(k, { turnBase: { doc: k.doc, model: k.modelKey, tried: new Map(k.tried) }, turn: null, discovery: null, discoverBack: null });
+      } else if (!sameTurns(from.tried, k.tried)) {
+        k.discovery = null;
+        if (!k.drag) {
+          const after = new Map(k.tried), changed = [...new Set([...from.tried.keys(), ...after.keys()])].filter(ref => from.tried.get(ref)?.value !== after.get(ref)?.value);
+          k.turn = changed.length === 1 ? { source: changed[0], before: from.tried, after } : null;
+          k.turnBase = { ...from, tried: after };
+        }
+      }
+      if (k.discovery && k.discovery.scope !== this._discoveryScope()) k.discovery = null;
+      if (!this._mapOn()) k.discoverBack = null;
+    }
+    this._showDiscovery();
+  }
+
+  // A step pointed at in passing is not in it, only the one stayed on.
+  _discoveryScope() {
+    const k = this._knob, { by } = this._counted();
+    return JSON.stringify([k.steps, k.watch, k.measure || '', by, by === 'step' ? k.at ?? null : null, !!this._wide]);
+  }
+
+  _canDiscover() { const k = this._knob; return !!(k?.turn && !k.routeKey && !k.drag && this._played()); }
+
+  // The next four settings. Each is its own range played before and after the turn.
+  async _scanDiscovery() {
+    const k = this._knob;
+    if (!this._canDiscover() || k.discovery?.busy) return;
+    if (this._counted().by === 'step') this._stayAt(k.at ?? null);   // measured at that step, not at one the mouse left
+    const { by, step } = this._counted(), { turn } = k;
+    if (k.discovery && k.discovery.step !== step) k.discovery = null;
+    const d = k.discovery ||= { scope: this._discoveryScope(), by, step, turn, refs: this._discoverable(k, turn.source), checked: 0, missed: 0, results: [] };
+    const refs = d.refs.slice(d.checked, d.checked + 4);
+    if (!refs.length) return this._showDiscovery();
+    const job = d.busy = {}, stale = () => this._knob !== k || k.discovery !== d || d.busy !== job || (by === 'step' && this._counted().step !== step);
+    d.failed = false;
+    this._showDiscovery();
+    let rows = null;
+    try { rows = await this._discoverGroup(k, turn, refs, stale); } catch (e) { /* said as not measured */ }
+    const current = !stale();
+    if (d.busy === job) d.busy = null;
+    if (rows && current) {
+      const read = rows.filter(r => r.before !== null && r.after !== null);
+      d.checked += refs.length;
+      d.missed += refs.length - read.length;
+      d.results.push(...read.filter(r => r.before !== r.after || r.lost.length || r.gained.length));
+    } else d.failed = true;
+    if (this._knob === k && k.discovery === d) this._showDiscovery();
+  }
+
+  _showDiscovery() {
+    const k = this._knob, $ = i => document.getElementById(i), box = $('knob-discover');
+    if (!box) return;
+    const d = k?.discovery, back = k?.discoverBack, scan = $('discover-scan'), list = $('discover-results'), had = box.contains(document.activeElement);
+    // It stays while a slider is held: the strips under it must not move then.
+    box.hidden = !k || !!k.routeKey || (!k.turn && !back);
+    if (k && !this._wide) document.getElementById('knob-held').hidden = box.hidden && !k.put && !this._mixed().length;
+    const total = d?.refs.length, left = d ? total - d.checked : 1;
+    scan.hidden = !k?.turn;
+    scan.title = k?.turn ? `After ${this._turnSays(k.turn.before, k.turn.after)}. Checks settings outside the Mixer, four at a time` : '';
+    scan.setAttribute('aria-busy', String(!!d?.busy));
+    scan.setAttribute('aria-disabled', String(!this._canDiscover() || !!d?.busy || !left));
+    this._write(scan, !d?.checked ? 'What else changed?' : left ? `Check next ${Math.min(4, left)}` : 'All checked');
+    this._write($('discover-status'), !d ? '' : !total ? 'Nothing else to check' : d.busy ? `Checking ${d.checked + 1} to ${Math.min(total, d.checked + 4)} of ${total}`
+      : `${d.failed ? 'Not measured, try again. ' : ''}${d.checked}/${total} checked · ${d.results.length} changed${d.missed ? ` · ${d.missed} incomplete` : ''}`);
+    // Results are only added to, so the one with the keyboard on it stays the same element.
+    const rows = d?.results || [];
+    let same = 0;
+    while (same < rows.length && list.children[same]?.result === rows[same]) same++;
+    while (list.children.length > same) list.lastChild.remove();
+    if (rows.length > same) {
+      list.append(...rows.slice(same).map(r => this._discoveryHit(r, d)));
+      // Bring the new group into the strip, without moving the canvas or keyboard focus.
+      if (!list.contains(document.activeElement)) list.scrollLeft += list.children[same].getBoundingClientRect().left - list.getBoundingClientRect().left;
+    }
+    for (const b of list.children) b.setAttribute('aria-current', String(back?.discovery === d && back.ref === b.dataset.ref));
+    $('discover-back').hidden = !back;
+    // The nodes these settings are on. A setting of a wire counts for the node it comes from.
+    const owner = ref => { const { id } = k.all.get(ref); return this.diagram.connections.get(id)?.sourceId ?? id; };
+    const ids = box.hidden || this._runShown ? [] : [...new Set(rows.filter(r => k.all.has(r.ref)).map(r => owner(r.ref)))], cue = ids.join();
+    if (cue !== (this._discoveryCue || '')) {
+      this._discoveryCue = cue;
+      document.dispatchEvent(new CustomEvent('field-discovery', { detail: ids }));
+    }
+    if (had && k && !(box.contains(document.activeElement) && document.activeElement.getClientRects().length)) (scan.getClientRects().length ? scan : $('knob-range')).focus({ preventScroll: true });
+  }
+
+  _discoveryHit(r, d) {
+    const x = this._knob.all.get(r.ref), b = Object.assign(document.createElement('button'), { type: 'button', className: 'btn discover-hit', result: r });
+    const turn = this._turnSays(d.turn.before, d.turn.after), moved = this._sampleChange(x, r.lost, r.gained, turn);
+    const unit = d.by === 'path' ? 'paths' : d.by === 'end' ? 'last values' : `values at step ${d.step}`;
+    b.dataset.ref = r.ref;
+    b.textContent = `${x.name}, ${x.label} · ${r.before} → ${r.after} ${unit}${r.before === r.after ? ` · ${r.gained.length} in · ${r.lost.length} out` : ''}`;
+    b.title = `Open in Map · ${moved?.detail || `${turn} · ${this._readingName()}`} · ${r.total} values played`;
+    b.onclick = () => this._openDiscovery(r);
+    return b;
+  }
+
+  // The map of what was turned and this setting. Nothing is turned or added to the mixer by looking.
+  _openDiscovery(r) {
+    const k = this._knob, d = k?.discovery;
+    if (!d?.results.includes(r) || k.drag) return;
+    const { source, before } = d.turn, x = k.all.get(source), y = k.all.get(r.ref);
+    if (!x || !y) return;
+    // From one result to the next, the way back is still to before the first.
+    const back = k.discoverBack?.discovery === d ? { ...k.discoverBack, ref: r.ref } : { e: this._experiment(), turn: d.turn, discovery: d, frame: k.mixFrame, ref: r.ref }, was = k.id;
+    this._playField(false);
+    if (k.lens) this._dismissLens();
+    Object.assign(k, { id: x.id, key: x.key, two: { id: y.id, key: y.key }, peek: null, sample: null, inspect: null, cell: null, discoverBack: back });
+    k.openImpact = { source, from: before.get(source)?.value ?? x.value, samples: [r.lost[0], r.gained[0]].filter(v => v !== undefined), by: d.by, step: d.step, watch: k.watch, measure: k.measure };
+    document.getElementById('knob-map-on').setAttribute('aria-pressed', 'true');
+    this._refreshKnob();
+    if (k.id !== was) this._selectKnob();
+    const grid = document.getElementById('knob-grid');
+    grid.focus({ preventScroll: true });
+    grid.scrollIntoView({ block: 'center' });
+  }
+
+  // As it was before the map was opened. A pair tried there meanwhile is one undo away.
+  _leaveDiscovery() {
+    const k = this._knob, back = k?.discoverBack;
+    if (!back || k.drag) return;
+    if (!sameTurns(back.turn.after, k.tried)) {
+      const now = this._experiment();
+      if (!now.blend) now.bank = { pair: k.blend, first: k.directA };
+      k.past.push({ whole: now, model: k.modelKey, says: 'going back to the turn' });
+      if (k.past.length > 60) k.past.shift();
+    }
+    k.discoverBack = null;
+    this._restore({ ...back.e, put: k.put });
+    Object.assign(k, { turn: back.turn, turnBase: { ...k.turnBase, tried: new Map(k.tried) }, discovery: back.discovery, mixFrame: back.frame });
+    this._syncDiscovery();
+    const hit = [...document.getElementById('discover-results').children].find(b => b.dataset.ref === back.ref);
+    (hit || document.getElementById('discover-scan')).focus({ preventScroll: true });
+  }
+
+  _bindDiscovery() {
+    const $ = i => document.getElementById(i);
+    if (!$('knob-discover')) return;
+    $('discover-scan').onclick = () => this._scanDiscovery();
+    $('discover-back').onclick = () => this._leaveDiscovery();
   }
 
   // The changes made in the run on screen, and whether this value would be another.
@@ -1007,6 +1163,10 @@ class AppKnob {
       box.scrollTop = box.scrollHeight;   // where the panel scrolls, what was asked for is below
     };
     $('knob-wire').onchange = () => this._chooseFlowWire($('knob-wire').value);
+    if ($('flow-proof')) {
+      $('proof-read').onclick = () => this._readProof();
+      $('proof-next').onclick = () => this._jumpProof();
+    }
     // Jumping keeps the step and the node to come back to, also when another node is watched there.
     const jump = first => {
       const k = this._knob;
@@ -1085,6 +1245,7 @@ class AppKnob {
       l.setAttribute('visibility', step === null ? 'hidden' : 'visible');
       if (step !== null) for (const x of ['x1', 'x2']) l.setAttribute(x, k.view.px(step));
     }
+    this._showProof(on, step, waiting);
     if (!on) return;
     const n = this.diagram.nodes.get(k.watch), turned = f && f.a !== f.b, both = read => (turned ? `${read(f.a)} → ${read(f.b)}` : read(f.a));
     const word = v => ({ absent: 'no wire', reset: 'at reset', ended: 'ended' })[v] ?? fmtStat(v);
@@ -1110,6 +1271,60 @@ class AppKnob {
     this._write(button, next ? (next.differs ? 'Split: ' : 'Match: ') + next.step : 'No more changes');
     button.title = next ? 'Next step where the amounts moved ' + (next.differs ? 'differ' : 'match again') : '';
     $('knob-back').disabled = !k.jumps.length;
+  }
+
+  // What decided the amounts on this wire, read only when asked. It belongs to one measured flow: another turn,
+  // wire or length drops it, also when a turn comes back to the same value.
+  async _readProof() {
+    const k = this._knob, f = k?.flow;
+    if (!f || f.key !== k.flowKey || k.proof?.busy) return;
+    if (k.proof?.result) { k.proof = null; return this._showStep(); }
+    const proof = k.proof = { flow: f, busy: true }, stale = () => this._knob !== k || k.proof !== proof || k.flow !== f || f.key !== k.flowKey;
+    this._showStep();
+    let result = null;
+    try { result = await this._wireProof(k, f, stale); } catch (e) { /* said as unavailable */ }
+    if (stale()) return;
+    Object.assign(proof, { busy: false, result });
+    this._showStep();
+  }
+
+  // To the first decision that differs, then back to the step from before.
+  _jumpProof() {
+    const k = this._knob, proof = k?.proof, first = proof?.result?.first;
+    if (first == null) return;
+    const { back } = proof;
+    if (!back && k.at === first) return;
+    proof.back = back ? null : { at: k.at ?? null };
+    this._playField(false);
+    this._stayAt(back ? back.at : first);
+  }
+
+  _showProof(on, step, waiting) {
+    const k = this._knob, $ = i => document.getElementById(i), box = $('flow-proof'), f = k?.flow;
+    if (!box) return;
+    if (k?.proof && (!on || waiting || k.proof.flow !== f)) k.proof = null;
+    const proof = k?.proof, result = proof?.result, read = $('proof-read'), next = $('proof-next'), had = box.contains(document.activeElement);
+    box.hidden = !on || !f || f.a === f.b || f.from === null || f.to === null;
+    // Not disabled while it waits: that would take the keyboard from it.
+    read.setAttribute('aria-disabled', String(!!waiting || !!proof?.busy));
+    read.setAttribute('aria-busy', String(!!proof?.busy));
+    read.setAttribute('aria-pressed', String(!!result));
+    next.hidden = result?.first == null;
+    if (!next.hidden) {
+      const { back } = proof;
+      this._write(next, !back ? `First decision split: ${result.first}` : back.at === null ? 'Back to the end' : `Back to step ${back.at}`);
+      next.setAttribute('aria-disabled', String(!back && k.at === result.first));
+    }
+    let said = '';
+    if (proof?.busy) said = 'Inspecting';
+    else if (proof && !result) said = 'Decisions unavailable for this wire';
+    else if (result) {
+      const at = step ?? k.view?.last ?? 0, pair = result.at.get(at);
+      said = `${result.first == null ? 'No measured decision split. ' : ''}Step ${at}: ${!pair ? 'no decision recorded' : pair.a === pair.b ? `both ${pair.a}` : `Model ${pair.a} · Tried ${pair.b}`}`;
+    }
+    $('proof-said').setAttribute('aria-live', document.activeElement === $('knob-flow-chart') || k?.hover != null || k?.point || this._fieldTimer ? 'off' : 'polite');
+    this._write($('proof-said'), said);
+    if (had && on && !document.activeElement.getClientRects().length) (box.hidden ? $('knob-flow-chart') : read).focus({ preventScroll: true });
   }
 
   // ── Map ──
