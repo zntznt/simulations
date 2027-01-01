@@ -657,11 +657,14 @@ class AppKnob {
     const k = this._knob, $ = i => document.getElementById(i), box = $('knob-discover');
     if (!box) return;
     const d = k?.discovery, back = k?.discoverBack, scan = $('discover-scan'), list = $('discover-results'), had = box.contains(document.activeElement);
-    // It stays while a slider is held: the strips under it must not move then.
-    box.hidden = !k || !!k.routeKey || (!k.turn && !back);
-    if (k && !this._wide) document.getElementById('knob-held').hidden = box.hidden && !k.put && !this._mixed().length;
+    // The compact panel grows upwards. Reserve the scan row outside the
+    // optional mixer so a first turn doesn't move the slider under the pointer.
+    const held = $('knob-held');
+    if (this._wide && box.parentNode !== held) $('knob-held-list').before(box);
+    if (!this._wide && box.parentNode !== $('knob-turn')) held.before(box);
+    box.hidden = !k || !!k.routeKey || (this._wide && !k.turn && !back);
     const total = d?.refs.length, left = d ? total - d.checked : 1;
-    scan.hidden = !k?.turn;
+    scan.hidden = !!this._wide && !k?.turn;
     scan.title = k?.turn ? `After ${this._turnSays(k.turn.before, k.turn.after)}. Checks settings outside the Mixer, four at a time` : '';
     scan.setAttribute('aria-busy', String(!!d?.busy));
     scan.setAttribute('aria-disabled', String(!this._canDiscover() || !!d?.busy || !left));
