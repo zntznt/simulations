@@ -460,7 +460,28 @@ class AppReplay {
         rest.push('Wire chance ' + conn.chance + '% skipped');
       }
     }
-    return [head, ...rest, ...decisions];
+    return [head, ...rest, ...this._runArrivals(run, wire), ...decisions];
+  }
+
+  // Every ordinary trigger that reached this wire's mover in the step, and what each found
+  // there. "Fired" is the node acting, not units arriving: the headline has what moved.
+  _runArrivals(run, wire) {
+    const d = run.diagram, conn = d.connections.get(wire), mover = conn && moverOf(d, conn);
+    const all = mover && run.engine.arrivals.get(mover.id);
+    if (!all) return [];
+    const name = id => d.nodes.get(id)?.label || d.nodes.get(id)?.type;
+    // Number by the model's wires, not by who arrived, so a name stays the same from step to step.
+    const wires = d.incoming(mover.id).filter(c => c.type === ConnectionType.STATE && (c.trigger || c.reverseTrigger));
+    const say = ({ wire: id, failed, status }) => {
+      const source = name(d.connections.get(id).sourceId), same = wires.filter(c => name(c.sourceId) === source);
+      return source + (same.length > 1 ? ' wire ' + (same.findIndex(c => c.id === id) + 1) : '')
+        + (failed ? ' on failure' : '') + ' (' + status + ')';
+    };
+    const shown = all.slice(0, 8), fired = all.find(a => a.status === 'Fired');
+    if (fired && !shown.includes(fired)) shown[7] = fired;
+    const more = all.length - shown.length;
+    return ['Trigger arrivals at ' + name(mover.id) + ' before transfers: ' + shown.map(say).join(', ')
+      + (more ? ' and ' + more + ' more' : '')];
   }
 
   _sayRunWire() {

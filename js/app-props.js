@@ -11,7 +11,7 @@ class AppProps {
   // ── Selection ─────────────────────────────────────────────────────────────
 
   _onSelect(id, type, count = 1) {
-    if (this._foldVisit && this._foldVisit.node !== this.diagram.nodes.get(id)) this._foldVisit = null;
+    if (!this._foldVisitLive(this._foldVisit, id, type)) this._foldVisit = null;
     const was = this._selectedId;
     this._selectedId = id;
     this._selectedType = type;
@@ -20,6 +20,9 @@ class AppProps {
     // empty canvas keeps whatever diagram feature is open).
     if (id && this._activeFeature) { this._activeFeature = null; this._syncRailButtons(); }
     this._renderProps();
+    // A new stop in a fold visit starts at its title, with Back clear of Close on a phone.
+    // A rebuild of the same stop keeps its scroll, and Back restores the one from before.
+    if (this._foldVisit && id !== was) document.getElementById('props-content').scrollTop = 0;
     // Inspecting a folded endpoint is navigation, not a turn or a new listener.
     if (this._navigatingFold) { this._positionTour(); return; }
     // With the knob open, picking a wire or node turns that one instead.
@@ -2559,11 +2562,15 @@ class AppProps {
   _inspectFold(group, node) {
     const r = this.renderer;
     if (r.foldOver(node.id) !== group) return;
-    const visit = { group, node, members: [...group.folded], id: this._selectedId, type: this._selectedType,
+    const d = this.diagram, id = this._selectedId, type = this._selectedType;
+    const visit = { group, node, members: [...group.folded], id, type,
+      origin: (type === 'conn' ? d.connections : d.groups).get(id),
       x: r._panX, y: r._panY, scale: r._scale, scroll: document.getElementById('props-content').scrollTop };
     this._navigatingFold = true;
     try {
       this._toggleFold(group.id);
+      visit.open = group.folded;
+      visit.inside = d.groupMembers(group).map(n => n.id).join();
       this._foldVisit = visit;
       this.editor._select(node.id, 'node');
     } finally { this._navigatingFold = false; }
@@ -2571,6 +2578,19 @@ class AppProps {
     r.centerOn(node.x, node.y);
     document.getElementById('fold-back')?.focus();
     this._announce(this.editor._describeItem(node, 'node'));
+  }
+
+  // A visit lasts while its node, or a wire on that node, is selected and what Back
+  // returns to is as it was. Folding or opening the group by hand replaces `folded`,
+  // and undo or a load replaces the objects, so either one ends it.
+  _foldVisitLive(visit = this._foldVisit, id = this._selectedId, type = this._selectedType) {
+    if (!visit) return false;
+    const d = this.diagram, { group, node, origin } = visit;
+    if (d.groups.get(group.id) !== group || d.nodes.get(node.id) !== node || group.folded !== visit.open) return false;
+    if (!origin || (visit.type === 'conn' ? d.connections : d.groups).get(visit.id) !== origin) return false;
+    const wire = type === 'conn' && d.connections.get(id);
+    if (id !== node.id && !(wire && (wire.sourceId === node.id || wire.targetId === node.id))) return false;
+    return d.groupMembers(group).map(n => n.id).join() === visit.inside;
   }
 
   _foldBack(panel, visit) {
@@ -2581,7 +2601,11 @@ class AppProps {
     button.textContent = '‹ Back to ' + (type === 'conn' ? 'boundary wire' : group.label || 'group');
     button.onclick = () => {
       const d = this.diagram, r = this.renderer;
-      if (d.groups.get(group.id) !== group || r.isFolded(group)) return;
+      if (this._foldVisit !== visit || !this._foldVisitLive()) {
+        this._foldVisit = null;
+        this._renderProps();
+        return;
+      }
       // Restore exactly the old membership, never sweep in new neighbours.
       group.folded = visit.members.filter(key => d.nodes.has(key) && !r.isHidden(key));
       this._foldVisit = null;
@@ -2600,6 +2624,11 @@ class AppProps {
         panel.querySelector('#group-fold, [data-inspect]'))?.focus();
     };
     panel.append(button);
+    // An edit on the canvas can end the visit without a new selection.
+    this._foldPanels.push({ refresh: () => {
+      if (this._foldVisit === visit && !this._foldVisitLive()) this._foldVisit = null;
+      if (this._foldVisit !== visit) button.remove();
+    } });
   }
 
   _groupProps(panel, group) {
@@ -2807,7 +2836,7 @@ class AppProps {
   _nodeProps(panel, node) {
     const typeColor = (typeof NODE_STROKE !== 'undefined' && NODE_STROKE[node.type]) || 'var(--accent)';
     this._titleTyped(panel, node.type[0].toUpperCase() + node.type.slice(1), node.label || '(unnamed)', typeColor, `node-${node.type}`);
-    if (this._foldVisit?.node === node) this._foldBack(panel, this._foldVisit);
+    if (this._foldVisitLive()) this._foldBack(panel, this._foldVisit);
     // The same silhouette the palette and the canvas use, instead of a plain dot.
     const glyph = document.querySelector(`[data-tool="place-${node.type}"] svg`);
     if (glyph) panel.querySelector('.props-dot')?.replaceWith(glyph.cloneNode(true));
@@ -3277,6 +3306,7 @@ class AppProps {
     this._titleTyped(panel, `${isRes ? 'Resource' : 'State'} connection`,
       `${src?.label || '?'} → ${tgt?.label || '?'}`, isRes ? '#ffa726' : '#7f879c',
       isRes ? 'conn-resource' : 'conn-state');
+    if (this._foldVisitLive()) this._foldBack(panel, this._foldVisit);
     for (const node of [src, tgt]) {
       const group = node && this.renderer.foldOver(node.id);
       if (!group) continue;

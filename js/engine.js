@@ -529,7 +529,10 @@ class SimEngine {
     // Set to a Map to have each step say what every resource wire asked for, what moved
     // and what held the rest back (_say, flowReadout). Null costs nothing, as in batches.
     this.why = null;
-    this._deals = new Map();   // what traders say about their wires until the step is closed
+    // Target id -> the ordinary triggers that reached it this step, in queue order, and what
+    // each found (_arrive). Kept only alongside `why`, never in a checkpoint or the history.
+    this.arrivals = new Map();
+    this._deals = new Map();  // what traders say about their wires until the step is closed
     this._passes = new Map();  // node id -> why each rule of the player left it alone
     // This engine's own position in the random stream (see _withRng). Undefined
     // until reset() or restoreState() sets it: an engine that was never reset
@@ -686,6 +689,7 @@ class SimEngine {
     this.stepStart = null;
     this.playerDecisions.clear();
     this.why?.clear();
+    this.arrivals.clear();
     this.stop();
     // Start this engine's stream from the diagram's run seed (or Math.random
     // when unset), so a seeded run is reproducible from its very first draw.
@@ -818,6 +822,7 @@ class SimEngine {
     this.stepStart = null;
     this.playerDecisions.clear();
     this.why?.clear();
+    this.arrivals.clear();
     this.stop();
     const s = structuredClone(state); // the stored checkpoint stays pristine
     this.diagram.loadJSON(s.json);
@@ -899,6 +904,7 @@ class SimEngine {
     this.shutWires.clear();
     this.tradeSnags.clear();
     this.why?.clear();
+    this.arrivals.clear();
     this._deals.clear();   // a click between two steps may have left some
     const { fired, transfers } = this._tick();
     // A rule can share its source with another rule or trigger. Report the
@@ -1032,6 +1038,7 @@ class SimEngine {
     this.shutWires.clear();
     this.tradeSnags.clear();
     this.why?.clear();
+    this.arrivals.clear();
     const ctx = this._makeCtx();
     const fired = [];
     this._runFireQueue([{ node, forced: true }], ctx, fired);
@@ -1117,7 +1124,7 @@ class SimEngine {
           const tgt = d.nodes.get(c.targetId);
           // live: like trigger cascades, reverse-triggered fires are causal
           // reactions and see mid-step state (see _nodeEnabled).
-          if (tgt) failQueue.push({ node: tgt, forced: true, live: true });
+          if (tgt) failQueue.push({ node: tgt, forced: true, live: true, outcome: this._arrive(c, true) });
         }
       }
     }
@@ -1223,9 +1230,20 @@ class SimEngine {
     return choice && choice.step === (index == null ? this.step : sample?.step) ? choice : null;
   }
 
+  // Note an ordinary trigger that has just been queued, and return the record whose status
+  // _runFireQueue fills in. Only in a step being explained: a click is not one.
+  _arrive(conn, failed = false) {
+    if (!this.why || !this._tickSnap) return null;
+    const arrival = { wire: conn.id, failed, status: 'Queue limit' };
+    const here = this.arrivals.get(conn.targetId);
+    if (here) here.push(arrival); else this.arrivals.set(conn.targetId, [arrival]);
+    return arrival;
+  }
+
   // Fire a worklist of nodes; each successful fire enqueues its trigger targets
   // (state connections marked `trigger`). A node activates at most once per tick
   // (`activated`), which both enforces correct semantics and bounds cascades.
+  // `outcome` is the choice or arrival behind an entry, told how it went.
   _runFireQueue(initial, ctx, fired, activated = new Set()) {
     const d = this.diagram;
     const queue = [...initial];
@@ -1233,14 +1251,14 @@ class SimEngine {
     // A read index, not queue.shift(): shift is O(n) and a 1000-node step
     // seeds about that many entries.
     for (let qi = 0; qi < queue.length && guard++ < 5000; qi++) {
-      const { node, forced, live, choice } = queue[qi];
+      const { node, forced, live, outcome } = queue[qi];
       if (!node || activated.has(node.id)) {
-        if (choice) choice.status = 'Already fired';
+        if (outcome) outcome.status = 'Already fired';
         continue;
       }
       const shut = this._shutBy(node, live);
       if (shut) {
-        if (choice) choice.status = 'Blocked';
+        if (outcome) outcome.status = 'Blocked';
         if (this.why) this._sayAll(node, 'off', shut);
         continue;
       }
@@ -1249,10 +1267,10 @@ class SimEngine {
       // still fire normally, even if the only resource wire is overflow.
       const command = group?.total && !d.outgoing(node.id).some(c => c.type === ConnectionType.RESOURCE);
       if (!command && !this._fireNode(node, ctx, forced)) {
-        if (choice) choice.status = 'No action';
+        if (outcome) outcome.status = 'No action';
         continue;
       }
-      if (choice) choice.status = 'Fired';
+      if (outcome) outcome.status = 'Fired';
       activated.add(node.id);
       fired.push(node.id);
       if (SimEngine.plugins.length) this._hook('onNodeFire', node);
@@ -1265,7 +1283,7 @@ class SimEngine {
         // when it is blocked, empty or has already fired in this cascade.
         const pick = { step: this.step, wire: wire.id, target: wire.targetId, weight, total, status: 'Queue limit' };
         (this._spanFlows.choices ||= Object.create(null))[node.id] = pick;
-        queue.push({ node: d.nodes.get(wire.targetId), forced: true, live: true, choice: pick });
+        queue.push({ node: d.nodes.get(wire.targetId), forced: true, live: true, outcome: pick });
         continue;
       }
       for (const t of d.outgoing(node.id)) {
@@ -1273,7 +1291,7 @@ class SimEngine {
           const tgt = d.nodes.get(t.targetId);
           // live: a cascade-fired node's activators see mid-step state (see
           // _nodeEnabled); the cascade's order is causal, not storage order.
-          if (tgt) queue.push({ node: tgt, forced: true, live: true });
+          if (tgt) queue.push({ node: tgt, forced: true, live: true, outcome: this._arrive(t) });
         }
       }
     }
