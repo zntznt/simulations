@@ -27,6 +27,44 @@ function traceInterval(series, at) {
   return { prev, next, label: at + ' · ' + text };
 }
 
+// First step from `from` with no sample, or steps + 1 if all were observed.
+function firstMissing(series, from, steps) {
+  let t = from;
+  while (t <= steps && Number.isFinite(series[t])) t++;
+  return t;
+}
+
+// The first change from reset, known only if every sample up to it is known.
+function traceOnset(series, steps) {
+  const missing = firstMissing(series, 0, steps);
+  const first = traceChanges(series).find(t => t < missing) ?? null;
+  return { first, unknown: first === null && missing <= steps };
+}
+
+// Step one side through its own trial changes after a local origin. Marks
+// beyond a missing sample have no known ordinal, so they are never offered.
+function lineUpReading(side, origin, ordinal) {
+  const { baseline, trial, steps } = side;
+  const model = traceOnset(baseline, steps), tried = traceOnset(trial, steps);
+  const missing = firstMissing(trial, origin, steps);
+  const marks = traceChanges(trial).filter(t => t > origin && t < missing);
+  const matched = ordinal <= marks.length;
+  const at = marks[Math.min(ordinal, marks.length) - 1] ?? origin;
+  // Even if both traces stop here, distinguish an incomplete
+  // series from a known absence of later changes.
+  const limit = missing > steps ? (marks.length ? 'unmatched' : 'flat')
+    : missing >= trial.length ? 'ended' : 'unknown';
+  const state = missing === origin || !matched ? limit : 'ok';
+  return {
+    modelFirst: model.first, trialFirst: tried.first,
+    shift: model.first === null || tried.first === null ? null : tried.first - model.first,
+    modelUnknown: model.unknown, trialUnknown: tried.unknown,
+    at, elapsed: at - origin,
+    gap: matched && ordinal > 0 ? at - (marks[ordinal-2] ?? origin) : null,
+    state, limit, canNext: ordinal < marks.length
+  };
+}
+
 // A kept queue trace retains just its sibling readings from that run.
 // Key by the frozen samples, not by node id (which can recur in another diagram).
 const queueReadings = new WeakMap();

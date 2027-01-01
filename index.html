@@ -537,7 +537,7 @@
           </div>
           <section id="diagrams" data-view="choose" aria-labelledby="dia-title" hidden>
             <header class="dia-head">
-              <h2 id="dia-title" tabindex="-1">Compare diagrams</h2>
+              <h2 id="dia-title" tabindex="-1">Compare<span> diagrams</span></h2>
               <div class="dia-link" data-only="pair" role="group" aria-label="Linked values">
                 <button class="btn" data-dia="link" title="Turn a setting on each side, then link the two values">Link values</button>
                 <button class="btn dia-hold" data-dia="hold" aria-pressed="false" hidden>
@@ -546,6 +546,7 @@
                 <button class="btn" data-dia="unlink" hidden>Unlink</button>
                 <button type="button" class="btn" data-dia="shared" aria-expanded="false" aria-controls="dia-shared" title="Try both diagrams at the same rate" hidden>Shared rate</button>
               </div>
+              <button type="button" class="btn dia-lineup-open" data-dia="lineup" data-only="pair" aria-expanded="false" aria-controls="dia-lineup" title="Count changes in Tried from the step on each side">Line up</button>
               <div class="dia-kept" data-only="pair">
                 <ol data-dia="pairs" aria-label="Kept pairs"></ol>
                 <button class="btn" data-dia="keep" title="Keep both readings as they are now">Keep pair</button>
@@ -569,6 +570,18 @@
                 <button type="button" class="btn" data-dia="shared-jump" title="Go to the first step where the two sides split">Go to split</button>
                 <button type="button" class="btn" data-dia="shared-try" title="Turn both sides to this rate">Use on both</button>
                 <button type="button" class="btn" data-dia="shared-back" title="Back to the readings from before (Esc)">Exit preview</button>
+              </div>
+            </div>
+
+            <!-- Each side from its own step, one change at a time. The rows are filled for Canvas, then the saved diagram -->
+            <div class="dia-lineup" id="dia-lineup" data-dia="lineup-panel" data-only="pair" role="group" aria-label="Line up changes" hidden>
+              <div class="dia-lineup-row" data-dia="lineup-row" role="group"></div>
+              <div class="dia-lineup-row" data-dia="lineup-row" role="group"></div>
+              <div class="dia-lineup-actions">
+                <button type="button" class="btn" data-dia="lineup-prev" title="Previous change on both sides">Previous</button>
+                <output data-dia="lineup-at" aria-live="off"></output>
+                <button type="button" class="btn" data-dia="lineup-next" title="Next change in Tried on both sides">Next change</button>
+                <button type="button" class="btn" data-dia="lineup-exit" title="Back to the steps from before (Esc)">Exit</button>
               </div>
             </div>
 

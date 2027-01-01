@@ -93,6 +93,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ['workspace: discover changed responses and inspect decisions', require('./check-discovery.cjs')],
     ['workspace: distinguish kept readings at the same step', require('./check-evidence.cjs')],
     ['workspace: follow changes within a local Compare trace', require('./check-timing.cjs')],
+    ['workspace: line up local changes without linking clocks', require('./check-lineup.cjs')],
     ['workspace: reversible linked values with independent steps', require('./check-linked.cjs')],
     ['workspace: independent diagrams, cancellation and recall', require('./check-comparison.cjs')],
     ['workspace: blank editor to Mixer, mark, capture, recall and undo', require('./check-recovery.cjs')],

@@ -63,6 +63,7 @@ body:not([data-dock=diagrams]) .wide #diagrams { display: none; }
 .dia-link .btn { white-space: nowrap; }
 .dia-link .btn:not(.dia-hold) { flex: none; }   /* only the values in Hold give way */
 #diagrams [data-dia=shared][aria-expanded=true] { border-color: var(--accent); background: var(--accent-tint); color: var(--accent); }
+@container diagrams (max-width: 1100px) { .dia-link { max-width: min(100%, 330px); } }
 @container diagrams (max-width: 950px) { .dia-link { max-width: min(100%, 300px); } }
 @container diagrams (max-width: 860px) { .dia-link { max-width: min(100%, 260px); } }
 .dia-hold { touch-action: none; user-select: none; -webkit-touch-callout: none; min-width: 0; }
@@ -145,6 +146,67 @@ body:not([data-dock=diagrams]) .wide #diagrams { display: none; }
   #diagrams .dia-shared:not([hidden]) ~ .dia-sides .dia-side { grid-template-rows: 24px 80px auto auto; }   /* both plots in one screen */
   #diagrams .dia-shared:not([hidden]) ~ .dia-sides .dia-read { flex-wrap: nowrap; }
   #diagrams .dia-shared:not([hidden]) ~ .dia-sides .dia-read::after { display: none; }
+}
+
+/* Line up: the same count of changes on each side, from its own step. Each row is over its chart, or both are over the two
+   charts on a phone. The dashed line is the origin, the solid one the step shown. */
+#diagrams .dia-lineup-open { flex: none; white-space: nowrap; }
+#diagrams .dia-lineup-open[aria-expanded=true] { border-color: var(--accent); background: var(--accent-tint); color: var(--accent); }
+#diagrams:has(> .dia-shared:not([hidden])) .dia-lineup-open { display: none; }
+/* The room for the button. The full title is still read out. */
+@container diagrams (min-width: 551px) and (max-width: 1100px) {
+  .dia-head h2 span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
+.dia-lineup {
+  flex: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 0; padding: 4px 0; scroll-margin-top: 52px;
+  border-top: 1px solid var(--border-soft); background: var(--panel2);
+}
+.dia-lineup-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; gap: 0 8px; min-width: 0; padding: 0 16px 0 14px; font: 11px/16px var(--mono); color: var(--text); }
+.dia-lineup-row + .dia-lineup-row { border-left: 1px solid var(--border-soft); }
+.dia-lineup-who { display: flex; gap: 6px; min-width: 0; font: 12px/16px var(--font); white-space: nowrap; }
+.dia-lineup-who > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dia-lineup-source { flex: 0 1 auto; max-width: 40%; font-size: 11px; color: var(--text-dim); }
+.dia-lineup-numbers { grid-area: 2 / 1 / auto / -1; display: flex; flex-wrap: wrap; gap: 0 12px; white-space: nowrap; }
+.dia-lineup-steps { font-weight: 600; color: var(--text-bright); }
+.dia-lineup-elapsed::before { content: 'Elapsed '; color: var(--text-dim); }
+.dia-lineup-note { grid-area: 1 / 2; white-space: nowrap; color: var(--text-dim); }
+.dia-lineup-row:not([data-state=ok]) .dia-lineup-note { color: var(--less); }
+.dia-lineup-actions { grid-column: 1 / -1; display: flex; align-items: center; justify-content: flex-end; gap: 4px; padding: 0 14px; }
+.dia-lineup-actions .btn { flex: none; justify-content: center; white-space: nowrap; }
+.dia-lineup-actions output { min-width: 10ch; text-align: center; font: 11px var(--mono); color: var(--text); }
+#diagrams .dia-lineup-actions [aria-disabled=true] { opacity: .5; background: transparent; cursor: default; }
+.dia-plot .dia-origin { stroke: var(--less); stroke-width: 1.5; stroke-dasharray: 4 4; }
+/* As with a shared rate, the locked controls give their room to the charts. */
+#diagrams[data-lineup] :is(.dia-link, .dia-turn, .dia-position, [data-dia=first]) { display: none; }
+#diagrams[data-lineup] .dia-kept { visibility: hidden; }
+#diagrams[data-lineup] .dia-sides .dia-side { grid-template: 24px minmax(72px, 1fr) auto / fit-content(40%) minmax(0, 1fr); gap: 4px 8px; padding-block: 4px; }
+#diagrams[data-lineup] .dia-side > :not(.dia-name, .dia-picks) { grid-column: 1 / -1; }
+#diagrams[data-lineup] .dia-sides .dia-name > :not(h3) { display: none; }
+#diagrams[data-lineup] .dia-name { height: 24px; }
+#diagrams[data-lineup] .dia-picks { grid-template-columns: minmax(0, 1fr) fit-content(40%); }
+#diagrams[data-lineup] .dia-sides .dia-pick { height: 24px; min-height: 24px; padding: 0 2px; background: transparent; border-color: transparent; color: var(--text-dim); }
+#diagrams[data-lineup] .dia-read { height: 26px; }
+#diagrams[data-lineup] .dia-read [data-trace] { height: 24px; border-color: transparent; }
+/* Raises a low dock while it is open. Its own height stays in --dock. */
+.docked[data-dock=diagrams]:not(.dock-focus) #main:has(#diagrams[data-lineup]) { grid-template-rows: minmax(0, 1fr) auto max(var(--dock, 0px), min(300px, 50vh)) auto; }
+@container diagrams (max-width: 760px) {
+  #diagrams[data-lineup] .dia-kept { display: none; }
+  .dia-lineup-row { padding-inline: 12px; }
+}
+@container diagrams (min-width: 421px) and (max-width: 760px) {
+  #diagrams[data-lineup] .dia-read { height: 52px; }
+}
+@container diagrams (max-width: 550px) {
+  #diagrams[data-lineup] .dia-head::after { display: none; }
+  .dia-lineup { grid-template-columns: minmax(0, 1fr); }
+  .dia-lineup-row + .dia-lineup-row { border-left: 0; border-top: 1px solid var(--border-soft); padding-top: 4px; }
+  .dia-lineup-actions { padding-inline: 12px; }
+  .dia-lineup-actions .btn { flex: 1 1 auto; }
+}
+@container diagrams (max-width: 420px) {
+  #diagrams[data-lineup] .dia-sides .dia-side { grid-template-rows: 24px 80px auto; }   /* both charts in one screen */
+  #diagrams[data-lineup] .dia-read { flex-wrap: nowrap; }
+  #diagrams[data-lineup] .dia-read::after { display: none; }
 }
 
 /* Library */

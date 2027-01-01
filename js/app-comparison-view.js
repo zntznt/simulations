@@ -10,12 +10,13 @@ class ComparisonView {
     this.choiceListeners = new WeakMap();
   }
 
-  // A hold or a shared-rate sample is on the charts. Neither is the current pair.
-  get previewing() { return !!(this.holding || this.shared?.shown); }
+  // A hold, a shared-rate sample or lined-up steps are on the charts. None is the current pair.
+  get previewing() { return !!(this.holding || this.shared?.shown || this.lineup); }
 
   stopChoosing() {
     this.releaseHold();
     this.closeShared();
+    this.closeLineup();
     this.candidate?.close();
     this.candidate = null;
     this.el('chooser-progress').hidden = true;
@@ -84,6 +85,7 @@ class ComparisonView {
 
   async preview(expected = null) {
     this.closeShared();
+    this.closeLineup();
     const session = this.session, pass = this.pass = {};
     const pending = session.preview(...this.draft, expected);
     this.busy(true);
@@ -133,6 +135,7 @@ class ComparisonView {
 
   restore(pair, clearTiming = true) {
     this.closeShared();
+    this.closeLineup();
     if (clearTiming) this.timing = [];
     this.drag = null;
     this.pass = null;
@@ -155,6 +158,7 @@ class ComparisonView {
   close() {
     this.releaseHold();
     this.closeShared();
+    this.closeLineup();
     this.pass = null;
     this.session?.close();
     this.session = null;
@@ -247,6 +251,7 @@ class ComparisonView {
     };
     this.bindLink();
     this.bindShared();
+    this.bindLineup();
     get('library').onclick = () => {
       // The empty-state button disappears on save. Return focus to the
       // search field instead, even if the Library closes before the save.
@@ -305,6 +310,7 @@ class ComparisonView {
       e.stopPropagation();
       if (this.holding) { e.preventDefault(); return this.releaseHold(); }
       if (this.shared) { e.preventDefault(); return this.closeShared(true); }
+      if (this.lineup) { e.preventDefault(); return this.closeLineup(true); }
       if (this.drag) {
         e.preventDefault();
         return this.drag.cancel();
@@ -321,14 +327,14 @@ class ComparisonView {
   bindLink() {
     const hold = this.el('hold');
     const toggle = on => {
-      if (this.session.busy || this.holding || this.drag || this.shared) return;
+      if (this.session.busy || this.holding || this.drag || this.shared || this.lineup) return;
       this.restore(this.session.linkValues(on), false);
       this.el(on ? 'hold' : 'link').focus();
     };
     this.el('link').onclick = () => toggle(true);
     this.el('unlink').onclick = () => toggle(false);
     const start = id => {
-      if (this.holding || this.drag || this.shared) return;
+      if (this.holding || this.drag || this.shared || this.lineup) return;
       const picker = this.root.querySelector('[data-picking] [aria-expanded=true]');
       if (picker) picker.click();
       const pair = this.session?.linkedPreview();
@@ -409,7 +415,7 @@ class ComparisonView {
   // the editable draft, do not change until Try both.
   async openShared() {
     const session = this.session, get = key => this.el(key);
-    if (!session?.current || session.busy || this.holding || this.drag || !session.commonRates().length) return;
+    if (!session?.current || session.busy || this.holding || this.drag || this.lineup || !session.commonRates().length) return;
     if (this.root.querySelector('[data-picking]')) return;
     const pair = session.current, trigger = get('shared'), status = get('shared-status');
     const state = this.shared = { samples: null, shown: null, at: null };
@@ -550,6 +556,126 @@ class ComparisonView {
       if (state.shown) this.paint(pair);
     }
     if (focus) get('shared').focus({ preventScroll: true });
+  }
+
+  bindLineup() {
+    const get = key => this.el(key);
+    get('lineup').onclick = () => this.lineup ? this.closeLineup(true) : this.openLineup();
+    get('lineup-exit').onclick = () => this.closeLineup(true);
+    for (const [key, by] of [['lineup-prev', -1], ['lineup-next', 1]]) get(key).onclick = () => {
+      if (!this.lineup || get(key).getAttribute('aria-disabled') === 'true') return;
+      this.lineup.ordinal += by;
+      this.drawLineup();
+    };
+    // A press on a locked chart leaves the keyboard on the page itself.
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape' || !this.lineup || e.target !== document.body || this.app._modalOpen()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.closeLineup(true);
+    }, true);
+  }
+
+  // Count the changes in Tried from each side's own step. Only the ordinal is
+  // kept here: the session's cursors and any followed trace stay as they are.
+  openLineup() {
+    const session = this.session, get = key => this.el(key);
+    if (!session?.current || session.busy || this.holding || this.drag || this.shared) return;
+    if (this.root.querySelector('[data-picking]')) return;
+    this.lineup = { pair: session.current, ordinal: 0 };
+    get('sides').inert = this.root.querySelector('.dia-kept').inert = true;
+    get('lineup').setAttribute('aria-expanded', 'true');
+    get('lineup-panel').hidden = false;
+    this.root.dataset.lineup = '';
+    this.resized();
+    this.drawLineup();
+    get('lineup-next').focus({ preventScroll: true });
+    get('lineup-panel').scrollIntoView({ block: 'nearest' });
+  }
+
+  static lineupNote({state, at, limit, canNext}, ordinal) {
+    if (state === 'ok' && !canNext) {
+      if (limit === 'unknown') return 'Gap ahead';
+      if (limit === 'ended') return 'Readings end early';
+      return 'No later change';
+    }
+    return {
+      unmatched: 'No change ' + ordinal + ', stays at ' + at,
+      flat: 'No later change',
+      ended: 'Readings end early',
+      unknown: 'Missing readings'
+    }[state] || (ordinal ? 'Change ' + ordinal : 'At origin');
+  }
+
+  drawLineup() {
+    const { pair, ordinal } = this.lineup, get = key => this.el(key);
+    const readings = pair.map(x => lineUpReading(x, x.at, ordinal));
+    const rows = this.root.querySelectorAll('[data-dia=lineup-row]');
+    const part = (tag, name, text, title = text) => {
+      const el = document.createElement(tag);
+      el.className = 'dia-lineup-' + name;
+      el.textContent = text;
+      el.title = title;
+      return el;
+    };
+    const said = readings.map((r,i) => {
+      const { at: origin, listener } = pair[i], source = this.session.source(i).name;
+      const onset = (t, unknown) => t ?? (unknown ? 'unknown' : 'none');
+      const shift = r.shift == null ? '' : ' (' + (r.shift > 0 ? '+' : '') + r.shift + ')';
+      const first = 'First ' + onset(r.modelFirst, r.modelUnknown) + '→' + onset(r.trialFirst, r.trialUnknown) + shift;
+      const steps = origin + '→' + r.at, gap = 'gap ' + (r.gap ?? 'n/a'), note = ComparisonView.lineupNote(r, ordinal);
+      const who = document.createElement('div'), numbers = document.createElement('div');
+      who.className = 'dia-lineup-who';
+      who.append(part('small', 'source', source), ' ', part('b', 'name', listener.label));
+      numbers.className = 'dia-lineup-numbers';
+      numbers.append(part('span', 'first', first, 'First change from reset, Model → Tried'), ' ',
+        part('span', 'steps', steps, 'Origin → step shown'), ' ',
+        part('span', 'elapsed', '+' + r.elapsed, 'Steps since the origin'), ' ',
+        part('span', 'gap', gap, 'Steps since the previous change. The first counts from the origin'));
+      rows[i].dataset.state = r.state;
+      rows[i].setAttribute('aria-label', source + ', ' + listener.label);
+      rows[i].replaceChildren(who, ' ', numbers, ' ', part('span', 'note', note));
+      return source + ' ' + listener.label + ': ' + first + ', ' + steps + ', elapsed ' + r.elapsed + ', ' + gap + ', ' + note;
+    });
+    get('lineup-at').textContent = ordinal ? 'Change ' + ordinal : 'Origin';
+    get('lineup-prev').setAttribute('aria-disabled', String(!ordinal));
+    get('lineup-next').setAttribute('aria-disabled', String(!readings.some(r => r.canNext)));
+    this.paint(pair.map((x,i) => ({ ...x, at: readings[i].at })));
+    pair.forEach((x,i) => {
+      const svg = this.el('plot', this.el('sides').children[i]).querySelector('svg');
+      const mark = (name, d) => {
+        const path = document.createElementNS('http://www.w3.org/2000/svg','path');
+        path.setAttribute('class', name);
+        path.setAttribute('vector-effect','non-scaling-stroke');
+        path.setAttribute('d', d);
+        svg.append(path);
+      };
+      mark('dia-ticks', traceChanges(x.trial).map(t => 'M' + (300*t/x.steps) + ' 0v7').join(''));
+      mark('dia-origin', 'M' + (300*x.at/x.steps) + ' 0V100');
+    });
+    this.app._announce(said.join('. '));
+  }
+
+  closeLineup(focus = false) {
+    if (!this.lineup) return;
+    this.lineup = null;
+    const get = key => this.el(key);
+    get('lineup-panel').hidden = true;
+    for (const row of this.root.querySelectorAll('[data-dia=lineup-row]')) row.replaceChildren();
+    get('lineup').setAttribute('aria-expanded', 'false');
+    get('sides').inert = this.root.querySelector('.dia-kept').inert = false;
+    delete this.root.dataset.lineup;
+    this.resized();
+    // Draws the steps from before, with the trace that was followed.
+    if (this.session?.current) this.paint(this.session.current);
+    if (focus) get('lineup').focus({ preventScroll: true });
+  }
+
+  // A low dock is raised by the style sheet while the steps are lined up.
+  resized() {
+    if (!this.app._wide) return;
+    this.app.renderer._rect = null;
+    this.app._minimap?.update();
   }
 
   place() {
@@ -741,13 +867,13 @@ class ComparisonView {
       const kind = b.dataset.pick, setting = kind === 'setting', find = get('find');
       const close = () => {
         delete side.dataset.picking;
-        this.el('shared').disabled = !!this.root.querySelector('[data-picking]');
+        this.el('shared').disabled = this.el('lineup').disabled = !!this.root.querySelector('[data-picking]');
         buttons.forEach(x => x.setAttribute('aria-expanded','false'));
         b.focus();
       };
       if (side.dataset.picking === kind) return close();
       side.dataset.picking = kind;
-      this.el('shared').disabled = true;
+      this.el('shared').disabled = this.el('lineup').disabled = true;
       buttons.forEach(x => x.setAttribute('aria-expanded', String(x === b)));
       find.value = '';
       find.placeholder = setting ? 'Find a setting' : 'Find a reading';
@@ -959,6 +1085,7 @@ class ComparisonView {
     }
     for (const key of ['link', 'hold', 'unlink']) this.el(key).disabled = on;
     this.el('shared').setAttribute('aria-disabled', String(on)); // Keeps focus after Try both.
+    this.el('lineup').setAttribute('aria-disabled', String(on));
     if (!on && this.session.current) this.updateLink(this.session.current);
     this.session.current?.forEach((reading,i) => this.drawTiming(i,reading));
     if (on) this.status('Measuring…');
@@ -973,7 +1100,7 @@ class ComparisonView {
   updateLink(pair) {
     const link = this.el('link'), hold = this.el('hold');
     this.el('shared').hidden = !this.session.commonRates().length;
-    this.el('shared').disabled = !!this.root.querySelector('[data-picking]');
+    this.el('shared').disabled = this.el('lineup').disabled = !!this.root.querySelector('[data-picking]');
     link.hidden = !!pair.link;
     link.disabled = this.session.busy || pair.some(x => x.value === x.control.value);
     hold.hidden = this.el('unlink').hidden = !pair.link;
