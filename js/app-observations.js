@@ -123,6 +123,10 @@ class AppObservations {
     const full = review ? el(panel, 'details') : panel;
     if (review) el(full, 'summary', 'All replacement rows');
     const preview = el(full, 'pre');
+    if (review) {
+      preview.tabIndex = 0;
+      preview.setAttribute('aria-label', 'All replacement rows');
+    }
     preview.style.cssText = 'overflow:auto;max-height:12em;font-size:12px;user-select:text';
     el(panel, 'p', compare ? 'Only this kept comparison changes. Saved readings will include the selected data.'
       : 'Apply blocks share links and embeds for this diagram. Files and browser storage keep the data.', 'field-label');

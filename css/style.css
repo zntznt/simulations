@@ -1549,6 +1549,7 @@ input[type="range"] {
 #experiments-modal {
   width: min(720px, 94vw); max-height: 86vh; overflow: auto; overflow-wrap: anywhere;
   border-radius: 14px; border: 1px solid var(--border); background: var(--panel); color: var(--text);
+  scroll-padding-block: 72px 12px;   /* focus going back up stops below the sticky head, not under it */
 }
 #experiments-note, #experiment-source { margin: 10px 18px; font-size: 13px; }
 #experiments-note { color: var(--text-dim); }
@@ -1580,6 +1581,7 @@ input[type="range"] {
 #experiment-observations .held-current { color: var(--accent); font-family: var(--mono); margin: 6px 0; }
 #experiment-observations .var-body { flex-basis: 100%; background: var(--canvas); border-radius: 8px; }
 #experiment-observations .observation-revision { line-height: 1.6; margin-block: 8px; }
+#experiment-observations .held-breakdown { display: block; margin-bottom: 4px; font-size: 12px; line-height: 1.4; color: var(--text-dim); }
 #experiment-observations .observation-revision pre {
   max-height: 10em; overflow: auto; white-space: pre-wrap; margin: 4px 0;
   padding: 6px 10px; font: 12px/1.6 var(--mono); background: var(--panel); border-radius: 6px;

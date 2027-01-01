@@ -129,6 +129,41 @@ module.exports = async function checkReadingsFile(page, assert) {
   assert.match(await evidence.innerText(), /<b>plain text<\/b>/);
   assert.equal(await evidence.locator('b').count(), 0);
   await page.click('#experiments-close');
+
+  // Attach synthetic observations to the prediction the editor really saved.
+  const box = page.locator('#experiment-observations');
+  const button = label => box.getByRole('button', { name: label, exact: true });
+  const score = box.locator('.held-score').last();
+  const save = async () => {
+    const [saved] = await Promise.all([page.waitForEvent('download'), page.click('#experiment-save')]);
+    return JSON.parse(require('node:fs').readFileSync(await saved.path(), 'utf8'));
+  };
+  const prediction = JSON.parse(buffer);
+  const sales = prediction.rows.find(r => !r.wire && r.name === 'Sales');
+  const observed = [35, 36, 37].map(t => [t, sales.b[t - prediction.at - 1] + (t === 36 ? 1 : 0)]);
+  await open(buffer);
+  await button('Compare observations…').click();
+  const [picker] = await Promise.all([page.waitForEvent('filechooser'), button('Sales').click()]);
+  await picker.setFiles({ name: 'synthetic.csv', mimeType: 'text/csv',
+    buffer: Buffer.from('step,count\n' + observed.map(r => r.join(',')).join('\n')) });
+  await box.getByRole('radio', { name: 'count', exact: true }).check();
+  await button('Compare').click();
+  assert.match(await score.textContent(), /3\/39 compared · 1 differs/);
+  const attached = await save();
+  const { heldOut, ...unchanged } = attached;
+  assert.deepEqual(unchanged, prediction);
+  assert.equal(heldOut.target, sales.id);
+  assert.deepEqual(heldOut.rows, observed);
+  await page.click('#experiments-close');
   assert.equal(await current(), before);
   assert.equal(await page.evaluate(() => window.measuredSteps), 0);
+
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForFunction(() => window.app?.engine);
+  assert.equal(await page.evaluate(() => app._experiments.length), 0);
+  await open(Buffer.from(JSON.stringify(attached)));
+  assert.match(await score.textContent(), /3\/39 compared · 1 differs/);
+  await button('Trial first difference at step 36').click();
+  assert.match(await box.locator('.held-current').textContent(), /^Step 36 · Observed 70 · Original 67 · Trial 69$/);
+  assert.deepEqual(await save(), attached);
 };

@@ -196,6 +196,27 @@ function observationRevision(before, after) {
   return { old, next, added, removed, changed, changes, remapped };
 }
 
+// Where one prediction's earlier mismatches went. A lower count alone cannot
+// tell a match from a lost reading. Null when no earlier mismatch went away:
+// the two scores say it all then. Only for an unchanged mapping.
+function heldMismatchText(path, start, old, next) {
+  let matched = 0, lost = 0, still = 0, fresh = 0;
+  path.forEach((value, i) => {
+    const a = old.get(start + i), b = next.get(start + i);
+    const differs = b != null && !readsSame(b, value);
+    if (a == null || readsSame(a, value)) { if (differs) fresh++; }
+    else if (b == null) lost++;
+    else if (differs) still++;
+    else matched++;
+  });
+  if (!matched && !lost) return null;
+  const parts = [];
+  if (matched) parts.push(matched + (matched === 1 ? ' now matches' : ' now match'));
+  if (lost) parts.push(lost + ' no longer compared');
+  if (still) parts.push(still + (still === 1 ? ' still mismatches' : ' still mismatch'));
+  return 'Previous mismatches: ' + parts.join(' · ') + (fresh ? '. New mismatches: ' + fresh : '');
+}
+
 class AppReplay {
   // runs: the trial indices the arrows go through, in order. at: a step, or null for the end.
   _openRun(base, res, runs, at = null, sweep = null) {
@@ -1072,8 +1093,10 @@ class AppReplay {
       review: held && ((box, column, rows) => {
         const delta = observationRevision(held, { target: row.id, column, rows });
         const same = !delta.remapped && !delta.changes.length;
-        add(box, 'b', same ? 'No changes' : delta.added + ' added · ' + delta.removed + ' removed · ' +
+        add(box, 'b', same ? 'No changes' : 'Observations: ' + delta.added + ' added · ' + delta.removed + ' removed · ' +
           delta.changed + ' changed');
+        // Another reading has other predictions, so say this only for the same mapping.
+        if (!same && !delta.remapped) add(box, 'small', ' · Predictions unchanged');
         if (delta.remapped) add(box, 'div', 'Mapping: ' + source.name + ' / ' + held.column +
           ' → ' + row.name + ' / ' + column);
         if (same) return false;
@@ -1088,6 +1111,8 @@ class AppReplay {
           add(line, 'b', labels[i] + ' · ');
           line.append(score(prior[i], delta.old) + ' → ');
           add(line, 'strong', score(path, delta.next));
+          const why = delta.remapped ? null : heldMismatchText(path, start, delta.old, delta.next);
+          if (why) add(line, 'div', why).className = 'held-breakdown';
         });
         if (delta.changes.length) {
           const list = add(box, 'pre', delta.changes.join('\n'));
