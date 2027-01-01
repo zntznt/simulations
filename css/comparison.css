@@ -1,7 +1,7 @@
 /* Compare diagrams: two frozen diagrams, each with its own setting, listener, value and step. Nothing here stands between
    the two sides, as their readings have nothing to do with each other. In the dock of a wide window, else in the small panel. */
-.knob-turn > #dia-open { align-self: flex-start; min-height: 26px; height: 26px; margin-left: -8px; padding: 0 8px; background: transparent; color: var(--text-dim); font-size: 11px; }
-.knob-turn > #dia-open:hover { color: var(--text-bright); background: var(--hover); }
+#knob-actions > #dia-open { align-self: flex-start; min-height: 26px; height: 26px; margin-left: -8px; padding: 0 8px; background: transparent; color: var(--text-dim); font-size: 11px; }
+#knob-actions > #dia-open:hover { color: var(--text-bright); background: var(--hover); }
 #dock-bar #dia-open span span { display: none; }
 
 #diagrams[hidden], #diagrams [hidden] { display: none; }

@@ -661,7 +661,7 @@ class AppKnob {
     // optional mixer so a first turn doesn't move the slider under the pointer.
     const held = $('knob-held');
     if (this._wide && box.parentNode !== held) $('knob-held-list').before(box);
-    if (!this._wide && box.parentNode !== $('knob-turn')) held.before(box);
+    if (!this._wide && box.parentNode !== $('knob-actions')) $('knob-actions').append(box);
     box.hidden = !k || !!k.routeKey || (this._wide && !k.turn && !back);
     const total = d?.refs.length, left = d ? total - d.checked : 1;
     scan.hidden = !!this._wide && !k?.turn;

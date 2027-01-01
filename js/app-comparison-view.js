@@ -364,10 +364,10 @@ class ComparisonView {
 
   place() {
     this.releaseHold();
-    const target = document.querySelector(this.app._wide ? '.dock-tabs' : '.knob-turn');
+    const target = document.querySelector(this.app._wide ? '.dock-tabs' : '#knob-actions');
     if (this.open.parentElement !== target) {
       if (this.app._wide) target.querySelector('[data-tab=mixer]').after(this.open);
-      else target.append(this.open);
+      else target.prepend(this.open);
     }
     if (!this.root.hidden && this.app._wide) this.app._dockTab('diagrams');
   }
