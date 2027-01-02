@@ -314,6 +314,7 @@ class ComparisonView {
     this.root.onkeydown = e => {
       if (e.key !== 'Escape') return;
       e.stopPropagation();
+      if (this.nearOpen) { e.preventDefault(); return this.closeNear(true); }
       if (this.pause) { e.preventDefault(); return this.closePause(true); }
       if (this.holding) { e.preventDefault(); return this.releaseHold(); }
       if (this.shared) { e.preventDefault(); return this.closeShared(true); }
@@ -579,7 +580,8 @@ class ComparisonView {
       if (e.key !== 'Escape' || !(this.lineup || this.pause) || e.target !== document.body || this.app._modalOpen()) return;
       e.preventDefault();
       e.stopPropagation();
-      if (this.pause) this.closePause(true);
+      if (this.nearOpen) this.closeNear(true);
+      else if (this.pause) this.closePause(true);
       else this.closeLineup(true);
     }, true);
   }
@@ -727,6 +729,7 @@ class ComparisonView {
     get('delivery-wire').onclick = () => {
       const part = this.pausePart(i), { outputs, index } = ComparisonView.outputOf(part);
       if (outputs.length < 2) return;
+      this.closeNear(); // The grid was sampled with the output from before.
       part.output = outputs[(index + 1) % outputs.length].id;
       this.drawDelivery(part);
       say();
@@ -739,6 +742,241 @@ class ComparisonView {
       this.inspectPause(i, to);
       say();
     };
+    this.bindNear(side, i);
+  }
+
+  bindNear(side, i) {
+    const get = key => this.el(key, side), grid = get('near-grid');
+    get('nearby').onclick = () => this.openNear(i);
+    get('near-close').onclick = () => this.closeNear(true);
+    get('near-try').onclick = () => this.tryNear();
+    get('near-back').onclick = () => this.backNear();
+    const cellOf = e => {
+      const button = e.target.closest('button[data-origin]');
+      return button && { origin: Number(button.dataset.origin), offset: Number(button.dataset.offset) };
+    };
+    const select = e => {
+      const cell = cellOf(e);
+      if (cell) this.selectNear(cell);
+    };
+    grid.addEventListener('focusin', select);
+    grid.onclick = e => {
+      select(e);
+      e.target.closest('button[data-origin]')?.focus({ preventScroll: true }); // Safari does not focus a pressed button.
+    };
+    // The mouse only reads. What Try would use stays the selected cell.
+    grid.onpointerover = e => {
+      const cell = e.pointerType !== 'touch' && cellOf(e);
+      if (cell) this.drawNearDetail(cell);
+    };
+    grid.onpointerleave = () => this.drawNearDetail();
+    grid.onkeydown = e => {
+      if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const cell = cellOf(e), rows = this.near?.rows;
+      if (!cell || !rows) return;
+      const row = rows.findIndex(x => x.origin === cell.origin);
+      const to = { ArrowLeft: [row, cell.offset-1], ArrowRight: [row, cell.offset+1], ArrowUp: [row-1, cell.offset],
+        ArrowDown: [row+1, cell.offset], Home: [row, 1], End: [row, 8] }[e.key];
+      if (!to) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const origin = rows[Math.min(rows.length-1, Math.max(0, to[0]))].origin;
+      this.nearCell({ origin, offset: Math.min(8, Math.max(1, to[1])) })?.focus();
+    };
+  }
+
+  // The grid is in place of a chart. After Try it only waits for the way back.
+  get nearOpen() { return !!this.near && !this.near.saved; }
+
+  nearCell({ origin, offset }) {
+    return this.el('near-grid', this.el('sides').children[this.near.side])
+      .querySelector('[data-origin="' + origin + '"][data-offset="' + offset + '"]');
+  }
+
+  // Why there is nothing to sample around the start on this side.
+  nearReason(part) {
+    const { joined, duration, error, parts } = this.pause;
+    if (!joined) return 'Join both sides first';
+    if (error) return 'The pause could not be measured';
+    if (!parts.every(x => x.result)) return 'Wait for both sides to be measured';
+    if (!ComparisonView.outputOf(part).outputs.length) return 'No output to follow';
+    return duration ? '' : 'Pause for at least one step first';
+  }
+
+  // Sample the chosen output for the starts around this one. Runs once, on
+  // request. Everything after that reads the returned rows.
+  async openNear(i) {
+    const part = this.pausePart(i);
+    if (!part || this.drag) return;
+    const reason = this.nearReason(part);
+    if (reason) return this.app._announce(reason);
+    this.closeNear(); // One side at a time.
+    const state = this.pause, { session, pair, duration } = state, { origin, value } = part;
+    const { outputs, index } = ComparisonView.outputOf(part), output = outputs[index];
+    const near = this.near = { side: i, rows: null, selected: null, saved: null, trying: false };
+    const live = () => this.near === near && this.pause === state && this.session === session && session.current === pair;
+    const side = this.el('sides').children[i], get = key => this.el(key, side), panel = get('near-panel');
+    get('near-output').textContent = output.name;
+    get('near-scope').textContent = '· First 8 steps after each start' + (duration > 8 ? ', the pause of ' + duration + ' goes on' : '');
+    get('near-status').textContent = 'Measuring nearby starts…';
+    panel.setAttribute('aria-busy', 'true');
+    this.placeNear();
+    panel.focus({ preventScroll: true });
+    panel.scrollIntoView({ block: 'nearest' });
+    let rows = null, error = '';
+    try {
+      rows = await session.nearbyPauses(i, part.inputs[part.index].id, output.id, duration, origin, live, value);
+      if (rows && !rows.length) error = 'no start fits';
+    } catch (e) {
+      error = e.message || 'unknown error';
+    }
+    if (!live()) {
+      if (this.near === near) this.closeNear();
+      return;
+    }
+    if (!rows && !error) return this.closeNear(panel.contains(document.activeElement));
+    panel.setAttribute('aria-busy', 'false');
+    if (error) {
+      get('near-status').textContent = 'Cannot measure nearby starts: ' + error;
+      return;
+    }
+    near.rows = rows;
+    get('near-status').textContent = '';
+    this.drawNearGrid(origin, output.name);
+    this.selectNear({ origin: (rows.find(x => x.origin === origin) ?? rows[0]).origin, offset: 1 });
+    // Do not pull focus from anything chosen while the starts were measured.
+    if (document.activeElement === panel) this.nearCell(near.selected).focus({ preventScroll: true });
+    panel.scrollIntoView({ block: 'nearest' });
+    this.app._announce('Nearby starts measured for ' + output.name);
+  }
+
+  drawNearGrid(current, name) {
+    const { side: i, rows } = this.near, get = key => this.el(key, this.el('sides').children[i]), grid = get('near-grid');
+    const make = (tag, text, attrs = {}) => {
+      const el = document.createElement(tag);
+      el.textContent = text;
+      for (const [key, v] of Object.entries(attrs)) el.setAttribute(key, v);
+      return el;
+    };
+    const head = make('thead', ''), body = make('tbody', ''), top = make('tr', '');
+    top.append(make('th', 'After', { scope: 'col', title: 'The pause starts after this step' }));
+    for (let n = 1; n <= 8; n++) top.append(make('th', '+' + n, { scope: 'col', title: n + (n === 1 ? ' step' : ' steps') + ' after the start' }));
+    head.append(top);
+    for (const { origin, cells } of rows) {
+      const row = make('tr', '', { 'data-row': origin }), start = make('th', origin, { scope: 'row' });
+      if (origin === current) {
+        row.dataset.current = '';
+        start.title = 'The start on the chart now';
+        start.append(' ', make('small', 'now'));
+      }
+      row.append(start);
+      cells.forEach((cell, n) => {
+        const td = make('td', '', { role: 'gridcell' });
+        td.append(make('button', '', { type: 'button', tabindex: -1, 'data-origin': origin, 'data-offset': n+1,
+          'data-kind': cell.kind, 'aria-pressed': 'false', 'aria-label': this.nearText({ origin, offset: n+1 }) }));
+        td.firstChild.append(make('i', '', { 'data-mark': cell.kind, 'aria-hidden': 'true' }));
+        row.append(td);
+      });
+      body.append(row);
+    }
+    grid.setAttribute('aria-label', name + ', paused against Tried, by start and steps since');
+    grid.replaceChildren(head, body);
+    grid.hidden = get('near-key').hidden = get('near-try').hidden = false;
+  }
+
+  nearText({ origin, offset }) {
+    const { rows, side } = this.near, { step, tried, paused, kind } = rows.find(x => x.origin === origin).cells[offset-1];
+    const where = 'After ' + origin + ' · Step ' + step + ' (+' + offset + ') · ';
+    if (kind === 'end') return where + 'After the end, the run stops at ' + this.pause.pair[side].steps;
+    // Drop floating-point noise, unless it is all that tells the two apart.
+    const neat = v => String(Number(v.toPrecision(12)));
+    const known = Number.isFinite(tried) && Number.isFinite(paused);
+    const exact = known && kind !== 'same' && neat(tried) === neat(paused);
+    const read = v => !Number.isFinite(v) ? 'Missing' : exact ? String(v) : neat(v);
+    return where + 'Tried ' + read(tried) + ' → paused ' + read(paused) + ' · ' +
+      { less: 'Less', more: 'More', same: 'Same', missing: 'Cannot compare' }[kind];
+  }
+
+  drawNearDetail(cell = this.near?.selected) {
+    if (!this.near?.rows || !cell) return;
+    this.el('near-detail', this.el('sides').children[this.near.side]).textContent = this.nearText(cell);
+  }
+
+  // Selecting never measures anything and leaves the timing as it is.
+  selectNear(cell) {
+    const near = this.near;
+    if (!near?.rows) return;
+    near.selected = cell;
+    const get = key => this.el(key, this.el('sides').children[near.side]), chosen = this.nearCell(cell);
+    for (const button of get('near-grid').querySelectorAll('button')) {
+      button.tabIndex = button === chosen ? 0 : -1;
+      button.setAttribute('aria-pressed', String(button === chosen));
+    }
+    for (const row of get('near-grid').querySelectorAll('[data-row]'))
+      row.toggleAttribute('data-selected', Number(row.dataset.row) === cell.origin);
+    const current = cell.origin === this.pause.parts[near.side].origin, button = get('near-try');
+    button.textContent = current ? 'Current start' : 'Try after ' + cell.origin;
+    button.title = current ? 'Choose another row to try its start' : 'Show the full chart with the pause after step ' + cell.origin;
+    button.setAttribute('aria-disabled', String(current));
+    this.drawNearDetail();
+  }
+
+  // Show the grid, or the chart with the way back to the grid.
+  placeNear() {
+    const { side: i } = this.near, side = this.el('sides').children[i], open = this.nearOpen;
+    side.toggleAttribute('data-near', open);
+    this.el('near-panel', side).hidden = !open;
+    this.el('near-back', side).hidden = open;
+    this.resized();
+  }
+
+  tryNear() {
+    const near = this.near, state = this.pause;
+    if (!state || !near?.rows || near.saved || this.drag) return;
+    const { side: i, selected: { origin } } = near;
+    if (origin === state.parts[i].origin || origin > this.slideMax(i)) return;
+    // The results from before go along, so the way back needs no run.
+    near.saved = state.parts.map(({ origin, at, back, result, outputs, output, entry, tuned, lo, hi }) =>
+      ({ origin, at, back, result, outputs, output, entry, tuned: tuned && { ...tuned }, lo, hi }));
+    this.placeNear();
+    near.trying = true; // The one change of timing that keeps the grid.
+    this.slidePause(i, origin);
+    near.trying = false;
+    const side = this.el('sides').children[i];
+    this.el('near-back', side).focus({ preventScroll: true });
+    side.scrollIntoView({ block: 'nearest' });
+    this.app._announce(state.session.source(i).name + ' pause after step ' + origin);
+  }
+
+  backNear() {
+    const near = this.near, state = this.pause;
+    if (!state || !near?.saved || this.drag) return;
+    state.pass = {}; // Drops a Try that is still being measured.
+    state.error = null;
+    state.parts.forEach((part, i) => Object.assign(part, near.saved[i]));
+    near.saved = null;
+    this.el('pause-panel').setAttribute('aria-busy', 'false');
+    this.drawPause();
+    this.placeNear();
+    this.selectNear(near.selected);
+    this.nearCell(near.selected).focus({ preventScroll: true });
+    this.el('near-panel', this.el('sides').children[near.side]).scrollIntoView({ block: 'nearest' });
+    this.app._announce('Back to nearby starts, pause after step ' + state.parts[near.side].origin);
+  }
+
+  // Leaves the timing on the chart as it is, and forgets the samples.
+  closeNear(focus = false) {
+    const near = this.near;
+    if (!near) return;
+    this.near = null; // Also makes a scan in progress stale.
+    const side = this.el('sides').children[near.side], get = key => this.el(key, side);
+    side.removeAttribute('data-near');
+    get('near-panel').setAttribute('aria-busy', 'false');
+    for (const key of ['near-panel', 'near-back', 'near-grid', 'near-key', 'near-try']) get(key).hidden = true;
+    get('near-grid').replaceChildren();
+    get('near-detail').textContent = get('near-status').textContent = '';
+    this.resized();
+    if (focus) get('nearby').focus();
   }
 
   // What is read on a side that is paused. Undefined: that side is not paused.
@@ -869,6 +1107,7 @@ class ComparisonView {
       if (state.joined) this.app._announce(this.el('pause-leave-note').textContent);
       return;
     }
+    this.closeNear();
     const get = key => this.el(key), sides = [...get('sides').children], side = sides[state.side], other = sides[1-state.side];
     const plot = this.el('plot', other), panel = get('pause-panel');
     const joined = state.joined = !state.joined;
@@ -956,6 +1195,8 @@ class ComparisonView {
   async turnPause(duration, retuned = null) {
     const state = this.pause;
     if (!state) return;
+    // Nearby starts belong to the inputs, settings and timing they were sampled with.
+    if (!this.near?.trying) this.closeNear();
     const { session, pair, side, joined } = state, pass = state.pass = {}, panel = this.el('pause-panel');
     const live = () => this.pause === state && state.pass === pass && this.session === session && session.current === pair;
     state.duration = duration;
@@ -1137,6 +1378,10 @@ class ComparisonView {
 
     const { outputs, index } = ComparisonView.outputOf(part), output = outputs[index];
     cycle('delivery-wire', 'Output', outputs, index);
+    const nearby = get('nearby'), blocked = this.nearReason(part);
+    nearby.title = blocked || 'Compare ' + output.name + ' for pause starts up to 4 steps before and after ' + origin;
+    nearby.setAttribute('aria-label', 'Nearby · ' + nearby.title);
+    nearby.setAttribute('aria-disabled', String(!!blocked));
     const flow = result && output ? pauseDelivery(output, origin, at, steps) : null;
     const out = get('delivery'), wire = document.createElement('b');
     wire.textContent = output?.name ?? 'Output';
@@ -1281,6 +1526,7 @@ class ComparisonView {
   closePause(focus = false) {
     const state = this.pause;
     if (!state) return;
+    this.closeNear();
     this.pause = this.drag = null; // Also makes a run in progress stale.
     const sides = [...this.el('sides').children], side = sides[state.side], panel = this.el('pause-panel');
     panel.hidden = true;

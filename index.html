@@ -689,6 +689,8 @@
                 <div class="dia-delivery-row">
                   <span class="dia-delivery-text">Input <b data-dia="delivery-input"></b> <span data-dia="delivery-span"></span></span>
                   <button type="button" class="btn" data-dia="delivery-input-next" hidden></button>
+                  <button type="button" class="btn" data-dia="near-back" title="Back to the timing, the read steps and the grid from before Try" hidden>Back to grid</button>
+                  <button type="button" class="btn" data-dia="nearby" aria-disabled="true">Nearby</button>
                   <button type="button" class="btn" data-dia="slide-reset" aria-disabled="true">Reset timing</button>
                 </div>
                 <div class="dia-slide-note" data-dia="slide-note" hidden></div>
@@ -702,6 +704,27 @@
                   <button type="button" class="btn" data-dia="delivery-jump"></button>
                 </div>
                 <div class="dia-delivery-stock" data-dia="delivery-stock"></div>
+              </div>
+              <!-- In place of the plot and the delivery while data-near is set -->
+              <div class="dia-near" data-dia="near-panel" role="group" aria-label="Nearby pause starts" aria-busy="false" tabindex="-1" hidden>
+                <div class="dia-near-row">
+                  <span class="dia-near-scope"><b data-dia="near-output"></b> <span data-dia="near-scope"></span></span>
+                  <button type="button" class="btn" data-dia="near-close" title="Back to the chart. The timing stays (Esc)">Close grid</button>
+                </div>
+                <div class="dia-near-row">
+                  <output class="dia-near-detail" data-dia="near-detail" aria-live="off"></output>
+                  <button type="button" class="btn" data-dia="near-try" hidden></button>
+                </div>
+                <div class="dia-near-status" data-dia="near-status" role="status"></div>
+                <table class="dia-near-grid" data-dia="near-grid" role="grid" hidden></table>
+                <div class="dia-near-key" data-dia="near-key" hidden>
+                  <span>Paused against Tried:</span>
+                  <span><i data-mark="less" aria-hidden="true"></i>Less</span>
+                  <span><i data-mark="more" aria-hidden="true"></i>More</span>
+                  <span><i data-mark="same" aria-hidden="true"></i>Same</span>
+                  <span><i data-mark="missing" aria-hidden="true"></i>Missing</span>
+                  <span><i data-mark="end" aria-hidden="true"></i>After the end</span>
+                </div>
               </div>
               <div class="dia-position">
                 <div class="dia-scrub">

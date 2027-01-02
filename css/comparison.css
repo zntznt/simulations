@@ -387,6 +387,63 @@ output.dia-delivery-text { min-height: 32px; }   /* two lines, also while measur
   .docked[data-dock=diagrams]:not(.dock-focus) #main:has(#diagrams[data-pause=joined]) { grid-template-rows: minmax(0, 1fr) auto max(var(--dock, 0px), min(560px, 66vh)) auto; }
 }
 
+/* Nearby starts: a grid in place of the plot and the delivery of one joined side. A row is a start, a column the steps since.
+   Down and up say less and more without their colors, a bar is the same, "?" was not recorded, hatching is after the run. */
+.dia-delivery-row:has([data-dia=nearby]) { flex-wrap: wrap; justify-content: flex-end; gap: 2px 8px; }
+.dia-delivery-row:has([data-dia=nearby]) > .dia-delivery-text { flex-basis: 110px; }
+.dia-delivery-row:has([data-dia=near-back]:not([hidden])) > .dia-delivery-text { flex-basis: 100%; }   /* three buttons: a line of their own */
+#diagrams .dia-delivery [data-dia=nearby][aria-disabled=true], #diagrams .dia-near [data-dia=near-try][aria-disabled=true] { opacity: .5; background: transparent; cursor: default; }
+#diagrams .dia-delivery [data-dia=near-back] { border-color: var(--accent); color: var(--accent); }
+#diagrams .dia-side[data-near] > :is(.dia-plot, .dia-delivery) { display: none; }
+#diagrams[data-pause=joined] .dia-side[data-pausing][data-near] { grid-template-rows: 24px auto auto auto; align-content: start; }
+.dia-near { display: flex; flex-direction: column; gap: 4px; min-width: 0; margin-top: 4px; padding: 4px 8px 6px; border-radius: 6px; outline: none; background: var(--panel2); color: var(--text); font: 11px/16px var(--mono); }
+.dia-near-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.dia-near-row .btn { flex: none; justify-content: center; white-space: nowrap; }
+.dia-near-scope, .dia-near-detail { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.dia-near-detail { min-height: 32px; color: var(--text-bright); }   /* two lines, so the grid stays put while reading it */
+#diagrams [data-dia=near-try] { min-width: 112px; }
+#diagrams .dia-near [data-dia=near-try]:not([aria-disabled=true]) { border-color: var(--accent); color: var(--accent); }   /* as Back to grid: its fill alone is lost on the panel */
+.dia-near:not(:has([data-dia=near-grid]:not([hidden]))) .dia-near-row:has(.dia-near-detail) { display: none; }
+.dia-near-status:empty { display: none; }
+.dia-near-grid { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 1px; }
+.dia-near-grid th { padding: 0 2px; font: 11px/16px var(--mono); text-align: center; white-space: nowrap; color: var(--text-dim); }
+.dia-near-grid th:first-child { width: 58px; padding-left: 6px; text-align: left; }
+.dia-near-grid small { font-size: 10px; color: var(--less); }
+.dia-near-grid [data-current] th { color: var(--text-bright); font-weight: 700; }
+.dia-near-grid [data-selected] th { background: var(--accent-tint); box-shadow: inset 3px 0 var(--accent); color: var(--accent); }
+.dia-near-grid td { padding: 0; }
+.dia-near-grid button {
+  display: grid; place-items: center; box-sizing: border-box; width: 100%; height: 20px; margin: 0; padding: 0;
+  border: 1px solid transparent; border-radius: 3px; background: var(--canvas); color: var(--text); cursor: pointer; touch-action: manipulation;
+}
+.dia-near-grid [data-current] button { border-block-color: var(--text-faint); }
+.dia-near-grid [data-selected] button { background: var(--accent-tint); }
+.dia-near-grid button:hover { border-color: var(--text-dim); }
+.dia-near-grid button[aria-pressed=true] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.dia-near-grid button:focus-visible { outline: 2px solid var(--text-bright); outline-offset: -1px; }
+.dia-near [data-mark] { display: block; flex: none; width: 12px; height: 10px; font: 700 12px/10px var(--mono); text-align: center; }
+.dia-near [data-mark=less] { background: var(--less); clip-path: polygon(0 0, 100% 0, 50% 100%); }
+.dia-near [data-mark=more] { background: var(--more); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.dia-near [data-mark=same] { height: 2px; background: var(--text-dim); }
+.dia-near [data-mark=missing]::before { content: '?'; color: var(--text-bright); }
+.dia-near [data-mark=end] { background: repeating-linear-gradient(135deg, var(--text-faint) 0 1px, transparent 1px 4px); }
+.dia-near-grid button [data-mark=end] { width: 100%; height: 100%; }
+.dia-near-key { display: flex; flex-wrap: wrap; gap: 0 10px; color: var(--text-dim); }
+.dia-near-key span { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.docked[data-dock=diagrams]:not(.dock-focus) #main:has(#diagrams[data-pause=joined] .dia-side[data-near]) { grid-template-rows: minmax(0, 1fr) auto max(var(--dock, 0px), min(540px, 68vh)) auto; }
+@media (pointer: coarse) {
+  .docked[data-dock=diagrams]:not(.dock-focus) #main:has(#diagrams[data-pause=joined] .dia-side[data-near]) { grid-template-rows: minmax(0, 1fr) auto max(var(--dock, 0px), min(660px, 72vh)) auto; }
+}
+@media (pointer: coarse), (max-width: 768px) {
+  .dia-near-grid button { height: 36px; }
+  #diagrams .dia-delivery .dia-delivery-row :is([data-dia=nearby], [data-dia=near-back]), #diagrams .dia-near-row .btn { height: 44px; min-height: 44px; }
+}
+@container diagrams (max-width: 420px) {
+  #diagrams[data-pause=joined] .dia-near { padding-inline: 4px; scroll-margin-top: calc(var(--pause-strip, 110px) + 4px); }
+  .dia-near-grid th:first-child { width: 52px; padding-left: 5px; }
+  .dia-near-grid button { height: 34px; }   /* nine rows and both lines of the key in one screen */
+}
+
 /* Library */
 .dia-chooser { flex: 1; display: flex; flex-direction: column; gap: 8px; min-height: 0; padding: 4px 14px 14px; }
 .dia-search { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--text); }
