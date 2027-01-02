@@ -174,6 +174,7 @@ class TimelineChart {
     // timelines ("branches") drawn as dashed ghost traces for comparison.
     this.getBranches = null;
     this._bindHover();
+    this._bindReader();
     // The heading over it wraps and its lines change: drawn for another size, the numbers on the axes are stretched.
     this._drawn = '';
     new ResizeObserver(() => { if (canvas.clientHeight && this._drawn !== `${canvas.clientWidth} ${canvas.clientHeight}`) this.update(); }).observe(canvas);
@@ -204,6 +205,76 @@ class TimelineChart {
     for (const n of fresh) if (!keep.has(n.id)) this._hidden.add(n.id);
   }
 
+  // This cursor reads recorded samples. It never scrubs the engine.
+  // The legend doubles as a sample ledger in the dock. Values refer to
+  // the run on screen, never a branch or the independent Fieldwork preview.
+  _readLegend(at, from, label) {
+    const el = this.legendEl;
+    if (!el || el.parentElement?.id !== 'tl-ledger') return;
+    const title = document.getElementById('tl-position');
+    if (title.textContent !== label) title.textContent = label;
+    for (const [id, chip] of this._chips || []) {
+      const v = at?.snap[id], a = from?.snap[id];
+      const current = v == null ? '—' : fmtVal(v);
+      const delta = v == null || a == null ? '—' : (v > a ? '+' : '') + fmtVal(v - a);
+      const pair = current + '  ' + delta;
+      if (chip.dataset.reading !== pair) {
+        chip.dataset.reading = pair;
+        chip.setAttribute('aria-label', chip.textContent + ', value ' + current + ', change ' + delta);
+        chip.title = (chip.classList.contains('tl-chip-off') ? 'Show ' : 'Hide ') + chip.textContent + ' · ' + current + ' · Δ ' + delta;
+      }
+    }
+  }
+
+  _bindReader() {
+    const cv = this.canvas;
+    cv.addEventListener('keydown', e => {
+      if (e.ctrlKey || e.altKey || e.metaKey || this._drag) return;
+      const g = this._geom, hist = this.engine.history;
+      if (!g?.nodes.length || hist.length < 2) return;
+      const key = e.key;
+      if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','Enter','Escape'].includes(key)) return;
+      if (key === 'Escape' && !this._cursor && !this._sel) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const before = this._cursor;
+      if (key === 'Escape') {
+        this._cursor = null;
+        this._hoverX = null;
+        this.clearSelection();
+        this.update();
+        return;
+      }
+      let index = before ? hist.indexOf(before.sample) : -1;
+      if (index < 0) index = hist.length - 1;
+      const start = hist[index];
+      let line = Math.max(0, g.nodes.findIndex(n => n.id === before?.id));
+      if (key === 'ArrowUp') line = (line + g.nodes.length - 1) % g.nodes.length;
+      if (key === 'ArrowDown') line = (line + 1) % g.nodes.length;
+      if (key === 'Home') index = 0;
+      if (key === 'End') index = hist.length - 1;
+      if (key === 'ArrowLeft') index = Math.max(0, index - 1);
+      if (key === 'ArrowRight') index = Math.min(hist.length - 1, index + 1);
+      const sample = hist[index], id = g.nodes[line].id;
+      const anchor = e.shiftKey && !this.engine.running ? before?.anchor || start : null;
+      this._cursor = { sample, id, anchor };
+      this._hoverX = null;
+      if (anchor && anchor !== sample) {
+        const aStep = Math.min(anchor.step, sample.step), bStep = Math.max(anchor.step, sample.step);
+        this._sel = { aStep, bStep };
+        this.onSelection?.({ aStep, bStep, span: bStep - aStep });
+      } else if (this._sel) this.clearSelection();
+      this.update();
+      if (key === 'Enter' && sample.snap[id] != null) {
+        const box = cv.getBoundingClientRect();
+        this.onInspect?.(id, index, box.left + g.padL + sample.step * g.plotW / g.maxStep, box.top + g.yOf(g.nodes[line], sample.snap[id]));
+      }
+    });
+    cv.addEventListener('blur', () => {
+      if (this._cursor) { this._cursor = null; this._hoverX = null; this.update(); }
+    });
+  }
+
   _bindHover() {
     const px = (e) => e.clientX - this.canvas.getBoundingClientRect().left;
     const py = (e) => e.clientY - this.canvas.getBoundingClientRect().top;
@@ -213,9 +284,13 @@ class TimelineChart {
     this.canvas.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       e.preventDefault();
+      this._cursor = null;
+      this._hoverX = null;
       this._drag = { x0: px(e), x1: px(e), y0: py(e), moved: false, cx: e.clientX, cy: e.clientY };
     });
     this.canvas.addEventListener('pointermove', (e) => {
+      this._cursor = null;
+      this._hoverY = py(e);
       const x = px(e);
       if (this._drag) {
         this._drag.x1 = x;
@@ -235,12 +310,16 @@ class TimelineChart {
       const d = this._drag; this._drag = null;
       if (d.moved) this._commitSelection(d.x0, d.x1);
       else if (this._sel) this.clearSelection();
-      else this._inspectAt(d.x0, d.y0, d.cx, d.cy);
+      else {
+        this._hoverX = d.x0;
+        this._hoverY = d.y0;
+        this._inspectAt(d.x0, d.y0, d.cx, d.cy);
+      }
       this.update();
     });
     this.canvas.addEventListener('pointerleave', (e) => {
       // A touch lifts with pointerleave too; keep the drag for pointerup.
-      if (e.pointerType !== 'mouse') return;
+      if (e.pointerType !== 'mouse' || this._cursor) return;
       this._hoverX = null;
       this.update();
     });
@@ -278,7 +357,9 @@ class TimelineChart {
   }
   _nearestSnap(stepF) {
     const hist = this.engine.history;
-    if (!hist.length) return null;
+    // A longer ghost can extend the axis beyond the live samples. Never
+    // attribute that part of the plot to the last live reading.
+    if (!hist.length || Math.round(stepF) > hist.at(-1).step || Math.round(stepF) < hist[0].step) return null;
     let best = 0;
     for (let i = 1; i < hist.length; i++) {
       if (Math.abs(hist[i].step - stepF) < Math.abs(hist[best].step - stepF)) best = i;
@@ -286,6 +367,7 @@ class TimelineChart {
     return hist[best];
   }
   _commitSelection(x0, x1) {
+    if (!this._geom) return;
     const sa = this._nearestSnap(this._stepAtX(x0));
     const sb = this._nearestSnap(this._stepAtX(x1));
     if (!sa || !sb || sa.step === sb.step) { this.clearSelection(); return; }
@@ -324,8 +406,8 @@ class TimelineChart {
   toggleNode(id) {
     if (this._hidden.has(id)) this._hidden.delete(id);
     else this._hidden.add(id);
-    this.update();
     this._refreshLegend();
+    this.update();
   }
 
   // One series alone. What was shown and hidden is kept, and is back when this is taken away.
@@ -345,8 +427,8 @@ class TimelineChart {
       if (allHidden) this._hidden.delete(n.id);
       else this._hidden.add(n.id);
     }
-    this.update();
     this._refreshLegend();
+    this.update();
   }
 
   _refreshLegend() {
@@ -354,6 +436,9 @@ class TimelineChart {
     if (!el) return;
     const had = [...el.children].indexOf(document.activeElement);
     el.innerHTML = '';
+    this._chips = new Map();
+    this.onHighlight?.(null);
+    this._hot = this._legendId = null;
     if (this._soloNode) {
       const node = this.diagram.nodes.get(this._soloNode), back = document.createElement('button');
       back.className = 'tl-chip tl-chip-all';
@@ -382,13 +467,25 @@ class TimelineChart {
     // Only the first chips until asked: hundreds of them buried the chart.
     const max = TimelineChart.MAX_DEFAULT;
     const extra = this._cachedNodes.length - max;
-    const shown = extra > 0 && !this._legendOpen ? this._cachedNodes.slice(0, max) : this._cachedNodes;
+    // Keep the initial order stable when chips are toggled under the pointer.
+    if (this._legendNodes !== this._cachedNodes) {
+      this._legendNodes = this._cachedNodes;
+      this._legendOrder = [...this._cachedNodes].sort((a,b) => Number(this._hidden.has(a.id)) - Number(this._hidden.has(b.id)));
+    }
+    const shown = extra > 0 && !this._legendOpen ? this._legendOrder.slice(0, max) : this._legendOrder;
     shown.forEach((node) => {
       const chip = document.createElement('button');
       const off = this._hidden.has(node.id);
       chip.className = 'tl-chip' + (off ? ' tl-chip-off' : '');
       chip.style.setProperty('--chip-color', this._colorOf(node));
       chip.textContent = node.label || node.type;
+      this._chips.set(node.id, chip);
+      const light = () => { if (!off) { this._legendId = node.id; this.update(); } };
+      const dim = () => { if (this._legendId === node.id) { this._legendId = null; this.update(); } };
+      chip.addEventListener('pointerenter', light);
+      chip.addEventListener('pointerleave', dim);
+      chip.addEventListener('focus', light);
+      chip.addEventListener('blur', dim);
       chip.title = (off ? 'Show' : 'Hide') + ` "${node.label || node.type}"`;
       chip.setAttribute('aria-pressed', String(!off));
       chip.addEventListener('click', () => this.toggleNode(node.id));
@@ -400,7 +497,7 @@ class TimelineChart {
       more.textContent = this._legendOpen ? 'Show fewer' : `+${extra} more`;
       more.title = this._legendOpen ? 'Collapse the legend' : `List all ${this._cachedNodes.length} series`;
       more.setAttribute('aria-expanded', String(this._legendOpen));
-      more.addEventListener('click', () => { this._legendOpen = !this._legendOpen; this._refreshLegend(); });
+      more.addEventListener('click', () => { this._legendOpen = !this._legendOpen; this._refreshLegend(); this.update(); });
       el.appendChild(more);
     }
     // Ghost-branch chips: dashed outline, click toggles the overlay.
@@ -432,8 +529,11 @@ class TimelineChart {
     ctx.fillRect(0, 0, w, h);
 
     const hist = this.engine.history;
-    // A comparison pins two fixed points; drop it once the run is moving again.
-    if (this._sel && this.engine.running) {
+    // Manual Step can thin history without starting the clock. Retire a
+    // lost pair rather than moving a marker away from its stated step.
+    const snapA = this._sel && hist.find(h => h.step === this._sel.aStep);
+    const snapB = this._sel && hist.find(h => h.step === this._sel.bStep);
+    if (this._sel && (this.engine.running || !snapA || !snapB)) {
       this._sel = null;
       if (this.onSelection) this.onSelection(null);
     }
@@ -472,6 +572,11 @@ class TimelineChart {
     const nodes = allNodes.filter(n => (this._soloNode ? n.id === this._soloNode : !this._hidden.has(n.id)));
 
     if ((hist.length < 2 && !branches.length) || !nodes.length) {
+      this._cursor = null;
+      this._hoverX = null;
+      this._readLegend(null, null, 'No trace');
+      this.onHighlight?.(null);
+      this._geom = null;
       ctx.fillStyle = '#8a90a0';
       ctx.font = chartFont(12);
       ctx.textBaseline = 'middle';
@@ -630,8 +735,9 @@ class TimelineChart {
       ctx.beginPath();
       let started = false;
       for (const snap of hh) {
-        if (!(node.id in snap.snap)) continue;
-        const x = xAt(snap.step), y = yOf(node, snap.snap[node.id] ?? 0);
+        const value = snap.snap[node.id];
+        if (value == null) { started = false; continue; }
+        const x = xAt(snap.step), y = yOf(node, value);
         if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
       }
       ctx.stroke();
@@ -648,7 +754,58 @@ class TimelineChart {
     });
 
     // Live series on top
-    if (hist.length >= 2) for (const node of nodes) drawSeries(hist, node, 1.5);
+    const cursor = this._cursor;
+    if (cursor && (!hist.includes(cursor.sample) || (cursor.anchor && !hist.includes(cursor.anchor)) || !nodes.some(n => n.id === cursor.id))) { this._cursor = null; this._hoverX = null; }
+    const key = this._cursor;
+    if (key) this._hoverX = xAt(key.sample.step);
+    const sample = !this._sel && this._hoverX != null && hist.length > 1 ? this._nearestSnap(this._stepAtX(this._hoverX)) : null;
+    let active = key?.id ?? this._legendId;
+    if (!active && sample && this._hoverY != null) {
+      let distance = Infinity;
+      for (const n of nodes) {
+        const v = sample.snap[n.id];
+        if (v == null) continue;
+        const delta = Math.abs(yOf(n, v) - this._hoverY);
+        if (delta < distance) { active = n.id; distance = delta; }
+      }
+    }
+    if (this._hot !== active) {
+      this.legendEl?.querySelector('.tl-hot')?.classList.remove('tl-hot');
+      this._chips?.get(active)?.classList.add('tl-hot');
+      this._hot = active;
+      this.onHighlight?.(active);
+      const chip = this._chips?.get(active);
+      if (chip && this.legendEl.parentElement?.id === 'tl-ledger' && !this._legendId && !this.legendEl.contains(document.activeElement)) {
+        const list = this.legendEl;
+        const top = chip.offsetTop;
+        if (top < list.scrollTop || top + chip.offsetHeight > list.scrollTop + list.clientHeight)
+          list.scrollTop = top - list.clientHeight / 2;
+      }
+    }
+    const ledger = this.legendEl?.parentElement?.id === 'tl-ledger';
+    if (ledger) {
+      const replay = this._scrubStep != null;
+      const at = snapB || sample || (replay ? hist.find(s => s.step === this._scrubStep) : hist.at(-1));
+      const previous = snapA || (at ? hist[hist.indexOf(at) - 1] : null);
+      const source = this._sel ? snapA.step + ' → ' : sample ? 'Inspect ' : replay ? 'Replay ' : 'Live ';
+      this._readLegend(at, previous, at ? source + at.step : 'No sample');
+    }
+    const focused = nodes.find(n => n.id === active);
+    if (key && focused) {
+      const value = s => s.snap[active] ?? 'not recorded';
+      const reading = this._sel
+        ? 'Steps ' + snapA.step + ' to ' + snapB.step + ': ' + value(snapA) + ' to ' + value(snapB)
+        : 'Step ' + key.sample.step + ': ' + value(key.sample);
+      const label = 'Recorded · ' + (focused.label || focused.type) + ' · ' + reading;
+      const out = document.getElementById('tl-reading');
+      if (out && out.textContent !== label) out.textContent = label;
+    }
+    if (hist.length >= 2) {
+      if (focused) ctx.globalAlpha = 0.42;
+      for (const node of nodes) if (node !== focused) drawSeries(hist, node, 1.5);
+      if (focused) { ctx.globalAlpha = 1; drawSeries(hist, focused, 2.5); }
+    }
+    const ordered = focused ? [focused, ...nodes.filter(n => n !== focused)] : nodes;
 
     if (this._mirror != null) {
       const px = xAt(Math.min(maxStep, this._mirror));
@@ -683,39 +840,30 @@ class TimelineChart {
     // A committed comparison window: dim outside it (focus on the span), shade
     // inside, mark both endpoints, and draw the per-series A→B readout.
     if (this._sel) {
-      const snapA = this._nearestSnap(this._sel.aStep);
-      const snapB = this._nearestSnap(this._sel.bStep);
-      if (snapA && snapB) {
-        const xa = xAt(snapA.step), xb = xAt(snapB.step);
-        const l = Math.min(xa, xb), r = Math.max(xa, xb);
-        ctx.fillStyle = 'rgba(8,10,15,0.55)';
-        ctx.fillRect(padL, padT, l - padL, plotH);
-        ctx.fillRect(r, padT, padL + plotW - r, plotH);
-        ctx.fillStyle = accentColor(0.08);
-        ctx.fillRect(l, padT, r - l, plotH);
-        ctx.strokeStyle = accentColor(); ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.moveTo(xa, padT); ctx.lineTo(xa, padT + plotH);
-        ctx.moveTo(xb, padT); ctx.lineTo(xb, padT + plotH);
-        ctx.stroke();
-        ctx.font = "10px 'JetBrains Mono', monospace"; ctx.textBaseline = 'top'; ctx.textAlign = 'center';
-        ctx.fillStyle = accentColor();
-        ctx.fillText('A·' + snapA.step, Math.max(padL + 12, Math.min(padL + plotW - 12, xa)), padT + 1);
-        ctx.fillText('B·' + snapB.step, Math.max(padL + 12, Math.min(padL + plotW - 12, xb)), padT + 1);
-        this._drawComparePanel(ctx, w, h, padL, padT, plotW, plotH, l, r, snapA, snapB, nodes);
-      }
+      const xa = xAt(snapA.step), xb = xAt(snapB.step);
+      const l = Math.min(xa, xb), r = Math.max(xa, xb);
+      ctx.fillStyle = 'rgba(8,10,15,0.55)';
+      ctx.fillRect(padL, padT, l - padL, plotH);
+      ctx.fillRect(r, padT, padL + plotW - r, plotH);
+      ctx.fillStyle = accentColor(0.08);
+      ctx.fillRect(l, padT, r - l, plotH);
+      ctx.strokeStyle = accentColor(); ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(xa, padT); ctx.lineTo(xa, padT + plotH);
+      ctx.moveTo(xb, padT); ctx.lineTo(xb, padT + plotH);
+      ctx.stroke();
+      ctx.font = "10px 'JetBrains Mono', monospace"; ctx.textBaseline = 'top'; ctx.textAlign = 'center';
+      ctx.fillStyle = accentColor();
+      ctx.fillText('A·' + snapA.step, Math.max(padL + 12, Math.min(padL + plotW - 12, xa)), padT + 1);
+      ctx.fillText('B·' + snapB.step, Math.max(padL + 12, Math.min(padL + plotW - 12, xb)), padT + 1);
+      this._drawComparePanel(ctx, w, h, padL, padT, plotW, plotH, l, r, snapA, snapB, ordered);
     }
 
     // Hover crosshair + tooltip (live run only; ghosts are visual context).
     // Suppressed while a comparison window is active — the band is the focus.
     if (this._hoverX !== null && hist.length >= 2 && !this._sel) {
-      const stepF = ((this._hoverX - padL) / plotW) * maxStep;
-      // Nearest recorded snapshot by step (history may be stride-sampled).
-      let best = 0;
-      for (let i = 1; i < hist.length; i++) {
-        if (Math.abs(hist[i].step - stepF) < Math.abs(hist[best].step - stepF)) best = i;
-      }
-      const snap = hist[best];
+      const snap = this._nearestSnap(this._stepAtX(this._hoverX));
+      if (!snap) return;
       const cx = xAt(snap.step);
 
       ctx.strokeStyle = 'rgba(255,255,255,0.2)'; ctx.lineWidth = 1;
@@ -725,17 +873,19 @@ class TimelineChart {
 
       // Dot per series at this step
       nodes.forEach((node) => {
-        const v = snap.snap[node.id] ?? 0;
+        const v = snap.snap[node.id];
+        if (v == null) return;
         ctx.fillStyle = this._colorOf(node);
         ctx.beginPath(); ctx.arc(cx, yOf(node, v), 3, 0, Math.PI * 2); ctx.fill();
       });
 
+      if (ledger && this._chips?.has(active)) return;
       // Tooltip box. A big diagram has more series than the drawer is tall, so
       // keep only the rows that fit and count the rest on the last line rather
       // than running the box off the bottom of the canvas.
-      const rows = nodes.map(node => ({
+      const rows = ordered.map(node => ({
         color: this._colorOf(node),
-        text: `${node.label || node.type}: ${fmtVal(snap.snap[node.id] ?? 0)}`,
+        text: `${node.label || node.type}: ${snap.snap[node.id] == null ? '—' : fmtVal(snap.snap[node.id])}`,
       }));
       // Measured against the canvas, not the plot box: the tooltip may sit over
       // the padding, it just must not run off the bottom edge.
@@ -771,14 +921,16 @@ class TimelineChart {
   _drawComparePanel(ctx, w, h, padL, padT, plotW, plotH, bandL, bandR, snapA, snapB, nodes) {
     const fmt = fmtVal;
     const rows = nodes.map(node => {
-      const vA = snapA.snap[node.id] ?? 0, vB = snapB.snap[node.id] ?? 0;
+      const vA = snapA.snap[node.id], vB = snapB.snap[node.id];
+      const main = `${node.label || node.type}: ${vA == null ? '—' : fmt(vA)} → ${vB == null ? '—' : fmt(vB)}`;
+      if (vA == null || vB == null) return { color: this._colorOf(node), main, delta: '', dcolor: '#8a90a0' };
       const d = vB - vA;
       const pct = vA !== 0 ? (d / Math.abs(vA)) * 100 : null;
       const arrow = d > 0 ? '▲' : d < 0 ? '▼' : '–';
       const pctStr = pct === null ? '' : ` (${pct > 0 ? '+' : ''}${pct.toFixed(Math.abs(pct) < 10 ? 1 : 0)}%)`;
       return {
         color: this._colorOf(node),
-        main: `${node.label || node.type}: ${fmt(vA)} → ${fmt(vB)}`,
+        main,
         delta: `  ${arrow} ${d > 0 ? '+' : ''}${fmt(d)}${pctStr}`,
         dcolor: d > 0 ? '#4caf50' : d < 0 ? '#ef5350' : '#8a90a0',
       };

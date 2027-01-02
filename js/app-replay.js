@@ -236,7 +236,7 @@ class AppReplay {
   // runs: the trial indices the arrows go through, in order. at: a step, or null for the end.
   _openRun(base, res, runs, at = null, sweep = null) {
     const v = this._runView || (this._runView = this._buildRunView());
-    Object.assign(v, { base, res, runs, at, sweep, wire: '', fitted: false });
+    Object.assign(v, { base, res, runs, at, sweep, wire: '', fitted: false, sourceStep: sweep ? null : at });
     document.getElementById('run-old').hidden = !document.getElementById('mc-outdated');
     const seed = document.getElementById('run-seed');
     seed.textContent = seed.title = (sweep ? sweep.setting + ' · ' : '') + 'Batch seed ' + res.seed;
@@ -250,6 +250,9 @@ class AppReplay {
 
   _buildRunView() {
     const $ = id => document.getElementById(id), svg = $('run-canvas');
+    const source = document.createElement('span');
+    source.id = 'run-source-note';
+    $('run-picked').after(source);
     const renderer = new Renderer(svg, new Diagram());
     // Its own grid, or it would follow the main canvas's.
     renderer._gridPat.id = 'run-grid';
@@ -327,6 +330,10 @@ class AppReplay {
     v.no.value = String(i + 1);
     document.getElementById('run-of').textContent = `/${v.res.runs}`;
     document.getElementById('run-picked').textContent = v.runs.length === v.res.runs ? '' : k < 0 ? 'not selected' : `${k + 1}/${v.runs.length} selected`;
+    // The selected batch step is the origin, even when replay must stop earlier.
+    const source = document.getElementById('run-source-note');
+    source.hidden = v.sourceStep == null || run.last >= v.sourceStep;
+    source.textContent = source.hidden ? '' : `Ended at ${run.last} · before batch step ${v.sourceStep}`;
     document.getElementById('run-end').textContent = '';
     check.className = '';
     check.textContent = 'Checking';

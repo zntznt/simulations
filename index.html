@@ -805,6 +805,11 @@
             <button class="btn" id="dock-back" title="What you try, as you left it"><i class="fa-solid fa-arrow-left" aria-hidden="true"></i> Back to mixer</button>
           </span>
           <div id="tl-legend" class="tl-legend"></div>
+          <div id="tl-axis" role="group" aria-label="Y-axis scale">
+            <button type="button" data-axis="linear" aria-pressed="true" title="Compare amounts on one scale">Linear</button>
+            <button type="button" data-axis="log" aria-pressed="false" title="Separate smaller values on a logarithmic scale">Log</button>
+            <button type="button" data-axis="norm" aria-pressed="false" title="Compare shapes: each line fills its own range">Normalized</button>
+          </div>
           <select id="tl-scale" class="tl-scale" title="Y-axis scale" aria-label="Y-axis scale">
             <option value="linear">Linear</option>
             <option value="log">Log</option>
@@ -815,7 +820,12 @@
           <button class="btn" data-kb-article="timeline" title="Learn about the timeline chart in the guide" aria-label="Learn about the timeline chart"><i class="fa-solid fa-circle-question" aria-hidden="true"></i></button>
           <button class="btn" id="tl-close" title="Hide timeline" aria-label="Hide timeline"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
-        <canvas id="timeline-canvas" role="img" aria-label="Timeline chart of node values over the run. Use the slider below to step through it."></canvas>
+        <aside id="tl-ledger" aria-label="Recorded values">
+          <div><b id="tl-position"></b><span title="Value and change since the previous recorded sample, or across the comparison">Value · Δ</span></div>
+        </aside>
+        <span class="sr-only" id="tl-instructions">Left and right inspect samples. Up and down choose a line. Shift and arrows compare while paused. Enter inspects a value. Escape clears.</span>
+        <span class="sr-only" role="status" id="tl-reading"></span>
+        <canvas id="timeline-canvas" tabindex="0" aria-describedby="tl-instructions" title="Inspect: ← → steps · ↑ ↓ lines · Shift + arrows compare · Enter for details" role="img" aria-label="Timeline chart of node values over the run. Use the slider below to step through it."></canvas>
         <div id="tl-empty">
           <strong>No run yet</strong>
           <span id="tl-why"></span>

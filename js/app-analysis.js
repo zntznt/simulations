@@ -123,9 +123,10 @@ class AppAnalysis {
   // Also freezes the model being run, which the result is kept with, and sets the
   // result on screen aside in case this run is cancelled. Adding runs to a result keeps
   // the model it was made from (`kept`).
-  _mcBeginProgress(out, label, kept = null) {
+  _mcBeginProgress(mode, kept = null) {
+    const out = this._runOutput(mode);
     const { _gridLast, _sweepLast, _sensLast, _mcView } = this;   // what its exports and menus read
-    this._mcBefore = this._mcKept && { kept: this._mcKept, last: this._mcLast, shown: [...out.childNodes], read: { _gridLast, _sweepLast, _sensLast, _mcView } };
+    this._mcBefore = this._mcKept && { kept: this._mcKept, last: this._mcLast, shown: [...out.childNodes], top: out.scrollTop, left: out.scrollLeft, read: { _gridLast, _sweepLast, _sensLast, _mcView } };
     const base = kept ? null : structuredClone(this.diagram.toJSON());
     this._mcKept = kept || { base, key: modelKey(base) };
     this._mcLast = null;
@@ -137,23 +138,30 @@ class AppAnalysis {
       + '<span class="mc-prog-text"></span>'
       + '<button class="btn mc-cancel-btn" id="mc-cancel">Cancel</button></p>'
       + '<div class="mc-progress-bar"><div style="width:0%"></div></div></div>';
-    out.querySelector('.mc-prog-text').textContent = label;
+    out.querySelector('.mc-prog-text').textContent = ANALYSES[mode].label;
     document.getElementById('mc-cancel').addEventListener('click', () => {
       this._mcCancel = true;
       const b = document.getElementById('mc-cancel');
       if (b) { b.disabled = true; b.textContent = 'Cancelling…'; }
     });
-    this._runStarts(label);
+    this._runStarts();
     this._mcSetRunning(true);
+    return out;
   }
 
   // Back to the result that was there before the cancelled run, if any.
-  _mcCancelled(out, text) {
+  _mcCancelled(out, error) {
     this._runFront();
-    const { kept = null, last = null, shown = [], read } = this._mcBefore || {};
+    const { kept = null, last = null, shown = [], top = 0, left = 0, read } = this._mcBefore || {};
     this._mcKept = kept; this._mcLast = last; Object.assign(this, read);
     out.replaceChildren(...shown);
-    this._mcSay(out, text || (kept ? 'Cancelled. This is the result from before.' : 'Cancelled.'));
+    Object.assign(out, { scrollTop: top, scrollLeft: left });
+    if (this._runOrigin && !this._docked) {
+      this._swapPane(this._runOrigin);
+      out = document.getElementById('mc-results');
+    }
+    this._mcSay(out, error ? this._failedText(error, this._mcKept) :
+      this._mcKept ? 'Cancelled. This is the result from before.' : 'Cancelled.');
     this._markMCStale();
   }
 
@@ -233,10 +241,9 @@ class AppAnalysis {
   }
 
   async _playBatch(runs, steps, { prior = null, kept = null, view = null } = {}) {
-    const out = document.getElementById('mc-results');
     if (this._mcBusy) return;
     this._mcBusy = true;
-    this._mcBeginProgress(out, 'Running…', kept);
+    const out = this._mcBeginProgress('batch', kept);
     if (prior) {
       const cancel = document.getElementById('mc-cancel');
       cancel.onkeydown = e => this._onePress(e);
@@ -289,7 +296,12 @@ class AppAnalysis {
         })));
       const recorded = res.nodes[0].bands?.steps;
       if (noSpread) html += `<p class="mc-stale-badge">${sameSummary(res)}</p>`;
-      html += '<div class="mc-bands-head"><b>Outcomes</b>'
+      html += '<details id="mc-reading"><summary></summary>'
+        + '<div class="mc-bin-tools"><label>Node <select id="mc-bin-node"></select></label>'
+        + '<div class="mc-reader"><div id="mc-profile" aria-hidden="true"></div><input type="range" min="0" step="1" id="mc-bin-range" aria-label="Inspect populated bars"></div>'
+        + '<output id="mc-bin-value" for="mc-bin-range"></output>'
+        + '<button class="btn" id="mc-bin-mark">Select bar</button></div></details>'
+        + '<div class="mc-bands-head"><b>Outcomes</b>'
         + (recorded ? '<label>At <select id="mc-at"><option value="">the end of each run</option>' + recorded.map(t => `<option value="${t}">step ${t}</option>`).join('')
           + '</select></label>' : 'Final values only (batch too large for time samples)')
         + '<button id="mc-replay-step" class="btn" hidden></button>'
@@ -301,8 +313,10 @@ class AppAnalysis {
         + '<p class="mc-summary" id="mc-population" role="status" hidden></p>'
         + '<div id="mc-picks"></div>'
         + `<div class="mc-follow"><p class="mc-summary" id="mc-selection" role="status"${noSpread ? ' hidden' : ''}></p>`
-        + '<button class="btn" id="mc-open-run" title="Watch a run step by step">Open a run</button></div>'
-        + '<div class="mc-table-wrap"><table id="mc-outcomes"><thead>'
+        + '<span id="mc-replay-scope" hidden></span>'
+        + '<button class="btn" id="mc-open-run" aria-describedby="mc-replay-scope" title="Watch a run step by step">Open a run</button></div>'
+        + '<div id="mc-stats-scope" hidden></div>'
+        + '<div class="mc-table-wrap"><table id="mc-outcomes" aria-describedby="mc-stats-scope"><thead>'
         + '<tr class="mc-groups"><td colspan="2"></td><th colspan="2">Estimate</th><th colspan="6" id="mc-spread">Spread</th></tr>'
         + '<tr><th>Node</th><th id="mc-count">All runs</th><th>mean</th>'
         + '<th title="Where the true mean lies, 95% of the time. More runs narrow it.">95% interval</th>'
@@ -313,7 +327,7 @@ class AppAnalysis {
       // More runs, and about how many it takes. Pointless when chance plays no part.
       if (res.drew) {
         const full = res.runs >= MC_MOST_RUNS;
-        html += '<div class="mc-bands-head"><b>More runs</b></div><div class="mc-section-row mc-more">'
+        html += '<div class="mc-bands-head"><b>More runs</b> Full batch</div><div class="mc-section-row mc-more">'
           + '<label>Know <select id="mc-more-what"></select></label><label>within ± <input type="number" id="mc-more-within" min="0" step="any"></label>'
           + '<output id="mc-more-need"></output>'
           + `<span class="mc-more-add"><input type="number" id="mc-more-runs" value="${Math.min(100, MC_MOST_RUNS - res.runs)}" min="1" max="${MC_MOST_RUNS - res.runs}" aria-label="Runs to add"${full ? ' disabled' : ''}>`
@@ -341,7 +355,7 @@ class AppAnalysis {
         html += '<div class="mc-bands"><div class="mc-bands-head"><b>Spread over time</b>'
           + '<label>Node <select id="mc-bands-node">'
           + banded.map(n => `<option value="${this._esc(n.id)}"${n === first ? ' selected' : ''}>${this._esc(n.label || n.type)}</option>`).join('')
-          + '</select></label></div><div id="mc-bands-chart"></div>'
+          + '</select></label><output id="mc-band-reading"></output></div><div id="mc-bands-chart"></div>'
           + '<p class="mc-bands-key"></p></div>';
       }
       html += '<p class="mc-actions"><button class="btn" id="mc-export-raw">'
@@ -354,7 +368,7 @@ class AppAnalysis {
       if (res.drew) this._bindMore(res, view);
       this._markMCStale();
     } catch (e) {
-      this._mcCancelled(out, this._failedText(e, this._mcBefore));
+      this._mcCancelled(out, e);
     } finally {
       this._mcBusy = false;
       this._mcSetRunning(false);
@@ -430,9 +444,16 @@ class AppAnalysis {
       const chart = out.querySelector('#mc-bands-chart'), n = res.nodes.find(n => n.id === node.value);
       const of = xs => (picked ? picked.map(i => xs[i]) : xs);
       const bands = picked || onlyHere() ? SimEngine.seriesBands(n.bands.steps, of(n.series), onlyHere() ? of(res.endAt) : null) : n.bands;
+      // Keep the end of measured support in the SVG label. This readout is about the
+      // table's sample, even if the fan stops before that sample. Final is not a step.
+      const sample = step.selectedIndex - 1, reading = out.querySelector('#mc-band-reading');
+      const subject = picked ? `${picked.length} selected` : `${res.runs} runs`;
+      const size = bands.n[sample];
+      reading.textContent = sample < 0 ? `By step · ${subject}`
+        : `Step ${step.value} · ${size}/${subject} · ${size ? 'mean ' + fmtStat(bands.mean[sample]) : 'no readings'}`;
       let cut = false;
       if (picked && !picked.length) chart.innerHTML = '<p class="mc-empty">No runs selected.</p>';
-      else cut = this._drawBands(chart, { ...n, bands }, onlyHere(), !!picked);
+      else cut = this._drawBands(chart, { ...n, bands }, onlyHere(), !!picked, sample);
       // The 80% band needs tailRuns(0.9) runs: say from where on it has fewer.
       const need = tailRuns(0.9), few = bands.n.findIndex(c => c && c < need);
       const notes = [!res.drew || few < 0 ? '' : few ? `under ${need} runs from step ${bands.steps[few]}` : `${bands.n[0]} run${bands.n[0] === 1 ? '' : 's'}, needs ${need}`, cut ? 'interval cut at the edge' : '',
@@ -464,6 +485,7 @@ class AppAnalysis {
       listMarks(); update();
       (picks.querySelector('button') || step || table.querySelector('button:enabled'))?.focus();
     };
+    const inspect = this._bindBinReader(out, res, table, node);
     const render = () => {
       const k = step ? step.selectedIndex - 1 : -1, final = k < 0, at = final ? null : Number(step.value);
       const live = !final && onlyHere(), when = final ? 'at the end' : `at step ${at}`;
@@ -503,6 +525,17 @@ class AppAnalysis {
         const rest = picked ? counted.filter(i => !chosen.has(i)) : [];
         reset.hidden = !picked;
         open.disabled = !!picked && !picked.length;
+        // Bars show all counted trials. A mark narrows the statistics, not the
+        // population eligible for a different mark. Replay follows IDs, not bins.
+        const statsScope = out.querySelector('#mc-stats-scope');
+        statsScope.hidden = !picked;
+        statsScope.textContent = picked ? `Bars: ${counted.length} runs · Statistics: ${there.length} of ${picked.length} selected` : '';
+        const replay = out.querySelector('#mc-replay-scope');
+        const replayCount = picked ? picked.length : res.runs;
+        const earlier = final ? 0 : !picked ? over.length
+          : picked.filter(i => res.endAt[i] != null && res.endAt[i] < at).length;
+        replay.hidden = !earlier;
+        replay.textContent = earlier ? `Replay: ${replayCount} ${picked ? 'selected' : 'runs'} · ${earlier} ended before step ${at}` : '';
         save.hidden = !picked?.length;
         // Only the words: replacing a pressed icon would swallow the click.
         save.lastChild.textContent = save.hidden ? '' : `Export ${picked.length} selected (CSV)`;
@@ -516,6 +549,7 @@ class AppAnalysis {
           const row = bar.closest('tr').sectionRowIndex, { groups, values, peak } = columns[row], ids = groups[bar.dataset.bin];
           const inside = picked ? ids.filter(i => chosen.has(i)).length : 0, [lo, hi] = this._mcRange(ids, values), m = markHere(row);
           const h = Math.max(8, Math.round(ids.length / peak * 100));
+          bar.dataset.span = lo === hi ? 'Value' : 'Range';
           bar.style.setProperty('--bar', h + '%');
           bar.style.setProperty('--in', (inside && Math.max(6, Math.round(h * inside / ids.length))) + '%');
           bar.title = `${nameOf(res.nodes[row])}: ${lo === hi ? lo : `${lo} to ${hi}`} ${when}, ${ids.length} of ${counted.length} runs (${fmtStat(ids.length / counted.length * 100)}%)`
@@ -561,6 +595,7 @@ class AppAnalysis {
             if (/^p(1|5|95|99)$/.test(key)) cell.className = 'mc-tail';
           }
         });
+        inspect();
         draw();
       };
       // One mark per node and moment: another bar there moves it, Shift stretches it,
@@ -591,7 +626,7 @@ class AppAnalysis {
     open.onclick = () => this._openRun(base, res, picked || res.endAt.map((_, i) => i), step?.value ? Number(step.value) : null);
     if (step) step.onchange = render;
     if (who) who.onchange = render;
-    if (node) node.onchange = draw;
+    if (node) node.onchange = () => { inspect(true); draw(); };
     const steps = res.nodes[0].bands?.steps || [];
     this._mcView = () => ({ at: step?.value, who: who?.value, node: node?.value, marks: marks.map(m => ({ ...m, at: steps[m.k] })) });
     if (view) {
@@ -607,6 +642,80 @@ class AppAnalysis {
       listMarks();
     }
     render();
+  }
+
+  // Inspect the actual table controls, never a second histogram. The range skips
+  // empty bins; switching nodes or moving the cursor cannot change cohort IDs.
+  _bindBinReader(out, res, table, fanNode) {
+    const panel = out.querySelector('#mc-reading'), summary = panel.querySelector('summary');
+    const menu = panel.querySelector('#mc-bin-node'), slider = panel.querySelector('#mc-bin-range');
+    const value = panel.querySelector('#mc-bin-value'), action = panel.querySelector('#mc-bin-mark');
+    menu.replaceChildren(...res.nodes.map(n => new Option(n.label || n.type, n.id)));
+    const initial = res.nodes.find(n => n.min !== n.max) || res.nodes[0];
+    menu.value = fanNode?.value ?? initial.id;
+    // The expanded view uses the exact heights and empty bins from the table.
+    // Its range steps through populated bins only; the plot retains all gaps.
+    const profile = panel.querySelector('#mc-profile');
+    let current;
+    const read = (sync = false, moving = false) => {
+      if (sync && fanNode) menu.value = fanNode.value;
+      const row = table.tBodies[0].rows[menu.selectedIndex];
+      const bars = row.querySelectorAll('button[data-bin]');
+      summary.textContent = 'Inspect distribution · ' + menu.selectedOptions[0].text;
+      summary.title = panel.open ? 'Close distribution' : summary.textContent;
+      if (panel.open) summary.setAttribute('aria-label', 'Close distribution');
+      else summary.removeAttribute('aria-label');
+      slider.max = String(Math.max(0, bars.length - 1));
+      slider.disabled = bars.length < 2;
+      current?.classList.remove('mc-inspected');
+      current = bars[Number(slider.value)];
+      if (panel.open) {
+        current?.classList.add('mc-inspected');
+        if (!moving) {
+          profile.classList.toggle('mc-picking', table.classList.contains('mc-picking'));
+          profile.replaceChildren(...Array.from(row.querySelectorAll('.mc-bar'), bar => {
+            const mark = document.createElement('span');
+            mark.className = 'mc-bar';
+            mark.style.cssText = bar.style.cssText;
+            return mark;
+          }));
+        }
+        for (const mark of profile.children) mark.classList.remove('mc-inspected');
+        if (current) profile.children[current.dataset.bin]?.classList.add('mc-inspected');
+      }
+      value.textContent = current?.title || 'No runs at this step';
+      if (current) {
+        const name = menu.selectedOptions[0].text;
+        const label = current.dataset.span + ': ' + current.title.slice(name.length + 2);
+        value.textContent = label;
+      }
+      slider.setAttribute('aria-valuetext', current?.title || value.textContent);
+      action.disabled = !current || current.disabled;
+      action.textContent = current?.getAttribute('aria-pressed') === 'true' ? 'Toggle bar' : 'Select bar';
+    };
+    slider.value = '0';
+    slider.oninput = () => read(false, true);
+    const point = e => {
+      const box = profile.getBoundingClientRect();
+      const bin = Math.floor((e.clientX - box.left) / box.width * profile.children.length);
+      const row = table.tBodies[0].rows[menu.selectedIndex];
+      const index = [...row.querySelectorAll('button[data-bin]')].findIndex(b => Number(b.dataset.bin) === bin);
+      if (index < 0 || index === Number(slider.value)) return;
+      slider.value = String(index);
+      read(false, true);
+    };
+    profile.onpointermove = profile.onpointerdown = point;
+    panel.ontoggle = () => read();
+    menu.onchange = () => {
+      slider.value = '0';
+      if (fanNode) {
+        fanNode.value = menu.value;
+        fanNode.onchange();
+      } else read();
+    };
+    action.onkeydown = e => this._onePress(e);
+    action.onclick = () => current?.click();
+    return read;
   }
 
   _mcRange(ids, values) {
@@ -647,7 +756,7 @@ class AppAnalysis {
   // the median, and a dashed mean inside its own 95% interval, against the sampled
   // steps. Hand-picked runs have no such interval: they are not a random sample.
   // Returns whether the interval ran off the chart.
-  _drawBands(el, n, onlyHere = false, picked = false) {
+  _drawBands(el, n, onlyHere = false, picked = false, sample = -1) {
     if (!el || !n || !n.bands) return;
     // Runs only ever leave, so steps nobody got to are all at the far end: the lines
     // stop where the last run does, and the axis still spans the batch.
@@ -678,6 +787,7 @@ class AppAnalysis {
         // Every run was over by the second sample: one moment, so a bar and a dot.
         : `<line class="mc-band-median" x1="${x(b.steps[0])}" y1="${y(b.p10[0]).toFixed(1)}" x2="${x(b.steps[0])}" y2="${y(b.p90[0]).toFixed(1)}"/>`
           + `<circle cx="${x(b.steps[0])}" cy="${y(b.p50[0]).toFixed(1)}" r="4" fill="var(--accent)"/>`)
+      + (sample < 0 ? '' : `<line class="mc-sample-marker" stroke="currentColor" x1="${x(n.bands.steps[sample])}" x2="${x(n.bands.steps[sample])}" y1="${T}" y2="${H - B}"/>`)
       + `<text class="mc-band-tick" x="${L - 6}" y="${T + 8}" text-anchor="end">${tick(hi)}</text>`
       + `<text class="mc-band-tick" x="${L - 6}" y="${H - B}" text-anchor="end">${tick(lo)}</text>`
       + `<text class="mc-band-tick" x="${L}" y="${H - 5}">step 0</text>`
@@ -713,7 +823,7 @@ class AppAnalysis {
   }
 
   // Keep the aggregate visible, but distinguish cancellation from no movement.
-  _sweepCell(a, b, n, col, setting) {
+  _sweepCell(a, b, n, col, setting, showMean = false) {
     const x = a.nodes[n], y = b.nodes[n];
     if (!x || !y || x.id !== y.id || !a.seed || a.seed !== b.seed || a.runs !== b.runs
         || a.maxSteps !== b.maxSteps || !a.runs || x.samples?.length !== a.runs
@@ -724,6 +834,11 @@ class AppAnalysis {
     const mean = (pd.mean > 0 ? '+' : '') + fmtStat(pd.mean) + (pd.sign ? ' *' : '');
     const label = this._esc(x.label || x.type) + ', ' + this._esc(setting);
     const counts = lower + ' lower, ' + same + ' same, ' + higher + ' higher';
+    if (showMean) {
+      const final = fmtStat(y.mean);
+      return `<td title="95% interval ${fmtStat(y.lo)} to ${fmtStat(y.hi)}"><button class="sweep-peek" data-row="${n}" data-col="${col}"
+        aria-label="${label}: final mean ${final}, ${counts} vs first setting. Inspect runs">${final} · ${lower + higher}/${a.runs}</button></td>`;
+    }
     const split = [lower && '↓ ' + lower, higher && '↑ ' + higher].filter(Boolean).join('  ');
     return `<td><button class="sweep-pair" data-row="${n}" data-col="${col}" data-split="${split || 'all same'}"
       aria-label="${label}: mean change at end ${mean}, ${counts}. Inspect runs"
@@ -749,7 +864,7 @@ class AppAnalysis {
       origin.focus({ preventScroll: true });
       for (const [el, top, left] of scroll) { el.scrollTop = top; el.scrollLeft = left; }
     };
-    for (const button of out.querySelectorAll('.sweep-pair')) button.onclick = () => {
+    for (const button of out.querySelectorAll('.sweep-pair, .sweep-peek')) button.onclick = () => {
       if (origin && !panel.hidden) close();
       const n = +button.dataset.row, col = +button.dataset.col;
       const pair = [results[0], results[col]], settings = [values[0], values[col]];
@@ -1064,7 +1179,7 @@ class AppAnalysis {
     const from = this._mcNum('mc-sweep-from', -Infinity, Infinity, 0, false);
     const to = this._mcNum('mc-sweep-to', -Infinity, Infinity, 0, false);
     const count = this._mcNum('mc-sweep-count', 2, 11, 5);
-    const out = document.getElementById('mc-results');
+    let out = document.getElementById('mc-results');
     const name2 = document.getElementById('mc-sweep-param2').value;
     if (name2 && name2 === name) {
       this._mcSay(out, 'Pick two different parameters for a grid, or set the second to (none).');
@@ -1076,7 +1191,7 @@ class AppAnalysis {
     }
     if (this._mcBusy) return;
     this._mcBusy = true;
-    this._mcBeginProgress(out, 'Sweeping…');
+    out = this._mcBeginProgress('sweep');
 
     try {
       const values = Array.from({ length: count },
@@ -1109,7 +1224,7 @@ class AppAnalysis {
       let html = `<p class="mc-summary">Sweep <b>${this._esc(name)}</b> ∈ [${values[0]} … ${values[values.length - 1]}]`
         + `, ${runs} runs × ${steps} steps per value`
         + (seed ? `, seed <b>${this._esc(seed)}</b>` : '') + '<br>'
-        + '<span style="color:var(--text-dim)">Cells show the mean final value across runs.</span></p>';
+        + '<span style="color:var(--text-dim)">Final mean · changed runs / total vs first setting. Select a count to inspect pairs.</span></p>';
       // Escaped: `name` is a parameter name straight out of the loaded diagram,
       // which is untrusted input (a shared #d= link, a downloaded .json/.econ,
       // a library component). Every other interpolation in this function
@@ -1120,7 +1235,8 @@ class AppAnalysis {
         + values.map(v => `<th>${this._esc(name)}=${v}</th>`).join('') + '</tr></thead><tbody>';
       for (let n = 0; n < results[0].nodes.length; n++) {
         html += `<tr data-node="${this._esc(results[0].nodes[n].id)}"><td>${this._esc(results[0].nodes[n].label || results[0].nodes[n].type)}</td>`
-          + results.map(r => `<td title="95% interval ${fmtStat(r.nodes[n].lo)} to ${fmtStat(r.nodes[n].hi)}">${fmtStat(r.nodes[n].mean)}</td>`).join('') + '</tr>';
+          + results.map((r, i) => i ? this._sweepCell(results[0], r, n, i, name + '=' + values[i], true)
+            : `<td title="95% interval ${fmtStat(r.nodes[n].lo)} to ${fmtStat(r.nodes[n].hi)}">${fmtStat(r.nodes[n].mean)}</td>`).join('') + '</tr>';
       }
       if (results.some(r => r.endStep)) {
         html += '<tr><td>Goal reached</td>'
@@ -1219,7 +1335,7 @@ class AppAnalysis {
         document.getElementById('mc-sweep-run').click();
       });
     } catch (e) {
-      this._mcCancelled(out, this._failedText(e, this._mcBefore));
+      this._mcCancelled(out, e);
     } finally {
       this._mcBusy = false;
       this._mcSetRunning(false);
@@ -1294,7 +1410,7 @@ class AppAnalysis {
     html += `<p class="mc-summary" id="mc-grid-inter">Interaction at the corners: <b>${pd ? fmtDiff(pd) : 'n/a'}</b><br>`
       + `<span style="color:var(--text-dim)">The change from ${esc(name)}=${values[0]} to ${values[a]} when `
       + `${esc(name2)}=${values2[b]}, minus that change when ${esc(name2)}=${values2[0]}, run by run with its 95% interval. `
-      + '0 means the two simply add up; * marks a clear difference.</span></p>';
+      + 'Zero means no mean interaction at these four corners. Interior values can differ. * marks a clear difference.</span></p>';
     html += '<p class="mc-actions"><button class="btn" id="mc-export-grid">'
       + '<i class="fa-solid fa-download" aria-hidden="true"></i> Export grid (CSV)</button></p>';
     out.innerHTML = html;
@@ -1334,7 +1450,8 @@ class AppAnalysis {
   }
 
   async _runSeek() {
-    const name = document.getElementById('mc-seek-param').value, out = document.getElementById('mc-results');
+    const name = document.getElementById('mc-seek-param').value;
+    let out = document.getElementById('mc-results');
     if (!name || this._mcBusy) return;
     const runs = this._mcNum('mc-runs', 2, 1000, 100), steps = this._mcNum('mc-steps', 1, 5000, 200);
     const from = this._mcNum('mc-seek-from', -Infinity, Infinity, 0, false), to = this._mcNum('mc-seek-to', -Infinity, Infinity, 1, false);
@@ -1346,7 +1463,7 @@ class AppAnalysis {
     const current = this.diagram.params[name], base = this.diagram.toJSON();
     const seed = this._mcSeed() || Math.random().toString(36).slice(2, 10);
     this._mcBusy = true;
-    this._mcBeginProgress(out, 'Searching…');
+    out = this._mcBeginProgress('seek');
     try {
       const search = seekTarget({ from, to, step, current, op, target });
       let s = search.next();
@@ -1362,7 +1479,7 @@ class AppAnalysis {
       this._runFront();
       this._renderSeek(out, { name, metric: metric.label, op, target, current, runs, steps, seed, ...s.value });
     } catch (e) {
-      this._mcCancelled(out, this._failedText(e, this._mcBefore));
+      this._mcCancelled(out, e);
     } finally {
       this._mcBusy = false;
       this._mcSetRunning(false);
@@ -1435,7 +1552,7 @@ class AppAnalysis {
     // Only parameters with a non-zero value can be scaled by a percentage.
     const params = allParams.filter(([, v]) => isFinite(v) && v !== 0);
     const skipped = allParams.filter(([, v]) => !(isFinite(v) && v !== 0)).map(([k]) => k);
-    const out = document.getElementById('mc-results');
+    let out = document.getElementById('mc-results');
     if (!params.length) {
       this._mcSay(out, 'No non-zero parameters to perturb. Define a parameter with a non-zero value in the Params rail panel, then try again.');
       return;
@@ -1462,7 +1579,7 @@ class AppAnalysis {
 
     try {
       batch = 1;
-      this._mcBeginProgress(out, 'Sensitivity: baseline…');
+      out = this._mcBeginProgress('sensitivity');
       const baseRes = await this.engine.runMonteCarloAsync(runs, steps, {
         baseJSON: base, seed, shouldCancel: () => this._mcCancel, onProgress: prog('baseline'),
       });
@@ -1472,7 +1589,7 @@ class AppAnalysis {
       const baseline = rows.map(r => mean(r.of(baseRes)));
 
       // matrix[paramIndex][rowIndex] = {e, lo, hi, clear}, or null when undefined.
-      const matrix = [];
+      const matrix = [], means = [];
       for (let p = 0; p < params.length; p++) {
         const [name, val] = params[p];
 
@@ -1494,19 +1611,28 @@ class AppAnalysis {
 
         // Same seeds in all three batches, so each run's high - low cancels
         // the luck they share and the interval shows what is noise.
-        matrix.push(rows.map(r => elasticity(r.of(baseRes), r.of(lowRes), r.of(highRes), delta)));
+        // A flat slope can hide a rise on both sides. Keep the two measured
+        // means, not the entire batches or a reconstruction from the slope.
+        const ends = [];
+        matrix.push(rows.map(r => {
+          const low = r.of(lowRes), high = r.of(highRes);
+          ends.push([mean(low), mean(high)]);
+          return elasticity(r.of(baseRes), low, high, delta);
+        }));
+        means.push(ends);
       }
 
       this._runFront();
       this._sensLast = {
         params: params.map(([k]) => k), rows: rows.map(r => r.label), nodes: baseRes.nodes.map(n => n.id), baseline, matrix,
-        pct, runs, steps, seed, skipped,
+        pct, runs, steps, seed, skipped, means, settings: params.map(([, v]) => v),
       };
       out.innerHTML = this._renderSensitivity(this._sensLast);
+      this._bindSensitivity(out);
       document.getElementById('mc-export-sens')
         .addEventListener('click', () => this._exportSensitivityCSV());
     } catch (e) {
-      this._mcCancelled(out, this._failedText(e, this._mcBefore));
+      this._mcCancelled(out, e);
     } finally {
       this._mcBusy = false;
       this._mcSetRunning(false);
@@ -1524,10 +1650,35 @@ class AppAnalysis {
     return `rgba(${rgb},${a.toFixed(3)})`;
   }
 
+  _bindSensitivity(out) {
+    const table = out.querySelector('.sens-table');
+    let selected;
+    table.addEventListener('click', event => {
+      const button = event.target.closest('.sens-read');
+      if (!button) return;
+      table.querySelector('.sens-detail')?.remove();
+      selected?.setAttribute('aria-pressed', 'false');
+      if (selected === button) { selected = null; return; }
+      selected = button;
+      button.setAttribute('aria-pressed', 'true');
+      const row = document.createElement('tr');
+      row.className = 'sens-detail';
+      const cell = row.insertCell();
+      cell.colSpan = table.tHead.rows[0].cells.length;
+      const reading = document.createElement('div');
+      reading.className = 'sens-reading';
+      reading.setAttribute('role', 'status');
+      cell.append(reading);
+      button.closest('tr').after(row);
+      reading.textContent = button.parentElement.title;
+      reading.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
+  }
+
   _renderSensitivity(s) {
-    const { params, rows, nodes = [], baseline, matrix, pct, runs, steps, seed, skipped } = s;
+    const { params, rows, nodes = [], baseline, matrix, pct, runs, steps, seed, skipped, means, settings } = s;
     const esc = v => this._esc(v);
-    const fmt = e => (Math.abs(e) >= 100 ? String(Math.round(e)) : String(Math.round(e * 100) / 100));
+    const fmt = e => (Math.abs(e) < 0.005 ? fmtStat(e) : String(Math.round(e * 100) / 100));
     // The largest mean clear |elasticity| is the most influential knob.
     const paramScore = sensitivityScores(matrix);
     let topName = null, topScore = -1;
@@ -1536,14 +1687,14 @@ class AppAnalysis {
     let html = `<p class="mc-summary">Sensitivity: each parameter perturbed <b>±${pct}%</b>`
       + `, ${runs} runs × ${steps} steps per batch, seed <b>${esc(seed)}</b><br>`
       + '<span style="color:var(--text-dim)"><b>Elasticity</b>: % change in a node per 1% change in the parameter. '
-      + 'Green same way, red opposite. Faded could be chance.</span></p>';
+      + 'Select a cell for measured means. Faded intervals include zero or lack a second run.</span></p>';
 
     if (topName != null && topScore > 0) {
-      html += `<p class="sens-top">Most influential parameter: <b>${esc(topName)}</b> `
-        + `(mean |elasticity| ${topScore.toFixed(2)}).</p>`;
+      html += `<p class="sens-top">Largest score in this test: <b>${esc(topName)}</b> `
+        + `(mean |elasticity| ${fmt(topScore)}, unclear effects count as zero).</p>`;
     } else {
-      html += '<p class="mc-stale-badge">No parameter clearly moved any node. The perturbed '
-        + 'parameters may be unused, their effect may round away at this scale, or more runs may show it.</p>';
+      html += '<p class="mc-stale-badge">No clear nonzero elasticity in this test. '
+        + 'Equal endpoints can still differ from the baseline.</p>';
     }
 
     html += '<div class="sens-legend"><span>opposite</span>'
@@ -1552,35 +1703,40 @@ class AppAnalysis {
       + '<span style="margin-left:auto">“n/a” = baseline ≈ 0 (undefined)</span></div>';
 
     // Rows by their strongest response, so the rows a knob moves come first.
-    // A row no parameter moves (every cell rounds to 0) is folded into one
-    // line under the table; on F2P that was 11 rows of zeros out of 27. A row
-    // with a zero baseline is all n/a and goes last.
+    // Fold only when every measured mean equals its baseline. Keep n/a
+    // inspectable: a zero baseline says nothing about the perturbed outputs.
     const peak = i => Math.max(...matrix.map(col => (col[i] == null || !isFinite(col[i].e) ? -1 : Math.abs(col[i].e))));
     const order = rows.map((_, i) => i).sort((a, b) => peak(b) - peak(a));
-    const moved = order.filter(i => peak(i) < 0 || Math.round(peak(i) * 100) !== 0);
+    const moved = order.filter(i => peak(i) !== 0 || means.some(col => col[i].some(v => v !== baseline[i])));
     const unmoved = order.filter(i => !moved.includes(i));
 
     html += '<div class="mc-table-wrap"><table class="sens-table"><thead><tr><th>Node</th>'
-      + params.map((name, p) => `<th title="mean clear |elasticity| ${paramScore[p].toFixed(2)}">${esc(name)}</th>`).join('')
+      + params.map((name, p) => `<th title="mean |elasticity| ${fmt(paramScore[p])}, unclear effects count as zero">${esc(name)}</th>`).join('')
       + '</tr></thead><tbody>';
     for (const i of moved) {
       const label = esc(rows[i]);
       html += `<tr${nodes[i] ? ` data-node="${esc(nodes[i])}"` : ''}><td title="baseline mean ${fmtStat(baseline[i])}">${label}</td>`;
       for (let p = 0; p < params.length; p++) {
-        const c = matrix[p][i];
-        if (c == null || !isFinite(c.e)) {
-          html += '<td class="sens-na" title="baseline ≈ 0, so relative sensitivity is undefined">n/a</td>';
-        } else {
-          html += `<td class="sens-cell${c.clear ? '' : ' sens-noise'}" style="background:${c.clear ? this._sensColor(c.e) : 'transparent'}" `
-            + `title="${esc(params[p])} → ${label}: elasticity ${fmt(c.e)}, 95% interval ${fmt(c.lo)} to ${fmt(c.hi)}`
-            + `${c.clear ? '' : ', could be chance'}">${fmt(c.e)}</td>`;
-        }
+        const c = matrix[p][i], [low, high] = means[p][i], base = baseline[i];
+        const defined = c != null && isFinite(c.e);
+        const effect = !defined ? 'undefined' : low !== high ? 'changed' : low === base ? 'flat' : 'symmetric';
+        const value = settings[p], delta = pct / 100;
+        const show = x => Number(x.toPrecision(12));
+        const side = x => x === base ? 'same' : (x > base ? '+' : '') + fmtStat(x - base);
+        const detail = `${esc(params[p])} → ${label} · −${pct}% / baseline / +${pct}%: ${show(value * (1 - delta))} / ${value} / ${show(value * (1 + delta))}`
+          + ` · Means: ${show(low)} (${side(low)}) / ${show(base)} / ${show(high)} (${side(high)}) · `
+          + (defined ? `Elasticity ${fmt(c.e)}, 95% interval ${fmt(c.lo)} to ${fmt(c.hi)}${c.clear ? '' : ', not clear'}`
+            : 'Elasticity undefined: baseline ≈ 0');
+        const text = defined ? fmt(c.e) + (effect === 'symmetric' ? (low > base ? ' · both higher' : ' · both lower') : '') : 'n/a';
+        const cls = !defined ? 'sens-na' : c.clear ? 'sens-cell' : 'sens-cell sens-noise';
+        html += `<td class="${cls}" style="background:${c?.clear ? this._sensColor(c.e) : 'transparent'}" title="${detail}">`
+          + `<button class="sens-read" data-effect="${effect}" aria-pressed="false" aria-label="${detail}">${text}</button></td>`;
       }
       html += '</tr>';
     }
     html += '</tbody></table></div>';
     if (unmoved.length) {
-      html += `<p class="sens-unaffected">Not moved by any parameter (${unmoved.length}): `
+      html += `<p class="sens-unaffected">Not moved: mean unchanged at all tested settings (${unmoved.length}): `
         + `${unmoved.map(i => esc(rows[i])).join(', ')}.</p>`;
     }
 

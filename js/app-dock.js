@@ -10,7 +10,7 @@ const ANALYSES = {
   batch: { name: 'Monte Carlo', label: 'Running…', head: 0 },
   sweep: { name: 'Sweep', label: 'Sweeping…', head: 1 },
   seek: { name: 'Find a setting', label: 'Searching…', head: 2 },
-  sensitivity: { name: 'Sensitivity', head: 3 },
+  sensitivity: { name: 'Sensitivity', label: 'Sensitivity: baseline…', head: 3 },
 };
 // What the exports, menus and marks of a result read.
 const RESULT = ['_mcKept', '_mcLast', '_gridLast', '_sweepLast', '_sensLast', '_mcView'];
@@ -23,9 +23,12 @@ class AppDock {
     const $ = i => document.getElementById(i), on = this._wideFits().matches && this._dockWanted() && !document.body.classList.contains('embed'), modal = $('mc-modal');
     if (on === !!this._docked) return;
     if (!this._dockBound) this._bindDock();
+    const focus = modal.contains(document.activeElement) ? document.activeElement : null;
     const open = on ? (!$('mc-overlay').classList.contains('hidden') ? this._pane : this._timelineVisible ? 'timeline' : null) : null, shown = this._tab;
     if (!on) { this._focusDock(false); this._dockTab(null, { keep: true }); if (this._runPane) this._swapPane(this._runPane); }
     this._docked = on;
+    if (on) $('tl-ledger').append($('tl-legend'));
+    else $('tl-scale').before($('tl-legend'));
     if (!on) this._showSources();
     document.body.classList.toggle('docked', on);
     if (on) { $('mc-overlay').classList.add('hidden'); $('dock-bar').before(modal); modal.setAttribute('role', 'region'); modal.removeAttribute('aria-modal'); modal.hidden = true; }
@@ -33,6 +36,14 @@ class AppDock {
     this.renderer._rect = null;
     if (open) this._dockTab(open);
     this._showDock();
+    // Moving the analysis between dock and dialog detaches the focused control.
+    // Narrowing closes the dock; leave the keyboard at the route back in.
+    if (focus) queueMicrotask(() => {
+      if (document.activeElement !== document.body || this._modalOpen()) return;
+      const trigger = $('btn-analysis-menu').getClientRects().length ? $('btn-analysis-menu') : $('btn-mobile-menu');
+      const next = on ? (focus.getClientRects().length ? focus : $('mc-results')) : trigger;
+      (next.getClientRects().length ? next : $('knob-range')).focus({ preventScroll: true });
+    });
   }
 
   // Opens a panel in the dock, or none. `keep`: a replay goes on under another panel, and ends when the timeline is closed.
@@ -269,6 +280,7 @@ class AppDock {
     out.replaceWith(to.out);
     for (const n of RESULT) this[n] = to.read[n] ?? null;
     this._pane = mode;
+    to.out.setAttribute('aria-label', ANALYSES[mode].name + ', results');
     Object.assign(to.out, { scrollTop: to.top || 0, scrollLeft: to.left || 0 });
   }
 
@@ -327,13 +339,19 @@ class AppDock {
     if (note.title !== message) note.title = message;
   }
 
-  // A run belongs to the panel it was started in. In the dialog there is one, which is then about this kind.
-  _runStarts(label) {
-    const mode = Object.keys(ANALYSES).find(m => ANALYSES[m].label === label) || 'sensitivity';
-    if (this._pane !== mode && !this._docked) { this._panes[mode] = this._panes[this._pane] || {}; delete this._panes[this._pane]; this._pane = mode; }
+  // The dialog shows one instrument at a time but still owns separate results.
+  // Switch before progress replaces anything, so both the old view and the
+  // previous result of the instrument being run can survive cancellation.
+  _runOutput(mode) {
+    this._runOrigin = !this._docked && mode !== this._pane && this._mcKept ? this._pane : null;
+    if (!this._docked) this._swapPane(mode);
     this._runPane = mode;
+    return document.getElementById('mc-results');
+  }
+
+  _runStarts() {
     // Cancel restores the kept object; it must restore its settings with it.
-    this._mcKept.settings ??= this._settingsOf(mode);
+    this._mcKept.settings ??= this._settingsOf(this._runPane);
     this._showDock();
   }
 
@@ -348,7 +366,7 @@ class AppDock {
   // True when the panel of the run that ended is the one looked at.
   _runEnds() {
     const back = this._runBack, mode = this._runPane, seen = this._docked ? !back && this._tab === mode : !document.getElementById('mc-overlay').classList.contains('hidden');
-    this._runBack = this._runPane = null;
+    this._runBack = this._runPane = this._runOrigin = null;
     if (back) { this._swapPane(back.pane); back.focus?.focus({ preventScroll: true }); }
     if (this._docked && !seen) this._toast(`${ANALYSES[mode]?.name || 'Analysis'} has ended`);
     this._showDock();

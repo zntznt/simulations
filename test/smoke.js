@@ -97,6 +97,10 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ['workspace: retune a joined interruption and restore it', require('./check-retune.cjs')],
     ['workspace: slide a joined interruption without moving the reading', require('./check-slide-pause.cjs')],
     ['workspace: audition nearby pause timings and return', require('./check-nearby.cjs')],
+    ['analysis: recorded Timeline endpoints and keyboard inspection', require('./check-timeline-integrity.cjs')],
+    ['analysis: keep results across cancellation and resize', require('./check-pane-integrity.cjs')],
+    ['analysis: sampled cohort and replay scope', require('./check-batch-reading.cjs')],
+    ['analysis: measured effects, opposing pairs and grid corners', require('./check-analysis-effects.cjs')],
     ['workspace: compact Fieldwork keeps the experiment across sizes', require('./check-compact-fieldwork.cjs')],
     ['workspace: pause one input and follow the local stock', require('./check-pause-input.cjs')],
     ['workspace: line up local changes without linking clocks', require('./check-lineup.cjs')],
@@ -3601,12 +3605,20 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
 
     await ap.click('#mc-sens-run'); await idle();
     out.sens = await ap.evaluate(() => {
-      const rows = [...document.querySelectorAll('#mc-results .sens-table tbody tr')].map(tr =>
-        [...tr.querySelectorAll('td')].slice(1).map(td => td.textContent));
+      const table = [...document.querySelectorAll('#mc-results .sens-table tbody tr')];
+      const rows = table.map(tr => [...tr.cells].slice(1).map(td => td.textContent));
+      const {baseline, means} = window.app._sensLast;
+      // Equal endpoint means can both be above or below the unperturbed mean.
+      // Keep those rows only with a measured, correctly labelled response.
+      const informative = rows.every((r, k) => r.some((v, p) => {
+        if (v === 'n/a' || (Number.isFinite(Number(v)) && Number(v) !== 0)) return true;
+        const i = +table[k].dataset.measure, [low, high] = means[p][i];
+        return low === high && low !== baseline[i] && v === (low > baseline[i] ? '0 · both higher' : '0 · both lower');
+      }));
       const peak = r => Math.max(...r.map(v => (v === 'n/a' ? -1 : Math.abs(parseFloat(v)))));
       const peaks = rows.map(peak);
       return {
-        noZeroRows: rows.every(r => r.some(v => v === 'n/a' || parseFloat(v) !== 0)),
+        informative,
         sorted: peaks.every((v, i) => i === 0 || v <= peaks[i - 1]),
         folded: /not moved/i.test(document.querySelector('#mc-results .sens-unaffected')?.textContent || ''),
       };
@@ -3638,7 +3650,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
       count: a.count === '11',
       sameRange: a.sameRange,
       tablesFit: a.sweepFits && a.phoneFits,
-      sens: a.sens.noZeroRows && a.sens.sorted && a.sens.folded,
+      sens: a.sens.informative && a.sens.sorted && a.sens.folded,
       noParams: a.hint && a.toParams,
       empty: !a.empty.table && /no nodes/i.test(a.empty.text),
     };

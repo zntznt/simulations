@@ -100,6 +100,11 @@ class App {
     this._cpSeq = 0;
     this._branchSeq = 0;
     this.renderer.onChartHover = (step) => this.timeline.setMirror(step);
+    this.timeline.onHighlight = id => {
+      this._litTrace?.removeAttribute('data-trace');
+      this._litTrace = this.renderer._nodeEls.get(id);
+      this._litTrace?.setAttribute('data-trace', '');
+    };
     this.timeline.getBranches = () => this._branches;
     // Spike attribution: clicking a point on the timeline explains the change
     // at that step (breakdown popover + canvas spotlight, app-analysis.js).
@@ -2221,9 +2226,20 @@ _scrollRails() {
     // the header (span chip + Clear button) and let Clear / Esc dismiss it.
     this.timeline.onSelection = (sel) => this._updateCompareUI(sel);
     document.getElementById('tl-compare-clear')
-      .addEventListener('click', () => this.timeline.clearSelection());
-    document.getElementById('tl-scale')
-      .addEventListener('change', (e) => this.timeline.setScale(e.target.value));
+      .addEventListener('click', () => {
+        this.timeline.clearSelection();
+        this.timeline.canvas.focus({ preventScroll: true });
+      });
+    const axis = document.getElementById('tl-axis'), scale = document.getElementById('tl-scale');
+    axis.addEventListener('click', e => {
+      if (!e.target.dataset.axis) return;
+      scale.value = e.target.dataset.axis;
+      scale.dispatchEvent(new Event('change'));
+    });
+    scale.addEventListener('change', () => {
+      this.timeline.setScale(scale.value);
+      for (const button of axis.children) button.setAttribute('aria-pressed', String(button.dataset.axis === scale.value));
+    });
 
     // Timeline chart toggle
     const tlBtn = document.getElementById('btn-timeline');

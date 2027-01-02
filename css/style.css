@@ -3344,3 +3344,185 @@ body.pocket-field:not(:has(#knob[data-pocket=canvas])) #canvas-wrap > :is(#canva
     & .dia-picker ul { flex: 1 1 150px; max-height: 260px; }
   }
 }
+
+/* Timeline: keep recorded readings beside the graph, not over it. */
+#tl-ledger { display: none; }
+#timeline-canvas:focus-visible, .tl-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+body[data-dock=timeline] #canvas [data-trace] { filter: drop-shadow(0 0 4px var(--text-bright)); }
+.docked #timeline:not(.hidden,.blank) {
+  --rail: clamp(224px, 31%, 296px);
+  display: grid;
+  grid-template: "head head" auto "plot rail" minmax(90px, 1fr) "scrub scrub" auto / minmax(0, 1fr) var(--rail);
+}
+.docked .timeline-head { grid-area: head; gap: 6px; padding: 9px 12px 5px; }
+.docked #tl-scale { margin-left: auto; }
+.docked #timeline #timeline-canvas { grid-area: plot; width: 100%; height: 100%; }
+.docked #timeline:not(.blank) #tl-ledger {
+  grid-area: rail; display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--border);
+}
+#tl-ledger > div:first-child { display: flex; justify-content: space-between; padding: 4px 12px; font: 11px var(--mono); color: var(--text-dim); }
+#tl-position { color: var(--text-bright); }
+#tl-ledger .tl-legend { position: relative; display: block; max-height: none; overflow-y: auto; padding: 0 4px; }
+#tl-ledger .tl-chip { display: block; width: 100%; max-width: none; margin: 0; border-radius: 5px; text-align: left; min-height: 24px; padding: 2px 6px; }
+#tl-ledger .tl-chip[data-reading] { color: var(--text); background: transparent; border: none; font-size: 12px; }
+#tl-ledger .tl-chip[data-reading]::before { content: ''; display: inline-block; width: 9px; height: 9px; background: var(--chip-color); border-radius: 3px; margin-right: 7px; }
+#tl-ledger .tl-chip[data-reading]::after { content: attr(data-reading); float: right; padding-left: 6px; color: var(--text-dim); font: 11px/16px var(--mono); white-space: pre; }
+#tl-ledger .tl-chip.tl-chip-off { color: var(--text-dim); }
+#tl-ledger .tl-chip-off::before { background: transparent; outline: 1px solid var(--text-dim); outline-offset: -1px; }
+#tl-ledger .tl-chip:is(:hover,.tl-hot) { background: var(--hover); color: var(--text-bright); }
+#tl-ledger .tl-hot::after { color: var(--text-bright); }
+.docked #tl-scrub { grid-area: scrub; display: grid; grid-template-columns: 36px minmax(0,1fr) var(--rail); gap: 0; padding: 4px 0; }
+.docked #tl-play { padding: 0; margin-left: 4px; }
+.docked #tl-range { width: calc(100% - 2px); margin: 0; }
+.docked #tl-scrub-label { grid-area: 1 / 3; justify-self: start; min-width: 0; padding-left: 12px; }
+.docked #tl-live { grid-area: 1 / 3; justify-self: end; margin-right: 10px; }
+
+/* ── Analysis readings: Monte Carlo, Sweep, Sensitivity ──
+   Evidence first. Where the dock is wide, what is said about a result sits beside
+   it or beside other readings, so the height goes to plots and rows.
+   Cyan is where you are reading; lime stays what is measured or selected. */
+#mc-results { --reading: var(--more, #63dfe9); }
+.docked #mc-modal { container: mc-dock / inline-size; }
+
+/* Inspect distribution: a control that opens, then one row of tools. */
+#mc-reading { min-width: 0; margin: 0 0 8px; font-size: 12px; }
+#mc-reading > summary {
+  display: block; width: fit-content; max-width: 100%; padding: 0 10px; line-height: 28px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  border-radius: 6px; background: var(--panel2); color: var(--text); font-weight: 500; cursor: pointer;
+}
+#mc-reading > summary::-webkit-details-marker { display: none; }
+#mc-reading > summary::before {
+  content: ''; display: inline-block; margin-right: 8px;
+  border: solid transparent; border-width: 4px 0 4px 5px; border-left-color: var(--reading);
+}
+#mc-reading[open] > summary::before { transform: rotate(90deg); }
+#mc-reading > summary:hover { background: var(--press); color: var(--text-bright); }
+.mc-bin-tools {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px 12px;
+  margin-top: 6px; padding: 6px 10px; border-radius: 6px; background: var(--canvas);
+}
+.mc-bin-tools > :is(label, .mc-reader) { grid-column: 1 / -1; }
+.mc-bin-tools label { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-dim); }
+#mc-bin-node {
+  flex: 1; min-width: 0; height: 28px; padding: 2px 6px; border: 1px solid var(--border); border-radius: 6px;
+  background-color: var(--panel); color: var(--text-bright); font: 12px var(--font);
+}
+#mc-bin-range { width: 100%; min-width: 0; margin: 0; accent-color: var(--reading); }
+#mc-bin-value { min-height: 2.7em; align-content: center; line-height: 1.35; color: var(--text-bright); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }   /* two lines kept, so the table stays put */
+/* A ring outside the outline of a selected bar, so a bar can show both. */
+.mc-bar.mc-inspected { position: relative; z-index: 1; opacity: 1; box-shadow: 0 0 0 3px var(--reading); }
+
+/* Which runs each reading is about. */
+#mc-picks:empty { display: none; }
+.mc-follow { flex-wrap: wrap; gap: 4px 12px; }
+#mc-results .mc-follow .mc-summary { flex: 1 1 200px; min-width: 0; margin: 0; line-height: 1.3; color: var(--text-dim); }
+#mc-results .mc-picking .mc-hist { border-bottom-color: var(--text-faint); }
+#mc-stats-scope { margin: 0 0 6px; font: 11px/1.4 var(--mono); color: var(--text-bright); }
+#mc-replay-scope { font: 11px/1.4 var(--mono); color: var(--accent2); }
+#run-source-note { padding: 2px 7px; border-radius: 4px; background: rgba(255,167,38,0.1); font: 11px/1.5 var(--mono); color: var(--accent2); }
+
+/* Spread over time */
+#mc-band-reading { font: 11px/1.3 var(--mono); color: var(--text-bright); font-variant-numeric: tabular-nums; }
+.mc-sample-marker { stroke: var(--reading); stroke-width: 1.5; }
+.docked .mc-bands > .mc-bands-svg { max-width: 520px; }
+
+/* Sweep: a mean and how many runs changed, and it opens. */
+.sweep-peek {
+  min-height: 22px; padding: 1px 6px; border: 1px solid var(--border); border-radius: 4px;
+  background: var(--panel2); color: var(--text-bright); font: 12px var(--mono); white-space: nowrap; cursor: pointer;
+}
+.sweep-peek:hover { border-color: var(--accent); background: var(--accent-tint); color: var(--accent); }
+
+/* Sensitivity: the whole cell is the button. The shade keeps numbers readable on
+   the strongest colors, and the scale has the same one. */
+#mc-results table.sens-table td:has(> .sens-read) { padding: 0; }
+.sens-read {
+  display: block; width: 100%; min-height: 26px; padding: 2px 8px; border: 0; border-radius: 0;
+  background: transparent; color: inherit; font: 12px var(--mono); white-space: nowrap; cursor: pointer;
+}
+.sens-cell:not(.sens-noise) > .sens-read { background: rgba(13,14,17,0.35); color: var(--text-bright); }
+.sens-legend .sens-grad { box-shadow: inset 0 0 0 10px rgba(13,14,17,0.35); }
+.sens-read:hover { box-shadow: inset 0 0 0 1px var(--text-bright); }
+.sens-read[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--accent); }
+.sens-read:focus-visible { outline-color: var(--text-bright); outline-offset: -3px; }
+#mc-results table.sens-table tr.sens-detail > td:first-child { position: static; max-width: none; padding: 0; box-shadow: none; }
+.sens-reading {
+  position: sticky; left: 0; box-sizing: border-box; width: fit-content; max-width: calc(100cqw - 48px);
+  padding: 6px 10px; border-left: 2px solid var(--accent); scroll-margin-block: 30px 6px;
+  font-size: 12px; line-height: 1.5; color: var(--text-bright); font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+
+@container mc-dock (min-width: 680px) {
+  /* Rows keep their full height: a scrolling table would otherwise shrink to nothing. */
+  #mc-results:where(:has(> #mc-reading), :has(> .sens-legend)) {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: max-content; align-content: start; column-gap: 16px;
+  }
+  #mc-results:where(:has(> #mc-reading), :has(> .sens-legend)) > * { grid-column: 1 / -1; min-width: 0; }
+
+  /* Batch: what ran beside Inspect, the moment beside what to do with a bar. */
+  #mc-results > .mc-summary:has(+ #mc-reading:not([open])),
+  #mc-results > .mc-bands-head:has(+ #mc-population[hidden] + #mc-picks:empty) { grid-column: 1; }
+  #mc-results > .mc-summary + #mc-reading:not([open]),
+  #mc-results > #mc-population[hidden] + #mc-picks:empty + .mc-follow { grid-column: 2; }
+  #mc-results > .mc-summary + #mc-reading:not([open]) > summary { margin-left: auto; }
+  .mc-bin-tools { grid-template-columns: minmax(0, 190px) minmax(120px, 1fr) minmax(0, 1.6fr) auto; }
+  .mc-bin-tools > :is(label, .mc-reader) { grid-column: auto; }
+  #mc-outcomes:not(.mc-with-tails) .mc-hist { width: clamp(154px, 19cqw, 340px); }
+  #mc-results #mc-outcomes tbody td { padding-block: 3px; }
+
+  /* The fan has the height. Its node, reading and key are one column beside it. */
+  .mc-bands:has(#mc-bands-node) { display: grid; grid-template: "head fan" auto "key fan" 1fr / 200px minmax(0, 1fr); gap: 6px 16px; }
+  .mc-bands:has(#mc-bands-node) .mc-bands-head { grid-area: head; flex-flow: column; align-items: stretch; gap: 4px; margin: 0; }
+  .mc-bands #mc-bands-node { flex: 1; min-width: 0; }
+  #mc-results .mc-bands #mc-bands-chart { grid-area: fan; max-width: 560px; }
+  .mc-bands:has(#mc-bands-node) .mc-bands-key { grid-area: key; display: grid; grid-template-columns: 16px minmax(0, 1fr); align-content: start; gap: 0 8px; margin: 0; line-height: 15px; }
+  .mc-bands:has(#mc-bands-node) .mc-bands-key span { margin-left: 0; }
+  .mc-bands #mc-bands-who { grid-column: 1 / -1; }
+
+  /* Sensitivity: how to read it on the left, what it found and the scale on the right. */
+  #mc-results > .mc-summary:has(+ p + .sens-legend) { grid-column: 1; grid-row: span 2; }
+  #mc-results > p:has(+ .sens-legend), #mc-results > .mc-summary + p + .sens-legend { grid-column: 2; }
+  #mc-results > p:has(+ .sens-legend) { margin-top: 4px; }
+  #mc-results > .mc-summary + p + .sens-legend { align-self: start; margin-bottom: 8px; }
+}
+/* The whole window: room for a larger fan. */
+@container mc-dock (min-width: 1000px) {
+  .dock-focus #mc-results .mc-bands #mc-bands-chart { max-width: 960px; }
+}
+
+@media (max-width: 768px) { #mc-bin-node { height: 40px; font-size: 16px; } }   /* below 16px a phone zooms the page in */
+@media (pointer: coarse) {
+  #mc-reading > summary { line-height: 40px; }
+  #mc-bin-node, #mc-bin-range { height: 40px; }
+  .sweep-peek, .sens-read { min-height: 40px; }
+  .sweep-peek { min-width: 40px; }
+}
+
+.mc-reader { display: grid; min-width: 0; gap: 3px; }
+#mc-profile { display: flex; gap: 2px; height: 40px; cursor: crosshair; touch-action: pan-y; }
+#mc-profile .mc-inspected { background-color: color-mix(in srgb, var(--reading) 18%, transparent); box-shadow: 0 0 0 1px var(--reading); }
+
+#tl-axis { display: none; }
+.docked #timeline { container: trace / inline-size; }
+@container trace (min-width: 770px) {
+  .docked #timeline:not(.blank) .timeline-head:not(:has(#tl-compare-clear:not(.hidden))) #tl-axis {
+    display: flex; background: var(--canvas); margin-left: auto; padding: 2px; border-radius: 6px;
+  }
+  .docked #timeline:not(.blank) .timeline-head:not(:has(#tl-compare-clear:not(.hidden))) #tl-scale { display: none; }
+  #tl-axis button { color: var(--text-dim); border: none; border-radius: 4px; padding: 5px 9px; background: transparent; font: 12px var(--font); cursor: pointer; }
+  #tl-axis button:hover { color: var(--text-bright); }
+  #tl-axis button[aria-pressed=true] { background: var(--panel2); color: var(--accent); }
+}
+@container trace (min-width: 770px) and (max-width: 910px) {
+  .timeline-head:has(#tl-clock.replay) .timeline-title { display: none; }
+  #tl-axis button { padding-inline: 6px; }
+}
+
+/* In a short dock the node is already named in the open inspector. */
+@container mc-dock (min-width: 680px) {
+  #mc-reading[open] { position: relative; padding-left: 34px; margin-bottom: 5px; }
+  #mc-reading[open] > summary { position: absolute; left: 0; top: 0; width: 30px; height: 100%; font-size: 0; display: grid; place-items: center; }
+  #mc-reading[open] .mc-bin-tools { margin-top: 0; padding-block: 3px; }
+  #mc-reading[open] #mc-profile { height: 33px; }
+}
