@@ -3187,6 +3187,11 @@ body.pocket-field:not(:has(#knob[data-pocket=canvas])) #canvas-wrap > :is(#canva
   &[data-pocket=evidence]:has(:is(#knob-map, #knob-flow):not([hidden])) #knob-chart { display: none; }
   &[data-pocket=evidence].inspecting :is(.knob-head, #knob-chart, #knob-said, #knob-flow) { display: none; }   /* Lens has its own chart, and Close Lens */
   & #knob-flow-chart { max-width: 720px; }
+  /* Give a lone direction the full strip, instead of clipping branches beside an empty column. */
+  & #flow-neighbors:has(> [hidden]) {
+    & > :is(#flow-in, #flow-out) { grid-column: 1 / -1; }
+    & b { left: 0; width: 100%; }
+  }
   & #knob-grid td { height: 34px; }
   & :is(#knob-map, #knob-flow) .knob-row :is(select, input[type=number]) { height: 40px; }
   & :is(#knob-map, #knob-flow) .btn:not(#lens-home, #lens-try, #flow-neighbors .btn, #gap-area .btn) { min-height: 36px; }
