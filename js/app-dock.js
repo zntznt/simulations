@@ -39,7 +39,7 @@ class AppDock {
   _dockTab(tab, { pointer = false, keep = tab !== null } = {}) {
     const $ = i => document.getElementById(i), was = this._tab;
     if (!this._docked) return;
-    if (tab === 'mixer' && !this._wide) return this._startTry();
+    if (tab === 'mixer' && !this._wide) return this._pocket ? this._pocketTo('mix') : this._startTry();
     if (tab === was) return this._showDock();
     if (tab === 'mixer' && was && was !== 'diagrams') this._tabBefore = was;   // what comes back after it
     if (was === 'diagrams' && tab) {
@@ -61,9 +61,12 @@ class AppDock {
 
   _fieldEntryState() {
     const button = document.getElementById('field-entry');
-    const active = !!(this._wide && !this._activeFeature && !this._runShown && this._tab === 'mixer');
+    const pocket = !!this._pocket && !this._activeFeature;
+    const active = pocket || !!(this._wide && !this._activeFeature && !this._runShown && this._tab === 'mixer');
     button.setAttribute('aria-pressed',String(active));
     button.title = !this.diagram.nodes.size ? 'Choose a template for Fieldwork' :
+      pocket ? (this._pocketWanted?.back ? 'Switch Fieldwork to the small panel' : 'Close Fieldwork') :
+      !this._docked ? 'Open Fieldwork' :
       active ? 'Switch Fieldwork to the small panel' : 'Open Fieldwork and Mixer';
   }
 
@@ -221,9 +224,13 @@ class AppDock {
   }
 
   // The mixer or the preview from the bar, with nothing open: the selected item, else the one tried last, else the first that has a setting that matters while it runs.
-  _startTry() {
+  _tryTarget() {
     const d = this.diagram, has = id => (id && knobsOf(d, id).length ? id : null), all = this._knob ? [] : [...this._allKnobs().values()];
-    const id = this._knob?.id || has(this._selectedId) || has(this._lastTry) || (all.find(x => ['inputAmount', 'processTime', 'servers', 'capacity', 'rate'].includes(x.key)) || all[0])?.id;
+    return this._knob?.id || has(this._selectedId) || has(this._lastTry) || (all.find(x => ['inputAmount', 'processTime', 'servers', 'capacity', 'rate'].includes(x.key)) || all[0])?.id;
+  }
+
+  _startTry() {
+    const id = this._tryTarget();
     if (!id) {
       if (this._trySelectedParams()) return;
       return this._toast('There is nothing to turn in this diagram yet');
@@ -249,7 +256,7 @@ class AppDock {
   _traceLive() {
     const id = this._knob?.watch, on = this._tab === 'timeline' && this.timeline._soloNode === id;
     this.timeline.soloNode(on ? null : id);
-    this._dockTab(on ? 'mixer' : 'timeline');
+    this._dockTab(!on ? 'timeline' : this._pocket ? null : 'mixer');
   }
 
   // ── The analyses ──

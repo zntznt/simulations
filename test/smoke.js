@@ -97,6 +97,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ['workspace: retune a joined interruption and restore it', require('./check-retune.cjs')],
     ['workspace: slide a joined interruption without moving the reading', require('./check-slide-pause.cjs')],
     ['workspace: audition nearby pause timings and return', require('./check-nearby.cjs')],
+    ['workspace: compact Fieldwork keeps the experiment across sizes', require('./check-compact-fieldwork.cjs')],
     ['workspace: pause one input and follow the local stock', require('./check-pause-input.cjs')],
     ['workspace: line up local changes without linking clocks', require('./check-lineup.cjs')],
     ['workspace: reversible linked values with independent steps', require('./check-linked.cjs')],

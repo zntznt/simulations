@@ -484,8 +484,9 @@ const KB_ARTICLES = [
   },
   {
     id: 'fieldwork', category: 'Running and analysis', title: 'Fieldwork',
-    keywords: 'try a change tune listen mixer map compare flow blend trail lens patch compare diagrams',
-    body: 'Open Fieldwork and turn a setting. Watch a different node to see how far the change travels. The chart compares the model and your trial from step 0, not the live run. If the two end together, look for an earlier split.',
+    keywords: 'try a change tune listen mixer map compare flow blend trail lens patch compare diagrams compact mobile canvas evidence',
+    body: 'Open Fieldwork and turn a setting. Watch a different node to see how far the change travels. The chart compares the model and your trial from step 0, not the live run. If the two end together, look for an earlier split.\n\n'
+      + 'On a phone, open Menu → Fieldwork. In the compact layout, Tune shows the setting, the node you watch and how its readings change. First Δ goes to the first difference. Mixer lets you try settings together. Evidence shows the map, kept readings and trail. Choose Canvas to listen to a different node, then return to Tune. Switching views leaves the trial in place.',
     related: [
       ['try-change', 'Where did my change show up? Reading the chart and canvas'],
       ['mixer', 'Which settings matter to this node? Mixer'],

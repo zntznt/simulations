@@ -296,7 +296,7 @@
         <p id="mark-key" hidden><b></b><span></span><span></span><span></span></p>
         <!-- Turn one knob: a wire or node setting, and the node that is watched -->
         <div id="knob" class="hidden" role="group" aria-label="Try a change">
-          <div id="patch-compact" hidden><span role="status"></span><button class="btn" id="patch-restore-all">Restore wiring</button></div>
+          <!-- Stays the first child: the workspace scrolls it by that -->
           <div class="knob-side">
           <!-- Only in the workspace: what it is about, the samples, the readings of the marks, and the difference -->
           <div class="field-head"><h2>Fieldwork</h2><p>Against the model from step 0</p><p id="field-status" role="status"></p></div>
@@ -380,6 +380,7 @@
             <p id="knob-same" role="status"></p>
             <div id="knob-actions">
               <button aria-label="Compare diagrams" class="btn" id="dia-open" data-dia="open" data-tab="diagrams" data-title="Compare the canvas with a saved diagram" title="Compare the canvas with a saved diagram" aria-expanded="false" aria-controls="diagrams"><i class="fa-solid fa-code-compare" aria-hidden="true"></i> <span>Compare<span> diagrams</span></span></button>
+              <button type="button" class="btn" id="pocket-open" title="Tune, mix and compare evidence in Fieldwork"><i class="fa-solid fa-wave-square" aria-hidden="true"></i> Fieldwork</button>
             </div>
           </div>
           <div class="knob-hear">
@@ -535,6 +536,15 @@
             <button class="btn" id="knob-close" title="Close" aria-label="Close"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
           </div>
           </div>
+          <!-- Compact Fieldwork: one part at a time, where the window has no room for the workspace -->
+          <nav id="pocket-nav" aria-label="Fieldwork views">
+            <button type="button" class="btn" data-pocket-to="play" aria-pressed="true">Tune</button>
+            <button type="button" class="btn" data-pocket-to="mix" aria-pressed="false">Mixer</button>
+            <button type="button" class="btn" data-pocket-to="evidence" aria-pressed="false">Evidence</button>
+            <button type="button" class="btn" data-pocket-to="canvas" aria-pressed="false">Canvas</button>
+            <button type="button" class="btn" id="pocket-exit" title="Close Fieldwork">Close</button>
+          </nav>
+          <div id="patch-compact" hidden><span role="status"></span><button class="btn" id="patch-restore-all">Restore wiring</button></div>
           <section id="diagrams" data-view="choose" aria-labelledby="dia-title" hidden>
             <header class="dia-head">
               <h2 id="dia-title" tabindex="-1">Compare<span> diagrams</span></h2>

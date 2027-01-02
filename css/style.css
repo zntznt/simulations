@@ -2823,7 +2823,7 @@ textarea.wide-input { height: auto; min-height: 60px; }
 .wide .knob-side:has(#patch-tools:not([hidden])) .field-strip { order:10; }
 .wide .knob-side:has(#patch-tools:not([hidden])) .knob-turn > .knob-row:has(#knob-apply) { order:11; }
 .wide .knob-side:has(#patch-tools:not([hidden])) :is(#knob-moves,#knob-same) { order:12; }
-#patch-compact:not([hidden]) { position:sticky; top:0; z-index:2; flex:1 0 100%; display:flex; align-items:center; flex-wrap:wrap; gap:6px; color:var(--more); background:var(--panel); }
+#patch-compact:not([hidden]) { order:-1; position:sticky; top:0; z-index:2; flex:1 0 100%; display:flex; align-items:center; flex-wrap:wrap; gap:6px; color:var(--more); background:var(--panel); }
 #patch-compact .btn { height:auto; min-height:26px; padding:3px 8px; font-size:12px; }
 /* Keep the step under the hand when Patch is open, above the scrollable details. */
 .wide .knob-side:has(#patch-tools:not([hidden])) .field-marks { display:contents; }
@@ -2840,8 +2840,8 @@ textarea.wide-input { height: auto; min-height: 60px; }
 #field-pin[aria-pressed=true] { color:var(--accent); border-color:currentColor; }
 .field-tune:has(#patch-toggle[aria-pressed=true],#patch-summary:not([hidden])) #field-direct { display:none; }
 #field-entry, #field-keys { display:none; }
-.docked #field-entry { display:flex; color:var(--accent); }
-.docked #field-entry[aria-pressed=true] { background:var(--accent-tint); }
+body:not(.embed) #field-entry { display:flex; color:var(--accent); }
+#field-entry[aria-pressed=true] { background:var(--accent-tint); }
 .wide #field-keys:not([hidden]) { display:grid; order:3; gap:4px; grid-template-columns:repeat(auto-fit, minmax(98px, 1fr)); }
 .wide #field-keys .btn { display:block; font-size:11px; height:26px; min-height:26px; padding:0 6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .wide #field-keys [aria-pressed=true] { color:var(--accent); border-color:currentColor; }
@@ -3033,4 +3033,305 @@ body:has(#knob.hidden) .field-found, .docked:has(#dock-live[aria-pressed=true]) 
 @media (max-width: 600px) {
   #discover-results { flex-basis: 100%; height: 58px; }
   #discover-results .discover-hit { max-width: 100%; height: 46px; white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
+}
+
+/* ── Compact Fieldwork ──────────────────────────────────────────────────────
+   Without room for the workspace, Fieldwork takes the window and shows one part at a time: #knob.wide.pocket[data-pocket],
+   with body.pocket-field. The wrappers are display: contents, so the real controls are cells of one grid and each view is
+   a template. Portrait has the views at the foot. Landscape has them at the top and two columns. */
+#pocket-nav, .wide #pocket-open, body.embed #pocket-open { display: none; }
+#knob-actions > #pocket-open { min-height: 26px; height: 26px; padding: 0 8px; font-size: 11px; color: var(--accent); }
+
+body.pocket-field { --more: #63dfe9; --less: #ffb45c; }
+.pocket-field :is(#topbar, #palette, #props-panel, #diagram-rail, #timeline, #dock-bar, #knob-size, #field-hint), .docked.pocket-field #mc-modal { display: none !important; }
+body.pocket-field #app { height: 100vh; height: 100dvh; }
+body.pocket-field #main { display: flex; }
+/* The room for the controls of the Canvas view is kept in every view: changing views never resizes the canvas. */
+body.pocket-field #stage { display: flex; padding: 0 0 256px; }
+body.pocket-field #mark-key { top: 12px; }
+/* Under the other views nothing of the canvas takes the keyboard. */
+body.pocket-field:not(:has(#knob[data-pocket=canvas])) #canvas-wrap > :is(#canvas, .zoom-cluster, #minimap, #find, #mark-key) { visibility: hidden; }
+@media (orientation: landscape) and (min-width: 560px) { body.pocket-field #stage { padding: 100px 0 0; } }
+
+#canvas-wrap > #knob.wide.pocket:not(.hidden) {
+  --tap: 44px;     /* height of what is pressed */
+  --ratio: 0.55;   /* of the drawn chart, 320 by 176. In a low window it is 320 by 140 */
+  --chart-max: 38vh;
+  --corner: 92px;  /* kept free beside the heading: the guide and Workspace, or the guide alone */
+  &:has(#knob-wide[hidden]) { --corner: 50px; }
+  position: fixed; inset: 0; z-index: 40; transform: none; width: auto; max-height: none;
+  display: grid; align-content: start; gap: 0 6px; padding: 0 12px; overflow: hidden auto; overscroll-behavior: contain;
+  scroll-padding: 56px 0 68px; border: 0; border-radius: 0; box-shadow: none;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+
+  /* Wrappers */
+  & > .knob-side, & #knob-actions { display: contents; }
+  & :is(.knob-turn, .knob-hear, .knob-head, .knob-next, .field-read, .field-marks) { display: contents; }   /* no id in this list: Evidence makes boxes of two of them */
+
+  /* Heading and views. Both lie over all rows, so they can stick; the templates keep a row free for each. */
+  & .field-head {
+    grid-area: 1 / 1 / -1 / -1; align-self: start; position: sticky; top: 0; z-index: 3;
+    display: flex; align-items: center; gap: 10px; height: 48px; margin: 0 -12px; padding: 0 calc(var(--corner) + 12px) 0 12px;
+    background: var(--panel); border-bottom: 1px solid var(--border);
+  }
+  & .field-head h2 { flex: none; font-size: 16px; line-height: 20px; }
+  & .field-head #field-status { flex: 1; min-width: 0; max-height: 32px; margin: 0; line-height: 16px; white-space: normal; overflow-wrap: anywhere; }   /* two lines fit the heading */
+  & .knob-corner {
+    grid-area: 1 / 1 / -1 / -1; place-self: start end; position: sticky; top: 0; right: auto; z-index: 4;
+    display: flex; align-items: center; gap: 2px; height: 48px;
+  }
+  & .knob-corner .btn:not([hidden]) { width: 40px; height: 40px; }
+  & > #pocket-nav {
+    grid-area: 1 / 1 / -1 / -1; align-self: end; position: sticky; bottom: 0; z-index: 4;
+    display: flex; align-items: center; gap: 4px; height: 60px; margin: 0 -12px; padding: 0 8px;
+    background: var(--panel); border-top: 1px solid var(--border);
+  }
+  & > #pocket-nav .btn { flex: 1 1 0; min-width: 0; height: 44px; padding: 0 2px; font-size: 12px; font-weight: 600; }
+  & > #pocket-nav .btn[aria-pressed=true] { color: var(--accent); background: var(--accent-tint); }
+  & > #pocket-nav #pocket-exit { flex: 0 0 auto; padding: 0 9px; background: transparent; color: var(--text-dim); }
+  & > #patch-compact:not([hidden]) { grid-area: patch; position: static; margin-top: 8px; }
+
+  /* Tune */
+  & #field-any { grid-area: any; height: var(--tap); margin: 8px 0 0; }
+  & #field-keys:not([hidden]) { grid-area: keys; min-height: 40px; display: flex; gap: 6px; margin: 6px 0 0; padding: 2px; overflow-x: auto; scrollbar-width: none; }
+  & #field-keys .btn { flex: 1 0 auto; min-width: 76px; height: 36px; padding: 0 10px; font-size: 12px; }
+  & #field-keys .btn:focus-visible { outline-offset: -2px; }
+  & .knob-turn > .knob-row:nth-child(2) { grid-area: turn; height: var(--tap); margin-top: 6px; }
+  & #knob-start { flex: none; min-width: 40px; height: var(--tap); font-size: 14px; }
+  & #knob-range, & #field-step { height: var(--tap); margin: 0; }
+  & #knob-value { flex: none; width: 68px; height: var(--tap); font-size: 16px; color: var(--accent); }
+  & .field-strip:not([hidden]) { grid-area: strip; display: flex; flex-direction: column; min-width: 0; min-height: 84px; margin-top: 8px; }
+  & .field-strip[hidden] { display: none; }
+  & #field-samples { flex: 1; height: auto; min-height: 36px; }
+  & .knob-turn > .knob-row:has(#knob-apply) { grid-area: apply; margin-top: 8px; }
+  & .knob-row:has(#knob-apply) .btn { min-width: 0; height: 40px; padding: 0 6px; }
+
+  /* Listen. The readings have room for two lines, so a longer number moves nothing. */
+  & .knob-turn > .knob-row:has(#knob-watch) { grid-area: watch; margin-top: 8px; }
+  & :is(#knob-watch, #knob-steps) { height: var(--tap); }
+  & #knob-watch { font-size: 14px; }
+  & #knob-steps { width: 60px; }
+  & #listen-metrics:not([hidden]) { grid-area: metrics; margin-top: 8px; }
+  & :is(#field-ref, #field-trial, #field-delta) { display: flex; align-items: center; height: 32px; min-width: 0; margin-top: 8px; overflow: hidden; font: 12px/16px var(--mono); overflow-wrap: anywhere; }
+  & #field-ref { grid-area: ref; }
+  & #field-trial { grid-area: trial; font-weight: 600; }
+  & #field-delta { grid-area: delta; }
+  & #field-first { grid-area: first; height: 36px; min-width: 0; margin-top: 4px; padding: 0 4px; font-size: 12px; }
+  /* As wide as its box lets it be. The drawing itself keeps its shape: pointing at it is measured on the svg. */
+  & #knob-chart { grid-area: chart; display: grid; place-items: center; container-type: size; min-width: 0; margin-top: 8px; touch-action: pan-y; }
+  & #knob-chart svg { width: min(100cqw, calc(100cqh / var(--ratio))); }
+  & #knob-said { grid-area: said; display: block; height: 3em; margin: 6px 0 0; }
+  & .field-marks > .knob-row:has(#field-step) { grid-area: step; margin-top: 4px; }
+  & #field-play { flex: none; width: 44px; height: 40px; }
+
+  /* Ways on from here */
+  & #lens-keep { grid-area: keep; }
+  & #lens-open { grid-area: lens; }
+  &:has(#lens-open[hidden]) #lens-keep { grid-column: keep-start / lens-end; }
+  & #knob-map-on { grid-area: map; }
+  & #dia-open { grid-area: dia; align-self: auto; color: var(--text); background: rgba(255,255,255,0.06); }
+  & #dia-open i { display: none; }
+  & :is(#lens-keep, #lens-open, #knob-map-on, #dia-open) { min-width: 0; height: 40px; margin: 8px 0 0; padding: 0 4px; font: 500 12px/1.15 var(--font); white-space: normal; }
+  & .field-title { grid-area: direct; align-items: center; margin: 8px 0 0; padding: 8px 0 0; border-top: 1px solid var(--border-soft); }
+  & #field-direct .btn { height: 36px; padding: 0 10px; }
+  & #knob-discover:not([hidden]) { grid-area: found; display: flex; margin-top: 8px; }
+  & #knob-moves { grid-area: moves; margin-top: 8px; }
+  & #knob-same { grid-area: same; margin: 0; }
+  & #knob-same:not(:empty) { margin: 8px 0; }
+  & #knob-trail { grid-area: trail; position: static; margin: 8px 0 0; padding: 6px 0; background: none; }
+  & #knob-trail .knob-row { flex-wrap: wrap; gap: 6px; }
+  & #knob-stops { order: 0; flex: 1 1 44px; }
+  & #knob-trail :is(#knob-undo, #knob-capture, #knob-unstay, #knob-blend-toggle) { height: 36px; }
+  & #knob-trail-said { height: 1.5em; white-space: nowrap; }
+
+  /* Mixer: the strips scroll, what is tuned and heard stays over or beside them. */
+  & > #knob-held:not([hidden]) { grid-area: main; display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; margin-top: 8px; padding: 0; overflow: hidden auto; border: 0; }
+  & > #knob-held > * { flex: none; }
+  & > #knob-held > .knob-row { flex-wrap: wrap; }
+  & #knob-held-list { overflow: visible; }
+  & > #knob-held #knob-add { position: sticky; bottom: 0; z-index: 1; order: 1; width: 100%; height: 40px; background-color: var(--canvas); }
+  & #knob-held :is(#knob-put, #knob-bring, #knob-count) { height: 36px; }
+  & #knob-held-list .knob-hand :is(.btn, input) { height: 40px; }
+  & #knob-held-list .knob-hand .btn { min-width: 36px; }
+  & #knob-held-list .mix-near button { height: 32px; }
+  & #knob-held-list li > .btn:last-child { width: 36px; height: 36px; }
+  & #knob-held-list li > .btn:first-child > span:first-child { padding-right: 34px; }
+
+  /* Canvas: what the marks say, and the way to turn what is listened to */
+  & #field-modes { grid-area: modes; margin-top: 8px; }
+  & #field-modes button { min-height: 34px; }
+  & #knob-take { grid-area: take; min-width: 0; height: var(--tap); margin-top: 8px; line-height: calc(var(--tap) - 2px); font-size: 12px; }
+
+  /* Not in this size, or said elsewhere in it */
+  & :is(#patch-tools, #patch-toggle, #patch-summary, #trial-scope, #knob-what, #knob-trace, #knob-small, #knob-close, #pocket-open, .knob-next b, .field-head p:first-of-type, .knob-turn > .knob-row:first-child, .field-marks > .knob-row:has(#field-count)) { display: none; }
+  /* Each view leaves out what the others are for. */
+  &:not([data-pocket=play]) :is(#field-keys, #listen-metrics, #knob-same, #knob-moves, #knob-actions, .field-title, .knob-row:has(#knob-apply), #lens-keep, #lens-open, label:has(#knob-steps)) { display: none; }
+  &:not([data-pocket=mix]) > #knob-held:not([hidden]) { display: none; }
+  &:not([data-pocket=evidence]) :is(#knob-flow-on, #knob-marks, #knob-flow, #knob-map) { display: none; }
+  &:not([data-pocket=canvas]) #knob-take { display: none; }
+  &:is([data-pocket=play], [data-pocket=mix]) #field-modes { display: none; }
+  &:is([data-pocket=mix], [data-pocket=evidence]) .field-marks > .knob-row:has(#field-step) { display: none; }
+  &:is([data-pocket=mix], [data-pocket=canvas]) :is(#knob-said, #knob-map-on) { display: none; }
+  &[data-pocket=play] #knob-trail :is(#knob-trail-label, #knob-blend-toggle, #knob-stops, #knob-blend, #blend-reading, #knob-trail-said) { display: none; }
+  &[data-pocket=play] #knob-trail { border: 0; padding: 0; }
+  &[data-pocket=play] #knob-trail .btn { flex: 1 1 auto; height: 40px; }
+  &[data-pocket=canvas] :is(#patch-compact, #field-any, .field-strip, #knob-chart, #field-first, #knob-trail) { display: none; }
+  &[data-pocket=canvas] .knob-turn > .knob-row:nth-child(2) { display: none; }
+
+  /* Evidence: Map, Lens and Flow in one part that scrolls, with their buttons over it. */
+  &[data-pocket=evidence] .knob-hear { grid-area: main; display: block; min-width: 0; min-height: 0; margin-top: 8px; overflow: hidden auto; }
+  &[data-pocket=evidence] .knob-head { position: sticky; top: 0; z-index: 2; display: flex; gap: 6px; padding-bottom: 6px; background: var(--panel); }
+  &[data-pocket=evidence] .knob-head :is(#knob-flow-on, #knob-map-on, #knob-marks) { flex: 1; height: 40px; margin: 0; font: 500 12px var(--font); }
+  &[data-pocket=evidence] .knob-head #knob-marks { flex: 0 0 44px; }
+  &[data-pocket=evidence] #knob-chart { height: min(calc((100vw - 24px) * var(--ratio)), 32vh); margin: 0; }
+  &[data-pocket=evidence]:has(:is(#knob-map, #knob-flow):not([hidden])) #knob-chart { display: none; }
+  &[data-pocket=evidence].inspecting :is(.knob-head, #knob-chart, #knob-said, #knob-flow) { display: none; }   /* Lens has its own chart, and Close Lens */
+  & #knob-flow-chart { max-width: 720px; }
+  & #knob-grid td { height: 34px; }
+  & :is(#knob-map, #knob-flow) .knob-row :is(select, input[type=number]) { height: 40px; }
+  & :is(#knob-map, #knob-flow) .btn:not(#lens-home, #lens-try, #flow-neighbors .btn, #gap-area .btn) { min-height: 36px; }
+  & #knob-lens #lens-try { height: 36px; line-height: 34px; }
+
+  /* ── Portrait ── */
+  &[data-pocket=play] {
+    grid-template-rows: 48px repeat(7, auto) min(calc((100vw - 24px) * var(--ratio) + 8px), var(--chart-max)) auto auto minmax(min-content, 1fr) repeat(7, auto) 60px;
+    grid-template-areas: ". . . ." "patch patch patch patch" "any any any any" "keys keys keys keys" "turn turn turn turn" "watch watch watch watch" "ref trial delta first" "metrics metrics metrics metrics"
+      "chart chart chart chart" "step step step step" "said said said said" "strip strip strip strip" "apply apply apply apply" "trail trail trail trail"
+      "keep lens map dia" "direct direct direct direct" "found found found found" "moves moves moves moves" "same same same same" ". . . .";
+  }
+  &[data-pocket=mix] {
+    grid-template-rows: 48px repeat(4, auto) 32px 32px 32px 52px minmax(180px, 1fr) auto 60px;
+    grid-template-areas: ". . . ." "patch patch patch patch" "any any any any" "turn turn turn turn" "watch watch watch watch"
+      "chart chart chart ref" "chart chart chart trial" "chart chart chart delta" "chart chart chart first" "main main main main" "trail trail trail trail" ". . . .";
+  }
+  &[data-pocket=evidence] {
+    grid-template-rows: 48px repeat(5, auto) minmax(180px, 1fr) auto 60px;
+    grid-template-areas: ". . . ." "patch patch patch patch" "any any any any" "turn turn turn turn" "watch watch watch watch" "ref trial delta first" "main main main main" "trail trail trail trail" ". . . .";
+  }
+  &[data-pocket=canvas] {
+    top: auto; height: 256px; overflow: hidden; border-top: 1px solid var(--border);
+    grid-template-rows: 52px 40px 52px 51px 60px;
+    grid-template-areas: "watch watch take take" "ref trial delta delta" "step step step step" "modes modes modes modes" ". . . .";
+  }
+
+  @media (max-height: 799px) { --ratio: 0.4375; }
+  @media (max-width: 768px) { & :is(select, input[type=number]) { font-size: 16px; } }   /* below 16px a phone zooms the page in */
+  @media not all and (orientation: landscape) and (min-width: 560px) {
+    & .field-strip { margin-bottom: 2px; }
+    /* More to press in the same room: the slider and the chart stay where they are. */
+    & :is(#field-first, #field-keys .btn) { position: relative; }
+    & :is(#field-first, #field-keys .btn)::after { content: ""; position: absolute; inset: -4px 0; }
+    & #field-keys .btn::after { inset: -2px 0; }
+    & #knob-trail :is(#knob-undo, #knob-capture, #knob-unstay, #knob-blend-toggle) { height: 40px; }
+    & #knob-held :is(#knob-put, #knob-bring, #knob-count), & #knob-held-list .mix-near button { height: 40px; }
+    & #knob-held-list li > .btn:last-child { width: 40px; height: 40px; }
+    & #knob-held-list li > .btn:first-child > span:first-child { padding-right: 38px; }
+    /* Mixer: the reading has a line of its own, so the menu beside All back shows its whole name. */
+    @media (max-width: 559px) {
+      & #knob-held #knob-heard { flex: 1 1 100%; }
+      & #knob-held #knob-counts { flex: 1 1 0; }
+      & #knob-held #knob-count { flex: 1; min-width: 0; max-width: none; }
+    }
+    & > #knob-held:not([hidden]) { scroll-padding-bottom: 52px; }
+    & > #knob-held #knob-add { box-shadow: 0 -8px 0 var(--panel); }   /* strips end before it, not against it */
+    &:is([data-pocket=mix], [data-pocket=evidence]) .field-strip { display: none; }
+    &[data-pocket=evidence] #field-modes { display: none; }
+    &[data-pocket=canvas] :is(.field-head, .knob-corner) { display: none; }
+  }
+  /* The readings are a column beside the chart, in rows of their own height. */
+  @media (min-height: 700px) and (max-width: 559px), (min-height: 700px) and (orientation: portrait) {
+    &[data-pocket=mix] :is(#field-ref, #field-trial, #field-delta) { justify-content: center; margin-top: 0; text-align: center; }
+    &[data-pocket=mix] #field-first { height: 44px; }
+    & #knob-trail-said { height: 3em; white-space: normal; }   /* the value turned to is at its end */
+  }
+  /* The smallest phones: both lines of the reading stay above the views, and a longer view name gets more of the row. */
+  @media (max-height: 599px) and (orientation: portrait) { --chart-max: 22vh; }
+  @media (max-width: 359px) { & > #pocket-nav .btn { flex: 1 1 auto; } }
+  /* A short phone: the strips get the room of the chart, and the readings have a line. */
+  @media (max-height: 699px) {
+    &[data-pocket=mix] {
+      grid-template-rows: 48px repeat(5, auto) minmax(180px, 1fr) auto 60px;
+      grid-template-areas: ". . . ." "patch patch patch patch" "any any any any" "turn turn turn turn" "watch watch watch watch" "ref trial delta first" "main main main main" "trail trail trail trail" ". . . .";
+    }
+  }
+  @media (max-height: 699px) and (max-width: 559px), (max-height: 699px) and (orientation: portrait) { &[data-pocket=mix] #knob-chart { display: none; } }
+
+  /* ── Landscape: tuning on the left, what comes of it on the right ── */
+  @media (orientation: landscape) and (min-width: 560px) {
+    --tap: 40px; --nav: 318px;
+    padding-bottom: 8px; scroll-padding: 56px 0 8px;
+    grid-template-columns: repeat(4, max(54px, 6.4vw)) 8px repeat(4, minmax(0, 1fr));
+    & #field-keys .btn { min-width: 60px; padding: 0 6px; }
+    & .field-head { padding-right: calc(var(--nav) + var(--corner)); }
+    & .knob-corner { margin-right: var(--nav); }
+    & > #pocket-nav { place-self: start end; top: 0; bottom: auto; width: var(--nav); height: 47px; margin: 0 -4px 0 0; padding: 0; border: 0; }
+    & > #pocket-nav .btn { height: 40px; }
+
+    &[data-pocket=play] {
+      grid-template-rows: 48px repeat(4, auto) minmax(92px, 36vw) repeat(8, auto);   /* 92: a strip that asked for its height would open the empty row of the measures */
+      grid-template-areas: ". . . . . . . . ." "patch patch patch patch patch patch patch patch patch"
+        "any any any any . watch watch watch watch" "keys keys keys keys . ref trial delta first" "turn turn turn turn . chart chart chart chart"
+        "strip strip strip strip . chart chart chart chart" "strip strip strip strip . metrics metrics metrics metrics" "apply apply apply apply . step step step step"
+        "keep lens map dia . trail trail trail trail" "said said said said said said said said said" "direct direct direct direct direct direct direct direct direct"
+        "found found found found found found found found found" "moves moves moves moves moves moves moves moves moves" "same same same same same same same same same";
+    }
+    &[data-pocket=mix] {
+      grid-template-rows: 48px repeat(5, auto) minmax(0, calc(27vw * var(--ratio) + 8px)) minmax(24px, 1fr) auto;
+      grid-template-areas: ". . . . . . . . ." "patch patch patch patch patch patch patch patch patch"
+        "any any any any . main main main main" "turn turn turn turn . main main main main" "watch watch watch watch . main main main main" "ref trial delta first . main main main main"
+        "chart chart chart chart . main main main main" "strip strip strip strip . main main main main" "strip strip strip strip . trail trail trail trail";
+    }
+    &[data-pocket=evidence] {
+      grid-template-rows: 48px repeat(6, auto) minmax(24px, 1fr) auto;
+      grid-template-areas: ". . . . . . . . ." "patch patch patch patch patch patch patch patch patch"
+        "any any any any . main main main main" "turn turn turn turn . main main main main" "watch watch watch watch . main main main main" "ref trial delta first . main main main main"
+        "modes modes modes modes . main main main main" "strip strip strip strip . main main main main" "strip strip strip strip . trail trail trail trail";
+    }
+    &[data-pocket=evidence] #knob-chart { height: 46vh; }
+    /* One line under the heading */
+    &[data-pocket=canvas] {
+      inset: 0 0 auto; height: 100px; padding-bottom: 0; border-top: 0; border-bottom: 1px solid var(--border);
+      grid-template: ". . . . . ." 48px "watch ref trial delta step take" 51px / minmax(130px, 1.6fr) repeat(3, minmax(50px, 0.6fr)) minmax(110px, 2fr) minmax(90px, 1fr);
+    }
+    &[data-pocket=canvas] #field-modes { display: none; }   /* in Evidence here */
+    &[data-pocket=canvas] .field-marks > .knob-row:has(#field-step) { margin-top: 8px; }
+  }
+  /* What is watched and what it reads fit on one line: the chart gets the other. */
+  @media (orientation: landscape) and (min-width: 800px) {
+    --nav: 408px;
+    &[data-pocket=play] {
+      grid-template-columns: repeat(4, max(62px, 6.4vw)) 8px minmax(0, 3.6fr) repeat(3, minmax(56px, 1fr)) 64px;
+      grid-template-areas: ". . . . . . . . . ." "patch patch patch patch patch patch patch patch patch patch"
+        "any any any any . watch ref trial delta first" "keys keys keys keys . chart chart chart chart chart" "turn turn turn turn . chart chart chart chart chart"
+        "strip strip strip strip . chart chart chart chart chart" "strip strip strip strip . metrics metrics metrics metrics metrics" "apply apply apply apply . step step step step step"
+        "keep lens map dia . said said trail trail trail" "direct direct direct direct direct direct direct direct direct direct"
+        "found found found found found found found found found found" "moves moves moves moves moves moves moves moves moves moves" "same same same same same same same same same same";
+    }
+    & > #pocket-nav .btn { font-size: 13px; }
+  }
+  @media (orientation: landscape) and (min-width: 1000px) {
+    /* Lens beside the map it picks from */
+    &[data-pocket=evidence] #knob-map:not([hidden]):has(> #knob-lens:not([hidden])) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; align-items: start; }
+    &[data-pocket=evidence] #knob-map:has(> #knob-lens:not([hidden])) > :not(#knob-lens) { grid-column: 2; min-width: 0; }
+    &[data-pocket=evidence] #knob-map > #knob-lens:not([hidden]) { grid-area: 1 / 1 / span 8 / 2; }
+  }
+  @media (orientation: landscape) and (min-width: 560px) and (max-height: 499px) {
+    /* A phone on its side: the chart takes what is left under the readings. */
+    &[data-pocket=mix] {
+      grid-template-rows: 48px repeat(5, auto) minmax(60px, 1fr) auto;
+      grid-template-areas: ". . . . . . . . ." "patch patch patch patch patch patch patch patch patch"
+        "any any any any . main main main main" "turn turn turn turn . main main main main" "watch watch watch watch . main main main main" "ref trial delta first . main main main main"
+        "chart chart chart chart . main main main main" "chart chart chart chart . trail trail trail trail";
+    }
+    &[data-pocket=mix] .field-strip { display: none; }
+  }
+
+  /* Compare diagrams has all of it, and its own Close. */
+  &:has(> #diagrams:not([hidden])) { inset: 0; display: block; height: auto; padding: 0; overflow: hidden; border: 0; }
+  &:has(> #diagrams:not([hidden])) > :not(#diagrams) { display: none; }
+  & > #diagrams:not([hidden]) { display: flex; height: 100%; padding: 0; overflow: hidden auto; border: 0; }
+  @media (max-width: 768px) {
+    & .dia-sides { flex: 1 0 auto; }
+    & .dia-picker ul { flex: 1 1 150px; max-height: 260px; }
+  }
 }

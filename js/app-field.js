@@ -158,12 +158,12 @@ class AppField {
   _showField() {
     this._showPatch();
     const k = this._knob, R = this.renderer, $ = i => document.getElementById(i);
-    if (k?.linkTrace && (!this._wide || this._runShown || k.job!==k.linkTrace.job ||
+    if (k?.linkTrace && (!this._fieldOn() || this._runShown || k.job!==k.linkTrace.job ||
         k.map?.gaps!==k.linkTrace.state || this._activeLens() || k.sample!=null || k.response?.peek!=null)) k.linkTrace = null;
     const trace = k?.linkTrace;
     this._linkReadout(trace);
     $('trial-scope').hidden = !trace;
-    if (!this._wide || this._runShown || !k) { this._overlay?.clear(); $('field-hint').hidden = true; return; }
+    if (!this._fieldOn() || this._runShown || !k) { this._overlay?.clear(); $('field-hint').hidden = true; return; }
     this._overlay ||= new FieldOverlay(R);
     this._overlay.tune(k.id);
     const [a, b] = this._fieldPair(), mode = this._fieldMode || 'reach';
@@ -226,7 +226,7 @@ class AppField {
   // one, or going along them with the arrows, compares it with what is staged. A click or Enter turns to it.
   _showSamples() {
     const k = this._knob, box = document.getElementById('field-samples'), row = box.parentNode;
-    if (!this._wide || !k) return;
+    if (!this._fieldOn() || !k) return;
     row.hidden = k.range.length < 2;
     if (box.children.length !== k.range.length) box.replaceChildren(...k.range.map(() => { const b = document.createElement('button'); b.append(document.createElement('span')); return b; }));
     const near = k.range.reduce((m, v) => (Math.abs(v - k.value) < Math.abs(m - k.value) ? v : m), k.range[0]), slim = k.before && k.before.values.size < 2;
@@ -283,7 +283,7 @@ class AppField {
   // Every setting in the diagram, so the next one is not behind a click on the canvas.
   _listAny() {
     const k = this._knob, menu = document.getElementById('field-any');
-    if (!this._wide || !k) return;
+    if (!this._fieldOn() || !k) return;
     if (k.anyOf !== k.all) { k.anyOf = k.all; menu.replaceChildren(...this._sorted([...k.all.values()]).map(x => new Option(`${x.name}, ${x.label}`, this._knobRef(x)))); }
     menu.value = this._knobRef(k);
     const keys = document.getElementById('field-keys'), choices = knobsOf(this.diagram,k.id);
@@ -324,7 +324,7 @@ class AppField {
         if (k.at == null || k.at < loop[0] || k.at > loop[1]) this._stayAt(loop[0]);
       } else if ((this._lookedAt() ?? end) >= end) this._stayAt(0);
       this._fieldTimer = setInterval(() => {
-        if (this._knob !== k || this._runShown || !this._wide) return this._playField(false);
+        if (this._knob !== k || this._runShown || !this._fieldOn()) return this._playField(false);
         if (loop) {
           if (k.lensLoop !== loop || !this._lensMove()?.both || loop[1] > Number(document.getElementById('field-step').max))
             return this._playField(false);
@@ -542,7 +542,7 @@ class AppField {
       this._peekSample(Number(target.dataset.value));
     };
     // While the hand is on a setting, the canvas says where that is.
-    const hand = on => { const k = this._knob; if (k && this._wide && !!k.hand !== on) { k.hand = on; this._showField(); } }, ours = e => !!e.target.closest?.('#knob-range, #knob-value, #field-samples, .knob-hand');
+    const hand = on => { const k = this._knob; if (k && this._fieldOn() && !!k.hand !== on) { k.hand = on; this._showField(); } }, ours = e => !!e.target.closest?.('#knob-range, #knob-value, #field-samples, .knob-hand');
     $('knob').addEventListener('focusin', e => hand(ours(e)));
     $('knob').addEventListener('focusout', () => hand(false));
     $('knob').addEventListener('pointerover', e => hand(ours(e) || ours({ target: document.activeElement })));

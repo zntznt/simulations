@@ -521,7 +521,7 @@ class AppTrail {
     const from = first && key(first);
     for (const li of $('knob-stops').children) {
       const stop = li.stop, pick = li.lastChild;
-      const visible = this._wide && stop.kept && stop.model === k.modelKey && (!stop.e.lens || this._readingFor(stop.e));
+      const visible = this._fieldOn() && stop.kept && stop.model === k.modelKey && (!stop.e.lens || this._readingFor(stop.e));
       pick.hidden = !visible;
       if (!visible) continue;
       const selected = first === stop, side = first && !selected ? 'B' : 'A';
@@ -595,7 +595,7 @@ class AppTrail {
   // changing a third input, the route, horizon or model invalidates it.
   _blendResponse(pair) {
     const k = this._knob, strip = document.getElementById('blend-strip'), label = document.getElementById('blend-reading');
-    const enabled = pair && this._wide && !this._slim(k.steps);
+    const enabled = pair && this._fieldOn() && !this._slim(k.steps);
     strip.hidden = label.hidden = !enabled;
     if (!enabled) { k.response = null; return; }
     const other = [...k.tried].filter(([ref]) => !pair.inputs.has(ref));
@@ -707,7 +707,7 @@ class AppTrail {
     k.directA = null;
     k.blending = true;
     k.inSight = null;
-    if (this._tab !== 'mixer') this._dockTab('mixer');
+    if (this._pocket) this._pocketTo('evidence'); else if (this._tab !== 'mixer') this._dockTab('mixer');
     this._showTrail();
     this._sayTrail('A · ' + a.n + ' → B · ' + b.n + ' · Numeric settings only. Wiring stays fixed.');
     document.getElementById('knob-blend-range').focus({preventScroll:true});
@@ -717,13 +717,13 @@ class AppTrail {
     const $ = i => document.getElementById(i);
     $('field-pin').onclick = () => {
       $('knob-pin').click();
-      if (this._tab !== 'mixer') this._dockTab('mixer');
+      if (!this._pocket && this._tab !== 'mixer') this._dockTab('mixer');
     };
     $('field-a').onclick = () => {
       const k = this._knob;
       if (!this._played()) return;
       k.directA = this._capture();
-      if (this._tab !== 'mixer') this._dockTab('mixer');
+      if (!this._pocket && this._tab !== 'mixer') this._dockTab('mixer');
       k.blending = false;
       this._showTrail();
       this._sayTrail('A · ' + k.directA.n + ' kept. Change a numeric setting, then Set B.');
@@ -832,10 +832,12 @@ class AppTrail {
     if (!k?.drag) return;
     k.drag = null;
     this._showKnob();
-    if (this._wide) this._drawMeters();
+    if (this._fieldOn()) this._drawMeters();
     this._note();
     this._settle();
     this._showTrail();
+    // The window got another size meanwhile. Not before the browser is done with the release.
+    if (this._roomPending) setTimeout(() => this._syncWide());
   }
 
   // Back to where the drag began. The browser goes on dragging: its input is ignored until the button is up.
@@ -874,7 +876,7 @@ class AppTrail {
     $('knob-capture').onclick = () => {
       const k = this._knob;
       const stop = this._capture();
-      if (k.blending && this._wide) {
+      if (k.blending && this._fieldOn()) {
         k.blending = false;
         k.inSight = null;
         this._showTrail();

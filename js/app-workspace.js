@@ -20,7 +20,10 @@ function mixSeriesDelta(a, b, by, step) {
 }
 
 class AppWorkspace {
-  _wideFits() { return this._wideRoom || (this._wideRoom = Object.assign(matchMedia('(min-width: 1000px) and (min-height: 560px)'), { onchange: () => { this._syncDock(); this._syncWide(); } })); }
+  _wideFits() { return this._wideRoom || (this._wideRoom = Object.assign(matchMedia('(min-width: 1000px) and (min-height: 560px)'), { onchange: () => { this._roomPending = true; this._syncWide(); } })); }
+
+  // The full controls are there: beside the canvas, or in compact Fieldwork. Where they are is this._wide alone.
+  _fieldOn() { return !!(this._wide || this._pocket); }
 
   _wantsWide() { try { return localStorage.getItem('sim_try_compact') !== '1'; } catch (e) { return !this._compact; } }
 
@@ -33,38 +36,138 @@ class AppWorkspace {
   }
 
   // The one place that goes from one to the other: on opening, closing, the button, Escape and a resized window.
+  // Three places: the workspace, compact Fieldwork (this._pocket) and the small panel. Compact Fieldwork is there when
+  // it was asked for (this._pocketWanted), or when the window gets too small for a workspace that is open.
   _syncWide() {
+    // The window got another size. A slider that is held is let go first: moved in the page it loses the drag.
+    if (this._roomPending) {
+      if (this._knob?.drag) return;
+      this._roomPending = false;
+      this._syncDock();
+    }
     const $ = i => document.getElementById(i), box = $('knob'), held = $('knob-held'), fits = !!this._docked, on = !!this._knob && fits && this._wantsWide(), b = $('knob-wide');
+    const wasWide = !!this._wide, wasPocket = !!this._pocket, was = wasWide || wasPocket;
+    if (!this._knob || on) this._pocketWanted = null;
+    else if (wasWide && !fits) this._pocketWanted = { back: false };
+    const pocket = !!this._pocketWanted, field = on || pocket, moved = on !== wasWide;
     b.hidden = !fits;
-    if (on === !!this._wide) return;
+    if (!moved && pocket === wasPocket) return;
     if (!this._wideBound) this._bindWide();
     // Moving an element takes the keyboard from it. A number typed counts, as when leaving the field.
     const had = box.contains(document.activeElement) ? document.activeElement : null, view = this._viewOf();
     had?.blur();
     this._wide = on;
+    this._pocket = pocket;
+    if (pocket && !wasPocket) { this._pocketPane = wasWide ? this._paneOf(had) : 'play'; this._pocketFrom = null; }
     if (this._knob) this._knob.sample = null;
     document.body.classList.toggle('workspace', on);
-    box.classList.toggle('wide', on);
+    document.body.classList.toggle('pocket-field', pocket);
+    box.classList.toggle('wide', field);
+    box.classList.toggle('pocket', pocket);
     box.classList.remove('small');
+    this._markPocket();
     $('knob-small').setAttribute('aria-pressed', 'false');
-    if (on) { $('stage').after(box); box.append(held); }
-    else { $('minimap').before(box); $('knob-turn').children[1].after(held); }
+    if (moved) { if (on) $('stage').after(box); else $('minimap').before(box); }
+    if (!field) $('knob-turn').children[1].after(held); else if (held.parentNode !== box) box.append(held);
     this._placeTrail();
-    b.title = on ? 'Small panel on the canvas' : 'Workspace: canvas, chart and mixer side by side';
-    b.setAttribute('aria-label', on ? 'Small panel' : 'Workspace');
-    b.replaceChildren(this._faIcon(on ? 'compress' : 'expand'));
-    // The mixer goes in the dock. What was there comes back after it.
-    if (on) { if (this._tab !== 'mixer') this._tabBefore = this._tab; this._dockTab('mixer'); } else if (this._tab === 'mixer' || this._tab === 'diagrams') this._dockTab(this._tabBefore === 'diagrams' ? null : this._tabBefore || null);
-    else if (!this._docked) this._tabBefore = null;
+    if (moved) {
+      b.title = on ? 'Small panel on the canvas' : 'Workspace: canvas, chart and mixer side by side';
+      b.setAttribute('aria-label', on ? 'Small panel' : 'Workspace');
+      b.replaceChildren(this._faIcon(on ? 'compress' : 'expand'));
+      // The mixer goes in the dock. What was there comes back after it.
+      if (on) { if (this._tab !== 'mixer') this._tabBefore = this._tab; this._dockTab('mixer'); } else if (this._tab === 'mixer' || this._tab === 'diagrams') this._dockTab(this._tabBefore === 'diagrams' ? null : this._tabBefore || null);
+      else if (!this._docked) this._tabBefore = null;
+    }
     this.renderer._rect = null;
-    this._comparisonView?.place();
-    this._swapView(on, view);
+    if (moved) { this._comparisonView?.place(); this._swapView(on, view); }
     this._minimap.update();
-    // Rows are made for one or the other.
-    $('knob-held-list').replaceChildren();
-    if (on) this._startStrips();
-    if (this._knob) { this._showHeld(); this._showTake(); this._listAny(); this._drawKnob(); this._playKnob(); }
-    if (had?.getClientRects().length) had.focus({ preventScroll: true }); else if (had && this._knob) (on ? $('knob-range') : b).focus();
+    // Rows are made for the full controls or for the small panel.
+    if (field !== was) $('knob-held-list').replaceChildren();
+    if (field && !was) this._startStrips();
+    if (this._knob) {
+      const k = this._knob;
+      if (!on) k.patchFlow = k.patchFlowKey = null;   // a second wire is measured for Patch, in the workspace only
+      this._showHeld(); this._showTake(); this._listAny(); this._drawKnob();
+      // Only the place changed: what was measured or is being measured stays, and so does what is inspected in it.
+      if (field !== was || (on && k.patchOpen)) this._playKnob();
+    }
+    this._fieldEntryState();
+    if (had?.getClientRects().length) had.focus({ preventScroll: true }); else if (had && this._knob) (field || b.hidden ? $('knob-range') : b).focus();
+  }
+
+  // ── Compact Fieldwork ──
+  // The controls of the workspace over the canvas, one part at a time: play, mix, evidence or canvas. Neither the choice
+  // of the small panel nor that of the dock is changed by going here.
+  _openPocket() {
+    if (this._pocket || document.body.classList.contains('embed')) return;
+    const back = !!this._knob, id = back ? null : this._tryTarget();
+    if (!back && !id) {
+      if (this._trySelectedParams()) return;
+      return this._toast('There is nothing to turn in this diagram yet');
+    }
+    this._pocketWanted = { back };
+    if (back) this._syncWide(); else this._openKnob(id, true);
+    if (!this._pocket) return;
+    this._showSource(true);
+    document.getElementById('knob-range').focus({ preventScroll: true });
+    this._announce('Fieldwork');
+  }
+
+  // Back to the small panel if it was opened from there, else closed.
+  _leavePocket() {
+    if (!this._pocket) return;
+    if (!this._pocketWanted?.back) return this._closeKnob();
+    this._pocketWanted = null;
+    this._syncWide();
+    this._announce('Small panel');
+  }
+
+  _markPocket() {
+    const box = document.getElementById('knob'), open = document.getElementById('pocket-open');
+    if (this._pocket) box.dataset.pocket = this._pocketPane; else delete box.dataset.pocket;
+    if (open) open.hidden = this._fieldOn() || document.body.classList.contains('embed');
+    for (const b of document.querySelectorAll('#pocket-nav [data-pocket-to]')) b.setAttribute('aria-pressed', String(!!this._pocket && b.dataset.pocketTo === this._pocketPane));
+  }
+
+  // The part the keyboard was in when the workspace lost its room, else the one with what is inspected.
+  _paneOf(el) {
+    if (el?.closest('#knob-trail, #knob-flow, #knob-map')) return 'evidence';
+    if (el?.closest('#knob-held')) return 'mix';
+    return this._activeLens() || (!el && (this._mapOn() || this._flowOn())) ? 'evidence' : 'play';
+  }
+
+  // `from`: where to go back to once what was opened there is closed. Chosen by hand there is no way back.
+  _pocketTo(pane, from = null) {
+    if (!this._pocket || !['play', 'mix', 'evidence', 'canvas'].includes(pane)) return;
+    this._pocketFrom = from;
+    if (pane === this._pocketPane) return;
+    const box = document.getElementById('knob'), had = box.contains(document.activeElement) ? document.activeElement : null;
+    this._pocketPane = pane;
+    this._markPocket();
+    this._knob.inSight = null;
+    this.renderer._rect = null;
+    this._minimap.update();
+    if (had && !had.getClientRects().length) document.querySelector(`#pocket-nav [data-pocket-to="${pane}"]`)?.focus({ preventScroll: true });
+  }
+
+  // Map, Lens or Flow was opened, or the last of them closed.
+  _pocketEvidence() { if (this._pocket && this._pocketPane !== 'evidence') this._pocketTo('evidence', this._pocketPane); }
+
+  _pocketBack() { if (this._pocket && this._pocketPane === 'evidence' && this._pocketFrom && !this._mapOn() && !this._flowOn()) this._pocketTo(this._pocketFrom); }
+
+  // The keyboard on the slider, also from a part that does not show it.
+  _focusRange() {
+    const range = document.getElementById('knob-range');
+    if (this._pocket && !range.getClientRects().length) this._pocketTo('play');
+    range.focus();
+  }
+
+  _bindPocket() {
+    const $ = i => document.getElementById(i), open = $('pocket-open'), exit = $('pocket-exit');
+    for (const b of document.querySelectorAll('#pocket-nav [data-pocket-to]')) b.onclick = () => this._pocketTo(b.dataset.pocketTo);
+    if (open) open.onclick = () => this._openPocket();
+    if (exit) exit.onclick = () => this._leavePocket();
+    this._markPocket();
   }
 
   // The trail is under the strips while the mixer is looked at. Otherwise it is at the foot of the side, or in the small panel.
@@ -93,14 +196,14 @@ class AppWorkspace {
     const R = this.renderer, k = this._knob, d = this.diagram, c = d.connections.get(k.id), r = R.canvasRect(), edge = 56;
     const at = [c?.sourceId, c?.targetId, k.id, k.watch].map(id => d.nodes.get(id)).filter(Boolean).map(n => ({ x: n.x * R._scale + R._panX, y: n.y * R._scale + R._panY }));
     const by = (list, size) => { const lo = Math.min(...list), hi = Math.max(...list); return lo < edge ? edge - lo : hi > size - edge ? Math.max(edge - lo, size - edge - hi) : 0; };
-    if (at.length) R.setPan(R._panX + by(at.map(p => p.x), r.width), R._panY + by(at.map(p => p.y), r.height));
+    if (at.length && r.width && r.height) R.setPan(R._panX + by(at.map(p => p.x), r.width), R._panY + by(at.map(p => p.y), r.height));
   }
 
   // ── Listening ──
   // Pressed on the canvas, or reached there with Tab.
   _listenTo(id) {
     const n = this.diagram.nodes.get(id);
-    if (!this._wide || !n) return;
+    if (!this._fieldOn() || !this._knob || !n) return;
     if (!this._canWatch(n)) return this._toast(`${n.label || n.type} has no limit and always reads the same`);
     if (this._followComparison(id)) return;
     if (id === this._knob.watch) return;
@@ -228,6 +331,7 @@ class AppWorkspace {
     k.two = {id:y.id, key:y.key};
     k.openImpact = {...change, ...this._counted(), watch:k.watch, measure:k.measure};
     document.getElementById('knob-map-on').setAttribute('aria-pressed','true');
+    this._pocketEvidence();
     this._refreshKnob();
     this._selectKnob();
     const grid = document.getElementById('knob-grid');
@@ -408,7 +512,7 @@ class AppWorkspace {
 
   // What a meter counts: whole runs, where they end, or what they read at the step looked at.
   _counted() {
-    const by = this._wide ? document.getElementById('knob-count').value : 'path', k = this._knob, end = k?.view?.last ?? 0;
+    const by = this._fieldOn() ? document.getElementById('knob-count').value : 'path', k = this._knob, end = k?.view?.last ?? 0;
     return { by, step: by === 'step' ? Math.min(this._lookedAt() ?? end, end) : 0 };
   }
 

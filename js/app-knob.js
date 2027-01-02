@@ -52,7 +52,7 @@ class AppKnob {
     // Phone: the sheet with this item's settings would cover it.
     if (!this._activeFeature) document.body.classList.remove('props-open');
     this._syncPropsInert();
-    if (!following) $('knob-range').focus();   // picking on the canvas keeps the keyboard there
+    if (!following) this._focusRange();   // picking on the canvas keeps the keyboard there
   }
 
   // The way in from the settings of a wire or node, right under its name.
@@ -103,7 +103,7 @@ class AppKnob {
     for (const b of $('listen-metrics').children) b.onclick = () => this._selectMeasure(b.dataset.measure);
     $('knob-watch').onchange = () => this._watch($('knob-watch').value);
     // Picked by name it can be anywhere: the workspace shows it.
-    $('knob-watch').addEventListener('change', () => { if (this._wide) this._showWorked(); });
+    $('knob-watch').addEventListener('change', () => { if (this._fieldOn()) this._showWorked(); });
     $('knob-marks').onclick = () => { $('knob-marks').setAttribute('aria-pressed', String(!this._marksOn())); this._showMarks(); this._showTrail(); };
     // Where the thing being turned is, also when nothing is selected.
     $('knob-name').onpointerenter = () => { this._knob.named = true; this._showMarks(); };
@@ -166,7 +166,8 @@ class AppKnob {
       stay();   // A pending mouse-rest timeout must not release the keyboard's step on Tab.
       if (!go) take(); else if (k?.after) { k.hover = null; this._pointKnob(this._knobStep(...go)); }
     };
-    $('knob').addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); if (this._activeLens()) this._leaveLens(); else if (this._wide) this._setWide(false); else this._closeKnob(); } });
+    $('knob').addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); if (this._activeLens()) this._leaveLens(); else if (this._wide) this._setWide(false); else if (!this._pocket) this._closeKnob(); else if (this._pocketPane !== 'play') this._pocketTo('play'); else this._leavePocket(); } });
+    this._bindPocket();
     $('knob-wide').onclick = () => this._setWide(!this._wide);
     $('knob-take').onclick = () => { const { watch } = this._knob; this._openKnob(watch); this._selectKnob(); };
     // The mouse can point while the keyboard is on the canvas, so the first Escape is caught anywhere.
@@ -279,7 +280,7 @@ class AppKnob {
   // What the mixer lists: what was added to it, then what else is turned. The one on the slider is there only if added.
   _mixed() {
     const k = this._knob, turned = this._tried(k).map(t => this._knobRef(t)).filter(ref => !k.pins.has(ref));
-    return (this._wide ? this._strips([...k.pins.keys(), ...turned]) : [...k.pins.keys(), ...turned]).map(ref => k.all.get(ref));
+    return (this._fieldOn() ? this._strips([...k.pins.keys(), ...turned]) : [...k.pins.keys(), ...turned]).map(ref => k.all.get(ref));
   }
 
   // A name puts it on the slider. The cross puts a turned one back, and takes away one that is not turned.
@@ -301,7 +302,7 @@ class AppKnob {
       cross.title = off;
       cross.setAttribute('aria-label', `${text}: ${off}`);
       rows[i].classList.toggle('at', ref === this._knobRef(k));
-      if (this._wide) this._showStrip(rows[i], x, t?.value ?? x.value);
+      if (this._fieldOn()) this._showStrip(rows[i], x, t?.value ?? x.value);
     });
     if (!mixed.some(x => this._knobRef(x) === k.peek)) k.peek = null;
     const pinned = k.pins.has(this._knobRef(k));
@@ -311,12 +312,12 @@ class AppKnob {
     $('field-pin').title = pinned ? 'Unpin from Mixer' : 'Keep this strip in Mixer when you tune another setting';
     $('knob-put').hidden = !mixed.length || !k.tried.size;
     $('knob-bring').hidden = !k.put;
-    $('knob-held-said').textContent = mixed.length || this._wide ? 'Mixer' : k.put ? `${k.put.length} put back` : '';
-    $('knob-add').hidden = !mixed.length && !this._wide;
-    box.hidden = !mixed.length && !k.put && !this._wide;
+    $('knob-held-said').textContent = mixed.length || this._fieldOn() ? 'Mixer' : k.put ? `${k.put.length} put back` : '';
+    $('knob-add').hidden = !mixed.length && !this._fieldOn();
+    box.hidden = !mixed.length && !k.put && !this._fieldOn();
     // The menu has the rest. Not while turning: a large model has thousands.
     const rest = mixed.map(x => this._knobRef(x)).sort().join();
-    if ((mixed.length || this._wide) && (k.rest !== rest || k.restOf !== k.all)) {
+    if ((mixed.length || this._fieldOn()) && (k.rest !== rest || k.restOf !== k.all)) {
       Object.assign(k, { rest, restOf: k.all });
       $('knob-add').replaceChildren(new Option('Add a setting', '', true, true), ...this._sorted([...k.all.values()].filter(x => !mixed.includes(x))).map(x => new Option(`${x.name}, ${x.label}`, this._knobRef(x))));
       $('knob-add').options[0].disabled = true;
@@ -353,7 +354,7 @@ class AppKnob {
       this._refreshKnob();
       (li.isConnected ? (off.disabled ? li.querySelector('input') : off) : list.children[Math.min(at, list.children.length - 1)]?.lastChild || document.getElementById('knob-range')).focus();   // Safari leaves a pressed button without the focus
     };
-    li.append(pick, ...(this._wide ? [this._strip(ref), this._nearStrip(ref)] : []), off);
+    li.append(pick, ...(this._fieldOn() ? [this._strip(ref), this._nearStrip(ref)] : []), off);
     return li;
   }
 
@@ -446,7 +447,7 @@ class AppKnob {
     const field = document.activeElement;
     if (field.type === 'number' && field.closest('#knob')) { field.blur(); field.focus(); }
     const id = ids[(ids.indexOf(this._knob.lensProbe || this._knob.watch) + 1) % ids.length], n = this.diagram.nodes.get(id);
-    if (this._wide && this._followComparison(id)) return;
+    if (this._fieldOn() && this._followComparison(id)) return;
     this._watch(id);
     this._announce(`Watching ${n.label || n.type}`);
   }
@@ -490,7 +491,7 @@ class AppKnob {
       next.say = (ids, earlier) => this._markSays(ids, earlier, before, run, next);
     }
     // In the workspace the field is drawn instead (field-overlay.js). Only a folded group still wears a mark, for the nodes in it.
-    if (this._wide) Object.assign(next, { watched: null, wired: null, turned: false, gaps: next.gaps && (k.folded?.of === next.gaps ? k.folded.gaps : (k.folded = { of: next.gaps, gaps: new Map([...next.gaps].filter(([id]) => R.isHidden(id))) }).gaps) });
+    if (this._fieldOn()) Object.assign(next, { watched: null, wired: null, turned: false, gaps: next.gaps && (k.folded?.of === next.gaps ? k.folded.gaps : (k.folded = { of: next.gaps, gaps: new Map([...next.gaps].filter(([id]) => R.isHidden(id))) }).gaps) });
     if (!old || ['watched', 'wired', 'waiting', 'gaps', 'step'].some(x => old[x] !== next[x])) R.setMarks(next);
   }
 
@@ -573,14 +574,14 @@ class AppKnob {
   _drawMeters() {
     const k = this._knob;
     const cards = document.getElementById('knob-held-list').children;
-    const impacts = this._wide && this._mixImpacts(cards);
+    const field = this._fieldOn(), impacts = field && this._mixImpacts(cards);
     for (const li of cards) {
       const m = k.meters.get(li.dataset.ref), [lights, text] = li.querySelector('.knob-meter').children;
       if (!m) continue;
       const now = this._ways(m, m.now), was = this._ways(m, m.was), said = this._meterSays(m);
       li.querySelector('.knob-meter').classList.toggle('waiting', now === null);
       this._write(text, said);
-      if (this._wide) this._showNearStrip(li, m, now !== null && this._played(), impacts.get(li.dataset.ref));
+      if (field) this._showNearStrip(li, m, now !== null && this._played(), impacts.get(li.dataset.ref));
       if (lights.children.length !== m.points.length - 1) lights.replaceChildren(...m.points.slice(1).map(() => document.createElement('i')));
       if (now !== null) [...lights.children].forEach((i, at) => { i.className = `${at < now - 1 ? 'on' : ''}${at < was - 1 ? ' was' : ''}`; });
     }
@@ -622,7 +623,7 @@ class AppKnob {
   // A step pointed at in passing is not in it, only the one stayed on.
   _discoveryScope() {
     const k = this._knob, { by } = this._counted();
-    return JSON.stringify([k.steps, k.watch, k.measure || '', by, by === 'step' ? k.at ?? null : null, !!this._wide]);
+    return JSON.stringify([k.steps, k.watch, k.measure || '', by, by === 'step' ? k.at ?? null : null, this._fieldOn()]);
   }
 
   _canDiscover() { const k = this._knob; return !!(k?.turn && !k.routeKey && !k.drag && this._played()); }
@@ -659,12 +660,12 @@ class AppKnob {
     const d = k?.discovery, back = k?.discoverBack, scan = $('discover-scan'), list = $('discover-results'), had = box.contains(document.activeElement);
     // The compact panel grows upwards. Reserve the scan row outside the
     // optional mixer so a first turn doesn't move the slider under the pointer.
-    const held = $('knob-held');
-    if (this._wide && box.parentNode !== held) $('knob-held-list').before(box);
-    if (!this._wide && box.parentNode !== $('knob-actions')) $('knob-actions').append(box);
-    box.hidden = !k || !!k.routeKey || (this._wide && !k.turn && !back);
+    const held = $('knob-held'), field = this._fieldOn();
+    if (field && box.parentNode !== held) $('knob-held-list').before(box);
+    if (!field && box.parentNode !== $('knob-actions')) $('knob-actions').append(box);
+    box.hidden = !k || !!k.routeKey || (field && !k.turn && !back);
     const total = d?.refs.length, left = d ? total - d.checked : 1;
-    scan.hidden = !!this._wide && !k?.turn;
+    scan.hidden = field && !k?.turn;
     scan.title = k?.turn ? `After ${this._turnSays(k.turn.before, k.turn.after)}. Checks settings outside the Mixer, four at a time` : '';
     scan.setAttribute('aria-busy', String(!!d?.busy));
     scan.setAttribute('aria-disabled', String(!this._canDiscover() || !!d?.busy || !left));
@@ -717,6 +718,7 @@ class AppKnob {
     Object.assign(k, { id: x.id, key: x.key, two: { id: y.id, key: y.key }, peek: null, sample: null, inspect: null, cell: null, discoverBack: back });
     k.openImpact = { source, from: before.get(source)?.value ?? x.value, samples: [r.lost[0], r.gained[0]].filter(v => v !== undefined), by: d.by, step: d.step, watch: k.watch, measure: k.measure };
     document.getElementById('knob-map-on').setAttribute('aria-pressed', 'true');
+    this._pocketEvidence();
     this._refreshKnob();
     if (k.id !== was) this._selectKnob();
     const grid = document.getElementById('knob-grid');
@@ -736,6 +738,7 @@ class AppKnob {
     }
     k.discoverBack = null;
     this._restore({ ...back.e, put: k.put });
+    this._pocketBack();
     Object.assign(k, { turn: back.turn, turnBase: { ...k.turnBase, tried: new Map(k.tried) }, discovery: back.discovery, mixFrame: back.frame });
     this._syncDiscovery();
     const hit = [...document.getElementById('discover-results').children].find(b => b.dataset.ref === back.ref);
@@ -983,7 +986,7 @@ class AppKnob {
       if (r.same !== null) said.push(`Same from step ${r.same}`);
       if (r.dice !== null) said.push(`Dice differ from step ${r.dice}`);
     }
-    const wide = this._wide, W = 320, H = wide ? (innerHeight < 800 ? 140 : 176) : 110, L = 40, R = 8, T = 8, B = wide ? 66 : 18, lo = all.reduce((m, v) => Math.min(m, v), Infinity), hi = all.reduce((m, v) => Math.max(m, v), -Infinity), span = hi - lo || 1;
+    const wide = this._fieldOn(), W = 320, H = wide ? (innerHeight < 800 ? 140 : 176) : 110, L = 40, R = 8, T = 8, B = wide ? 66 : 18, lo = all.reduce((m, v) => Math.min(m, v), Infinity), hi = all.reduce((m, v) => Math.max(m, v), -Infinity), span = hi - lo || 1;
     const px = s => (L + s / (last || 1) * (W - L - R)).toFixed(1), py = v => (T + (1 - (v - lo) / span) * (H - T - B)).toFixed(1);
     const line = v => v.map((q, s) => `${s ? 'L' : 'M'}${px(s)},${py(isFinite(q) ? q : hi)}`).join(' '), text = this._esc(said.join('. '));
     const fan = [watch, k.measure, lo, hi, last, fanned.length, k.peek, k.peek && k.meters.get(k.peek)?.key].join();
@@ -1161,7 +1164,9 @@ class AppKnob {
         k.hover = null;
         if (!k.patchOpen) Object.assign(k, { flow: null, at: null, jumps: [] });
       }
+      if (on) this._pocketEvidence(); else this._pocketBack();
       this._listWires(); this._playKnob();
+      if (this._pocket) { if (on) $('knob-flow').scrollIntoView({ block: 'nearest' }); return; }
       const box = this._wide ? $('knob').firstElementChild : $('knob');
       box.scrollTop = box.scrollHeight;   // where the panel scrolls, what was asked for is below
     };
@@ -1399,7 +1404,7 @@ class AppKnob {
     m.cols = near(m.cols, k, k.value, k.start); m.rows = near(m.rows, t, t.value, t.start);
     // Undo the turn, but never overwrite a later choice of listener or axes.
     m.restoreGap = null;
-    if (restore && this._wide && !k.lens && restore.key === key &&
+    if (restore && this._fieldOn() && !k.lens && restore.key === key &&
         restore.watch === k.watch && restore.measure === k.measure &&
         restore.cols.includes(k.value) && restore.rows.includes(t.value)) {
       m.cols = restore.cols;
@@ -1475,6 +1480,7 @@ class AppKnob {
     };
     $('knob-map-on').onclick = () => {
       $('knob-map-on').setAttribute('aria-pressed', String(!this._mapOn()));
+      if (this._mapOn()) this._pocketEvidence(); else this._pocketBack();
       this._refreshKnob();
       if (this._mapOn()) $('knob-map').scrollIntoView({ block: 'nearest' });
     };
@@ -1555,7 +1561,7 @@ class AppKnob {
     const box = $('map-gaps'), list = $('gap-points'), check = $('gap-check');
     const grid = $('knob-grid');
     for (const c of grid.querySelectorAll('[data-gap-end]')) c.removeAttribute('data-gap-end');
-    const ready = this._wide && k.two && m?.playPair && !this._activeLens() &&
+    const ready = this._fieldOn() && k.two && m?.playPair && !this._activeLens() &&
       this._cellRuns().length === m.cols.length*m.rows.length;
     const follow = $('gap-follow'), area = $('gap-area');
     if (!ready) {

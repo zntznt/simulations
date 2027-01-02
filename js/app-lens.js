@@ -24,6 +24,7 @@ class AppLens {
     k.lensSide = k.lensHold = k.lensShift = '';
     k.family = null;
     k.lens = r;
+    this._pocketEvidence();
     if (!this._mapOn()) {
       document.getElementById('knob-map-on').setAttribute('aria-pressed', 'true');
       this._refreshKnob();
@@ -38,6 +39,7 @@ class AppLens {
     this._clearLoop();
     k.inspect = k.lens = k.cell = k.lensCursor = null;
     document.getElementById('knob-map-on').setAttribute('aria-pressed','false');
+    this._pocketBack();
   }
 
   _leaveLens() {
@@ -48,7 +50,9 @@ class AppLens {
       document.getElementById('knob-map-on').setAttribute('aria-pressed', 'false');
       this._refreshKnob();
     } else this._drawKnob();
-    document.getElementById(this._wide ? 'lens-keep' : 'knob-map-on').focus();
+    this._pocketBack();
+    const keep = document.getElementById('lens-keep');
+    (this._wide || (this._pocket && keep.getClientRects().length) ? keep : document.getElementById('knob-map-on')).focus();
     document.getElementById('knob-chart').scrollIntoView({ block: 'nearest' });
   }
 
@@ -231,7 +235,7 @@ class AppLens {
     };
     $('lens-keep').onclick = () => {
       const k = this._knob;
-      if (!this._played() || k.sample != null || !this._wide) return;
+      if (!this._played() || k.sample != null || !this._fieldOn()) return;
       const step = Math.min(this._lookedAt() ?? k.after.last, k.after.last, k.before.last);
       const before = this._reading(k.before), trial = this._reading(k.after);
       if (!Number.isFinite(trial?.[step]) || !before) return;

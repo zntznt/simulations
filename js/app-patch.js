@@ -415,6 +415,9 @@ class AppPatch {
   _showPatch() {
     const k = this._knob, $ = i => document.getElementById(i);
     this._patchListen(!!(k?.patchOpen && this._wide));
+    // Links are picked on the canvas of the workspace only. Elsewhere a preview can be restored.
+    $('patch-toggle').hidden = !!this._pocket;
+    if (this._pocket) $('patch-tools').hidden = true;
     const compact = $('patch-compact');
     compact.hidden = !!this._wide || !k?.routes?.length;
     if (!compact.hidden) this._write(compact.firstElementChild,'Preview · ' + k.routes.length +

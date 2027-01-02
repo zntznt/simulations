@@ -1946,7 +1946,7 @@ _scrollRails() {
   // way from a canvas selection to its fields (Enter, F6, Tab past the last item).
   _focusProps() {
     // The workspace has its controls where these would be. A wire goes on the slider, a node is watched already.
-    if (this._wide && !document.body.classList.contains('props-open')) { if (this._selectedType === 'conn') this._openKnob(this._selectedId, true); document.getElementById('knob-range').focus(); return true; }
+    if (this._fieldOn() && !document.body.classList.contains('props-open')) { if (this._selectedType === 'conn') this._openKnob(this._selectedId, true); this._focusRange(); return true; }
     // A field first; the title's help button only when there is no field.
     const usable = sel => [...document.querySelectorAll(sel)].find(e => !e.disabled && e.getClientRects().length);
     const el = usable('#props-content input, #props-content select, #props-content textarea')
@@ -2429,6 +2429,8 @@ _scrollRails() {
         add('Timeline chart', 'chart-line', () => document.getElementById('btn-timeline').click());
         add('Batch, sweep, find a setting and sensitivity…', 'dice', () => document.getElementById('btn-batch').click());
         sep();
+        // Open already: back to its controls. Its own button closes it.
+        add('Fieldwork', 'wave-square', () => { if (this._pocket && !this._activeFeature) this._pocketTo('play'); else this._toggleFeature('fieldwork'); });
         // This layout hides the Setup rail outright, so its panels (parameters,
         // variables, resource types, design tests, feedback loops and the rest)
         // have no other way in. Built from the rail's own buttons so the two
