@@ -683,28 +683,122 @@ class ComparisonView {
     const get = key => this.el(key);
     get('pause-exit').onclick = () => this.closePause(true);
     get('pause-duration').oninput = e => this.turnPause(e.target.valueAsNumber);
-    get('pause-step').oninput = e => this.inspectPause(e.target.valueAsNumber);
+    get('pause-step').oninput = e => this.inspectPause(this.pause?.side, e.target.valueAsNumber);
+    get('pause-join').onclick = () => this.joinPause();
     get('pause-next').onclick = () => {
       const state = this.pause;
       if (!state) return;
-      state.index = (state.index + 1) % state.inputs.length;
+      const part = state.parts[state.side];
+      part.index = (part.index + 1) % part.inputs.length;
       this.turnPause(0); // A duration belongs to the wire it was turned on.
-      this.app._announce('Input ' + state.inputs[state.index].name + ', not paused');
+      this.app._announce('Input ' + part.inputs[part.index].name + ', not paused');
     };
   }
 
-  // One side from its own step. The duration and the step read are kept here
-  // only: the session's pair and cursor, and the other side, are not touched.
+  bindDelivery(side, i) {
+    const get = key => this.el(key, side);
+    const say = () => this.app._announce(get('delivery').textContent);
+    get('delivery-step').oninput = e => this.inspectPause(i, e.target.valueAsNumber);
+    get('delivery-input-next').onclick = () => {
+      const part = this.pausePart(i);
+      if (!part) return;
+      part.index = (part.index + 1) % part.inputs.length;
+      // The duration belongs to both sides, so it stays. Both are measured again.
+      this.turnPause(this.pause.duration);
+      this.app._announce('Input ' + part.inputs[part.index].name);
+    };
+    get('delivery-wire').onclick = () => {
+      const part = this.pausePart(i), { outputs, index } = ComparisonView.outputOf(part);
+      if (outputs.length < 2) return;
+      part.output = outputs[(index + 1) % outputs.length].id;
+      this.drawDelivery(part);
+      say();
+    };
+    get('delivery-jump').onclick = () => {
+      const part = this.pausePart(i), jump = get('delivery-jump');
+      if (!part || jump.getAttribute('aria-disabled') === 'true') return;
+      const to = Number(jump.dataset.step);
+      part.back = part.back == null ? part.at : null;
+      this.inspectPause(i, to);
+      say();
+    };
+  }
+
+  // What is read on a side that is paused. Undefined: that side is not paused.
+  pausePart(i) {
+    const state = this.pause;
+    return state && (state.joined || state.side === i) ? state.parts[i] : undefined;
+  }
+
+  // The chosen output, known by its wire. The names stay while it is measured again.
+  static outputOf(part) {
+    const outputs = part?.outputs || [];
+    return { outputs, index: Math.max(0, outputs.findIndex(x => x.id === part.output)) };
+  }
+
+  // Why the other side cannot take part. Never shorten the pause to make it fit.
+  pauseJoinReason() {
+    const { pair, parts, side, duration } = this.pause, { listener, steps } = pair[1-side];
+    const { inputs, origin } = parts[1-side], left = steps - origin;
+    if (!inputs.length) return 'no fixed input to pause for ' + listener.label;
+    if (!left) return 'it is at its last step, ' + steps;
+    if (duration > left) return 'this pause takes ' + duration + ' steps and only ' + left + (left === 1 ? ' is' : ' are') +
+      ' left after step ' + origin;
+    return '';
+  }
+
+  // Join or leave the other side. Only the duration is shared. Each side keeps
+  // its own step, input and output, also while it is not joined.
+  joinPause() {
+    const state = this.pause;
+    if (!state || (!state.joined && this.pauseJoinReason())) return;
+    const get = key => this.el(key), sides = [...get('sides').children], side = sides[state.side], other = sides[1-state.side];
+    const plot = this.el('plot', other), panel = get('pause-panel');
+    const joined = state.joined = !state.joined;
+    this.drag = null;
+    if (joined) {
+      if (other.dataset.picking) other.querySelector('[data-pick][aria-expanded=true]').click();
+      state.before = { nodes: [...plot.childNodes], follow: plot.dataset.follow };
+      other.dataset.pausing = '';
+      get('sides').before(panel);
+    } else {
+      // The chart as it was, with an overlay or the trace that was followed.
+      plot.replaceChildren(...state.before.nodes);
+      if (state.before.follow) plot.dataset.follow = state.before.follow;
+      delete other.dataset.pausing;
+      this.el('plot', side).after(panel);
+    }
+    other.inert = !joined;
+    for (const part of other.querySelectorAll('.dia-name, .dia-picks')) part.inert = joined;
+    for (const x of sides) this.el('delivery-panel', x).hidden = !joined;
+    this.root.dataset.pause = joined ? 'joined' : '';
+    const horizon = i => state.pair[i].steps - state.parts[i].origin;
+    get('pause-duration').max = joined ? Math.min(horizon(0), horizon(1)) : horizon(state.side);
+    this.resized();
+    if (!joined && state.parts[state.side].result) {
+      state.pass = {};
+      this.drawPause(); // Already measured with this duration.
+    } else this.turnPause(state.duration);
+    get('pause-join').focus({ preventScroll: true }); // Moving the panel dropped it.
+    (joined ? panel : side).scrollIntoView({ block: 'nearest' });
+    if (!joined) panel.scrollIntoView({ block: 'nearest' });
+    const source = this.session.source(1-state.side), part = state.parts[1-state.side];
+    this.app._announce(joined ? 'Joined ' + source.name + ', input ' + part.inputs[part.index].name : 'Left ' + source.name);
+  }
+
+  // From its own step. The duration and the steps read are kept here only: the
+  // session's pair and cursors are not touched. The other side waits to be joined.
   openPause(i) {
     const session = this.session;
     if (!session?.current || session.busy || this.holding || this.drag || this.shared || this.lineup || this.pause) return;
-    const pair = session.current, { at, steps, baseline, trial, control, value } = pair[i];
-    const inputs = session.pauseInputs(i);
-    if (!inputs.length || at >= steps) return;
+    const pair = session.current, { at, steps, control, value } = pair[i];
+    const parts = pair.map(({ at, baseline, trial }, side) => ({ side, inputs: session.pauseInputs(side), index: 0,
+      origin: at, at, back: null, result: null, outputs: null, output: null,
+      lo: Math.min(...baseline, ...trial), hi: Math.max(...baseline, ...trial) }));
+    if (!parts[i].inputs.length || at >= steps) return;
     this.root.querySelector('[data-picking] [aria-expanded=true]')?.click();
     const get = key => this.el(key), sides = [...get('sides').children], side = sides[i], panel = get('pause-panel');
-    this.pause = { session, pair, side: i, inputs, index: 0, origin: at, at, duration: 0, pass: null, result: null, error: null,
-      lo: Math.min(...baseline, ...trial), hi: Math.max(...baseline, ...trial) };
+    this.pause = { session, pair, side: i, parts, joined: false, duration: 0, pass: null, error: null };
     sides[1-i].inert = this.root.querySelector('.dia-kept').inert = true;
     for (const part of side.querySelectorAll('.dia-name, .dia-picks')) part.inert = true;
     get('pause-duration').max = steps - at;
@@ -725,39 +819,52 @@ class ComparisonView {
   async turnPause(duration) {
     const state = this.pause;
     if (!state) return;
-    const { session, pair, side } = state, pass = state.pass = {}, panel = this.el('pause-panel');
+    const { session, pair, side, joined } = state, pass = state.pass = {}, panel = this.el('pause-panel');
     const live = () => this.pause === state && state.pass === pass && this.session === session && session.current === pair;
     state.duration = duration;
-    state.result = null;
     state.error = null;
-    panel.setAttribute('aria-busy', String(duration > 0));
-    if (!duration) {
+    for (const part of state.parts) part.result = null;
+    panel.setAttribute('aria-busy', String(joined || duration > 0));
+    if (!joined && !duration) {
       // No pause is the completed trial itself.
-      state.result = { duration, trial: pair[side].trial, zero: null, refill: null, incomplete: false };
+      state.parts[side].result = { duration, trial: pair[side].trial, zero: null, refill: null, incomplete: false };
       return this.drawPause();
     }
     this.drawPause();
     // Coalesce rapid turns.
     await new Promise(done => setTimeout(done, 30));
     if (!live()) return;
-    let result = null, reason = '';
-    try {
-      result = await session.previewPause(side, state.inputs[state.index].id, duration, live);
-    } catch (e) {
-      reason = ': ' + e.message;
+    const parts = joined ? state.parts : [state.parts[side]], results = [];
+    for (const part of parts) {
+      let result = null, reason = '';
+      try {
+        result = await session.previewPause(part.side, part.inputs[part.index].id, duration, live);
+      } catch (e) {
+        reason = ': ' + e.message;
+      }
+      if (!live()) return;
+      if (!result) {
+        state.error = 'Cannot measure ' + (joined ? session.source(part.side).name : 'this pause') + reason;
+        break;
+      }
+      results.push({ ...result, duration });
     }
-    if (!live()) return;
-    state.result = result && { ...result, duration };
-    if (!result) state.error = 'Cannot measure this pause' + reason;
+    // Both sides or neither: two durations should never be side by side.
+    if (!state.error) parts.forEach((part,i) => {
+      part.result = results[i];
+      part.outputs = results[i].outputs;
+    });
     this.drawPause();
     panel.setAttribute('aria-busy', 'false');
   }
 
-  // Reads the samples already measured, never a new run.
-  inspectPause(t) {
-    if (!this.pause || this.pause.at === t) return;
-    this.pause.at = t;
-    this.drawPause();
+  // Reads the samples already measured, never a new run. The other side stays.
+  inspectPause(i, t) {
+    const part = this.pausePart(i);
+    if (!part || part.at === t) return;
+    part.at = t;
+    if (this.pause.joined) this.drawDelivery(part);
+    else this.drawPause();
   }
 
   // What was sampled, and when. Other wires and settings act as well, so this
@@ -784,7 +891,10 @@ class ComparisonView {
   }
 
   drawPause() {
-    const state = this.pause, { origin, at, duration, result, inputs, index, error } = state;
+    const state = this.pause;
+    this.drawPauseJoin();
+    if (state.joined) return state.parts.forEach(part => this.drawDelivery(part));
+    const { duration, error } = state, part = state.parts[state.side], { origin, at, result, inputs, index } = part;
     const { baseline, trial, steps, listener } = state.pair[state.side], get = key => this.el(key);
     const read = v => Number.isFinite(v) ? fmtStat(v) : 'Missing';
     const name = inputs[index].name, next = get('pause-next'), length = get('pause-duration'), step = get('pause-step');
@@ -809,13 +919,145 @@ class ComparisonView {
     get('pause-paused').parentElement.hidden = !duration;
     const text = error || (result ? ComparisonView.pauseText(result, at, origin, steps) : '');
     if (get('pause-status').textContent !== text) get('pause-status').textContent = text;
+    this.drawPausePlot(part);
+  }
 
+  // The toggle and what it would add. Joined: the strip over both sides.
+  drawPauseJoin() {
+    const { joined, duration, error, side, parts, pair, session } = this.pause, get = key => this.el(key);
+    const join = get('pause-join'), note = get('pause-join-note'), other = parts[1-side];
+    const names = [0,1].map(i => session.source(i).name), name = names[1-side];
+    const reason = joined ? '' : this.pauseJoinReason(), input = other.inputs[other.index]?.name;
+    join.textContent = (joined ? 'Joined ' : 'Join ') + name;
+    join.title = joined ? 'Press to leave ' + name + '. The pause on ' + names[side] + ' stays' :
+      reason ? 'Cannot join ' + name : 'Pause ' + input + ' for as long, from its own step';
+    join.setAttribute('aria-pressed', String(joined));
+    join.setAttribute('aria-disabled', String(!!reason));
+    note.toggleAttribute('data-blocked', !!reason);
+    if (!joined) {
+      note.textContent = reason ? 'Cannot join ' + name + ': ' + reason :
+        'Join adds ' + name + ': ' + input + ', after step ' + other.origin;
+      return;
+    }
+    get('pause-paused').parentElement.hidden = false; // Both sides read a paused amount, also at 0 steps.
+    const left = parts.map((part,i) => pair[i].steps - part.origin), max = Math.min(...left), short = left.indexOf(max);
+    note.textContent = 'Up to ' + max + (max === 1 ? ' step' : ' steps') + (left[0] === left[1] ? ' on both sides' :
+      ', all that ' + names[short] + ' has left (' + names[1-short] + ' has ' + left[1-short] + ')');
+    const length = get('pause-duration'), steps = duration + (duration === 1 ? ' step' : ' steps');
+    length.value = duration;
+    length.setAttribute('aria-valuetext', steps + ' on both sides');
+    get('pause-length').textContent = steps;
+    get('pause-panel').setAttribute('aria-label', 'Joined pause input preview');
+    const text = error || (parts.some(part => !part.result) ? 'Measuring both…' :
+      duration ? 'Both measured with ' + steps + ' paused' : 'Neither side is paused');
+    if (get('pause-status').textContent !== text) get('pause-status').textContent = text;
+  }
+
+  // One joined side at its own step: what left the stock, Tried → paused, and
+  // the stock itself. Amounts are never set against those of the other side.
+  drawDelivery(part) {
+    const { pair, duration, error } = this.pause, { side: i, origin, at, result, inputs, index: input } = part;
+    const { steps, listener } = pair[i], get = key => this.el(key, this.el('sides').children[i]);
+    const cycle = (key, kind, list, index) => {
+      const button = get(key);
+      button.hidden = list.length < 2;
+      if (button.hidden) return;
+      button.textContent = kind + ' ' + (index+1) + '/' + list.length + ' ›';
+      button.title = 'Show ' + list[(index+1) % list.length].name;
+      button.setAttribute('aria-label', button.textContent + ' · ' + button.title);
+    };
+    get('delivery-input').textContent = inputs[input].name;
+    get('delivery-span').textContent = duration ? 'paused ' + (origin+1) + (duration > 1 ? '–' + (origin+duration) : '') :
+      'not paused, from step ' + origin;
+    cycle('delivery-input-next', 'Input', inputs, input);
+
+    const { outputs, index } = ComparisonView.outputOf(part), output = outputs[index];
+    cycle('delivery-wire', 'Output', outputs, index);
+    const flow = result && output ? pauseDelivery(output, origin, at, steps) : null;
+    const out = get('delivery'), wire = document.createElement('b');
+    wire.textContent = output?.name ?? 'Output';
+    // Lines break between phrases, not inside one.
+    const phrase = (...content) => {
+      const el = document.createElement('span');
+      el.className = 'dia-phrase';
+      el.append(...content);
+      return el;
+    };
+    const amounts = (a, b) => {
+      const known = Number.isFinite(a) && Number.isFinite(b);
+      // Rounding should not make a change look equal.
+      const exact = known && !readsSame(a,b) && fmtStat(a) === fmtStat(b);
+      const part = (v, line) => {
+        const el = document.createElement('b');
+        el.dataset.line = line;
+        el.textContent = !Number.isFinite(v) ? 'Missing' : exact ? v : fmtStat(v);
+        return el;
+      };
+      return [part(a,'tried'), ' → ', part(b,'paused')];
+    };
+    if (!result) out.replaceChildren(wire, error ? ' · Not measured' : ' · Measuring…');
+    else if (!output) out.replaceChildren('No outgoing resource wire from ' + listener.label);
+    else {
+      const note = ComparisonView.deliveryNote(output, flow, origin, steps, duration);
+      // The two words have the colors of the lines: a key where the strip has no room for one.
+      const word = (text, line) => {
+        const el = document.createElement('span');
+        el.dataset.line = line;
+        el.textContent = text;
+        return el;
+      };
+      out.replaceChildren(wire, ' · ', phrase(word('Tried', 'tried'), ' → ', word('paused', 'paused'), ' at ' + at + ': ',
+        ...(at ? amounts(flow.tried, flow.paused) : ['no transfers yet'])), ' · ', phrase('Total since ' + origin + ': ',
+        ...(at < origin ? ['not started'] : amounts(flow.triedTotal, flow.pausedTotal))), ...(note ? [' · ', phrase(note)] : []));
+    }
+
+    const step = get('delivery-step');
+    step.max = steps;
+    step.value = at;
+    step.setAttribute('aria-valuetext', listener.label + ', step ' + at + ' of ' + steps + ', ' + out.textContent);
+    get('delivery-tick').textContent = at + '/' + steps;
+
+    if (part.back === at) part.back = null;
+    const jump = get('delivery-jump'), label = (text, title, to = null) => {
+      jump.textContent = text;
+      jump.title = title;
+      jump.dataset.step = to ?? '';
+      jump.setAttribute('aria-label', text + ' · ' + title);
+      jump.setAttribute('aria-disabled', String(to == null));
+    };
+    if (part.back != null) label('Back to ' + part.back, 'Return to the step before the jump', part.back);
+    else if (!flow) label('Next change', result ? 'No output to follow' : 'Not measured');
+    else if (flow.next != null) label('Next change ' + flow.next,
+      (flow.incomplete ? 'Next recorded' : 'Next') + ' step where this output differs from Tried', flow.next);
+    else if (flow.first != null && flow.first !== at) label('First change ' + flow.first,
+      (flow.incomplete ? 'No later difference recorded' : 'No later difference') + '. Go to the first one', flow.first);
+    else if (flow.incomplete) label('Change unknown', 'Some transfers are missing');
+    else label(flow.first == null ? 'No change' : 'No later change', 'This output is the same as in Tried through step ' + steps +
+      (flow.first == null ? '' : ' after this step'));
+
+    const stock = document.createElement('b');
+    stock.textContent = listener.label;
+    get('delivery-stock').replaceChildren(...(result ? [stock, ...ComparisonView.pauseText(result, at, origin, steps)
+      .split(' · ').flatMap(text => [' · ', phrase(text)])] : []));
+    this.drawPausePlot(part);
+  }
+
+  // A missing transfer is neither idle nor a match.
+  static deliveryNote({ tried, paused }, { first, incomplete }, origin, steps, duration) {
+    if (incomplete) return first == null ? 'Some transfers missing, match unknown' : 'Some transfers missing';
+    let idle = true;
+    for (let t = origin + 1; t <= steps && idle; t++) idle = readsSame(tried[t], 0) && readsSame(paused[t], 0);
+    return idle ? 'No flow through ' + steps : duration && first == null ? 'No change through ' + steps : '';
+  }
+
+  drawPausePlot(part) {
+    const { duration, pair } = this.pause, { origin, at, result } = part, { baseline, trial, steps } = pair[part.side];
     // The scale only grows, so it is steady while the duration turns.
     if (result) for (const v of result.trial) if (Number.isFinite(v)) {
-      state.lo = Math.min(state.lo, v);
-      state.hi = Math.max(state.hi, v);
+      part.lo = Math.min(part.lo, v);
+      part.hi = Math.max(part.hi, v);
     }
-    const { lo, hi } = state, x = t => 300*t/steps, y = v => hi === lo ? 50 : 94-88*(v-lo)/(hi-lo);
+    const { lo, hi } = part, x = t => 300*t/steps, y = v => hi === lo ? 50 : 94-88*(v-lo)/(hi-lo);
     const points = values => values.map((v,t) => x(t) + ',' + y(v)).join(' ');
     // Up to the origin it is Tried. A missing sample leaves a gap.
     let line = '', joined = false;
@@ -824,7 +1066,7 @@ class ComparisonView {
       if (known) line += (joined ? 'L' : 'M') + x(t) + ' ' + y(v);
       joined = known;
     }
-    const plot = this.el('plot', get('sides').children[state.side]);
+    const plot = this.el('plot', this.el('sides').children[part.side]);
     delete plot.dataset.follow;
     plot.innerHTML = '<svg viewBox="0 0 300 100" preserveAspectRatio="none" aria-hidden="true" fill="none">' +
       (duration ? '<rect class="dia-paused-span" x="' + x(origin) + '" y="0" width="' + x(duration) + '" height="100"/>' : '') +
@@ -844,10 +1086,14 @@ class ComparisonView {
     panel.setAttribute('aria-busy', 'false');
     this.el('pause-status').textContent = '';
     this.el('sides').before(panel); // A new pair replaces the sides.
-    delete side.dataset.pausing;
     delete this.root.dataset.pause;
-    sides[1-state.side].inert = this.root.querySelector('.dia-kept').inert = false;
-    for (const part of side.querySelectorAll('.dia-name, .dia-picks')) part.inert = false;
+    this.root.querySelector('.dia-kept').inert = false;
+    for (const x of sides) {
+      delete x.dataset.pausing;
+      x.inert = false;
+      this.el('delivery-panel', x).hidden = true;
+      for (const part of x.querySelectorAll('.dia-name, .dia-picks')) part.inert = false;
+    }
     this.resized();
     if (this.session?.current) this.paint(this.session.current);
     if (focus) this.el('pause-input', side).focus();
@@ -960,10 +1206,7 @@ class ComparisonView {
     const step = get('step'), plot = get('plot');
     get('pause-input').onclick = () => this.openPause(i);
     const scrub = t => {
-      if (this.pause) {
-        if (this.pause.side === i) this.inspectPause(t);
-        return;
-      }
+      if (this.pause) return this.inspectPause(i, t);
       if (this.draft[i].at === t) return;
       if (this.session.busy) {
         this.draft[i].at = t;
@@ -973,6 +1216,7 @@ class ComparisonView {
     };
     this.bindTiming(side, i, scrub);
     this.bindMovement(side, i, scrub);
+    this.bindDelivery(side, i);
     step.oninput = e => scrub(e.target.valueAsNumber);
     step.title = 'Arrow keys: one step · Shift + Left or Right: previous or next split or return';
     step.setAttribute('aria-keyshortcuts', 'Shift+ArrowLeft Shift+ArrowRight');
@@ -1023,7 +1267,7 @@ class ComparisonView {
     plot.onpointerdown = e => {
       if (e.button !== 0 || this.drag || this.session.busy) return;
       e.preventDefault();
-      (this.pause ? this.el('pause-step') : step).focus({ preventScroll: true });
+      (this.pause?.joined ? get('delivery-step') : this.pause ? this.el('pause-step') : step).focus({ preventScroll: true });
       if (e.target.closest('.dia-meetings') && !e.target.hasAttribute('data-gap')) {
         const rect = plot.getBoundingClientRect(), t = (e.clientX-rect.left)*this.draft[i].steps/rect.width;
         const distance = m => Math.max(m.start-t,t-m.end,0);
@@ -1031,7 +1275,7 @@ class ComparisonView {
           !best || distance(m)<distance(best) ? m : best, null);
         if (near && distance(near)*rect.width/this.draft[i].steps <= 9) return visit(near.start);
       }
-      const at = (this.pause || this.draft[i]).at, id = e.pointerId;
+      const at = (this.pausePart(i) || this.draft[i]).at, id = e.pointerId;
       this.drag = { id, plot, cancel: () => {
         this.drag = null;
         if (plot.hasPointerCapture(id)) plot.releasePointerCapture(id);

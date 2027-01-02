@@ -65,6 +65,33 @@ function lineUpReading(side, origin, ordinal) {
   };
 }
 
+// One output of a paused stock at a local step: what moved on it, and the
+// totals since the pause origin. The two runs are never subtracted. A
+// difference needs both samples; anything unrecorded is flagged instead.
+function pauseDelivery(output, origin, at, steps) {
+  const { tried, paused } = output;
+  const sample = (series, t) => Number.isFinite(series[t]) ? series[t] : null;
+  const total = series => {
+    if (at < origin) return null;
+    let sum = 0;
+    for (let t = origin + 1; t <= at; t++) {
+      if (!Number.isFinite(series[t])) return null;
+      sum += series[t];
+    }
+    return sum;
+  };
+  let first = null, next = null, incomplete = false;
+  for (let t = origin + 1; t <= steps; t++) {
+    if (!Number.isFinite(tried[t]) || !Number.isFinite(paused[t])) incomplete = true;
+    else if (!readsSame(tried[t], paused[t])) {
+      first ??= t;
+      if (t > at) next ??= t;
+    }
+  }
+  return { tried: sample(tried, at), paused: sample(paused, at),
+    triedTotal: total(tried), pausedTotal: total(paused), next, first, incomplete };
+}
+
 // A kept queue trace retains just its sibling readings from that run.
 // Key by the frozen samples, not by node id (which can recur in another diagram).
 const queueReadings = new WeakMap();
@@ -81,6 +108,8 @@ class ComparisonSession {
   #sampled = new WeakMap();
   #kept = new Map();
   #past = [];
+  // At most one original output recording per side, for its current trial.
+  #movement = [];
   #closed = false;
 
   constructor(left, right) {
@@ -110,19 +139,20 @@ class ComparisonSession {
       }
       if (!controls.length || !listeners.length) throw Error(name + ': needs a setting and a reading');
       const info = Object.freeze({ name, seed: data.seed, controls: Object.freeze(controls), listeners: Object.freeze(listeners) });
-      const wires = new Map(), counts = new Map(), inputs = [];
+      const wires = new Map(), counts = new Map(), inputs = [], outputs = [];
       for (const c of d.connections.values()) {
         if (c.type !== ConnectionType.RESOURCE) continue;
         const route = label(d.nodes.get(c.sourceId)) + ' → ' + label(d.nodes.get(c.targetId));
         const n = (counts.get(route) || 0) + 1;
         counts.set(route,n);
         wires.set(c.id,{ id:c.id, name: n === 1 ? route : route + ' (' + n + ')', order:wires.size });
+        outputs.push({ id:c.id, sourceId:c.sourceId });
         const from = d.nodes.get(c.sourceId).type, to = d.nodes.get(c.targetId).type;
         if (c.rateMode === RateMode.FIXED && [NodeType.SOURCE, NodeType.POOL].includes(from) &&
             [NodeType.POOL, NodeType.QUEUE].includes(to))
           inputs.push({ id:c.id, targetId:c.targetId, rate:Number(c.rate) || 0 });
       }
-      return { data, info, wires, inputs };
+      return { data, info, wires, inputs, outputs };
     });
   }
 
@@ -394,44 +424,103 @@ class ComparisonSession {
 
   // Replay one Tried side with one input asking for nothing in the `duration`
   // steps after the local cursor. Nothing in the session changes. Null: cancelled,
-  // or the pair or revision changed meanwhile.
+  // or the pair or revision changed meanwhile. `outputs` has what moved on each
+  // resource wire out of the stock, per step, in the Tried and the paused run.
   async previewPause(side, wireId, duration, live = () => true) {
     const pair = this.#current, sources = this.#sources;
     const current = () => !this.#closed && !this.busy && this.#current === pair && this.#sources === sources && live();
     if (!pair || !current()) return null;
     const reading = pair[side], source = sources[side];
     if (!this.pauseInputs(side).some(x => x.id === wireId)) throw Error('Input unavailable');
-    const { control, listener, value, steps, at: origin, trial: original } = reading;
+    const { steps, at: origin, trial: original } = reading;
     if (!Number.isInteger(duration) || duration < 0 || duration > steps - origin) throw RangeError('Invalid duration');
-    if (duration === 0) return Object.freeze({ trial: original, zero: null, refill: null, incomplete: false });
     const end = origin + duration;
+    const wires = source.outputs.filter(x => x.sourceId === reading.listener.id).map(x => source.wires.get(x.id));
     try {
-      // The same arguments as the measured trial, so only the pause differs.
-      const trace = traceRun(source.data, value === control.value ? null : control, value, steps, null, [], null,
-        listener.measure !== undefined, null, null, { id: wireId, from: origin + 1, to: end });
-      let start = performance.now();
-      while (current()) {
-        const next = trace.next();
-        if (next.done) {
-          const trial = traceSeries(next.value, listener.id, listener.measure);
-          if (!trial) throw Error('Reading unavailable');
-          if (!this.#sameTrace(trial.slice(0, origin + 1), original.slice(0, origin + 1))) throw Error('Trial changed');
-          return current() ? ComparisonSession.#pauseReading(Object.freeze(trial), origin + 1, end) : null;
-        }
-        if (performance.now() - start >= 8) {
-          await new Promise(done => setTimeout(done, 0));
-          start = performance.now();
-        }
-      }
-      return null;
+      const tried = wires.length ? await this.#triedMovement(side, source, reading, wires, current) : null;
+      if (!current() || (wires.length && !tried)) return null;
+      const outputs = paused => Object.freeze(wires.map(({ id, name }) => Object.freeze({
+        id, name,
+        get tried() { return tried.series(id); },
+        get paused() { return paused.series(id); }
+      })));
+      if (duration === 0) return Object.freeze({ trial: original, zero: null, refill: null, incomplete: false, outputs: outputs(tried) });
+      const paused = wires.length ? ComparisonSession.#movementRecord(wires) : null;
+      const trial = await this.#replay(source, reading, current, paused?.observe, { id: wireId, from: origin + 1, to: end });
+      if (!trial || !current()) return null;
+      if (!this.#sameTrace(trial.slice(0, origin + 1), original.slice(0, origin + 1))) throw Error('Trial changed');
+      return ComparisonSession.#pauseReading(Object.freeze(trial), origin + 1, end, outputs(paused));
     } catch (error) {
       if (current()) throw error;
       return null;
     }
   }
 
+  // The same arguments as the measured trial, so only the pause differs.
+  // Returns the samples of the reading's own listener. Null: cancelled.
+  async #replay(source, { control, listener, value, steps }, live, observe = null, pause = null) {
+    const trace = traceRun(source.data, value === control.value ? null : control, value, steps, null, [], null,
+      listener.measure !== undefined, observe, null, pause);
+    let start = performance.now();
+    while (live()) {
+      const next = trace.next();
+      if (next.done) {
+        const samples = traceSeries(next.value, listener.id, listener.measure);
+        if (!samples) throw Error('Reading unavailable');
+        return live() ? samples : null;
+      }
+      if (performance.now() - start >= 8) {
+        await new Promise(done => setTimeout(done, 0));
+        start = performance.now();
+      }
+    }
+    return null;
+  }
+
+  // One replay records every output of the unpaused trial. Later durations,
+  // inputs and origins reuse it for as long as that trial is current.
+  async #triedMovement(side, source, reading, wires, live) {
+    this.#movement.forEach((x,i) => {
+      if (x && x.trial !== this.#current[i].trial) this.#movement[i] = null;
+    });
+    const known = this.#movement[side];
+    if (known?.source === source) return known.record;
+    const record = ComparisonSession.#movementRecord(wires);
+    const samples = await this.#replay(source, reading, live, record.observe);
+    if (!samples || !live()) return null;
+    if (!this.#sameTrace(samples, reading.trial)) throw Error('Trial changed');
+    this.#movement[side] = { source, trial: reading.trial, record };
+    return record;
+  }
+
+  // Only steps with a transfer are stored per wire. Full series are made when
+  // read, and wires that never moved share one. An unobserved step stays empty.
+  static #movementRecord(wires) {
+    const moved = new Map(wires.map(({ id }) => [id, new Map()])), made = new Map(), idle = [null];
+    return {
+      observe(step, transfers) {
+        if (step < 1) return;
+        idle[step] = 0;
+        for (const { connId, amount } of transfers) {
+          const sums = moved.get(connId);
+          if (sums) sums.set(step, (sums.get(step) ?? 0) + amount);
+        }
+      },
+      series(id) {
+        const sums = moved.get(id);
+        if (!sums.size) return Object.freeze(idle);
+        if (!made.has(id)) {
+          const series = idle.slice();
+          for (const [step, amount] of sums) series[step] = Number.isFinite(amount) ? amount : null;
+          made.set(id, Object.freeze(series));
+        }
+        return made.get(id);
+      }
+    };
+  }
+
   // Only recorded samples count. A missing one is neither zero nor positive.
-  static #pauseReading(trial, from, to) {
+  static #pauseReading(trial, from, to, outputs) {
     let zero = null, refill = null;
     const missing = firstMissing(trial, from, to);
     for (let t = from; t < missing && zero === null; t++) {
@@ -441,7 +530,7 @@ class ComparisonSession {
       if (!Number.isFinite(trial[t])) break;
       if (trial[t] > 0 && !readsSame(trial[t], 0)) refill = t;
     }
-    return Object.freeze({ trial, zero, refill, incomplete: missing <= to });
+    return Object.freeze({ trial, zero, refill, incomplete: missing <= to, outputs });
   }
 
   // First measured difference per wire id. Labels may repeat or be renamed.
@@ -590,7 +679,7 @@ class ComparisonSession {
     if (this.#closed || candidate === this || !candidate.#current || candidate.busy)
       throw Error('Replacement not ready');
     this.cancel();
-    this.#past.length = 0;
+    this.#past.length = this.#movement.length = 0;
     this.#sources = candidate.#sources;
     this.#current = candidate.#current;
     candidate.close();
@@ -627,7 +716,7 @@ class ComparisonSession {
     this.#anchor = null;
     this.#sources = [];
     this.#kept.clear();
-    this.#past.length = 0;
+    this.#past.length = this.#movement.length = 0;
   }
 }
 

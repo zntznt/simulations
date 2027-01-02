@@ -585,20 +585,23 @@
               </div>
             </div>
 
-            <!-- No request on one incoming wire for a while. Moved under the plot of its side while it is open -->
+            <!-- No request on one incoming wire for a while. Moved under the plot of its side while it is open. Joined, it is
+                 back here as a strip over both sides, and each side has its own delivery-panel -->
             <div class="dia-pause" id="dia-pause" data-dia="pause-panel" role="group" aria-label="Pause input preview" aria-busy="false" hidden>
               <div class="dia-pause-head">
                 <span class="dia-pause-wire">Input <b data-dia="pause-wire"></b></span>
                 <span class="dia-pause-from" data-dia="pause-from"></span>
                 <button type="button" class="btn" data-dia="pause-next" hidden></button>
+                <button type="button" class="btn" data-dia="pause-join" aria-pressed="false" aria-describedby="dia-pause-note">Join</button>
                 <button type="button" class="btn" data-dia="pause-exit" title="Back to the readings from before (Esc)">Exit</button>
               </div>
+              <div class="dia-pause-note" id="dia-pause-note" data-dia="pause-join-note"></div>
               <div class="dia-pause-row">
                 <label for="dia-pause-duration">Pause for</label>
                 <input type="range" id="dia-pause-duration" data-dia="pause-duration" min="0" max="0" step="1" value="0">
                 <output data-dia="pause-length" for="dia-pause-duration" aria-live="off"></output>
               </div>
-              <div class="dia-pause-row">
+              <div class="dia-pause-row" data-only-solo>
                 <label for="dia-pause-step">Read step</label>
                 <input type="range" id="dia-pause-step" data-dia="pause-step" min="0" max="0" step="1" value="0">
                 <output data-dia="pause-tick" for="dia-pause-step" aria-live="off"></output>
@@ -662,6 +665,23 @@
                 <input type="number" data-dia="value" step="any" aria-label="Value to try">
               </div>
               <div class="dia-plot" data-dia="plot"></div>
+              <!-- Only while a pause is joined: what left this stock, at its own step -->
+              <div class="dia-delivery" data-dia="delivery-panel" role="group" aria-label="Delivery" hidden>
+                <div class="dia-delivery-row">
+                  <span class="dia-delivery-text">Input <b data-dia="delivery-input"></b> <span data-dia="delivery-span"></span></span>
+                  <button type="button" class="btn" data-dia="delivery-input-next" hidden></button>
+                </div>
+                <div class="dia-delivery-row">
+                  <output class="dia-delivery-text" data-dia="delivery" aria-live="off"></output>
+                  <button type="button" class="btn" data-dia="delivery-wire" hidden></button>
+                </div>
+                <div class="dia-delivery-row">
+                  <input type="range" data-dia="delivery-step" min="0" step="1" aria-label="Read step">
+                  <output data-dia="delivery-tick" aria-live="off"></output>
+                  <button type="button" class="btn" data-dia="delivery-jump"></button>
+                </div>
+                <div class="dia-delivery-stock" data-dia="delivery-stock"></div>
+              </div>
               <div class="dia-position">
                 <div class="dia-scrub">
                   <input type="range" data-dia="step" min="0" step="1" aria-label="Step looked at">

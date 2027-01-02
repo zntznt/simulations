@@ -246,7 +246,7 @@ body:not([data-dock=diagrams]) .wide #diagrams { display: none; }
 #diagrams .dia-side[data-pausing] .dia-picks { grid-template-columns: minmax(0, 1fr) fit-content(50%); }
 #diagrams .dia-side[data-pausing] .dia-pick { height: 24px; min-height: 24px; padding: 0 2px; background: transparent; border-color: transparent; color: var(--text-dim); }
 /* Raises a low dock while it is open. Its own height stays in --dock. */
-.docked[data-dock=diagrams]:not(.dock-focus) #main:has(#diagrams[data-pause]) { grid-template-rows: minmax(0, 1fr) auto max(var(--dock, 0px), min(346px, 50vh)) auto; }
+.docked[data-dock=diagrams]:not(.dock-focus) #main:has(#diagrams[data-pause]) { grid-template-rows: minmax(0, 1fr) auto max(var(--dock, 0px), min(362px, 50vh)) auto; }
 @container diagrams (max-width: 760px) {
   #diagrams[data-pause] :is(.dia-link, .dia-lineup-open, .dia-kept) { display: none; }
   #diagrams[data-pause] .dia-head::after { display: none; }
@@ -264,7 +264,55 @@ body:not([data-dock=diagrams]) .wide #diagrams { display: none; }
   .dia-pause-row { min-height: 40px; }
   .dia-pause-row input { min-height: 40px; touch-action: pan-y; }
   /* The taller rows should not come out of the plot. */
-  .docked[data-dock=diagrams]:not(.dock-focus) #main:has(#diagrams[data-pause]) { grid-template-rows: minmax(0, 1fr) auto max(var(--dock, 0px), min(392px, 50vh)) auto; }
+  .docked[data-dock=diagrams]:not(.dock-focus) #main:has(#diagrams[data-pause]) { grid-template-rows: minmax(0, 1fr) auto max(var(--dock, 0px), min(408px, 50vh)) auto; }
+}
+
+/* Joined: one duration over both sides. Each side reads its stock and what it delivers at its own step. */
+#diagrams .dia-pause [data-dia=pause-join] { display: block; flex: 0 1 auto; min-width: 0; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
+#diagrams [data-dia=pause-join][aria-pressed=true] { border-color: var(--accent); background: var(--accent-tint); color: var(--accent); }
+[data-dia=pause-join][aria-pressed=true]::before { content: '✓ ' / ''; }
+#diagrams :is([data-dia=pause-join], [data-dia=delivery-jump])[aria-disabled=true] { opacity: .5; background: transparent; cursor: default; }
+.dia-pause-note { min-width: 0; font: 11px/14px var(--mono); color: var(--text-dim); overflow-wrap: anywhere; }
+.dia-pause-note[data-blocked] { color: var(--less); }
+#diagrams[data-pause=joined] .dia-pause { flex: none; flex-flow: row wrap; align-items: center; gap: 2px 14px; padding: 4px 14px; border-radius: 0; border-top: 1px solid var(--border-soft); }
+#diagrams[data-pause=joined] :is(.dia-pause-wire, .dia-pause-from, [data-dia=pause-next], [data-only-solo], .dia-pause-key b) { display: none; }
+#diagrams[data-pause=joined] .dia-pause-row { flex: 1 1 260px; flex-wrap: nowrap; }
+#diagrams[data-pause=joined] .dia-pause-row output { min-width: 9ch; }
+#diagrams[data-pause=joined] .dia-pause-head { order: 1; flex-wrap: nowrap; }
+#diagrams[data-pause=joined] .dia-pause-status { order: 2; flex: 1 0 auto; max-width: 100%; min-height: 16px; visibility: visible; }
+#diagrams[data-pause=joined] .dia-pause-note { order: 3; }
+#diagrams[data-pause=joined] .dia-pause-key [data-line=paused] { visibility: visible; }
+.dia-phrase { display: inline-block; max-width: 100%; }
+.dia-delivery { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 4px 8px; border-radius: 6px; background: var(--panel2); color: var(--text); font: 11px/16px var(--mono); }
+.dia-delivery-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.dia-delivery-text { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+.dia-delivery-row .btn { flex: none; justify-content: center; white-space: nowrap; }
+#diagrams .dia-delivery-row .btn { height: 24px; min-height: 24px; padding: 0 7px; font-size: 11px; }
+#diagrams .dia-delivery [data-dia=delivery-jump] { min-width: 112px; }   /* as wide on the way back */
+.dia-delivery-row input { flex: 1; min-width: 50px; margin: 0; accent-color: var(--more); }
+.dia-delivery [data-dia=delivery-tick] { flex: none; min-width: 7ch; text-align: right; }
+#diagrams .dia-delivery [data-line=tried] { color: var(--more); }
+#diagrams .dia-delivery [data-line=paused] { color: var(--less); }
+.dia-delivery-stock { min-height: 32px; overflow-wrap: anywhere; }
+.docked[data-dock=diagrams]:not(.dock-focus) #main:has(#diagrams[data-pause=joined]) { grid-template-rows: minmax(0, 1fr) auto max(var(--dock, 0px), min(400px, 56vh)) auto; }
+@container diagrams (max-width: 420px) {
+  /* The heading scrolls away. All of the strip stays in sight over both charts, with Joined and Exit in reach. */
+  #diagrams[data-pause=joined] .dia-head { position: static; }
+  #diagrams[data-pause=joined] .dia-pause { position: sticky; top: 0; z-index: 2; padding-inline: 12px; }
+  #diagrams[data-pause=joined] .dia-side :is(button, input) { scroll-margin-top: 114px; }   /* focus going back up stops below the strip */
+  #diagrams[data-pause=joined] .dia-pause-head { display: contents; }
+  #diagrams[data-pause=joined] .dia-pause-note { order: 0; flex: 1 1 0; }
+  #diagrams[data-pause=joined] [data-dia=pause-exit] { order: 1; }
+  #diagrams[data-pause=joined] .dia-pause-row { order: 2; flex-basis: 100%; }
+  #diagrams[data-pause=joined] .dia-pause-status { order: 3; }
+  #diagrams[data-pause=joined] .dia-pause-key { display: none; }   /* Tried and paused have their colors under each chart */
+  #diagrams[data-pause=joined] .dia-side[data-pausing] { grid-template-rows: 24px 72px auto; scroll-margin-top: 114px; }
+  .dia-delivery-stock .dia-phrase { display: inline; }   /* two lines, not three */
+}
+@media (pointer: coarse) {
+  #diagrams .dia-delivery-row .btn { height: 40px; min-height: 40px; }
+  .dia-delivery-row input { min-height: 40px; touch-action: pan-y; }
+  .docked[data-dock=diagrams]:not(.dock-focus) #main:has(#diagrams[data-pause=joined]) { grid-template-rows: minmax(0, 1fr) auto max(var(--dock, 0px), min(450px, 60vh)) auto; }
 }
 
 /* Library */
