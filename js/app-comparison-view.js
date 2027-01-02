@@ -699,6 +699,12 @@ class ComparisonView {
     const get = key => this.el(key, side);
     const say = () => this.app._announce(get('delivery').textContent);
     get('delivery-step').oninput = e => this.inspectPause(i, e.target.valueAsNumber);
+    get('retune').oninput = e => this.retunePause(i, e.target.valueAsNumber);
+    get('retune-reset').onclick = () => {
+      if (get('retune-reset').getAttribute('aria-disabled') === 'true') return;
+      this.retunePause(i);
+      this.app._announce(get('retune-label').textContent + ' back to ' + get('retune-value').textContent);
+    };
     get('delivery-input-next').onclick = () => {
       const part = this.pausePart(i);
       if (!part) return;
@@ -728,6 +734,52 @@ class ComparisonView {
   pausePart(i) {
     const state = this.pause;
     return state && (state.joined || state.side === i) ? state.parts[i] : undefined;
+  }
+
+  // Keep only the latest entry run per side, not a full set of traces for
+  // every duration crossed while dragging. Origins stay fixed until Exit.
+  static pauseEntry(part, duration) {
+    const entry = part.entry;
+    return entry?.duration === duration && entry.inputId === part.inputs[part.index].id ? entry : null;
+  }
+
+  // Turn one joined side's own setting from reset on, for this preview only.
+  // No value, or the slider back where it was: the entry result again.
+  retunePause(i, v) {
+    const state = this.pause;
+    if (!state?.joined || Number.isNaN(v) || state.parts[1-i].value !== undefined) return;
+    const part = state.parts[i], { baseline } = state.pair[i];
+    // Preserve small fractional turns, especially zero on a low-rate input.
+    const value = v === part.notch ? undefined : v;
+    if (value === part.value) return this.drawRetune(part);
+    part.value = value;
+    part.tuned = value === undefined ? null : part.tuned ?? { lo: Math.min(...baseline), hi: Math.max(...baseline) };
+    part.back = null; // That jump was to a change in other readings.
+    this.turnPause(state.duration, i);
+  }
+
+  drawRetune(part) {
+    const { pair, parts, session } = this.pause, i = part.side, { control, value: entry } = pair[i];
+    const get = key => this.el(key, this.el('sides').children[i]), range = get('retune'), reset = get('retune-reset');
+    const changed = part.value !== undefined, locked = parts[1-i].value !== undefined, value = part.value ?? entry;
+    const name = control.owner + ' ' + control.label;
+    // Rounding should not make a turn look like the entry value.
+    const exact = changed && fmtStat(value) === fmtStat(entry);
+    const read = v => exact ? String(v) : fmtStat(v);
+    const note = changed ? 'Temporary from reset' : locked ? 'Restore ' + session.source(1-i).name + ' first' : 'Entry value';
+    get('retune-row').toggleAttribute('data-changed', changed);
+    get('retune-row').setAttribute('aria-label', 'Temporary setting, ' + session.source(i).name);
+    get('retune-label').textContent = control.label;
+    get('retune-label').title = name;
+    get('retune-value').textContent = changed ? read(entry) + ' → ' + read(value) : read(entry);
+    get('retune-note').textContent = get('retune-note').title = note;
+    range.value = value;
+    range.disabled = locked;
+    range.title = locked ? note + '. One side is turned at a time' : 'Turn ' + name + ' from reset, for this preview only';
+    range.setAttribute('aria-label', name);
+    range.setAttribute('aria-valuetext', value + ', ' + note);
+    reset.title = 'Back to ' + name + ' ' + entry;
+    reset.setAttribute('aria-disabled', String(!changed));
   }
 
   // The chosen output, known by its wire. The names stay while it is measured again.
@@ -761,7 +813,21 @@ class ComparisonView {
       state.before = { nodes: [...plot.childNodes], follow: plot.dataset.follow };
       other.dataset.pausing = '';
       get('sides').before(panel);
+      state.parts.forEach((part,i) => {
+        const { control: c, value } = state.pair[i], range = this.el('retune', sides[i]);
+        range.min = c.min;
+        range.max = c.max;
+        range.step = WIRE_KNOBS.includes(c.key) && c.key !== 'interval' ? 'any' : 1;
+        range.value = value;
+        part.notch = range.valueAsNumber; // Where the slider can show the entry value.
+      });
     } else {
+      for (const part of state.parts) if (part.value !== undefined) {
+        part.value = undefined;
+        part.tuned = part.back = null;
+        part.result = ComparisonView.pauseEntry(part, state.duration);
+        part.outputs = part.result?.outputs ?? part.outputs;
+      }
       // The chart as it was, with an overlay or the trace that was followed.
       plot.replaceChildren(...state.before.nodes);
       if (state.before.follow) plot.dataset.follow = state.before.follow;
@@ -770,13 +836,15 @@ class ComparisonView {
     }
     other.inert = !joined;
     for (const part of other.querySelectorAll('.dia-name, .dia-picks')) part.inert = joined;
-    for (const x of sides) this.el('delivery-panel', x).hidden = !joined;
+    for (const x of sides) this.el('delivery-panel', x).hidden = this.el('retune-row', x).hidden = !joined;
     this.root.dataset.pause = joined ? 'joined' : '';
     const horizon = i => state.pair[i].steps - state.parts[i].origin;
     get('pause-duration').max = joined ? Math.min(horizon(0), horizon(1)) : horizon(state.side);
     this.resized();
     if (!joined && state.parts[state.side].result) {
-      state.pass = {};
+      state.pass = {}; // Also drops a turn of the other side still being measured.
+      state.error = null;
+      panel.setAttribute('aria-busy', 'false');
       this.drawPause(); // Already measured with this duration.
     } else this.turnPause(state.duration);
     get('pause-join').focus({ preventScroll: true }); // Moving the panel dropped it.
@@ -794,6 +862,8 @@ class ComparisonView {
     const pair = session.current, { at, steps, control, value } = pair[i];
     const parts = pair.map(({ at, baseline, trial }, side) => ({ side, inputs: session.pauseInputs(side), index: 0,
       origin: at, at, back: null, result: null, outputs: null, output: null,
+      // A temporary value with a scale of its own, and the results without one.
+      value: undefined, tuned: null, entry: null,
       lo: Math.min(...baseline, ...trial), hi: Math.max(...baseline, ...trial) }));
     if (!parts[i].inputs.length || at >= steps) return;
     this.root.querySelector('[data-picking] [aria-expanded=true]')?.click();
@@ -816,41 +886,57 @@ class ComparisonView {
     panel.scrollIntoView({ block: 'nearest' });
   }
 
-  async turnPause(duration) {
+  // `retuned` is the side whose setting was turned. The other one keeps its result.
+  async turnPause(duration, retuned = null) {
     const state = this.pause;
     if (!state) return;
     const { session, pair, side, joined } = state, pass = state.pass = {}, panel = this.el('pause-panel');
     const live = () => this.pause === state && state.pass === pass && this.session === session && session.current === pair;
     state.duration = duration;
     state.error = null;
-    for (const part of state.parts) part.result = null;
+    for (const part of state.parts) if (retuned === null || retuned === part.side) part.result = null;
     panel.setAttribute('aria-busy', String(joined || duration > 0));
     if (!joined && !duration) {
       // No pause is the completed trial itself.
       state.parts[side].result = { duration, trial: pair[side].trial, zero: null, refill: null, incomplete: false };
       return this.drawPause();
     }
-    this.drawPause();
-    // Coalesce rapid turns.
-    await new Promise(done => setTimeout(done, 30));
-    if (!live()) return;
-    const parts = joined ? state.parts : [state.parts[side]], results = [];
-    for (const part of parts) {
+    // The side as it was on entry goes first, so a failed turn cannot hide it.
+    const turned = part => part.value !== undefined;
+    const parts = joined ? [...state.parts].sort((a,b) => turned(a) - turned(b)) : [state.parts[side]];
+    const results = parts.map(part => part.result ??
+      (joined && !turned(part) ? ComparisonView.pauseEntry(part, duration) : null));
+    if (!results.every(Boolean)) {
+      this.drawPause();
+      // Coalesce rapid turns.
+      await new Promise(done => setTimeout(done, 30));
+      if (!live()) return;
+    }
+    for (const [i, part] of parts.entries()) {
+      if (results[i]) continue;
+      const input = part.inputs[part.index], { control: c } = pair[part.side], { value } = part;
       let result = null, reason = '';
       try {
-        result = await session.previewPause(part.side, part.inputs[part.index].id, duration, live);
+        if (value < c.min || value > c.max) throw RangeError('the range is ' + c.min + ' to ' + c.max);
+        result = await session.previewPause(part.side, input.id, duration, live, value);
+        if (result && turned(part) && !result.triedTrial) throw Error('Tried reading unavailable');
       } catch (e) {
-        reason = ': ' + e.message;
+        result = null;
+        reason = ': ' + (value === 0 && c.key === 'rate' && c.id === input.id ? 'no request on ' + input.name + ' to pause' : e.message);
       }
       if (!live()) return;
       if (!result) {
-        state.error = 'Cannot measure ' + (joined ? session.source(part.side).name : 'this pause') + reason;
+        state.error = 'Cannot measure ' + (joined ? session.source(part.side).name : 'this pause') +
+          (turned(part) ? ' at ' + c.label + ' ' + value : '') + reason;
         break;
       }
-      results.push({ ...result, duration });
+      results[i] = { ...result, duration, inputId: input.id };
+      if (joined && !turned(part)) part.entry = results[i];
     }
-    // Both sides or neither: two durations should never be side by side.
-    if (!state.error) parts.forEach((part,i) => {
+    // Both sides or neither: two durations should never be side by side. Only a
+    // failed temporary setting leaves the other side, measured with this duration.
+    if (!state.error || parts.some(turned)) parts.forEach((part,i) => {
+      if (!results[i]) return;
       part.result = results[i];
       part.outputs = results[i].outputs;
     });
@@ -893,7 +979,10 @@ class ComparisonView {
   drawPause() {
     const state = this.pause;
     this.drawPauseJoin();
-    if (state.joined) return state.parts.forEach(part => this.drawDelivery(part));
+    if (state.joined) return state.parts.forEach(part => {
+      this.drawRetune(part);
+      this.drawDelivery(part);
+    });
     const { duration, error } = state, part = state.parts[state.side], { origin, at, result, inputs, index } = part;
     const { baseline, trial, steps, listener } = state.pair[state.side], get = key => this.el(key);
     const read = v => Number.isFinite(v) ? fmtStat(v) : 'Missing';
@@ -948,9 +1037,12 @@ class ComparisonView {
     length.setAttribute('aria-valuetext', steps + ' on both sides');
     get('pause-length').textContent = steps;
     get('pause-panel').setAttribute('aria-label', 'Joined pause input preview');
-    const text = error || (parts.some(part => !part.result) ? 'Measuring both…' :
+    const waiting = parts.filter(part => !part.result);
+    const text = error || (waiting.length ? 'Measuring ' + (waiting.length > 1 ? 'both' : names[waiting[0].side]) + '…' :
       duration ? 'Both measured with ' + steps + ' paused' : 'Neither side is paused');
     if (get('pause-status').textContent !== text) get('pause-status').textContent = text;
+    // On a phone the strip is sticky. Focus and scrolling stop below it.
+    this.root.style.setProperty('--pause-strip', get('pause-panel').offsetHeight + 'px');
   }
 
   // One joined side at its own step: what left the stock, Tried → paused, and
@@ -1051,13 +1143,17 @@ class ComparisonView {
   }
 
   drawPausePlot(part) {
-    const { duration, pair } = this.pause, { origin, at, result } = part, { baseline, trial, steps } = pair[part.side];
-    // The scale only grows, so it is steady while the duration turns.
-    if (result) for (const v of result.trial) if (Number.isFinite(v)) {
-      part.lo = Math.min(part.lo, v);
-      part.hi = Math.max(part.hi, v);
+    const { duration, pair } = this.pause, { origin, at, result } = part, { baseline, steps } = pair[part.side];
+    // Until a temporary setting is measured there is no Tried line to show for it.
+    const trial = part.value === undefined ? pair[part.side].trial : result?.triedTrial ?? [];
+    // The scale only grows, so it is steady while the duration or the setting
+    // turns. A temporary setting has its own, so the entry scale comes back.
+    const scale = part.tuned ?? part;
+    if (result) for (const series of [trial, result.trial]) for (const v of series) if (Number.isFinite(v)) {
+      scale.lo = Math.min(scale.lo, v);
+      scale.hi = Math.max(scale.hi, v);
     }
-    const { lo, hi } = part, x = t => 300*t/steps, y = v => hi === lo ? 50 : 94-88*(v-lo)/(hi-lo);
+    const { lo, hi } = scale, x = t => 300*t/steps, y = v => hi === lo ? 50 : 94-88*(v-lo)/(hi-lo);
     const points = values => values.map((v,t) => x(t) + ',' + y(v)).join(' ');
     // Up to the origin it is Tried. A missing sample leaves a gap.
     let line = '', joined = false;
@@ -1091,7 +1187,7 @@ class ComparisonView {
     for (const x of sides) {
       delete x.dataset.pausing;
       x.inert = false;
-      this.el('delivery-panel', x).hidden = true;
+      this.el('delivery-panel', x).hidden = this.el('retune-row', x).hidden = true;
       for (const part of x.querySelectorAll('.dia-name, .dia-picks')) part.inert = false;
     }
     this.resized();

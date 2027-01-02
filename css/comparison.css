@@ -282,6 +282,14 @@ body:not([data-dock=diagrams]) .wide #diagrams { display: none; }
 #diagrams[data-pause=joined] .dia-pause-status { order: 2; flex: 1 0 auto; max-width: 100%; min-height: 16px; visibility: visible; }
 #diagrams[data-pause=joined] .dia-pause-note { order: 3; }
 #diagrams[data-pause=joined] .dia-pause-key [data-line=paused] { visibility: visible; }
+/* The status always starts the second line. A short one, as while measuring, would else go up beside Exit and narrow the
+   slider that is being dragged. */
+@container diagrams (min-width: 761px) {
+  #diagrams[data-pause=joined] .dia-pause { padding-bottom: 2px; }   /* the break brings a gap of its own */
+  #diagrams[data-pause=joined] .dia-pause::after { content: ''; order: 1; flex: 1 0 100%; }
+}
+/* It says there is no change, or no later one: to be read, also when there is nothing to press. */
+#diagrams .dia-delivery [data-dia=delivery-jump][aria-disabled=true] { opacity: 1; color: var(--text-dim); }
 .dia-phrase { display: inline-block; max-width: 100%; }
 .dia-delivery { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 4px 8px; border-radius: 6px; background: var(--panel2); color: var(--text); font: 11px/16px var(--mono); }
 .dia-delivery-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -294,25 +302,46 @@ body:not([data-dock=diagrams]) .wide #diagrams { display: none; }
 #diagrams .dia-delivery [data-line=tried] { color: var(--more); }
 #diagrams .dia-delivery [data-line=paused] { color: var(--less); }
 .dia-delivery-stock { min-height: 32px; overflow-wrap: anywhere; }
-.docked[data-dock=diagrams]:not(.dock-focus) #main:has(#diagrams[data-pause=joined]) { grid-template-rows: minmax(0, 1fr) auto max(var(--dock, 0px), min(400px, 56vh)) auto; }
+/* One setting turned for the preview alone. Two short lines beside the slider, so the row takes little from the chart. */
+.dia-retune { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
+.dia-retune-text { flex: 0 0 150px; display: flex; flex-direction: column; min-width: 0; font: 11px/14px var(--mono); color: var(--text); }
+.dia-retune-name { display: flex; gap: 6px; min-width: 0; white-space: nowrap; }
+.dia-retune-name b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dia-retune-name output { flex: none; }
+.dia-retune-text small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--text-dim); }
+.dia-retune[data-changed] :is(output, small) { color: var(--more); }
+.dia-retune input { flex: 1 1 80px; min-width: 50px; margin: 0; accent-color: var(--more); }
+.dia-retune input:disabled { opacity: .4; cursor: not-allowed; }
+#diagrams .dia-retune .btn { flex: none; justify-content: center; padding: 0 7px; font-size: 11px; white-space: nowrap; }
+#diagrams .dia-retune .btn[aria-disabled=true] { opacity: .5; background: transparent; cursor: default; }
+#diagrams[data-pause=joined] .dia-side[data-pausing] { grid-template-rows: 24px auto minmax(72px, 1fr) auto; }
+@media (pointer: coarse), (max-width: 768px) {
+  #diagrams .dia-retune .btn { height: 44px; min-height: 44px; }
+  .dia-retune input { height: 44px; min-height: 44px; touch-action: pan-y; }
+  #diagrams .dia-retune input:focus-visible { outline-offset: -2px; }   /* clear of the name right over it */
+}
+.docked[data-dock=diagrams]:not(.dock-focus) #main:has(#diagrams[data-pause=joined]) { grid-template-rows: minmax(0, 1fr) auto max(var(--dock, 0px), min(434px, 60vh)) auto; }
 @container diagrams (max-width: 420px) {
   /* The heading scrolls away. All of the strip stays in sight over both charts, with Joined and Exit in reach. */
   #diagrams[data-pause=joined] .dia-head { position: static; }
   #diagrams[data-pause=joined] .dia-pause { position: sticky; top: 0; z-index: 2; padding-inline: 12px; }
-  #diagrams[data-pause=joined] .dia-side :is(button, input) { scroll-margin-top: 114px; }   /* focus going back up stops below the strip */
+  /* Focus going back up stops below the strip, which is taller with a long reason in it. */
+  #diagrams[data-pause=joined] .dia-side :is(button, input) { scroll-margin-top: calc(var(--pause-strip, 110px) + 4px); }
+  #diagrams[data-pause=joined] .dia-side .dia-retune :is(button, input) { scroll-margin-top: calc(var(--pause-strip, 110px) + 24px); }   /* with the name over the slider */
+  .dia-retune-text { flex: 1 0 100%; flex-flow: row wrap; justify-content: space-between; gap: 0 8px; }
   #diagrams[data-pause=joined] .dia-pause-head { display: contents; }
   #diagrams[data-pause=joined] .dia-pause-note { order: 0; flex: 1 1 0; }
   #diagrams[data-pause=joined] [data-dia=pause-exit] { order: 1; }
   #diagrams[data-pause=joined] .dia-pause-row { order: 2; flex-basis: 100%; }
   #diagrams[data-pause=joined] .dia-pause-status { order: 3; }
   #diagrams[data-pause=joined] .dia-pause-key { display: none; }   /* Tried and paused have their colors under each chart */
-  #diagrams[data-pause=joined] .dia-side[data-pausing] { grid-template-rows: 24px 72px auto; scroll-margin-top: 114px; }
+  #diagrams[data-pause=joined] .dia-side[data-pausing] { grid-template-rows: 24px auto 72px auto; scroll-margin-top: calc(var(--pause-strip, 110px) + 4px); }
   .dia-delivery-stock .dia-phrase { display: inline; }   /* two lines, not three */
 }
 @media (pointer: coarse) {
   #diagrams .dia-delivery-row .btn { height: 40px; min-height: 40px; }
   .dia-delivery-row input { min-height: 40px; touch-action: pan-y; }
-  .docked[data-dock=diagrams]:not(.dock-focus) #main:has(#diagrams[data-pause=joined]) { grid-template-rows: minmax(0, 1fr) auto max(var(--dock, 0px), min(450px, 60vh)) auto; }
+  .docked[data-dock=diagrams]:not(.dock-focus) #main:has(#diagrams[data-pause=joined]) { grid-template-rows: minmax(0, 1fr) auto max(var(--dock, 0px), min(500px, 66vh)) auto; }
 }
 
 /* Library */

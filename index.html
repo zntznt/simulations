@@ -664,6 +664,15 @@
                 <input type="range" data-dia="range" step="any" aria-label="Turn">
                 <input type="number" data-dia="value" step="any" aria-label="Value to try">
               </div>
+              <!-- Only while a pause is joined: this side's setting, turned for the preview alone -->
+              <div class="dia-retune" data-dia="retune-row" role="group" hidden>
+                <div class="dia-retune-text">
+                  <span class="dia-retune-name"><b data-dia="retune-label"></b> <output data-dia="retune-value" aria-live="off"></output></span>
+                  <small data-dia="retune-note"></small>
+                </div>
+                <input type="range" data-dia="retune" step="any">
+                <button type="button" class="btn" data-dia="retune-reset" aria-disabled="true">Restore entry</button>
+              </div>
               <div class="dia-plot" data-dia="plot"></div>
               <!-- Only while a pause is joined: what left this stock, at its own step -->
               <div class="dia-delivery" data-dia="delivery-panel" role="group" aria-label="Delivery" hidden>

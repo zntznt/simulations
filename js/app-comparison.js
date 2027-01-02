@@ -415,41 +415,59 @@ class ComparisonSession {
   // Queue losses are counters, not stock, so they have no inputs to pause.
   pauseInputs(side) {
     const reading = this.#current?.[side], source = this.#sources[side];
-    if (this.#closed || !reading || !source || reading.listener.measure) return [];
-    const { control, listener, value } = reading;
-    return source.inputs.filter(x => x.targetId === listener.id &&
-        (control.id === x.id && control.key === 'rate' ? value : x.rate) > 0)
+    if (this.#closed || !reading || !source) return [];
+    return ComparisonSession.#inputsAt(source, reading)
       .map(({ id }) => Object.freeze({ id, name: source.wires.get(id).name }));
+  }
+
+  static #inputsAt(source, { control, listener, value }) {
+    if (listener.measure) return [];
+    return source.inputs.filter(x => x.targetId === listener.id &&
+      (control.id === x.id && control.key === 'rate' ? value : x.rate) > 0);
   }
 
   // Replay one Tried side with one input asking for nothing in the `duration`
   // steps after the local cursor. Nothing in the session changes. Null: cancelled,
   // or the pair or revision changed meanwhile. `outputs` has what moved on each
   // resource wire out of the stock, per step, in the Tried and the paused run.
-  async previewPause(side, wireId, duration, live = () => true) {
+  // A `settingValue` stands in for the Tried value of the side's own control, in
+  // this call only. Both runs are then replayed from reset and nothing is cached
+  // here. `triedTrial` has the stock of that unpaused run, also for duration 0.
+  async previewPause(side, wireId, duration, live = () => true, settingValue = undefined) {
     const pair = this.#current, sources = this.#sources;
     const current = () => !this.#closed && !this.busy && this.#current === pair && this.#sources === sources && live();
     if (!pair || !current()) return null;
-    const reading = pair[side], source = sources[side];
-    if (!this.pauseInputs(side).some(x => x.id === wireId)) throw Error('Input unavailable');
-    const { steps, at: origin, trial: original } = reading;
+    const source = sources[side], override = settingValue !== undefined;
+    if (override && !ComparisonSession.#validValue(pair[side].control, settingValue)) throw RangeError('Invalid setting');
+    const reading = override ? { ...pair[side], value: settingValue } : pair[side];
+    if (!ComparisonSession.#inputsAt(source, reading).some(x => x.id === wireId))
+      throw Error(override ? 'Input unavailable at this setting' : 'Input unavailable');
+    const { steps, at: origin } = reading;
     if (!Number.isInteger(duration) || duration < 0 || duration > steps - origin) throw RangeError('Invalid duration');
     const end = origin + duration;
     const wires = source.outputs.filter(x => x.sourceId === reading.listener.id).map(x => source.wires.get(x.id));
     try {
-      const tried = wires.length ? await this.#triedMovement(side, source, reading, wires, current) : null;
+      let tried = null, original = reading.trial;
+      if (override) {
+        tried = ComparisonSession.#movementRecord(wires);
+        original = await this.#replay(source, reading, current, tried.observe);
+        if (!original || !current()) return null;
+        if (!original.every(Number.isFinite)) throw Error('Reading unavailable');
+        Object.freeze(original);
+      } else if (wires.length) tried = await this.#triedMovement(side, source, reading, wires, current);
       if (!current() || (wires.length && !tried)) return null;
+      const extra = override ? { triedTrial: original } : {};
       const outputs = paused => Object.freeze(wires.map(({ id, name }) => Object.freeze({
         id, name,
         get tried() { return tried.series(id); },
         get paused() { return paused.series(id); }
       })));
-      if (duration === 0) return Object.freeze({ trial: original, zero: null, refill: null, incomplete: false, outputs: outputs(tried) });
+      if (duration === 0) return Object.freeze({ trial: original, zero: null, refill: null, incomplete: false, outputs: outputs(tried), ...extra });
       const paused = wires.length ? ComparisonSession.#movementRecord(wires) : null;
       const trial = await this.#replay(source, reading, current, paused?.observe, { id: wireId, from: origin + 1, to: end });
       if (!trial || !current()) return null;
       if (!this.#sameTrace(trial.slice(0, origin + 1), original.slice(0, origin + 1))) throw Error('Trial changed');
-      return ComparisonSession.#pauseReading(Object.freeze(trial), origin + 1, end, outputs(paused));
+      return Object.freeze({ ...ComparisonSession.#pauseReading(Object.freeze(trial), origin + 1, end, outputs(paused)), ...extra });
     } catch (error) {
       if (current()) throw error;
       return null;
