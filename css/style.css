@@ -3041,6 +3041,10 @@ body:has(#knob.hidden) .field-found, .docked:has(#dock-live[aria-pressed=true]) 
    a template. Portrait has the views at the foot. Landscape has them at the top and two columns. */
 #pocket-nav, .wide #pocket-open, body.embed #pocket-open { display: none; }
 #knob-actions > #pocket-open { min-height: 26px; height: 26px; padding: 0 8px; font-size: 11px; color: var(--accent); }
+/* Keep the three quick actions on one line above the live canvas. */
+#knob-actions:has(> #pocket-open:not([hidden])) { column-gap: 4px; }
+#knob-actions:has(> #pocket-open:not([hidden])) :is(#pocket-open, #knob-discover .btn) { padding-inline: 5px; }
+#knob-actions > #pocket-open i { display: none; }
 
 body.pocket-field { --more: #63dfe9; --less: #ffb45c; }
 .pocket-field :is(#topbar, #palette, #props-panel, #diagram-rail, #timeline, #dock-bar, #knob-size, #field-hint), .docked.pocket-field #mc-modal { display: none !important; }
