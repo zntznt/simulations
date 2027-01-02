@@ -468,7 +468,8 @@ class TimelineChart {
     const max = TimelineChart.MAX_DEFAULT;
     const extra = this._cachedNodes.length - max;
     // Keep the initial order stable when chips are toggled under the pointer.
-    if (this._legendNodes !== this._cachedNodes) {
+    if (this._legendNodes?.length !== this._cachedNodes.length ||
+        this._cachedNodes.some((node, i) => node !== this._legendNodes[i])) {
       this._legendNodes = this._cachedNodes;
       this._legendOrder = [...this._cachedNodes].sort((a,b) => Number(this._hidden.has(a.id)) - Number(this._hidden.has(b.id)));
     }

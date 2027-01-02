@@ -1189,6 +1189,11 @@ class AppAnalysis {
       this._mcSay(out, 'Set different "from" and "to" values: a sweep compares the parameter across a range.');
       return;
     }
+    // Invalid input isn't a failed run. Leave the active result in place.
+    if (name2 && this._mcNum('mc-sweep2-from', -Infinity, Infinity, 0, false) === this._mcNum('mc-sweep2-to', -Infinity, Infinity, 0, false)) {
+      this._mcSay(out, 'Set different "from" and "to" values for the second parameter.');
+      return;
+    }
     if (this._mcBusy) return;
     this._mcBusy = true;
     out = this._mcBeginProgress('sweep');
@@ -1350,10 +1355,6 @@ class AppAnalysis {
     const to = this._mcNum('mc-sweep2-to', -Infinity, Infinity, 0, false);
     const count = this._mcNum('mc-sweep2-count', 2, 11, 3);
     this._mcKept.settings = this._settingsOf('sweep');   // second range now clamped
-    if (from === to) {
-      this._mcCancelled(out, 'Set different "from" and "to" values for the second parameter.');
-      return;
-    }
     const values2 = Array.from({ length: count },
       (_, i) => Math.round((from + (to - from) * (i / (count - 1))) * 10000) / 10000);
     const base = this.diagram.toJSON();
