@@ -92,6 +92,17 @@ function pauseDelivery(output, origin, at, steps) {
     triedTotal: total(tried), pausedTotal: total(paused), next, first, incomplete };
 }
 
+// Every step after the origin where that output differs from Tried, and every
+// step where either sample is missing. A step is never in both lists.
+function pauseDeliveryMarks(output, origin, steps) {
+  const { tried, paused } = output, changed = [], missing = [];
+  for (let t = origin + 1; t <= steps; t++) {
+    if (!Number.isFinite(tried[t]) || !Number.isFinite(paused[t])) missing.push(t);
+    else if (!readsSame(tried[t], paused[t])) changed.push(t);
+  }
+  return { changed, missing };
+}
+
 // A kept queue trace retains just its sibling readings from that run.
 // Key by the frozen samples, not by node id (which can recur in another diagram).
 const queueReadings = new WeakMap();
@@ -433,7 +444,9 @@ class ComparisonSession {
   // A `settingValue` stands in for the Tried value of the side's own control, in
   // this call only. Both runs are then replayed from reset and nothing is cached
   // here. `triedTrial` has the stock of that unpaused run, also for duration 0.
-  async previewPause(side, wireId, duration, live = () => true, settingValue = undefined) {
+  // An `originStep` stands in for the local cursor, in this call only. It must
+  // leave at least one step to pause. A duration that does not fit is an error.
+  async previewPause(side, wireId, duration, live = () => true, settingValue = undefined, originStep = undefined) {
     const pair = this.#current, sources = this.#sources;
     const current = () => !this.#closed && !this.busy && this.#current === pair && this.#sources === sources && live();
     if (!pair || !current()) return null;
@@ -442,7 +455,8 @@ class ComparisonSession {
     const reading = override ? { ...pair[side], value: settingValue } : pair[side];
     if (!ComparisonSession.#inputsAt(source, reading).some(x => x.id === wireId))
       throw Error(override ? 'Input unavailable at this setting' : 'Input unavailable');
-    const { steps, at: origin } = reading;
+    const { steps, at } = reading, origin = originStep === undefined ? at : originStep;
+    if (originStep !== undefined && (!Number.isInteger(origin) || origin < 0 || origin >= steps)) throw RangeError('Invalid origin');
     if (!Number.isInteger(duration) || duration < 0 || duration > steps - origin) throw RangeError('Invalid duration');
     const end = origin + duration;
     const wires = source.outputs.filter(x => x.sourceId === reading.listener.id).map(x => source.wires.get(x.id));

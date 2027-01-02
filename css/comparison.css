@@ -294,6 +294,7 @@ body:not([data-dock=diagrams]) .wide #diagrams { display: none; }
 .dia-delivery { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 4px 8px; border-radius: 6px; background: var(--panel2); color: var(--text); font: 11px/16px var(--mono); }
 .dia-delivery-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .dia-delivery-text { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+output.dia-delivery-text { min-height: 32px; }   /* two lines, also while measuring: the plot above keeps its height */
 .dia-delivery-row .btn { flex: none; justify-content: center; white-space: nowrap; }
 #diagrams .dia-delivery-row .btn { height: 24px; min-height: 24px; padding: 0 7px; font-size: 11px; }
 #diagrams .dia-delivery [data-dia=delivery-jump] { min-width: 112px; }   /* as wide on the way back */
@@ -314,13 +315,55 @@ body:not([data-dock=diagrams]) .wide #diagrams { display: none; }
 .dia-retune input:disabled { opacity: .4; cursor: not-allowed; }
 #diagrams .dia-retune .btn { flex: none; justify-content: center; padding: 0 7px; font-size: 11px; white-space: nowrap; }
 #diagrams .dia-retune .btn[aria-disabled=true] { opacity: .5; background: transparent; cursor: default; }
-#diagrams[data-pause=joined] .dia-side[data-pausing] { grid-template-rows: 24px auto minmax(72px, 1fr) auto; }
+/* When the pause starts on this side. The rail is exactly as wide as the plot under it. The input is invisible over it and
+   ends at the last start that fits, half a thumb further on both ends, so the thumb is always at its step in the plot. */
+.dia-slide {
+  --thumb: 16px; --touch: 0px; position: relative; z-index: 1; height: 30px; min-width: 0; margin-bottom: -4px;
+  font: 11px/14px var(--mono); color: var(--text);
+}
+.dia-slide-text { display: flex; justify-content: space-between; gap: 8px; min-width: 0; white-space: nowrap; }
+.dia-slide-text output:first-child { flex: none; color: var(--less); }
+.dia-slide-count { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-dim); }
+.dia-slide-count[data-state=changed] { font-weight: 700; color: var(--accent); }
+.dia-slide-count[data-state=unknown] { color: var(--text-bright); }
+#diagrams .dia-slide input {
+  -webkit-appearance: none; appearance: none; position: absolute; top: 14px; left: calc(var(--thumb) / -2); box-sizing: content-box;
+  width: calc(100% * var(--reach, 1) + var(--thumb)); min-width: 0; height: 16px; margin: 0; border: 0;
+  padding: 0 max(0px, calc(var(--touch) - var(--thumb) - 100% * var(--reach, 1))) 0 0;
+  opacity: 0; cursor: ew-resize; touch-action: pan-y;
+}
+.dia-slide input::-webkit-slider-runnable-track { height: 100%; }
+.dia-slide input::-webkit-slider-thumb { -webkit-appearance: none; width: var(--thumb); height: 100%; margin: 0; border: 0; }
+.dia-slide input::-moz-range-thumb { box-sizing: border-box; width: var(--thumb); height: 100%; border: 0; }
+.dia-slide-track { position: absolute; inset: auto 0 5px; height: 6px; border-radius: 3px; background: var(--border); pointer-events: none; }
+.dia-slide-track i { position: absolute; }
+.dia-slide-band { inset: 0 auto 0 var(--from); width: var(--span); background: var(--less); opacity: .65; }
+.dia-slide-entry { top: -2px; left: var(--entry); width: 2px; height: 10px; margin-left: -1px; background: var(--text-bright); }
+.dia-slide:not([data-moved]) .dia-slide-entry { display: none; }
+.dia-slide-handle { top: -4px; left: var(--from); box-sizing: border-box; width: 10px; height: 14px; margin-left: -5px; border: 2px solid var(--panel); border-radius: 4px; background: var(--less); }
+.dia-slide input:hover ~ .dia-slide-track .dia-slide-handle { border-color: var(--text-bright); }
+.dia-slide input:focus-visible ~ .dia-slide-track .dia-slide-handle { outline: 2px solid var(--accent); outline-offset: 1px; }
+#diagrams .dia-delivery [data-dia=slide-reset][aria-disabled=true] { opacity: .5; background: transparent; cursor: default; }
+.dia-slide-note, .dia-pause-leave { font: 11px/14px var(--mono); color: var(--less); overflow-wrap: anywhere; }
+#diagrams[data-pause=joined] .dia-pause-leave { order: 4; flex: 1 0 100%; }
+/* Where the chosen output moves another amount than in Tried: a tall bar. A low dotted one was not recorded. */
+.dia-marks { position: absolute; inset: auto 0 0; height: 12px; background: var(--panel2); pointer-events: none; }
+.dia-plot:has(> .dia-marks) > svg { height: calc(100% - 12px); }
+.dia-marks .dia-mark-changed { stroke: var(--accent); stroke-width: 2; }
+.dia-marks .dia-mark-missing { stroke: var(--text-dim); stroke-width: 2; stroke-dasharray: 1 1; }
+#diagrams[data-pause=joined] .dia-side[data-pausing] { grid-template-rows: 24px auto auto minmax(80px, 1fr) auto; }
+@media (pointer: coarse), (max-width: 768px) {
+  /* All of the rail and the very top of the plot take the finger. The rest of the plot still reads a step. */
+  .dia-slide { --thumb: 24px; --touch: 44px; height: 34px; }
+  #diagrams .dia-slide input { top: 0; height: 44px; }
+  #diagrams .dia-delivery .dia-delivery-row [data-dia=slide-reset] { height: 44px; min-height: 44px; min-width: 44px; }
+}
 @media (pointer: coarse), (max-width: 768px) {
   #diagrams .dia-retune .btn { height: 44px; min-height: 44px; }
   .dia-retune input { height: 44px; min-height: 44px; touch-action: pan-y; }
   #diagrams .dia-retune input:focus-visible { outline-offset: -2px; }   /* clear of the name right over it */
 }
-.docked[data-dock=diagrams]:not(.dock-focus) #main:has(#diagrams[data-pause=joined]) { grid-template-rows: minmax(0, 1fr) auto max(var(--dock, 0px), min(434px, 60vh)) auto; }
+.docked[data-dock=diagrams]:not(.dock-focus) #main:has(#diagrams[data-pause=joined]) { grid-template-rows: minmax(0, 1fr) auto max(var(--dock, 0px), min(472px, 60vh)) auto; }
 @container diagrams (max-width: 420px) {
   /* The heading scrolls away. All of the strip stays in sight over both charts, with Joined and Exit in reach. */
   #diagrams[data-pause=joined] .dia-head { position: static; }
@@ -335,13 +378,13 @@ body:not([data-dock=diagrams]) .wide #diagrams { display: none; }
   #diagrams[data-pause=joined] .dia-pause-row { order: 2; flex-basis: 100%; }
   #diagrams[data-pause=joined] .dia-pause-status { order: 3; }
   #diagrams[data-pause=joined] .dia-pause-key { display: none; }   /* Tried and paused have their colors under each chart */
-  #diagrams[data-pause=joined] .dia-side[data-pausing] { grid-template-rows: 24px auto 72px auto; scroll-margin-top: calc(var(--pause-strip, 110px) + 4px); }
+  #diagrams[data-pause=joined] .dia-side[data-pausing] { grid-template-rows: 24px auto auto 88px auto; scroll-margin-top: calc(var(--pause-strip, 110px) + 4px); }
   .dia-delivery-stock .dia-phrase { display: inline; }   /* two lines, not three */
 }
 @media (pointer: coarse) {
   #diagrams .dia-delivery-row .btn { height: 40px; min-height: 40px; }
   .dia-delivery-row input { min-height: 40px; touch-action: pan-y; }
-  .docked[data-dock=diagrams]:not(.dock-focus) #main:has(#diagrams[data-pause=joined]) { grid-template-rows: minmax(0, 1fr) auto max(var(--dock, 0px), min(500px, 66vh)) auto; }
+  .docked[data-dock=diagrams]:not(.dock-focus) #main:has(#diagrams[data-pause=joined]) { grid-template-rows: minmax(0, 1fr) auto max(var(--dock, 0px), min(560px, 66vh)) auto; }
 }
 
 /* Library */

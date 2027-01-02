@@ -705,6 +705,17 @@ class ComparisonView {
       this.retunePause(i);
       this.app._announce(get('retune-label').textContent + ' back to ' + get('retune-value').textContent);
     };
+    get('slide').oninput = e => this.slidePause(i, e.target.valueAsNumber);
+    get('slide-reset').onclick = () => {
+      const state = this.pause;
+      if (!state?.joined) return;
+      if (get('slide-reset').getAttribute('aria-disabled') === 'true') {
+        if (!get('slide-note').hidden) this.app._announce(get('slide-note').textContent);
+        return;
+      }
+      this.slidePause(i, state.pair[i].at);
+      this.app._announce(state.session.source(i).name + ' pause back to after step ' + state.pair[i].at);
+    };
     get('delivery-input-next').onclick = () => {
       const part = this.pausePart(i);
       if (!part) return;
@@ -737,10 +748,60 @@ class ComparisonView {
   }
 
   // Keep only the latest entry run per side, not a full set of traces for
-  // every duration crossed while dragging. Origins stay fixed until Exit.
+  // every duration or origin crossed while dragging.
   static pauseEntry(part, duration) {
     const entry = part.entry;
-    return entry?.duration === duration && entry.inputId === part.inputs[part.index].id ? entry : null;
+    return entry?.duration === duration && entry.origin === part.origin &&
+      entry.inputId === part.inputs[part.index].id ? entry : null;
+  }
+
+  // The last step a pause can start after. Without one there is still a step left to pause.
+  slideMax(i) {
+    const { pair, duration } = this.pause;
+    return pair[i].steps - Math.max(1, duration);
+  }
+
+  // Why this side cannot go back to its entry step. The pause is never clipped to fit.
+  entryReason(i) {
+    const { pair, duration } = this.pause, { at, steps } = pair[i], left = steps - at;
+    return duration > left ? 'the pause takes ' + duration + ' steps and only ' + left + (left === 1 ? ' is' : ' are') +
+      ' left after entry step ' + at + '. Shorten it to ' + left + ' or Exit' : '';
+  }
+
+  // Move the start of the pause on one joined side. The step read there, the
+  // setting, the chosen wires and the other side stay as they are.
+  slidePause(i, origin) {
+    const state = this.pause, part = state?.parts[i];
+    if (!state?.joined || !Number.isInteger(origin) || origin < 0 || origin > this.slideMax(i) || origin === part.origin) return;
+    part.origin = origin;
+    part.back = null; // That jump was to a change with another timing.
+    this.turnPause(state.duration, i);
+  }
+
+  drawSlide(part) {
+    const { pair, duration, session } = this.pause, { side: i, origin } = part, { at: entry, steps } = pair[i];
+    const get = key => this.el(key, this.el('sides').children[i]), rail = get('slide-rail'), range = get('slide');
+    const reset = get('slide-reset'), note = get('slide-note'), name = session.source(i).name, max = this.slideMax(i);
+    const moved = origin !== entry, reason = moved ? this.entryReason(i) : '';
+    const span = (origin+1) + (duration > 1 ? '–' + (origin+duration) : '');
+    const text = 'After ' + origin + ' · Pauses ' + (duration ? span : 'no steps');
+    for (const [key, t] of [['--from', origin], ['--span', duration], ['--entry', entry]])
+      rail.style.setProperty(key, 100*t/steps + '%');
+    rail.style.setProperty('--reach', max/steps);
+    rail.toggleAttribute('data-moved', moved);
+    rail.setAttribute('aria-label', 'Pause timing, ' + name);
+    get('slide-text').textContent = text;
+    range.max = max;
+    range.value = origin;
+    range.title = 'Drag to move the start of the pause on ' + name + '. Arrow keys: one step';
+    range.setAttribute('aria-label', 'Pause starts after step, ' + name);
+    range.setAttribute('aria-valuetext', text.replace(' · ', ', ').replace('–', ' to ') + (moved ? ', entry step ' + entry : ''));
+    reset.textContent = 'Reset to ' + entry;
+    reset.title = reason ? 'Cannot reset: ' + reason : 'Start the pause on ' + name + ' after entry step ' + entry + ' again. Only the timing changes';
+    reset.setAttribute('aria-label', reset.textContent + ' · ' + reset.title);
+    reset.setAttribute('aria-disabled', String(!moved || !!reason));
+    note.hidden = !reason;
+    note.textContent = reason && 'Cannot reset: ' + reason;
   }
 
   // Turn one joined side's own setting from reset on, for this preview only.
@@ -803,7 +864,11 @@ class ComparisonView {
   // its own step, input and output, also while it is not joined.
   joinPause() {
     const state = this.pause;
-    if (!state || (!state.joined && this.pauseJoinReason())) return;
+    if (!state) return;
+    if (state.joined ? this.entryReason(state.side) : this.pauseJoinReason()) {
+      if (state.joined) this.app._announce(this.el('pause-leave-note').textContent);
+      return;
+    }
     const get = key => this.el(key), sides = [...get('sides').children], side = sides[state.side], other = sides[1-state.side];
     const plot = this.el('plot', other), panel = get('pause-panel');
     const joined = state.joined = !state.joined;
@@ -822,7 +887,8 @@ class ComparisonView {
         part.notch = range.valueAsNumber; // Where the slider can show the entry value.
       });
     } else {
-      for (const part of state.parts) if (part.value !== undefined) {
+      for (const part of state.parts) if (part.value !== undefined || part.origin !== state.pair[part.side].at) {
+        part.origin = state.pair[part.side].at;
         part.value = undefined;
         part.tuned = part.back = null;
         part.result = ComparisonView.pauseEntry(part, state.duration);
@@ -836,7 +902,7 @@ class ComparisonView {
     }
     other.inert = !joined;
     for (const part of other.querySelectorAll('.dia-name, .dia-picks')) part.inert = joined;
-    for (const x of sides) this.el('delivery-panel', x).hidden = this.el('retune-row', x).hidden = !joined;
+    for (const x of sides) for (const key of ['delivery-panel', 'retune-row', 'slide-rail']) this.el(key, x).hidden = !joined;
     this.root.dataset.pause = joined ? 'joined' : '';
     const horizon = i => state.pair[i].steps - state.parts[i].origin;
     get('pause-duration').max = joined ? Math.min(horizon(0), horizon(1)) : horizon(state.side);
@@ -886,7 +952,7 @@ class ComparisonView {
     panel.scrollIntoView({ block: 'nearest' });
   }
 
-  // `retuned` is the side whose setting was turned. The other one keeps its result.
+  // `retuned` is the side whose setting or timing was moved. The other one keeps its result.
   async turnPause(duration, retuned = null) {
     const state = this.pause;
     if (!state) return;
@@ -914,11 +980,11 @@ class ComparisonView {
     }
     for (const [i, part] of parts.entries()) {
       if (results[i]) continue;
-      const input = part.inputs[part.index], { control: c } = pair[part.side], { value } = part;
+      const input = part.inputs[part.index], { control: c } = pair[part.side], { value, origin } = part;
       let result = null, reason = '';
       try {
         if (value < c.min || value > c.max) throw RangeError('the range is ' + c.min + ' to ' + c.max);
-        result = await session.previewPause(part.side, input.id, duration, live, value);
+        result = await session.previewPause(part.side, input.id, duration, live, value, origin);
         if (result && turned(part) && !result.triedTrial) throw Error('Tried reading unavailable');
       } catch (e) {
         result = null;
@@ -930,7 +996,7 @@ class ComparisonView {
           (turned(part) ? ' at ' + c.label + ' ' + value : '') + reason;
         break;
       }
-      results[i] = { ...result, duration, inputId: input.id };
+      results[i] = { ...result, duration, origin, inputId: input.id };
       if (joined && !turned(part)) part.entry = results[i];
     }
     // Both sides or neither: two durations should never be side by side. Only a
@@ -981,6 +1047,7 @@ class ComparisonView {
     this.drawPauseJoin();
     if (state.joined) return state.parts.forEach(part => {
       this.drawRetune(part);
+      this.drawSlide(part);
       this.drawDelivery(part);
     });
     const { duration, error } = state, part = state.parts[state.side], { origin, at, result, inputs, index } = part;
@@ -1017,11 +1084,15 @@ class ComparisonView {
     const join = get('pause-join'), note = get('pause-join-note'), other = parts[1-side];
     const names = [0,1].map(i => session.source(i).name), name = names[1-side];
     const reason = joined ? '' : this.pauseJoinReason(), input = other.inputs[other.index]?.name;
+    // Leaving goes back to the entry step, where a longer pause may not fit.
+    const stay = joined ? this.entryReason(side) : '', leave = get('pause-leave-note');
+    leave.hidden = !stay;
+    leave.textContent = stay && 'Cannot leave ' + name + ': ' + stay;
     join.textContent = (joined ? 'Joined ' : 'Join ') + name;
-    join.title = joined ? 'Press to leave ' + name + '. The pause on ' + names[side] + ' stays' :
+    join.title = stay ? leave.textContent : joined ? 'Press to leave ' + name + '. The pause on ' + names[side] + ' stays' :
       reason ? 'Cannot join ' + name : 'Pause ' + input + ' for as long, from its own step';
     join.setAttribute('aria-pressed', String(joined));
-    join.setAttribute('aria-disabled', String(!!reason));
+    join.setAttribute('aria-disabled', String(!!(reason || stay)));
     note.toggleAttribute('data-blocked', !!reason);
     if (!joined) {
       note.textContent = reason ? 'Cannot join ' + name + ': ' + reason :
@@ -1033,6 +1104,7 @@ class ComparisonView {
     note.textContent = 'Up to ' + max + (max === 1 ? ' step' : ' steps') + (left[0] === left[1] ? ' on both sides' :
       ', all that ' + names[short] + ' has left (' + names[1-short] + ' has ' + left[1-short] + ')');
     const length = get('pause-duration'), steps = duration + (duration === 1 ? ' step' : ' steps');
+    length.max = max; // Follows both origins.
     length.value = duration;
     length.setAttribute('aria-valuetext', steps + ' on both sides');
     get('pause-length').textContent = steps;
@@ -1132,6 +1204,39 @@ class ComparisonView {
     get('delivery-stock').replaceChildren(...(result ? [stock, ...ComparisonView.pauseText(result, at, origin, steps)
       .split(' · ').flatMap(text => [' · ', phrase(text)])] : []));
     this.drawPausePlot(part);
+    this.drawDeliveryMarks(part, output);
+  }
+
+  // Every step left in the run where the chosen output differs, along the
+  // bottom of the plot. Equal totals can hide them. Not measured is no match.
+  drawDeliveryMarks(part, output) {
+    const { pair, error } = this.pause, { side: i, origin, result } = part, { steps } = pair[i];
+    const side = this.el('sides').children[i], count = this.el('delivery-count', side), strip = document.createElement('div');
+    const marks = result && output ? pauseDeliveryMarks(output, origin, steps) : null;
+    strip.className = 'dia-marks';
+    strip.dataset.dia = 'delivery-marks';
+    strip.setAttribute('role', 'img');
+    let text, detail, state = 'pending';
+    if (!marks) text = detail = result ? 'No output' : error ? 'Not measured' : 'Measuring…';
+    else {
+      const { changed, missing } = marks, n = changed.length, m = missing.length;
+      const path = (name, list, top) => list.length ? '<path class="' + name + '" vector-effect="non-scaling-stroke" d="' +
+        list.map(t => 'M' + (300*t/steps) + ' ' + top + 'V12').join('') + '"/>' : '';
+      strip.dataset.changed = n;
+      strip.dataset.missing = m;
+      strip.innerHTML = '<svg viewBox="0 0 300 12" preserveAspectRatio="none" aria-hidden="true" fill="none">' +
+        path('dia-mark-missing', missing, 7) + path('dia-mark-changed', changed, 1) + '</svg>';
+      state = n ? 'changed' : m ? 'unknown' : 'same';
+      text = (!n && m ? 'Output unknown' : 'Output Δ: ' + n + (n === 1 ? ' step' : ' steps')) + (m ? ' · ' + m + ' missing' : '');
+      detail = text + ' · ' + output.name + ', Tried against paused, ' +
+        (origin + 1 < steps ? 'steps ' + (origin+1) + ' to ' : 'step ') + steps;
+    }
+    strip.setAttribute('aria-label', 'Delivery differences: ' + detail);
+    count.dataset.state = state;
+    count.textContent = text;
+    count.title = detail;
+    count.setAttribute('aria-label', detail);
+    this.el('plot', side).append(strip);
   }
 
   // A missing transfer is neither idle nor a match.
@@ -1187,7 +1292,7 @@ class ComparisonView {
     for (const x of sides) {
       delete x.dataset.pausing;
       x.inert = false;
-      this.el('delivery-panel', x).hidden = this.el('retune-row', x).hidden = true;
+      for (const key of ['delivery-panel', 'retune-row', 'slide-rail']) this.el(key, x).hidden = true;
       for (const part of x.querySelectorAll('.dia-name, .dia-picks')) part.inert = false;
     }
     this.resized();

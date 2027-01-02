@@ -95,6 +95,7 @@ const URL = process.env.SMOKE_URL || 'http://localhost:8080/';
     ['workspace: follow changes within a local Compare trace', require('./check-timing.cjs')],
     ['workspace: follow deliveries after paired interruptions', require('./check-deliveries.cjs')],
     ['workspace: retune a joined interruption and restore it', require('./check-retune.cjs')],
+    ['workspace: slide a joined interruption without moving the reading', require('./check-slide-pause.cjs')],
     ['workspace: pause one input and follow the local stock', require('./check-pause-input.cjs')],
     ['workspace: line up local changes without linking clocks', require('./check-lineup.cjs')],
     ['workspace: reversible linked values with independent steps', require('./check-linked.cjs')],

@@ -592,7 +592,7 @@
                 <span class="dia-pause-wire">Input <b data-dia="pause-wire"></b></span>
                 <span class="dia-pause-from" data-dia="pause-from"></span>
                 <button type="button" class="btn" data-dia="pause-next" hidden></button>
-                <button type="button" class="btn" data-dia="pause-join" aria-pressed="false" aria-describedby="dia-pause-note">Join</button>
+                <button type="button" class="btn" data-dia="pause-join" aria-pressed="false" aria-describedby="dia-pause-note dia-pause-leave">Join</button>
                 <button type="button" class="btn" data-dia="pause-exit" title="Back to the readings from before (Esc)">Exit</button>
               </div>
               <div class="dia-pause-note" id="dia-pause-note" data-dia="pause-join-note"></div>
@@ -612,6 +612,7 @@
                 <span data-line="paused">Paused <b data-dia="pause-paused"></b></span>
               </div>
               <div class="dia-pause-status" data-dia="pause-status" role="status"></div>
+              <div class="dia-pause-leave" id="dia-pause-leave" data-dia="pause-leave-note" hidden></div>
             </div>
 
             <!-- Which saved diagram -->
@@ -673,13 +674,24 @@
                 <input type="range" data-dia="retune" step="any">
                 <button type="button" class="btn" data-dia="retune-reset" aria-disabled="true">Restore entry</button>
               </div>
+              <!-- Only while a pause is joined: when it starts on this side, on the timeline of the plot right under it -->
+              <div class="dia-slide" data-dia="slide-rail" role="group" aria-label="Pause timing" hidden>
+                <div class="dia-slide-text">
+                  <output data-dia="slide-text" aria-live="off"></output>
+                  <output class="dia-slide-count" data-dia="delivery-count" aria-live="off"></output>
+                </div>
+                <input type="range" data-dia="slide" min="0" max="0" step="1" value="0">
+                <div class="dia-slide-track" aria-hidden="true"><i class="dia-slide-band"></i><i class="dia-slide-entry"></i><i class="dia-slide-handle"></i></div>
+              </div>
               <div class="dia-plot" data-dia="plot"></div>
               <!-- Only while a pause is joined: what left this stock, at its own step -->
               <div class="dia-delivery" data-dia="delivery-panel" role="group" aria-label="Delivery" hidden>
                 <div class="dia-delivery-row">
                   <span class="dia-delivery-text">Input <b data-dia="delivery-input"></b> <span data-dia="delivery-span"></span></span>
                   <button type="button" class="btn" data-dia="delivery-input-next" hidden></button>
+                  <button type="button" class="btn" data-dia="slide-reset" aria-disabled="true">Reset timing</button>
                 </div>
+                <div class="dia-slide-note" data-dia="slide-note" hidden></div>
                 <div class="dia-delivery-row">
                   <output class="dia-delivery-text" data-dia="delivery" aria-live="off"></output>
                   <button type="button" class="btn" data-dia="delivery-wire" hidden></button>
