@@ -1715,7 +1715,7 @@ class AppAnalysis {
       + '</tr></thead><tbody>';
     for (const i of moved) {
       const label = esc(rows[i]);
-      html += `<tr${nodes[i] ? ` data-node="${esc(nodes[i])}"` : ''}><td title="baseline mean ${fmtStat(baseline[i])}">${label}</td>`;
+      html += `<tr data-measure="${i}"${nodes[i] ? ` data-node="${esc(nodes[i])}"` : ''}><td title="baseline mean ${fmtStat(baseline[i])}">${label}</td>`;
       for (let p = 0; p < params.length; p++) {
         const c = matrix[p][i], [low, high] = means[p][i], base = baseline[i];
         const defined = c != null && isFinite(c.e);
